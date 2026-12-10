@@ -1,13 +1,20 @@
 package com.parkio.notification.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,14 +22,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Review of #988 (D-B8) on PostgreSQL, through the real mapping: a suspension already told is not told again by a
- * re-emission, while a suspension after a restoration, told by the admin panel or by an accepted appeal, is.
+ * D-B8 on PostgreSQL, through the real mapping: the account's status is told once per change. A suspension already
+ * told is not told again by a re-emission (review of #988), while a suspension after a restoration, told by the admin
+ * panel or by an accepted appeal, is. A moderator's restore, which since #993 (D-A5) sends {@code UserRestored}
+ * without a case beside its decision, is one notice in either order, and also when both are handled at once.
  */
 @Tag("integration")
 @SpringBootTest
@@ -45,6 +56,7 @@ class AccountSuspendedNoticePostgresIT {
 
     @Autowired private NotificationApplicationService service;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactions;
 
     @Test
     void aReemittedSuspensionIsNotToldAgainButOneAfterARestorationIs() {
@@ -77,6 +89,61 @@ class AccountSuspendedNoticePostgresIT {
         service.handleUserSuspended(adminSuspension(user, Instant.now()));
 
         assertThat(messageKeysOf(user)).containsExactly("accountSuspended", "appealAccepted", "accountSuspended");
+    }
+
+    @Test
+    void aModeratorsRestoreIsOneNoticeInEitherOrder() {
+        UUID decisionFirst = UUID.randomUUID();
+        UUID restoredFirst = UUID.randomUUID();
+        service.handleUserSuspended(adminSuspension(decisionFirst, Instant.now().minusSeconds(600)));
+        service.handleUserSuspended(adminSuspension(restoredFirst, Instant.now().minusSeconds(600)));
+
+        service.handleModerationCaseResolved(restoreDecision(decisionFirst));
+        service.handleUserRestored(moderatorsRestore(decisionFirst));
+        service.handleUserRestored(moderatorsRestore(restoredFirst));
+        service.handleModerationCaseResolved(restoreDecision(restoredFirst));
+
+        assertThat(messageKeysOf(decisionFirst)).as("the decision first")
+                .containsExactly("accountSuspended", "accountRestored");
+        assertThat(messageKeysOf(restoredFirst)).as("UserRestored first")
+                .containsExactly("accountSuspended", "accountRestored");
+    }
+
+    /**
+     * The decision and {@code UserRestored} come on different partitions, so two consumer threads can handle them at
+     * once: the second waits for the first's commit on the change's inbox key and tells nothing.
+     */
+    @Test
+    void aModeratorsRestoreHandledTwiceAtOnceIsOneNotice() throws Exception {
+        UUID user = UUID.randomUUID();
+        service.handleUserSuspended(adminSuspension(user, Instant.now().minusSeconds(600)));
+        ExecutorService otherConsumer = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> restored = new TransactionTemplate(transactions).execute(status -> {
+                service.handleModerationCaseResolved(restoreDecision(user));
+                // Written, not committed: the other thread reads the suspension as the newest status.
+                Future<?> concurrent = otherConsumer.submit(() -> service.handleUserRestored(moderatorsRestore(user)));
+                assertThatThrownBy(() -> concurrent.get(1, TimeUnit.SECONDS)).as("waits for this commit")
+                        .isInstanceOf(TimeoutException.class);
+                return concurrent;
+            });
+            restored.get(30, TimeUnit.SECONDS);
+        } finally {
+            otherConsumer.shutdownNow();
+        }
+
+        assertThat(messageKeysOf(user)).containsExactly("accountSuspended", "accountRestored");
+    }
+
+    private static ModerationCaseResolvedEvent restoreDecision(UUID user) {
+        return new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), "USER", user, "RESTORE_USER",
+                UUID.randomUUID(), Instant.now(), false);
+    }
+
+    /** A moderator's restore as moderation-service sends it since #993 (D-A5): no case, no origin. */
+    private static UserRestoredEvent moderatorsRestore(UUID user) {
+        return new UserRestoredEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user, UUID.randomUUID(),
+                Instant.now(), null);
     }
 
     private static UserSuspendedEvent adminSuspension(UUID user, Instant at) {

@@ -89,6 +89,13 @@ public class NotificationApplicationService {
     /** The inbox event type of the per-decision key that lets one decision and what it moved make one notice. */
     static final String DECISION_NOTICE = "DecisionNotice";
 
+    /** The inbox event type of the per-change key that tells a change of the account's status once (D-B8). */
+    static final String ACCOUNT_STATUS_NOTICE = "AccountStatusNotice";
+
+    private static final String SUSPENDED = "suspended";
+
+    private static final String RESTORED = "restored";
+
     /** What rendering adds to a notice's metadata besides the facts a decision's events brought. */
     private static final Set<String> RENDERED_KEYS = Set.of("messageKey", "locale", "deeplink");
 
@@ -420,8 +427,8 @@ public class NotificationApplicationService {
      * moderator's suspension by its case's decision ({@link #handleModerationCaseResolved}), the admin panel's by
      * this event, with the case moderation-service records for it when auth-service names one (C3). auth-service's
      * re-emission of an old suspension ends the sessions as well and is no news. So is any suspension while the
-     * user's newest notice about the account's status already says it is suspended, with no restoration told since:
-     * a re-emission under an id this service does not derive, or the event replayed after its inbox row expired.
+     * user's newest notice about the account's status already says it is suspended ({@link #claimStatusChange}): a
+     * re-emission under an id this service does not derive, or the event replayed after its inbox row expired.
      */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
@@ -434,7 +441,7 @@ public class NotificationApplicationService {
                 deviceTokens.save(token);
             }
         }
-        if (!event.announcesItself() || toldSuspended(event.userId())) {
+        if (!event.announcesItself() || !claimStatusChange(event.userId(), SUSPENDED)) {
             return;
         }
         UUID caseId = event.announcedCaseId();
@@ -445,22 +452,43 @@ public class NotificationApplicationService {
                         : Map.of("deeplink", "/reports", "caseId", caseId.toString()));
     }
 
-    /** Whether the user's newest notice about the account's status says it is suspended (D-B8, review of #988). */
-    private boolean toldSuspended(UUID userId) {
-        return notifications.findLatestAccountStatusNotice(userId)
-                .map(notice -> "accountSuspended".equals(notice.metadata().get("messageKey")))
-                .orElse(false);
+    /**
+     * Whether a notice that the account is now {@code status} may be created (D-B8): the account's status is told
+     * once per change of the told status. Not while the user's newest account-status notice already says it,
+     * whichever source told it: {@code UserSuspended} or {@code UserRestored}, a moderator's suspension or restore
+     * decision, an accepted appeal that restored the account. A moderator's restore sends its decision and, since
+     * #993 (D-A5), a {@code UserRestored} without a case, on different partitions, so two threads can tell the same
+     * change at once: both claim one inbox key, derived from the change and the notice it follows, and the second
+     * waits for the first's commit and tells nothing. The fence runs before the key, so an erased user leaves none.
+     */
+    private boolean claimStatusChange(UUID userId, String status) {
+        if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
+            return false;
+        }
+        Optional<Notification> newest = notifications.findLatestAccountStatusNotice(userId);
+        if (newest.map(notice -> status.equals(toldStatus(notice))).orElse(false)) {
+            return false;
+        }
+        String change = ACCOUNT_STATUS_NOTICE + "|" + userId + "|" + status + "|after|"
+                + newest.map(notice -> notice.id().toString()).orElse("none");
+        return claimEvent(UUID.nameUUIDFromBytes(change.getBytes(StandardCharsets.UTF_8)), ACCOUNT_STATUS_NOTICE);
+    }
+
+    /** What an account-status notice says: suspended, or restored (a restore, or an appeal that restored it). */
+    private static String toldStatus(Notification notice) {
+        return "accountSuspended".equals(notice.metadata().get("messageKey")) ? SUSPENDED : RESTORED;
     }
 
     /**
-     * The admin panel's restoration is told here. moderation-service's belongs to a decision or an accepted appeal,
-     * whose notice tells it (D-B8).
+     * The admin panel's restoration is told here, and since #993 (D-A5) a moderator's restore too, which sends no
+     * case: whichever of it and the restore decision comes first tells the change ({@link #claimStatusChange}).
+     * moderation-service's restore with a case belongs to an accepted appeal, whose notice tells it (D-B8).
      */
     public void handleUserRestored(UserRestoredEvent event) {
         if (!claimEvent(event.eventId(), "UserRestored")) {
             return;
         }
-        if (!event.announcesItself()) {
+        if (!event.announcesItself() || !claimStatusChange(event.userId(), RESTORED)) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.SYSTEM,
@@ -565,7 +593,8 @@ public class NotificationApplicationService {
      * event for and which join this notice whichever comes first. A decision the user can appeal carries its
      * {@code caseId}, so the apps can open the appeal for that case: moderation-service decides that
      * ({@code appealable}) with the rule its appeal endpoint applies. A decision on a spot is told by
-     * parking-service's events.
+     * parking-service's events. A restore is not told when the account's newest status notice already says
+     * restored, such as the {@code UserRestored} a moderator's restore sends beside it ({@link #claimStatusChange}).
      */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
@@ -581,6 +610,10 @@ public class NotificationApplicationService {
         }
         if (event.caseId() != null && Boolean.TRUE.equals(event.appealable())) {
             decision.put("caseId", event.caseId().toString());
+        }
+        if (ModerationCaseResolvedEvent.ACTION_RESTORE_USER.equals(event.action())
+                && !claimStatusChange(event.targetId(), RESTORED)) {
+            return;
         }
         noticeDecision(event.eventId(), event.targetId(), DecisionNotice.ACCOUNT_DECISION, decision, true);
     }

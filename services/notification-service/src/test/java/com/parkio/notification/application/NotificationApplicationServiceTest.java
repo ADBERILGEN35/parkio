@@ -1432,6 +1432,12 @@ class NotificationApplicationServiceTest {
     @Nested
     class OneNoticePerDecision {
 
+        /** A moderator's restore as moderation-service sends it since #993 (D-A5): no case. */
+        private UserRestoredEvent moderatorsRestore(UUID user) {
+            return new UserRestoredEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user, UUID.randomUUID(),
+                    NOW.plusSeconds(60), null);
+        }
+
         private ModerationCaseResolvedEvent caseDecision(UUID user, String action, Boolean appealable) {
             return new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), "USER", user, action,
                     UUID.randomUUID(), NOW, appealable);
@@ -1743,6 +1749,70 @@ class NotificationApplicationServiceTest {
 
             assertThat(notifications.findRecentByUserId(user, 10)).extracting(n -> n.metadata().get("messageKey"))
                     .containsExactlyInAnyOrder("accountSuspended", "accountRestored", "accountSuspended");
+        }
+
+        /**
+         * D-B8 after #993 (D-A5): a moderator's restore sends {@code UserRestored} without a case beside its
+         * decision. The account's status is told once per change, whichever of the two comes first.
+         */
+        @Test
+        void aModeratorsRestoreWithoutACaseIsOneNoticeInEitherOrder() {
+            UUID decisionFirst = UUID.randomUUID();
+            UUID restoredFirst = UUID.randomUUID();
+            service.handleModerationCaseResolved(caseDecision(decisionFirst, "SUSPEND_USER", true));
+            service.handleModerationCaseResolved(caseDecision(restoredFirst, "SUSPEND_USER", true));
+
+            serviceAt(NOW.plusSeconds(60)).handleModerationCaseResolved(
+                    caseDecision(decisionFirst, "RESTORE_USER", false));
+            serviceAt(NOW.plusSeconds(61)).handleUserRestored(moderatorsRestore(decisionFirst));
+            serviceAt(NOW.plusSeconds(60)).handleUserRestored(moderatorsRestore(restoredFirst));
+            serviceAt(NOW.plusSeconds(61)).handleModerationCaseResolved(
+                    caseDecision(restoredFirst, "RESTORE_USER", false));
+
+            assertThat(notifications.findRecentByUserId(decisionFirst, 10)).as("the decision first")
+                    .extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "accountRestored");
+            assertThat(notifications.findRecentByUserId(restoredFirst, 10)).as("UserRestored first")
+                    .extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "accountRestored");
+        }
+
+        /** The admin panel's restore is one notice, also when it comes again after its inbox row expired. */
+        @Test
+        void anAdminPanelsRestoreIsOneNotice() {
+            UUID user = UUID.randomUUID();
+            UserRestoredEvent restore = new UserRestoredEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user,
+                    UUID.randomUUID(), NOW.plusSeconds(60), "ADMIN_PANEL");
+            service.handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                    UUID.randomUUID(), NOW, "ADMIN_PANEL"));
+
+            serviceAt(NOW.plusSeconds(60)).handleUserRestored(restore);
+            inbox.claimed.clear(); // the inbox rows expired (30 days), and the event comes back
+            serviceAt(NOW.plusSeconds(90)).handleUserRestored(restore);
+
+            assertThat(notifications.findRecentByUserId(user, 10)).extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "accountRestored");
+        }
+
+        /** Every change of the account's status is told once, whichever source tells it. */
+        @Test
+        void suspendRestoreSuspendRestoreTellsEachChange() {
+            UUID user = UUID.randomUUID();
+
+            service.handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                    UUID.randomUUID(), NOW, "ADMIN_PANEL"));
+            serviceAt(NOW.plusSeconds(60)).handleModerationCaseResolved(caseDecision(user, "RESTORE_USER", false));
+            serviceAt(NOW.plusSeconds(61)).handleUserRestored(moderatorsRestore(user));
+            ModerationCaseResolvedEvent suspension = caseDecision(user, "SUSPEND_USER", true);
+            serviceAt(NOW.plusSeconds(120)).handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(),
+                    suspension.caseId(), user, UUID.randomUUID(), NOW.plusSeconds(120), null));
+            serviceAt(NOW.plusSeconds(121)).handleModerationCaseResolved(suspension);
+            serviceAt(NOW.plusSeconds(180)).handleUserRestored(new UserRestoredEvent(UUID.randomUUID(),
+                    UserSuspendedEvent.NO_CASE, user, UUID.randomUUID(), NOW.plusSeconds(180), "ADMIN_PANEL"));
+
+            assertThat(notifications.findRecentByUserId(user, 10)).extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "accountRestored", "accountSuspended",
+                            "accountRestored");
         }
 
         /** A moderator's suspension, told by its case's decision, is not told again by a suspension sent later. */

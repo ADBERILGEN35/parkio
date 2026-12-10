@@ -26,4 +26,7 @@ public record ModerationCaseResolvedEvent(
 
     /** The case is dismissed: no violation. */
     public static final String ACTION_APPROVE = "APPROVE";
+
+    /** A moderator restores the account (D-A5: whatever decision suspended it). */
+    public static final String ACTION_RESTORE_USER = "RESTORE_USER";
 }
