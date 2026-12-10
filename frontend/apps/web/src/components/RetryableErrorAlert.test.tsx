@@ -242,7 +242,7 @@ describe('RetryableErrorAlert with a retry that misbehaves', () => {
       });
       const second = new Promise<void>(() => {});
       const onRetry = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
-      renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} />);
+      renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} retrying={false} />);
       const retry = screen.getByRole('button', { name: 'Try again' });
 
       await user.click(retry);
