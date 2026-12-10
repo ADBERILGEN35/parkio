@@ -765,10 +765,16 @@ that belong to no decision are notices of their own, as before.
   auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
   with `refund = true` that name no decision. The admin panel's suspension and restoration
   (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
-  A `UserSuspended` tells nothing either while the user's newest notice about the account's
-  status (`accountSuspended`, `accountRestored`, or an appeal that restored the account) says
-  it is suspended: a re-emission under an id this service does not derive, or an event replayed
-  after its inbox row expired, adds no second notice. It still deactivates the user's device tokens.
+- **Account status, once per change:** a `UserSuspended`, a `UserRestored` or a `RESTORE_USER`
+  decision tells nothing while the user's newest notice about the account's status
+  (`accountSuspended`, `accountRestored`, or an appeal that restored the account) already says
+  that status. So a re-emitted suspension (any id) or an event replayed after its inbox row
+  expired adds no second notice, and a moderator's restore, which since #993 (D-A5) sends
+  `UserRestored` without a case beside its decision, is one notice whichever comes first. Two
+  events of the same change handled at once claim one inbox key (`AccountStatusNotice`); the
+  second waits for the first's commit and tells nothing. A `UserSuspended` still deactivates
+  the user's device tokens. A moderator's `SUSPEND_USER` decision is always told: it names the
+  case to appeal.
 - **Known limit:** when gamification-service handles `ParkingSpotRejectionApplied` before
   `ParkingSpotRejectedByModerator`, it names the latter's `eventId` as the penalty's
   `relatedEventId`, so the penalty arrives as a notice of its own beside the rejection's. A

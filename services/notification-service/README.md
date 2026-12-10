@@ -125,9 +125,11 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   ended says so (`appliedAfterEnd`, C5). moderation-service's `ParkingSpotRejectedByModerator`,
   `ModerationCaseResolved` with `APPROVE`, and its own `UserSuspended` / `UserRestored` of a
   case tell nothing themselves; the admin panel's suspension and restoration, which belong to
-  no decision, are still told. A `UserSuspended` while the user's newest account-status
-  notice already says suspended (no restoration told since), such as auth-service's
-  re-emission, deactivates the device tokens and adds no second notice (review of #988).
+  no decision, are still told. The account's status is told once per change: a
+  `UserSuspended`, `UserRestored` or `RESTORE_USER` decision while the user's newest
+  account-status notice already says that status adds no notice. A re-emitted suspension
+  still deactivates the device tokens (review of #988), and a moderator's restore, which since
+  #993 sends `UserRestored` without a case beside its decision, is one notice in either order.
   A notice an earlier image wrote under the per-spot id is
   rewritten in place instead of adding a second. See
   `docs/architecture/event-contracts.md`, "Decision notices: notification-service consumer".
