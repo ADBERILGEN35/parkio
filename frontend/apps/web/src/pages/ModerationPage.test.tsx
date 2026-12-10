@@ -1708,6 +1708,36 @@ describe('ModerationPage appeal decisions', () => {
     expect(calls.caseReads).toBeGreaterThan(0);
   });
 
+  // The appeal names the decision in open strings: one this build does not know reads as unknown,
+  // never as the raw value or what an i18next lookup of it returns.
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])(
+    'shows an appealed action it does not know (%s) as unknown, and says in general terms what accepting gives back',
+    async (action) => {
+      useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: action }]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+      expect(await screen.findByText('Appealed decision: Unknown (case opened for: Spam)')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored.',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])(
+    'shows a case reason it does not know (%s) as unknown',
+    async (reason) => {
+      useAppealHandlers([{ ...pointsAppeal, caseReason: reason }]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+      expect(
+        await screen.findByText('Appealed decision: Deduct points (case opened for: Unknown)'),
+      ).toBeInTheDocument();
+      expect(screen.getByText(pointsBack)).toBeInTheDocument();
+    },
+  );
+
   it('says in general terms what accepting gives back when the decision cannot be read', async () => {
     useAppealHandlers([openAppeal], null);
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
@@ -1793,12 +1823,15 @@ describe('ModerationPage cases about an ended spot', () => {
     expect(await within(detail).findByText(/^The spot ended /)).toHaveTextContent(words);
   });
 
-  it('names no way of ending that it does not know', async () => {
-    useCaseHandlers({ ...endedCase, spotEndReason: 'SOMETHING_NEW' });
+  // The reason is an open string: a value that is a namespace or an object key to i18next is
+  // still only a way of ending this build does not know.
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])('names no way of ending that it does not know: %s', async (reason) => {
+    useCaseHandlers({ ...endedCase, spotEndReason: reason });
     const detail = await openFirstCase(['MODERATOR']);
 
     const ended = await within(detail).findByText(/^The spot ended /);
-    expect(ended).not.toHaveTextContent('SOMETHING_NEW');
+    expect(ended).toHaveTextContent(/^The spot ended · .+\. The case stays open/);
+    expect(ended).not.toHaveTextContent(reason);
     expect(ended).not.toHaveTextContent('(');
   });
 

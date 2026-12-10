@@ -6,6 +6,8 @@ import {
   SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
   isClosedModerationStatus,
+  isModerationAction,
+  isModerationCaseReason,
   type AppealStatus,
   type LegalStatus,
   type ModerationAppeal,
@@ -776,10 +778,15 @@ function spotEndedWhileOpen(
   return Boolean(moderationCase.spotEndedAt) && !isClosedModerationStatus(moderationCase.status);
 }
 
+/** The ways a spot can end that this page names; parking-service may add others. */
+const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+
 /** How a case's spot ended, in words; null for a way this build does not know. */
 function spotEndReasonLabel(t: TFunction<'moderation'>, reason: string | null | undefined): string | null {
-  if (!reason || !i18n.exists(`moderation:spotEndReason.${reason}`)) return null;
-  return t(`spotEndReason.${reason}`);
+  // A fixed list, not a lookup: i18next reads `a:b` as a namespace and finds `__proto__` on
+  // every object.
+  const known = SPOT_END_REASONS.find((value) => value === reason);
+  return known ? t(`spotEndReason.${known}`) : null;
 }
 
 function CaseListItem({
@@ -1291,6 +1298,21 @@ function appealGivesBackKey(action: string | null | undefined): string {
   }
 }
 
+/**
+ * An appealed decision's action or reason in words. The appeal names them in open strings: a value
+ * this build does not know reads as unknown and is never looked up, since i18next reads `a:b` as a
+ * namespace and finds `__proto__` on every object.
+ */
+function appealedLabel(
+  t: TFunction<'moderation'>,
+  group: 'action' | 'reason',
+  value: string | null,
+  isKnown: (value: unknown) => boolean,
+): string {
+  if (!value) return '—';
+  return isKnown(value) ? moderationLabel(t, group, value) : i18n.t('common:unknownEnum');
+}
+
 function AppealItem({
   appeal,
   onOpenCase,
@@ -1339,8 +1361,8 @@ function AppealItem({
       {decision && (decision.action || decision.reason) ? (
         <p className="m-0 mt-sm text-body-md text-on-surface">
           {t('appeals.decision', {
-            action: decision.action ? moderationLabel(t, 'action', decision.action) : '—',
-            reason: decision.reason ? moderationLabel(t, 'reason', decision.reason) : '—',
+            action: appealedLabel(t, 'action', decision.action, isModerationAction),
+            reason: appealedLabel(t, 'reason', decision.reason, isModerationCaseReason),
           })}
         </p>
       ) : null}
