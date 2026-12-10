@@ -42,6 +42,44 @@
         "description": "Belediye otoparklarının doluluk bilgisi, kaynağıyla birlikte. Kontrollü herkese açık beta; hesap gerekmez."
       }
     </script>
+    <style>
+      /*
+       * The start-up notice shows under the loading state when the app has not replaced that state
+       * ten seconds after the page arrived: a script that this page names did not load, or the
+       * connection is slow. No code of the app runs then, so the page says it itself. Its `hidden`
+       * attribute keeps it away when this block is not applied.
+       */
+      #root .startup-notice {
+        display: block;
+        margin-top: 24px;
+        font-family: system-ui, sans-serif;
+        visibility: hidden;
+        animation: startup-notice 1ms linear 10s forwards;
+      }
+      .startup-notice p {
+        margin: 0 0 16px;
+      }
+      .startup-notice a {
+        display: inline-flex;
+        /* With large text on a small screen the label wraps: the link grows with it, with room above
+           and below, and the notice's column does not squeeze it to its minimum height. The shorthand,
+           because Tailwind reads this page for class names and the longhand property is one of them. */
+        flex: none;
+        box-sizing: border-box;
+        min-height: 44px;
+        align-items: center;
+        padding: 8px 24px;
+        border-radius: 9999px;
+        background: #0050cb;
+        color: #fff;
+        text-decoration: none;
+      }
+      @keyframes startup-notice {
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
   </head>
   <body>
     <!-- Shown until the app starts, in the markup of its own loading state; the app replaces it. -->
@@ -59,6 +97,19 @@
               gerekmez.
             </p>
             <div aria-hidden="true" class="skeleton-shimmer mt-md h-28 w-full rounded-2xl bg-surface-container-high"></div>
+          </div>
+          <!-- This page is indexed: `data-nosnippet` asks search engines not to quote the notice. -->
+          <div class="startup-notice" role="alert" data-nosnippet hidden>
+            <p lang="tr">
+              Parkio henüz açılmadı. Bağlantınız yavaşsa biraz daha bekleyin; açılmazsa sayfayı yeniden yükleyin.
+            </p>
+            <p lang="en">
+              Parkio has not started yet. On a slow connection, wait a little longer; if it does not start, reload
+              the page.
+            </p>
+            <!-- An empty address is this page's own: the link works without any script. The link is a flex box,
+            so its label is one box: the slash keeps its spaces and the words wrap as text. -->
+            <a href=""><span><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></span></a>
           </div>
         </div>
       </section>

@@ -23,6 +23,7 @@ public class EmailDeliveryConfig {
     private final boolean resetTokenLogging;
     private final String verificationUrl;
     private final String resetUrl;
+    private final boolean requireLiveProvider;
 
     public EmailDeliveryConfig(TransactionalEmailProperties properties,
                                Environment environment,
@@ -37,13 +38,17 @@ public class EmailDeliveryConfig {
                                        String verificationUrl,
                                @org.springframework.beans.factory.annotation.Value(
                                        "${parkio.security.password-reset.url:http://localhost:5173/reset-password}")
-                                       String resetUrl) {
+                                       String resetUrl,
+                               @org.springframework.beans.factory.annotation.Value(
+                                       "${parkio.email.require-live-provider:false}")
+                                       boolean requireLiveProvider) {
         this.properties = properties;
         this.environment = environment;
         this.verificationTokenLogging = verificationTokenLogging;
         this.resetTokenLogging = resetTokenLogging;
         this.verificationUrl = verificationUrl;
         this.resetUrl = resetUrl;
+        this.requireLiveProvider = requireLiveProvider;
     }
 
     @PostConstruct
@@ -85,8 +90,12 @@ public class EmailDeliveryConfig {
                 .build();
     }
 
+    /**
+     * AUTHINF-06: the production guards run under a production profile or when the deployment asks for them
+     * ({@code parkio.email.require-live-provider}); the Compose deployment activates no profile.
+     */
     private boolean isProductionProfile() {
-        return Arrays.stream(environment.getActiveProfiles())
+        return requireLiveProvider || Arrays.stream(environment.getActiveProfiles())
                 .map(profile -> profile.toLowerCase(java.util.Locale.ROOT))
                 .anyMatch(profile -> profile.equals("prod")
                         || profile.equals("production")

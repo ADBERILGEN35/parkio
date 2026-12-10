@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.analytics.application.AnalyticsApplicationService;
+import com.parkio.analytics.application.event.PointsDeductedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -20,9 +21,9 @@ import org.springframework.stereotype.Component;
  * Idempotency is enforced by the inbox inside each handler (dedupe by {@code eventId});
  * the offset is acknowledged only after the handler's transaction commits.
  *
- * <p>analytics only projects {@code PointsEarned} and {@code UserLevelChanged} from this
- * topic; {@code PointsDeducted}, {@code ContributionScoreUpdated} and unknown future
- * types are ignored and acked. On failure the record is retried and ultimately
+ * <p>analytics projects {@code PointsEarned} and {@code UserLevelChanged} from this topic, and
+ * counts a {@code PointsDeducted} only when it takes back a reward ({@code refund = true});
+ * {@code ContributionScoreUpdated} and unknown future types are ignored and acked. On failure the record is retried and ultimately
  * dead-lettered by the container's error handler (see {@link AnalyticsKafkaConsumerConfig}).
  */
 @Component
@@ -58,6 +59,8 @@ public class GamificationScoreKafkaConsumer {
         switch (eventType == null ? "" : eventType) {
             case POINTS_EARNED -> analyticsService.handlePointsEarned(
                     payload(envelope, PointsEarnedEvent.class));
+            case PointsDeductedEvent.TYPE -> analyticsService.handlePointsDeducted(
+                    payload(envelope, PointsDeductedEvent.class));
             case USER_LEVEL_CHANGED -> analyticsService.handleUserLevelChanged(
                     payload(envelope, UserLevelChangedEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, GAMIFICATION_SCORE_TOPIC);

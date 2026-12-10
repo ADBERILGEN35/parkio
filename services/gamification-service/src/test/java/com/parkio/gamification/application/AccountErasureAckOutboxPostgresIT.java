@@ -239,6 +239,7 @@ class AccountErasureAckOutboxPostgresIT {
         assertThat(count("SELECT COUNT(*) FROM erased_user_tombstones WHERE auth_user_id = ?", user)).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM user_level_progress WHERE user_id = ?", user)).isZero();
         assertThat(count("SELECT COUNT(*) FROM trust_scores WHERE user_id = ?", user)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM trust_adjustments WHERE user_id = ?", user)).isZero();
         assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", user)).isZero();
         assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?",
                 AccountErasureHandler.ERASED_USER_SENTINEL)).isPositive();
@@ -271,6 +272,10 @@ class AccountErasureAckOutboxPostgresIT {
                 INSERT INTO point_transactions (id, user_id, idempotency_key, source_type, direction, points)
                 VALUES (?, ?, ?, 'PARKING_VERIFIED', 'EARNED', 25)
                 """, UUID.randomUUID(), user, "u05-" + UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO trust_adjustments (id, user_id, idempotency_key, rule_key, delta_applied, created_at)
+                VALUES (?, ?, ?, 'TRUST_SPOT_VERIFIED_OWNER', 2, now())
+                """, UUID.randomUUID(), user, "u05-trust-" + UUID.randomUUID());
     }
 
     private long count(String sql, UUID id) {

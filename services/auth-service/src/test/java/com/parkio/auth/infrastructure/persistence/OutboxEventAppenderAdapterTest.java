@@ -42,15 +42,53 @@ class OutboxEventAppenderAdapterTest {
         UUID userId = UUID.randomUUID();
 
         adapter.append(UserRegisteredEvent.of(
-                userId, "rider@parkio.example", EmailLocale.EN, Instant.parse("2026-06-08T12:00:00Z")));
+                userId, "rider@parkio.example", EmailLocale.EN, Instant.parse("2026-06-08T12:00:00Z"), "Rider One"));
 
         ArgumentCaptor<OutboxEventEntity> captor = ArgumentCaptor.forClass(OutboxEventEntity.class);
         verify(jpa).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload());
         assertThat(payload.fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("eventId", "userId", "email", "occurredAt", "locale");
+                .containsExactlyInAnyOrder("eventId", "userId", "email", "occurredAt", "locale", "displayName");
         assertThat(payload.get("userId").asText()).isEqualTo(userId.toString());
         assertThat(payload.get("email").asText()).isEqualTo("rider@parkio.example");
         assertThat(payload.get("locale").asText()).isEqualTo("en");
+        assertThat(payload.get("displayName").asText()).isEqualTo("Rider One");
+    }
+
+    /** D-D5: without a name the field is null (consumers fall back to their default). */
+    @Test
+    void registrationPayloadWithoutANameCarriesNone() throws Exception {
+        adapter.append(UserRegisteredEvent.of(
+                UUID.randomUUID(), "rider@parkio.example", EmailLocale.TR, Instant.parse("2026-06-08T12:00:00Z")));
+
+        ArgumentCaptor<OutboxEventEntity> captor = ArgumentCaptor.forClass(OutboxEventEntity.class);
+        verify(jpa).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload());
+        assertThat(payload.path("displayName").isNull() || payload.path("displayName").isMissingNode()).isTrue();
+    }
+
+    /** AUTHINF-11: erasure rewrites the stored registration events: tombstone address, no name. */
+    @Test
+    void erasureRewritesTheStoredRegistrationEvents() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UserRegisteredEvent event = UserRegisteredEvent.of(
+                userId, "rider@parkio.example", EmailLocale.EN, Instant.parse("2026-06-08T12:00:00Z"), "Rider One");
+        OutboxEventEntity row = new OutboxEventEntity(UUID.randomUUID(), event.eventId(), "AuthUser", userId,
+                UserRegisteredEvent.TYPE, objectMapper.writeValueAsString(event), event.occurredAt(), false);
+        org.mockito.Mockito.when(jpa.findByAggregateIdAndEventType(userId, UserRegisteredEvent.TYPE))
+                .thenReturn(java.util.List.of(row));
+        org.mockito.Mockito.when(jpa.replacePayload(org.mockito.ArgumentMatchers.eq(row.getId()),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(1);
+
+        int rewritten = adapter.forgetRegistrationDetails(userId, "erased-" + userId + "@invalid.localhost");
+
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(jpa).replacePayload(org.mockito.ArgumentMatchers.eq(row.getId()), payload.capture());
+        JsonNode stored = objectMapper.readTree(payload.getValue());
+        assertThat(rewritten).isEqualTo(1);
+        assertThat(stored.get("email").asText()).isEqualTo("erased-" + userId + "@invalid.localhost");
+        assertThat(stored.get("displayName").isNull()).isTrue();
+        assertThat(stored.get("userId").asText()).isEqualTo(userId.toString());
+        assertThat(payload.getValue()).doesNotContain("rider@parkio.example").doesNotContain("Rider One");
     }
 }

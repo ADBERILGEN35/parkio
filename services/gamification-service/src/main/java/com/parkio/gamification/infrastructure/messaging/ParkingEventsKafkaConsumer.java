@@ -5,6 +5,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.event.ParkingSpotActivatedEvent;
+import com.parkio.gamification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.gamification.application.event.ParkingSpotClaimedEvent;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
@@ -22,7 +23,8 @@ import org.springframework.stereotype.Component;
 /**
  * Consumes {@code parkio.parking.spot} (group {@code parkio.gamification}) and dispatches
  * by {@code eventType} to the matching reward/penalty handler ({@code ParkingSpotRejectionApplied}
- * completes the owner penalty of a moderator's rejection). Idempotency is enforced by
+ * completes the owner penalty of a moderator's rejection; {@code ParkingSpotClaimUndone} reverses
+ * a mistaken claim's rewards). Idempotency is enforced by
  * the inbox inside each handler (dedupe by {@code eventId}); the offset is acknowledged
  * only after the handler's transaction commits.
  *
@@ -83,6 +85,8 @@ public class ParkingEventsKafkaConsumer {
                     payload(envelope, ParkingSpotVerifiedEvent.class));
             case SPOT_CLAIMED -> gamificationService.handleParkingSpotClaimed(
                     payload(envelope, ParkingSpotClaimedEvent.class));
+            case ParkingSpotClaimUndoneEvent.TYPE -> gamificationService.handleParkingSpotClaimUndone(
+                    payload(envelope, ParkingSpotClaimUndoneEvent.class));
             case ParkingSpotRejectionAppliedEvent.TYPE -> {
                 ParkingSpotRejectionAppliedEvent applied = payload(envelope, ParkingSpotRejectionAppliedEvent.class);
                 gamificationService.handleParkingSpotRejectionApplied(applied);

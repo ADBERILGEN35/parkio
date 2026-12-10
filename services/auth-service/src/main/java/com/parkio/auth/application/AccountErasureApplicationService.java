@@ -263,15 +263,16 @@ public class AccountErasureApplicationService {
     /**
      * The password check of a deletion request. With the login throttle present (#563) it runs on the account's
      * login-throttle budget, like a login and the current-password check of change-password (H-06): admission
-     * claims the running waits first, a wrong password counts for this (account, client) pair and the account,
-     * and a refused or throttled attempt is answered like a wrong password. A right password clears nothing here:
-     * a new erasure request removes all of the account's throttle state once it has committed (this client's
-     * pair included), and a repeated request must not make a client known for an account pending erasure.
+     * claims the running waits first, a wrong password counts for this (account, client) pair and the account.
+     * A wrong password is answered like change-password's ({@code CURRENT_PASSWORD_INCORRECT}: a 401 would tell a
+     * signed-in client that its session ended), a throttled one like a throttled login. A right password clears
+     * nothing here: a new erasure request removes all of the account's throttle state once it has committed (this
+     * client's pair included), and a repeated request must not make a client known for an account pending erasure.
      */
     private void verifyPassword(AuthUser user, String password, String clientKey, Instant now) {
         if (loginFailures == null) {
             if (!passwordHasher.matches(password, user.passwordHash())) {
-                throw new AuthException(AuthErrorCode.INVALID_CREDENTIALS);
+                throw new AuthException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
             }
             return;
         }
@@ -282,7 +283,7 @@ public class AccountErasureApplicationService {
         if (!wait.isZero()) {
             log.warn("erasure request throttled clientHash={} retryAfterSeconds={}",
                     Integer.toHexString(throttleClientKey.hashCode()), wait.toSeconds());
-            throw new LoginLockedException();
+            throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT, wait);
         }
         if (!passwordHasher.matches(password, user.passwordHash())) {
             LoginFailureTracker.LoginFailureOutcome outcome =
@@ -293,9 +294,9 @@ public class AccountErasureApplicationService {
                         outcome.pairFailures(),
                         outcome.accountFailures(),
                         outcome.retryAt());
-                throw new LoginLockedException();
+                throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT, outcome.delay());
             }
-            throw new AuthException(AuthErrorCode.INVALID_CREDENTIALS);
+            throw new AuthException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
     }
 
@@ -336,7 +337,7 @@ public class AccountErasureApplicationService {
         }
         return requests.findFirstByAuthUserIdOrderByRequestedAtDesc(principalUserId)
                 .map(row -> new AccountDeletionStatusView(row.getId(), publicStatus(row)))
-                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+                .orElseGet(() -> new AccountDeletionStatusView(null, "NONE"));
     }
 
     @Transactional
@@ -365,8 +366,41 @@ public class AccountErasureApplicationService {
             return;
         }
         long success = acks.countByErasureRequestIdAndStatus(event.erasureRequestId(), "SUCCESS");
-        if (success >= participants.size()) {
-            completeLocal(request);
+        if (success < participants.size()) {
+            return;
+        }
+        if (durableRecordingEnabled) {
+            // AUTHINF-09: the evidence store is read only after this ACK has committed, in a transaction of its
+            // own. Read here, it would run with the consumer's transaction suspended (its connection and locks
+            // held for the store's time-out), and a store failure would roll the ACK back until it dead-letters.
+            completeAfterCommitWhenRecorded(event.erasureRequestId());
+            return;
+        }
+        completeLocal(request);
+    }
+
+    /**
+     * Completes the request once the ACK has committed, if the evidence store holds its record. A store failure
+     * means "not ready": the ACK is kept, and the durable worker's reconcile completes the request later.
+     */
+    private void completeAfterCommitWhenRecorded(UUID requestId) {
+        Runnable attempt = () -> {
+            try {
+                tryCompleteIfReady(requestId);
+            } catch (RuntimeException ex) {
+                log.warn("erasure completion deferred requestId={} service=auth cause={}",
+                        requestId, ex.getClass().getSimpleName());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    attempt.run();
+                }
+            });
+        } else {
+            attempt.run();
         }
     }
 
@@ -471,6 +505,7 @@ public class AccountErasureApplicationService {
         String tombstoneEmail = "erased-" + user.id() + "@invalid.localhost";
         user.finishErasure(tombstoneEmail, passwordHasher.hash(UUID.randomUUID().toString()), now);
         users.save(user);
+        outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
         log.info("erasure restore replay service=auth status=ERASED");
     }
 
@@ -597,6 +632,7 @@ public class AccountErasureApplicationService {
                 String replacementHash = passwordHasher.hash(UUID.randomUUID().toString());
                 user.finishErasure(tombstoneEmail, replacementHash, mutationTime);
                 users.save(user);
+                outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
             }
             metrics.completed(Duration.between(requestedAt, mutationTime));
             log.info("erasure completed requestId={} service=auth status=COMPLETE", claim.requestId());
@@ -782,6 +818,8 @@ public class AccountErasureApplicationService {
             String replacementHash = passwordHasher.hash(UUID.randomUUID().toString());
             user.finishErasure(tombstoneEmail, replacementHash, now);
             users.save(user);
+            // AUTHINF-11: the stored registration event keeps no address or name either.
+            outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
         }
         request.markComplete(now);
         requests.save(request);

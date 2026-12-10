@@ -2,6 +2,7 @@ package com.parkio.analytics.presentation;
 
 import com.parkio.analytics.application.AnalyticsApplicationService;
 import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
+import com.parkio.analytics.presentation.dto.DailyPointsRefundsResponse;
 import com.parkio.analytics.domain.exception.AnalyticsException;
 import com.parkio.analytics.presentation.dto.DailySnapshotResponse;
 import com.parkio.analytics.presentation.dto.MetricResponse;
@@ -66,8 +67,11 @@ public class AnalyticsController {
     }
 
     @Operation(summary = "Get daily snapshots",
-            description = "UTC days from `from` to `to`, both inclusive (ISO dates, both optional). "
-                    + "Without a range: the latest 366 days. A range may cover at most 366 days.")
+            description = "UTC days from `from` to `to`, both inclusive (ISO dates yyyy-MM-dd, both optional). "
+                    + "Without `to` the range ends today (UTC); without `from` it starts 365 days before `to`. "
+                    + "A range may cover at most 366 days. 400 INVALID_REQUEST when `from` is after `to` or the "
+                    + "range is longer, 400 MALFORMED_REQUEST for a value that is not a date; each names the "
+                    + "parameter in `fieldErrors`.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/daily")
     public List<DailySnapshotResponse> getDaily(
@@ -76,6 +80,20 @@ public class AnalyticsController {
             @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         requireAdmin(roles);
         return analyticsService.getDailySnapshots(from, to).stream().map(DailySnapshotResponse::from).toList();
+    }
+
+    @Operation(summary = "Get daily points refunds",
+            description = "Per UTC day: penalties given back and rewards taken back (count and points). "
+                    + "Same range parameters and answers as /daily; days without refunds are absent.")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/points-refunds")
+    public List<DailyPointsRefundsResponse> getDailyPointsRefunds(
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        requireAdmin(roles);
+        return analyticsService.getDailyPointsRefunds(from, to).stream()
+                .map(DailyPointsRefundsResponse::from).toList();
     }
 
     @Operation(summary = "Get user analytics snapshots")
