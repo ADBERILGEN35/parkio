@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
@@ -18,12 +19,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * Consumes {@code parkio.parking.spot} (group {@code parkio.notification}) and notifies
- * the spot owner on creation/rejection. Idempotency is enforced by the inbox inside each
- * handler (dedupe by {@code eventId}); the offset is acknowledged only after the handler's
- * transaction commits.
+ * the spot owner of what became of the share: published, rejected, or not reviewed in time.
+ * Idempotency is enforced by the inbox inside each handler (dedupe by {@code eventId}); the
+ * offset is acknowledged only after the handler's transaction commits.
  *
- * <p>Only {@code ParkingSpotCreated}, {@code ParkingSpotRejected}, {@code ParkingSpotReviewFailed} and
- * {@code ParkingSpotRejectionApplied} are handled; all
+ * <p>Only {@code ParkingSpotCreated}, {@code ParkingSpotActivated}, {@code ParkingSpotRejected},
+ * {@code ParkingSpotReviewFailed} and {@code ParkingSpotRejectionApplied} are handled; all
  * other parking-spot lifecycle events and unknown future types are ignored and acked. On
  * failure the record is retried and ultimately dead-lettered by the container's error
  * handler (reuses the service's {@code gamificationScoreKafkaListenerContainerFactory},
@@ -62,6 +63,8 @@ public class ParkingEventsKafkaConsumer {
         switch (eventType == null ? "" : eventType) {
             case SPOT_CREATED -> notificationService.handleParkingSpotCreated(
                     payload(envelope, ParkingSpotCreatedEvent.class));
+            case ParkingSpotActivatedEvent.TYPE -> notificationService.handleParkingSpotActivated(
+                    payload(envelope, ParkingSpotActivatedEvent.class));
             case SPOT_REJECTED -> notificationService.handleParkingSpotRejected(
                     payload(envelope, ParkingSpotRejectedEvent.class));
             case ParkingSpotReviewFailedEvent.TYPE -> notificationService.handleParkingSpotReviewFailed(
