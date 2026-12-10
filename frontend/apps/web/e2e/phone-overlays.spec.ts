@@ -69,21 +69,36 @@ async function goOffline(page: Page) {
 
 /**
  * The parts inside `scopes` that show text or take input and lie under another of the scopes at
- * one of five points (the centre and four corners just inside), with what lies on top instead.
+ * one of five points (the centre and four corners just inside the part as it shows), with what lies
+ * on top instead. A part shows where a scrolling box of its scope does not hide it: a card scrolled
+ * out of the card stack is not covered by whatever lies there instead.
  */
 async function coveredParts(page: Page, scopes: string[]) {
   return page.evaluate((selectors) => {
     const describe = (element: Element) =>
       `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}"`;
+    const shown = (element: Element, scope: Element) => {
+      let { left, top, right, bottom } = element.getBoundingClientRect();
+      for (let box = element.parentElement; box && box !== scope.parentElement; box = box.parentElement) {
+        const { overflowY } = getComputedStyle(box);
+        if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+        const view = box.getBoundingClientRect();
+        left = Math.max(left, view.left);
+        top = Math.max(top, view.top);
+        right = Math.min(right, view.right);
+        bottom = Math.min(bottom, view.bottom);
+      }
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
     const covered: string[] = [];
     const scopes = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
     for (const scope of scopes) {
       const parts = [...scope.querySelectorAll('a, button, input, h2, h3, p')].filter((element) => {
-        const box = element.getBoundingClientRect();
+        const box = shown(element, scope);
         return box.width > 4 && box.height > 4 && getComputedStyle(element).visibility !== 'hidden';
       });
       for (const part of parts) {
-        const box = part.getBoundingClientRect();
+        const box = shown(part, scope);
         const points = [
           [box.left + box.width / 2, box.top + box.height / 2],
           [box.left + 2, box.top + 2],
@@ -177,6 +192,41 @@ test.describe('floating parts at 360x740', () => {
     await expect(page.getByTestId('offline-banner')).toBeVisible();
     expect(await controlsUnderBanner(page), 'offline').toEqual([]);
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
+  });
+
+  test('on /map a selected spot keeps its details link in view when the cards outgrow their room', async ({ page }) => {
+    // WMAP-27: a shorter screen, where "I parked" and the selected spot's card are taller than the
+    // room between the top controls and the sheet, so the cards scroll. The spot's card comes last.
+    await page.setViewportSize({ width: PHONE.width, height: 520 });
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
+
+    const showLast = page.getByRole('button', { name: 'Show 6 Harbour Road on map', exact: true });
+    await showLast.focus();
+    await showLast.press('Enter');
+    const details = page.getByRole('link', { name: 'View spot details' });
+    await expect(details).toBeVisible();
+    // The pill shows once the map has moved to the spot, after the card: it takes room from the cards.
+    await expect(page.getByTestId('map-search-this-area')).toBeVisible();
+
+    const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
+    // The cards' room follows the top controls as they settle, so the boxes are read until the link
+    // lies inside the scrolled cards (or the time runs out with where it lay last).
+    await expect
+      .poll(
+        async () => {
+          const view = await scroller.boundingBox();
+          const link = await details.boundingBox();
+          if (!view || !link) return 'no boxes';
+          if (link.y < view.y - 0.5) return `link top ${link.y} above the cards' top ${view.y}`;
+          const bottom = view.y + view.height;
+          if (link.y + link.height > bottom + 0.5) return `link bottom ${link.y + link.height} below the cards' bottom ${bottom}`;
+          return 'inside';
+        },
+        { message: 'the details link inside the scrolled cards', timeout: 5_000 },
+      )
+      .toBe('inside');
+    expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight), 'the cards scroll').toBe(true);
   });
 
   for (const path of ['/profile', '/upload']) {

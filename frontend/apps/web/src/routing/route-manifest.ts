@@ -92,7 +92,8 @@ export type RouteAccessPolicy = 'inherit' | 'public' | 'protected';
  * What a direct load of the route does with the session in the browser's refresh cookie:
  * - `public-immediate`: nothing; the page load settles signed out.
  * - `public-restore`: restores it through the SDK coordinator, without waiting for it or
- *   redirecting; for the public pages that show who is signed in (#811).
+ *   redirecting; for the public pages that show who is signed in (#811), and for the sign-in and
+ *   registration pages, which send a signed-in visitor on (D-D6).
  * - `protected-await`: restores it, and the route waits for that before it decides.
  */
 export type RouteBootstrapPolicy =
@@ -323,7 +324,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '/login',
     componentKey: ROUTE_COMPONENT_KEYS.LOGIN_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',
@@ -340,7 +341,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '/register',
     componentKey: ROUTE_COMPONENT_KEYS.REGISTER_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',
@@ -1152,6 +1153,14 @@ function normalizeInternalPath(value: string): string | null {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
+/**
+ * The router matches a path without regard to the case of its letters (a case-insensitive regular
+ * expression, which folds only A to Z), so /LOGIN renders the sign-in page. The lookup does the same.
+ */
+function foldAsciiLetters(value: string): string {
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
 function pathPatternMatchesEntry(
   entry: RouteManifestEntry,
   pathname: string,
@@ -1168,10 +1177,11 @@ function pathPatternMatchesEntry(
   }
 
   return templateSegments.every((segment, index) => {
+    const pathSegment = pathSegments[index];
     if (!segment.startsWith(':')) {
-      return segment === pathSegments[index];
+      return pathSegment !== undefined && foldAsciiLetters(segment) === foldAsciiLetters(pathSegment);
     }
-    return Boolean(pathSegments[index]);
+    return Boolean(pathSegment);
   });
 }
 

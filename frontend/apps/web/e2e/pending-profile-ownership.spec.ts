@@ -2,9 +2,11 @@ import { expect, test, type BrowserContext, type Page, type Route } from '@playw
 import { E2E_PASSWORD } from './fixtures/credentials';
 
 /**
- * CX-F04 / U04 browser acceptance: registration-captured profile fields must only
- * be applied to the account that registered them. All backend traffic is mocked
- * at the network layer with synthetic accounts; nothing leaves the browser.
+ * CX-F04 / U04 browser acceptance: the name typed at registration goes with the registration
+ * (D-D5), and the copy kept for a server that ignores it must only be applied to the account that
+ * registered it. The mocked server here is such an older one: its profile keeps the default name.
+ * Registration asks for no phone number. All backend traffic is mocked at the network layer with
+ * synthetic accounts; nothing leaves the browser.
  */
 const PASSWORD = E2E_PASSWORD;
 
@@ -47,6 +49,8 @@ async function installMockApi(context: BrowserContext) {
   const state = {
     cookieSession: null as Account | null,
     patches: [] as ProfilePatch[],
+    /** Bodies of `POST /auth/register`. */
+    registrations: [] as Record<string, unknown>[],
     refreshes: [] as string[],
     /** Bearers the backend treats as expired (answered 401 everywhere). */
     expired: new Set<string>(),
@@ -85,6 +89,7 @@ async function installMockApi(context: BrowserContext) {
     if (method === 'GET' && path === '/auth/registration-mode') return json({ mode: 'OPEN' });
     if (method === 'POST' && path === '/auth/register') {
       const body = request.postDataJSON() as { email?: string };
+      state.registrations.push(body);
       const account = byEmail.get(body.email ?? '');
       if (!account) return json({ code: 'VALIDATION_FAILED', message: 'unknown' }, 400);
       return json(
@@ -153,11 +158,10 @@ async function installMockApi(context: BrowserContext) {
   return state;
 }
 
-async function register(page: Page, account: Account, phone = '5551234567') {
+async function register(page: Page, account: Account) {
   await page.goto('/register');
   await page.getByLabel('Full name').fill('Registrant A');
   await page.getByLabel('Email').fill(account.email);
-  await page.getByLabel(/Phone number/).fill(phone);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByLabel(/I agree/).check();
@@ -165,7 +169,7 @@ async function register(page: Page, account: Account, phone = '5551234567') {
   await expect(page).toHaveURL(/\/check-email/);
 }
 
-/** In-app navigation: keeps the JS realm (and the in-memory phone) alive. */
+/** In-app navigation: keeps the JS realm alive. */
 async function spaGoto(page: Page, path: string) {
   await page.evaluate((nextPath) => {
     window.history.pushState({}, '', nextPath);
@@ -207,7 +211,22 @@ test('A registers, B signs in in the same tab: no profile PATCH', async ({ conte
   expect(await pendingStorage(page)).toBeNull();
 });
 
-test('A registers, A signs in: exactly one PATCH with A\'s fields under A\'s bearer', async ({ context, page }) => {
+// D-D5 / C9: the profile starts with the name in whichever browser the account first signs in.
+test('the registration carries the name, and the form asks for no phone number', async ({ context, page }) => {
+  const api = await installMockApi(context);
+  await page.goto('/register');
+  await expect(page.getByLabel('Full name')).toBeVisible();
+  await expect(page.locator('input[type="tel"]')).toHaveCount(0);
+  await expect(page.getByLabel(/Phone/)).toHaveCount(0);
+
+  await register(page, accountA);
+
+  expect(api.registrations).toHaveLength(1);
+  expect(api.registrations[0]).toMatchObject({ email: accountA.email, displayName: 'Registrant A' });
+  expect(api.registrations[0]).not.toHaveProperty('phoneNumber');
+});
+
+test('A registers, A signs in: exactly one PATCH with A\'s name under A\'s bearer', async ({ context, page }) => {
   const api = await installMockApi(context);
   await register(page, accountA);
   await spaGoto(page, '/login');
@@ -217,44 +236,49 @@ test('A registers, A signs in: exactly one PATCH with A\'s fields under A\'s bea
   await page.waitForTimeout(500);
   expect(api.patches).toEqual([
     {
-      body: { displayName: 'Registrant A', phoneNumber: '5551234567' },
+      body: { displayName: 'Registrant A' },
       authorization: `Bearer ${tokenFor(accountA, 2)}`,
     },
   ]);
   expect(await pendingStorage(page)).toBeNull();
 });
 
-test('after a full reload, B gets neither A\'s name nor a phone prompt; storage never holds the phone', async ({
+test('after a full reload, B does not get A\'s name; storage holds no phone number', async ({
   context,
   page,
 }) => {
   const api = await installMockApi(context);
   await register(page, accountA);
   const stored = await pendingStorage(page);
-  expect(await browserStorageText(page)).not.toContain('5551234567');
-  expect(JSON.parse(stored!)).toMatchObject({ ownerUserId: accountA.id });
+  expect(await browserStorageText(page)).not.toContain('phoneNumber');
+  expect(JSON.parse(stored!)).toEqual({
+    ownerUserId: accountA.id,
+    displayName: 'Registrant A',
+    savedAt: expect.any(Number),
+  });
 
-  await page.goto('/login'); // full reload: in-memory phone is gone
+  await page.goto('/login'); // full reload
   await login(page, accountB);
 
   await expect(page).toHaveURL(/\/map$/);
   await page.waitForTimeout(500);
   expect(api.patches).toEqual([]);
-  await expect(page.getByText(/keep your phone number only in the tab where you registered/)).toHaveCount(0);
 });
 
-test('after a full reload, A gets the name only and is asked to re-enter the phone', async ({ context, page }) => {
+test('after a full reload, A gets the name once and is not asked for a phone number', async ({ context, page }) => {
   const api = await installMockApi(context);
   await register(page, accountA);
   await page.goto('/login');
   await login(page, accountA);
 
-  await expect(page.getByText(/keep your phone number only in the tab where you registered/)).toBeVisible();
+  await expect(page).toHaveURL(/\/map$/);
+  await page.waitForTimeout(500);
   expect(api.patches.map((p) => p.body)).toEqual([{ displayName: 'Registrant A' }]);
+  await expect(page.getByText(/phone number/i)).toHaveCount(0);
 });
 
 // #688: the verification email's link opens another tab, with its own sessionStorage and memory.
-test('cross-tab: A opens the email link in another tab and signs in there: A\'s name is applied once, the phone is asked again', async ({
+test('cross-tab: A opens the email link in another tab and signs in there: A\'s name is applied once', async ({
   context,
   page,
 }) => {
@@ -267,7 +291,8 @@ test('cross-tab: A opens the email link in another tab and signs in there: A\'s 
   await expect(linkTab).toHaveURL(/\/login$/);
   await login(linkTab, accountA);
 
-  await expect(linkTab.getByText(/keep your phone number only in the tab where you registered/)).toBeVisible();
+  await expect(linkTab).toHaveURL(/\/map$/);
+  await linkTab.waitForTimeout(500);
   expect(api.patches).toEqual([
     { body: { displayName: 'Registrant A' }, authorization: `Bearer ${tokenFor(accountA, 2)}` },
   ]);
@@ -338,11 +363,15 @@ test('SDK retry: another tab signs in as B while A\'s PATCH awaits a 401; the re
     }
   };
 
-  await login(page, accountA);
-  await firstPatch;
-  // A real second tab signs in as B, replacing the shared refresh cookie.
+  // A real second tab, open on the sign-in page before anyone signs in: once A is signed in, a new
+  // load of that page would send its visitor on as A (D-D6).
   const other = await context.newPage();
   await other.goto('/login');
+  await expect(other.getByRole('button', { name: 'Sign in' })).toBeVisible();
+
+  await login(page, accountA);
+  await firstPatch;
+  // The second tab signs in as B, replacing the shared refresh cookie.
   await login(other, accountB);
   await expect(other).toHaveURL(/\/map$/);
   releasePatch();
@@ -351,7 +380,7 @@ test('SDK retry: another tab signs in as B while A\'s PATCH awaits a 401; the re
   await page.waitForTimeout(500);
   expect(api.refreshes).toEqual([accountB.id]);
   expect(api.patches.map((p) => bearerOwner(p.authorization))).toEqual(['A']);
-  expect(api.patches[0].body).toEqual({ displayName: 'Registrant A', phoneNumber: '5551234567' });
+  expect(api.patches[0].body).toEqual({ displayName: 'Registrant A' });
 });
 
 test('SDK retry: same-account refresh retries A\'s PATCH once under A\'s rotated token', async ({ context, page }) => {
@@ -369,11 +398,11 @@ test('SDK retry: same-account refresh retries A\'s PATCH once under A\'s rotated
   expect(api.refreshes).toEqual([accountA.id]);
   expect(api.patches).toEqual([
     {
-      body: { displayName: 'Registrant A', phoneNumber: '5551234567' },
+      body: { displayName: 'Registrant A' },
       authorization: `Bearer ${tokenFor(accountA, 2)}`,
     },
     {
-      body: { displayName: 'Registrant A', phoneNumber: '5551234567' },
+      body: { displayName: 'Registrant A' },
       authorization: `Bearer ${tokenFor(accountA, 3)}`,
     },
   ]);

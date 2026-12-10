@@ -1,3 +1,9 @@
+# `prod` profile: NOT ACTIVE IN ANY DEPLOYMENT TODAY. No Compose file of the production
+# set (docker/compose.production.files) and no image sets SPRING_PROFILES_ACTIVE; the
+# running production host gets these settings from the Compose environment instead.
+# This file is the template of a future, stricter production environment (owner
+# decision D-F1, 2026-12-10).
+#
 # Production profile: real transactional email is required.
 parkio:
   email:

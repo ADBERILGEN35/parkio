@@ -1,7 +1,7 @@
 import type { RegisterProfileFormValues } from '@parkio/validation';
 import type { AuthStore } from '@/auth/auth-store';
 
-export type RegisterDraft = Pick<RegisterProfileFormValues, 'displayName' | 'email' | 'phoneNumber'>;
+export type RegisterDraft = Pick<RegisterProfileFormValues, 'displayName' | 'email'>;
 
 interface KeptDraft {
   /** The history entry the registration was sent from. */

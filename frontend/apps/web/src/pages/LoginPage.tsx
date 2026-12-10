@@ -8,20 +8,20 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { LoginFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
+import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
-import {
-  AUTH_RETURN_QUERY_PARAM,
-  sanitizeInternalRedirect,
-} from '@/auth/redirect';
+import { authPageReturnTarget } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { useRegistrationMode } from '@/auth/useRegistrationMode';
 import { createLoginSchema } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
@@ -53,12 +53,26 @@ export function LoginPage() {
   // Shown for this visit only: the store forgets it once the page has it, so a later visit to
   // the sign-in page does not repeat news that is no longer fresh.
   const endedElsewhereNow = useAuthStore((s) => s.sessionEndedElsewhere);
+  // D-P15: the server refused to renew the session, and the tab signed out.
+  const renewalRefusedNow = useAuthStore((s) => s.sessionRenewalRefused);
   const sessionEndNoticeShown = useAuthStore((s) => s.sessionEndNoticeShown);
-  const [sessionEndedElsewhere, setSessionEndedElsewhere] = useState(endedElsewhereNow);
-  if (endedElsewhereNow && !sessionEndedElsewhere) setSessionEndedElsewhere(true);
+  const sessionEndNow = renewalRefusedNow
+    ? 'auth:login.sessionRenewalRefused'
+    : endedElsewhereNow
+      ? 'auth:login.sessionEndedElsewhere'
+      : null;
+  const [sessionEndNotice, setSessionEndNotice] = useState(sessionEndNow);
+  if (sessionEndNow && sessionEndNow !== sessionEndNotice) setSessionEndNotice(sessionEndNow);
   useEffect(() => {
-    if (endedElsewhereNow) sessionEndNoticeShown();
-  }, [endedElsewhereNow, sessionEndNoticeShown]);
+    if (sessionEndNow) sessionEndNoticeShown();
+  }, [sessionEndNow, sessionEndNoticeShown]);
+  const sessionNotice = signedOutForAnotherAccount
+    ? 'auth:login.signedOutForAnotherAccount'
+    : sessionEndNotice;
+  // D-D6: a visitor who is signed in is sent on, and a direct load restores the session first.
+  const publicAuth = usePublicAuthState();
+  /** This page's own sign-in is under way or done: the page moves the visitor itself then. */
+  const [signingIn, setSigningIn] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -82,12 +96,14 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
+  const returnTarget = authPageReturnTarget(searchParams, location.state);
+  // The sign-in page leaves history once the visitor is in: Back does not return to the form (D-D6).
   const navigateToReturnTarget = () => {
-    const from = (location.state as { from?: unknown } | null)?.from;
-    navigate(sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from));
+    navigate(returnTarget, { replace: true });
   };
 
   const onSubmit = handleSubmit(async (values) => {
+    setSigningIn(true);
     setApiError(null);
     setTraceId(undefined);
     setUnverifiedEmail(null);
@@ -121,11 +137,12 @@ export function LoginPage() {
       }
       showSuccess(t('auth:login.success'));
       if (preparing) {
-        navigate('/preparing');
+        navigate('/preparing', { replace: true });
       } else {
         navigateToReturnTarget();
       }
     } catch (error) {
+      setSigningIn(false);
       if (signal?.aborted && isCancelled(error)) {
         // The visitor left while the sign-in still waited for its turn: no login went out (#778).
         trackProductEvent('auth_login_cancelled');
@@ -163,15 +180,18 @@ export function LoginPage() {
     }
   });
 
+  if (publicAuth === 'signed-in' && !signingIn) {
+    return <Navigate to={returnTarget} replace />;
+  }
+  if (publicAuth === 'restoring') {
+    return <AuthPageRestoring />;
+  }
+
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
-      {signedOutForAnotherAccount || sessionEndedElsewhere ? (
+      {sessionNotice ? (
         <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface" role="status">
-          {t(
-            signedOutForAnotherAccount
-              ? 'auth:login.signedOutForAnotherAccount'
-              : 'auth:login.sessionEndedElsewhere',
-          )}
+          {t(sessionNotice)}
         </p>
       ) : null}
       {passwordResetSuccess ? (
@@ -187,9 +207,8 @@ export function LoginPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <Input
+        <PasswordInput
           label={t('auth:login.password')}
-          type="password"
           autoComplete="current-password"
           error={errors.password?.message}
           {...register('password')}

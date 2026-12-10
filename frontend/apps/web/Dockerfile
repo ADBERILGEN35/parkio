@@ -80,6 +80,17 @@ RUN set -e; \
     # shellcheck disable=SC2086 \
     node apps/web/scripts/verify-bundle-env.mjs ${args}
 
+# Verified app links: /.well-known/assetlinks.json and /.well-known/apple-app-site-association, written
+# beside the verified bundle (not part of it) only for the identity values given here. Without them the
+# files are absent and nginx answers 404 for both paths. The values are public (a certificate
+# fingerprint and a team id), so build arguments are fine. Declared after the build so that changing
+# them does not rebuild the bundle.
+ARG PARKIO_ANDROID_CERT_SHA256=
+ARG PARKIO_APPLE_TEAM_ID=
+ARG PARKIO_ANDROID_PACKAGE=dev.parkio.mobilev2
+ARG PARKIO_IOS_BUNDLE_ID=dev.parkio.mobilev2
+RUN node apps/web/scripts/render-app-links.mjs --out apps/web/dist/.well-known
+
 # ---- runtime stage ----
 # linux/amd64 digest of nginx:1.30.8-alpine3.24 (Alpine 3.24.4). nginx 1.30.8 fixes
 # CVE-2026-132779 (TLS 1.3 ssl_early_data; this server listens on plain HTTP only), and

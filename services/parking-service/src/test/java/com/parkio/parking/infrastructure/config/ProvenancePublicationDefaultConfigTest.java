@@ -37,6 +37,21 @@ class ProvenancePublicationDefaultConfigTest {
     }
 
     @Test
+    void productionProfileSaysNoDeploymentActivatesIt() throws Exception {
+        assertThat(Files.readString(PROD_YML)).contains("NOT ACTIVE IN ANY DEPLOYMENT TODAY");
+        Path repo = ROOT.resolve("../..").normalize();
+        for (String line : Files.readAllLines(repo.resolve("docker/compose.production.files"))) {
+            String file = line.strip();
+            if (file.isEmpty() || file.startsWith("#")) {
+                continue;
+            }
+            assertThat(Files.readString(repo.resolve(file)))
+                    .as("%s must not activate a Spring profile (application-prod.yml says none does)", file)
+                    .doesNotContain("SPRING_PROFILES_ACTIVE");
+        }
+    }
+
+    @Test
     void azureHostedBetaComposeDefaultsPublicationTrue() throws Exception {
         String compose = Files.readString(AZURE_COMPOSE);
         assertThat(compose).contains(
