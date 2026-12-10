@@ -119,6 +119,7 @@ configured so the contracts above hold and evolve safely:
 | `email` | string | yes | The registered email (PII — consumers minimise/retain per ai-context/07). |
 | `occurredAt` | timestamp (UTC) | yes | When registration committed. |
 | `locale` | string | no | UI language chosen at registration, `tr` or `en` (lower case). Appended later: events written before it do not carry it; a consumer keeps the product default (`tr`) when it is missing or another value. user-service stores it as the profile's preferred locale and uses it for the default display name. |
+| `displayName` | string or null | no | Display name given at registration (C9, D-D5): 2–50 characters, trimmed, validated like the profile's. Appended later: null or absent when none was given and in events written before it; a consumer then uses its default display name. |
 
 ```json
 {
@@ -126,12 +127,18 @@ configured so the contracts above hold and evolve safely:
   "userId": "9f1a...",
   "email": "rider@parkio.example",
   "occurredAt": "2026-06-07T12:00:00Z",
-  "locale": "tr"
+  "locale": "tr",
+  "displayName": "Rider One"
 }
 ```
 
 - **Version:** 1.
 - **Compatibility:** append-only; `userId` is the stable join key — never repurpose.
+- **Emitted once per account:** when a registration creates it. A registration that takes over an unverified
+  account whose link expired (D-D3) emits nothing, so the name given then does not reach the profile.
+- **Erasure (AUTHINF-11):** when an account's erasure completes, auth-service rewrites the payload of the
+  account's stored `UserRegistered` rows: `email` becomes the account's tombstone address and `displayName`
+  null. A row not yet published is published in that form.
 
 ---
 
