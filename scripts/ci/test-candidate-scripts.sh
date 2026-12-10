@@ -30,23 +30,44 @@ unset_args="$(env -u PARKIO_ANDROID_CERT_SHA256 -u PARKIO_APPLE_TEAM_ID bash "$R
 set_args="$(PARKIO_ANDROID_CERT_SHA256="$fake_fp" PARKIO_APPLE_TEAM_ID=AAAAAAAAAA bash "$ROOT/scripts/ci/candidate-web-build-args.sh")"
 grep -qx "PARKIO_ANDROID_CERT_SHA256=$fake_fp" <<<"$set_args" && grep -qx 'PARKIO_APPLE_TEAM_ID=AAAAAAAAAA' <<<"$set_args" \
   && [ "$(wc -l <<<"$set_args")" -eq 13 ] && ok "app link args present when set" || ko "app link args present when set"
-release_names="$(tr -d '\r' < "$ROOT/.github/workflows/release.yml" | grep -o "format('PARKIO_[A-Z0-9_]*={0}', vars\.WEB_[A-Z0-9_]*)" | sort)"
-candidate_names="$(grep '^PARKIO_' <<<"$set_args" | cut -d= -f1 | sort)"
-expected_release="$(printf '%s\n' "format('PARKIO_ANDROID_CERT_SHA256={0}', vars.WEB_ANDROID_CERT_SHA256)" \
-  "format('PARKIO_APPLE_TEAM_ID={0}', vars.WEB_APPLE_TEAM_ID)" | sort)"
-app_link_drift=""
-[ "$release_names" = "$expected_release" ] || app_link_drift="release.yml"
-[ "$(sed "s/format('\([A-Z0-9_]*\)=.*/\1/" <<<"$release_names")" = "$candidate_names" ] || app_link_drift="$app_link_drift candidate-web-build-args.sh"
-for wf in candidate-images.yml web-candidate-evidence.yml; do
-  for pair in 'PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}' 'PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}'; do
-    tr -d '\r' < "$ROOT/.github/workflows/$wf" | grep -qF -- "$pair" || app_link_drift="$app_link_drift $wf"
+# app_link_drift DIR: the files of DIR (a checkout) that do not name both app link values, comment lines
+# left out; empty when release.yml, both candidate workflows and both candidate builders agree.
+app_link_drift() {
+  local dir="$1" drift="" release_names candidate_names expected_release wf pair name
+  release_names="$(tr -d '\r' < "$dir/.github/workflows/release.yml" | grep -vE '^[[:space:]]*#' \
+    | grep -o "format('PARKIO_[A-Z0-9_]*={0}', vars\.WEB_[A-Z0-9_]*)" | sort)"
+  candidate_names="$(PARKIO_WEB_BAKE="$ROOT/docker/web-hosted-beta.release-bake.env" PARKIO_ANDROID_CERT_SHA256="$fake_fp" \
+    PARKIO_APPLE_TEAM_ID=AAAAAAAAAA bash "$dir/scripts/ci/candidate-web-build-args.sh" | grep '^PARKIO_' | cut -d= -f1 | sort)"
+  expected_release="$(printf '%s\n' "format('PARKIO_ANDROID_CERT_SHA256={0}', vars.WEB_ANDROID_CERT_SHA256)" \
+    "format('PARKIO_APPLE_TEAM_ID={0}', vars.WEB_APPLE_TEAM_ID)" | sort)"
+  [ "$release_names" = "$expected_release" ] || drift="release.yml"
+  [ "$(sed "s/format('\([A-Z0-9_]*\)=.*/\1/" <<<"$expected_release")" = "$candidate_names" ] || drift="$drift candidate-web-build-args.sh"
+  for wf in candidate-images.yml web-candidate-evidence.yml; do
+    for pair in 'PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}' 'PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}'; do
+      tr -d '\r' < "$dir/.github/workflows/$wf" | grep -vE '^[[:space:]]*#' | grep -qF -- "$pair" || drift="$drift $wf"
+    done
   done
-done
-for name in PARKIO_ANDROID_CERT_SHA256 PARKIO_APPLE_TEAM_ID; do
-  grep -qF "args+=(\"$name=\$$name\")" "$ROOT/scripts/web-candidate-evidence.sh" || app_link_drift="$app_link_drift web-candidate-evidence.sh"
-done
-[ -z "$app_link_drift" ] && ok "release and candidate builds name the same app link values" \
-  || ko "release and candidate builds name the same app link values (drift:$app_link_drift)"
+  for name in PARKIO_ANDROID_CERT_SHA256 PARKIO_APPLE_TEAM_ID; do
+    grep -vE '^[[:space:]]*#' "$dir/scripts/web-candidate-evidence.sh" | grep -qF "args+=(\"$name=\$$name\")" \
+      || drift="$drift web-candidate-evidence.sh"
+  done
+  printf '%s' "$drift"
+}
+drift_now="$(app_link_drift "$ROOT")"
+[ -z "$drift_now" ] && ok "release and candidate builds name the same app link values" \
+  || ko "release and candidate builds name the same app link values (drift: $drift_now)"
+# The check itself: a pair commented out in candidate-images.yml is drift, not a match.
+mkdir -p "$TMP/mut/.github/workflows" "$TMP/mut/scripts/ci"
+for f in .github/workflows/release.yml .github/workflows/candidate-images.yml .github/workflows/web-candidate-evidence.yml \
+  scripts/ci/candidate-web-build-args.sh scripts/web-candidate-evidence.sh; do cp "$ROOT/$f" "$TMP/mut/$f"; done
+sed -i 's/^\( *\)PARKIO_APPLE_TEAM_ID: \${{ vars.WEB_APPLE_TEAM_ID }}/\1# PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}/' \
+  "$TMP/mut/.github/workflows/candidate-images.yml"
+if grep -q '# PARKIO_APPLE_TEAM_ID: ' "$TMP/mut/.github/workflows/candidate-images.yml" \
+  && [[ "$(app_link_drift "$TMP/mut")" == *candidate-images.yml* ]]; then
+  ok "a commented-out app link env pair is reported as drift"
+else
+  ko "a commented-out app link env pair is reported as drift"
+fi
 
 # 3. stack env: overrides applied, candidate tag in place, no example secret kept for the keys we override
 printf -- '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' > "$TMP/jwt.pem"
