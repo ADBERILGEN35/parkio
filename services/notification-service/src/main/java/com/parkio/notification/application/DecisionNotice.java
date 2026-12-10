@@ -49,13 +49,27 @@ enum DecisionNotice {
         }
     },
 
-    /** An appeal's outcome. An accepted appeal names what it gave back once that is known. */
+    /**
+     * An appeal's outcome. An accepted appeal names what it gave back once that is known. Whether it restored the
+     * account is moderation-service's {@code AppealResolved} to say ({@link #ACCOUNT_RESTORED}, C3 amendment
+     * "Appeal outcome"); without that field, from an older image, a reversed suspension restored it, as before. An
+     * accepted appeal of a suspension that lifted nothing (D-A5: a newer suspension stands) says so.
+     */
     APPEAL {
         @Override
         Content compose(Map<String, String> facts) {
             boolean accepted = !"rejected".equals(facts.get("outcome"));
-            boolean gaveBack = accepted && (costsSomething(facts) || facts.containsKey("accountRestored"));
-            Map<String, String> variables = withKey(facts, gaveBack ? "appealAccepted" : "appealResolved");
+            String told = facts.get(ACCOUNT_RESTORED);
+            boolean suspensionReversed = "true".equals(facts.get(SUSPENSION_REVERSED));
+            boolean restored = accepted && ("true".equals(told)
+                    || (told == null && "true".equals(facts.get(RESTORED_IF_SUSPENSION)) && suspensionReversed));
+            boolean liftedNothing = accepted && suspensionReversed && "false".equals(told);
+            boolean gaveBack = accepted && (costsSomething(facts) || restored);
+            Map<String, String> variables = withKey(facts,
+                    liftedNothing ? "appealAcceptedNotRestored" : gaveBack ? "appealAccepted" : "appealResolved");
+            if (restored) {
+                variables.put(ACCOUNT_RESTORED, "true");
+            }
             variables.put("outcome", accepted ? "accepted" : "rejected");
             return new Content(NotificationType.SYSTEM, variables, Map.of("deeplink", "/reports"));
         }
@@ -70,6 +84,18 @@ enum DecisionNotice {
                     Map.of("deeplink", parkingSpotId == null ? "/my-spots" : "/spots/" + parkingSpotId));
         }
     };
+
+    /**
+     * Whether the appeal restored the account, as moderation-service's {@code AppealResolved} says it; a notice
+     * whose value is {@code "true"} counts for the account's status (D-B8).
+     */
+    static final String ACCOUNT_RESTORED = "accountRestored";
+
+    /** The appeal reversed a suspension ({@code ModerationDecisionReversed} with {@code SUSPEND_USER}). */
+    static final String SUSPENSION_REVERSED = "suspensionReversed";
+
+    /** An older moderation-service image's {@code AppealResolved}, which does not say: a reversed suspension did. */
+    static final String RESTORED_IF_SUSPENSION = "restoredIfSuspensionReversed";
 
     abstract Content compose(Map<String, String> facts);
 

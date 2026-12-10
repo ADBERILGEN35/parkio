@@ -506,10 +506,11 @@ public class NotificationApplicationService {
     }
 
     /**
-     * An accepted appeal reversed its decision. It joins the appeal's notice ({@link #handleAppealResolved}); a
-     * reversed suspension is told there as the account restored, since moderation-service's {@code UserRestored}
-     * beside it tells nothing itself. gamification-service names this event as the related event of what it gives
-     * back, which joins the same notice.
+     * An accepted appeal reversed its decision. It joins the appeal's notice ({@link #handleAppealResolved}) and
+     * says whether the decision was a suspension; whether the account was restored is moderation-service's
+     * {@code AppealResolved} to say (C3 amendment "Appeal outcome"), since the {@code UserRestored} beside it tells
+     * nothing itself. gamification-service names this event as the related event of what it gives back, which joins
+     * the same notice.
      */
     public void handleModerationDecisionReversed(ModerationDecisionReversedEvent event) {
         if (!claimEvent(event.eventId(), ModerationDecisionReversedEvent.TYPE)) {
@@ -518,7 +519,7 @@ public class NotificationApplicationService {
         Map<String, String> reversal = new LinkedHashMap<>();
         reversal.put("outcome", "accepted");
         if (ModerationDecisionReversedEvent.ACTION_SUSPEND_USER.equals(event.resolutionAction())) {
-            reversal.put("accountRestored", "true");
+            reversal.put(DecisionNotice.SUSPENSION_REVERSED, "true");
         }
         noticeDecision(event.eventId(), event.userId(), DecisionNotice.APPEAL, reversal, true);
     }
@@ -572,13 +573,24 @@ public class NotificationApplicationService {
     /**
      * The appellant learns the appeal's outcome. An accepted appeal reverses its decision: moderation-service's
      * {@code ModerationDecisionReversed}, whose id it derives from the appeal, and what gamification-service gives
-     * back with it join this notice, whichever comes first (D-B8).
+     * back with it join this notice, whichever comes first (D-B8). Whether the account was restored is what
+     * moderation-service decided ({@code accountRestored}, C3 amendment "Appeal outcome", D-A5): a restored account
+     * counts for the account's status, an appeal that lifted nothing does not. From an older moderation-service
+     * image, without the field, a reversed suspension says restored, as before.
      */
     public void handleAppealResolved(AppealResolvedEvent event) {
         if (!claimEvent(event.eventId(), "AppealResolved")) {
             return;
         }
-        Map<String, String> outcome = Map.of("outcome", event.accepted() ? "accepted" : "rejected");
+        Map<String, String> outcome = new LinkedHashMap<>();
+        outcome.put("outcome", event.accepted() ? "accepted" : "rejected");
+        if (event.accepted()) {
+            if (event.accountRestored() != null) {
+                outcome.put(DecisionNotice.ACCOUNT_RESTORED, event.accountRestored().toString());
+            } else {
+                outcome.put(DecisionNotice.RESTORED_IF_SUSPENSION, "true");
+            }
+        }
         if (event.appealId() == null) {
             announce(event.userId(), DecisionNotice.APPEAL, outcome);
             return;

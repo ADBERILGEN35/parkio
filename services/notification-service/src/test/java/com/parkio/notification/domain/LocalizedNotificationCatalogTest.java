@@ -73,6 +73,17 @@ class LocalizedNotificationCatalogTest {
                 .isEqualTo("Your appeal was accepted. Your account has been restored. 25 points were given back."
                         + " Your trust score went up from 70 to 80.");
 
+        // C3 amendment ("Appeal outcome"): an accepted appeal that lifted no suspension (D-A5).
+        NotificationTemplate.RenderedContent liftedNothing = LocalizedNotificationCatalog.render(
+                "appealAcceptedNotRestored", NotificationLocale.TR, Map.of("outcome", "accepted"));
+        assertThat(liftedNothing.title()).isEqualTo("İtiraz güncellemesi");
+        assertThat(liftedNothing.body()).isEqualTo("İtirazınız kabul edildi ve askıya alma kararı geri alındı."
+                + " Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.");
+        assertThat(LocalizedNotificationCatalog.render("appealAcceptedNotRestored", NotificationLocale.EN,
+                Map.of("outcome", "accepted")).body())
+                .isEqualTo("Your appeal was accepted and the suspension decision was reversed. If a later decision"
+                        + " has suspended your account, that suspension stays in force.");
+
         NotificationTemplate.RenderedContent undone = LocalizedNotificationCatalog.render("spotClaimUndone",
                 NotificationLocale.EN, Map.of("points", "10"));
         assertThat(undone.title()).isEqualTo("Your spot is listed again");

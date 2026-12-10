@@ -1471,8 +1471,15 @@ class NotificationApplicationServiceTest {
                     action, NOW);
         }
 
+        /** As an older moderation-service image sends it: without {@code accountRestored}. */
         private AppealResolvedEvent appeal(UUID appealId, UUID caseId, UUID user, boolean accepted) {
-            return new AppealResolvedEvent(UUID.randomUUID(), appealId, caseId, user, accepted, NOW);
+            return appeal(appealId, caseId, user, accepted, null);
+        }
+
+        private AppealResolvedEvent appeal(UUID appealId, UUID caseId, UUID user, boolean accepted,
+                                           Boolean accountRestored) {
+            return new AppealResolvedEvent(UUID.randomUUID(), appealId, caseId, user, accepted, NOW,
+                    accountRestored);
         }
 
         private ParkingSpotClaimUndoneEvent claimUndone(UUID spotId, UUID owner, UUID claimer) {
@@ -1891,6 +1898,109 @@ class NotificationApplicationServiceTest {
                 assertThat(n.metadata()).containsEntry("messageKey", "appealResolved")
                         .containsEntry("outcome", "rejected");
             });
+        }
+
+        /**
+         * C3 amendment ("Appeal outcome"): moderation-service's {@code accountRestored} decides. {@code true} tells
+         * the account restored, also without the reversal (reversal switched off), and that notice counts for the
+         * account's status: a later restore is not told again.
+         */
+        @Test
+        void anAppealThatRestoredTheAccountSaysSoAndALaterRestoreIsNotToldAgain() {
+            UUID user = UUID.randomUUID();
+            ModerationCaseResolvedEvent suspension = caseDecision(user, "SUSPEND_USER", true);
+            service.handleModerationCaseResolved(suspension);
+
+            serviceAt(NOW.plusSeconds(60)).handleAppealResolved(
+                    appeal(UUID.randomUUID(), suspension.caseId(), user, true, true));
+            serviceAt(NOW.plusSeconds(120)).handleModerationCaseResolved(caseDecision(user, "RESTORE_USER", false));
+            serviceAt(NOW.plusSeconds(121)).handleUserRestored(moderatorsRestore(user));
+
+            assertThat(notifications.findRecentByUserId(user, 10)).extracting(n -> n.metadata().get("messageKey"))
+                    .containsExactlyInAnyOrder("accountSuspended", "appealAccepted");
+            assertThat(noticeOf(user, "appealAccepted")).satisfies(n -> {
+                assertThat(n.body()).isEqualTo("İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi.");
+                assertThat(n.metadata()).containsEntry("accountRestored", "true");
+            });
+        }
+
+        /**
+         * {@code false}: the appeal reversed an older suspension while a newer one stands (D-A5). Whichever of its
+         * events comes first, the notice says the decision was reversed and a later suspension stays in force. It
+         * is no account-status notice, so the moderator's later restore of the newer suspension is told.
+         */
+        @Test
+        void anAppealThatLiftedNothingSaysSoAndALaterRestoreIsTold() {
+            UUID reversalFirst = UUID.randomUUID();
+            UUID appealFirst = UUID.randomUUID();
+            for (UUID user : List.of(reversalFirst, appealFirst)) {
+                UUID appealId = UUID.randomUUID();
+                ModerationCaseResolvedEvent older = caseDecision(user, "SUSPEND_USER", true);
+                service.handleModerationCaseResolved(older);
+                serviceAt(NOW.plusSeconds(10)).handleModerationCaseResolved(caseDecision(user, "SUSPEND_USER", true));
+                NotificationApplicationService atAppeal = serviceAt(NOW.plusSeconds(60));
+                AppealResolvedEvent liftedNothing = appeal(appealId, older.caseId(), user, true, false);
+                ModerationDecisionReversedEvent reversed = reversal(appealId, older.caseId(), user, "USER",
+                        "SUSPEND_USER");
+                if (user.equals(reversalFirst)) {
+                    atAppeal.handleModerationDecisionReversed(reversed);
+                    atAppeal.handleAppealResolved(liftedNothing);
+                } else {
+                    atAppeal.handleAppealResolved(liftedNothing);
+                    atAppeal.handleModerationDecisionReversed(reversed);
+                }
+                serviceAt(NOW.plusSeconds(120)).handleModerationCaseResolved(
+                        caseDecision(user, "RESTORE_USER", false));
+                serviceAt(NOW.plusSeconds(121)).handleUserRestored(moderatorsRestore(user));
+            }
+
+            for (UUID user : List.of(reversalFirst, appealFirst)) {
+                assertThat(notifications.findRecentByUserId(user, 10)).as("user %s", user)
+                        .extracting(n -> n.metadata().get("messageKey"))
+                        .containsExactlyInAnyOrder("accountSuspended", "accountSuspended",
+                                "appealAcceptedNotRestored", "accountRestored");
+                assertThat(noticeOf(user, "appealAcceptedNotRestored")).satisfies(n -> {
+                    assertThat(n.body()).isEqualTo("İtirazınız kabul edildi ve askıya alma kararı geri alındı."
+                            + " Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar"
+                            + " geçerliliğini koruyor.");
+                    assertThat(n.metadata()).doesNotContainEntry("accountRestored", "true");
+                });
+            }
+        }
+
+        /** An older moderation-service image sends no {@code accountRestored}: a reversed suspension says restored. */
+        @Test
+        void withoutTheFieldAReversedSuspensionStillSaysRestored() {
+            UUID reversalFirst = UUID.randomUUID();
+            UUID appealFirst = UUID.randomUUID();
+            for (UUID user : List.of(reversalFirst, appealFirst)) {
+                UUID appealId = UUID.randomUUID();
+                UUID caseId = UUID.randomUUID();
+                if (user.equals(reversalFirst)) {
+                    service.handleModerationDecisionReversed(reversal(appealId, caseId, user, "USER", "SUSPEND_USER"));
+                    service.handleAppealResolved(appeal(appealId, caseId, user, true));
+                } else {
+                    service.handleAppealResolved(appeal(appealId, caseId, user, true));
+                    service.handleModerationDecisionReversed(reversal(appealId, caseId, user, "USER", "SUSPEND_USER"));
+                }
+            }
+
+            for (UUID user : List.of(reversalFirst, appealFirst)) {
+                assertThat(onlyNoticeOf(user)).as("user %s", user).satisfies(n -> {
+                    assertThat(n.body()).isEqualTo("İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi.");
+                    assertThat(n.metadata()).containsEntry("messageKey", "appealAccepted")
+                            .containsEntry("accountRestored", "true");
+                });
+            }
+        }
+
+        private Notification noticeOf(UUID user, String messageKey) {
+            return notifications.findRecentByUserId(user, 10).stream()
+                    .filter(n -> messageKey.equals(n.metadata().get("messageKey")))
+                    .reduce((a, b) -> {
+                        throw new AssertionError("two " + messageKey + " notices for " + user);
+                    })
+                    .orElseThrow(() -> new AssertionError("no " + messageKey + " notice for " + user));
         }
 
         /** A level change the refund causes stays its own notice (coordinator rule); the refund joins the appeal. */

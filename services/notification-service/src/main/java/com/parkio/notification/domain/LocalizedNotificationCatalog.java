@@ -154,15 +154,39 @@ public final class LocalizedNotificationCatalog {
         if ("true".equals(variables.get("accountRestored"))) {
             body.append(tr ? " Hesabınız yeniden etkinleştirildi." : " Your account has been restored.");
         }
+        body.append(givenBack(tr, variables));
+        return new Template(tr ? "İtiraz güncellemesi" : "Appeal update", body.toString());
+    }
+
+    /**
+     * An accepted appeal of a suspension that lifted nothing (C3 amendment "Appeal outcome", D-A5): the decision is
+     * reversed, and a suspension decided after it stays in force.
+     */
+    private static Template appealAcceptedNotRestoredTemplate(NotificationLocale locale,
+                                                              Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        StringBuilder body = new StringBuilder(tr
+                ? "İtirazınız kabul edildi ve askıya alma kararı geri alındı."
+                : "Your appeal was accepted and the suspension decision was reversed.");
+        body.append(givenBack(tr, variables));
+        body.append(tr
+                ? " Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor."
+                : " If a later decision has suspended your account, that suspension stays in force.");
+        return new Template(tr ? "İtiraz güncellemesi" : "Appeal update", body.toString());
+    }
+
+    /** The points and trust an accepted appeal gave back, once gamification-service has given them. */
+    private static String givenBack(boolean tr, Map<String, String> variables) {
+        StringBuilder sentences = new StringBuilder();
         if (variables.get("points") != null) {
-            body.append(tr ? " {points} puanınız iade edildi." : " {points} points were given back.");
+            sentences.append(tr ? " {points} puanınız iade edildi." : " {points} points were given back.");
         }
         if (variables.get("newScore") != null) {
-            body.append(tr
+            sentences.append(tr
                     ? " Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi."
                     : " Your trust score went up from {previousScore} to {newScore}.");
         }
-        return new Template(tr ? "İtiraz güncellemesi" : "Appeal update", body.toString());
+        return sentences.toString();
     }
 
     /** A claim of the owner's spot taken back (C6), and what the claim had earned the owner taken back too (C16). */
@@ -248,6 +272,7 @@ public final class LocalizedNotificationCatalog {
             case "spotRejectedPenalty" -> spotRejectedPenaltyTemplate(locale, variables);
             case "moderationPenalty" -> moderationPenaltyTemplate(locale, variables);
             case "appealAccepted" -> appealAcceptedTemplate(locale, variables);
+            case "appealAcceptedNotRestored" -> appealAcceptedNotRestoredTemplate(locale, variables);
             case "spotClaimUndone" -> spotClaimUndoneTemplate(locale, variables);
             case "spotPublished" -> spotPublishedTemplate(locale, variables);
             case "spotRejectedIllegal" -> locale == NotificationLocale.TR

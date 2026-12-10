@@ -3,6 +3,7 @@ package com.parkio.notification.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
@@ -82,13 +83,44 @@ class AccountSuspendedNoticePostgresIT {
         UUID user = UUID.randomUUID();
         UUID appeal = UUID.randomUUID();
 
+        UUID caseId = UUID.randomUUID();
+
         service.handleUserSuspended(adminSuspension(user, Instant.now().minusSeconds(600)));
-        service.handleModerationDecisionReversed(new ModerationDecisionReversedEvent(
-                ModerationDecisionReversedEvent.eventIdFor(appeal), appeal, UUID.randomUUID(), user, "USER", user,
-                ModerationDecisionReversedEvent.ACTION_SUSPEND_USER, Instant.now()));
+        service.handleModerationDecisionReversed(suspensionReversed(appeal, caseId, user));
+        // C3 amendment ("Appeal outcome"): moderation-service says the appeal restored the account.
+        service.handleAppealResolved(new AppealResolvedEvent(UUID.randomUUID(), appeal, caseId, user, true,
+                Instant.now(), true));
         service.handleUserSuspended(adminSuspension(user, Instant.now()));
 
         assertThat(messageKeysOf(user)).containsExactly("accountSuspended", "appealAccepted", "accountSuspended");
+    }
+
+    /**
+     * An accepted appeal that lifted nothing (D-A5: a newer suspension stands) is no account-status notice on
+     * PostgreSQL either: its {@code accountRestored} is {@code "false"}, so the moderator's later restore is told.
+     */
+    @Test
+    void anAppealThatLiftedNothingLeavesTheNewerSuspensionToBeRestored() {
+        UUID user = UUID.randomUUID();
+        UUID appeal = UUID.randomUUID();
+        UUID olderCase = UUID.randomUUID();
+
+        service.handleUserSuspended(adminSuspension(user, Instant.now().minusSeconds(900)));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                "USER", user, "SUSPEND_USER", UUID.randomUUID(), Instant.now(), true));
+        service.handleAppealResolved(new AppealResolvedEvent(UUID.randomUUID(), appeal, olderCase, user, true,
+                Instant.now(), false));
+        service.handleModerationDecisionReversed(suspensionReversed(appeal, olderCase, user));
+        service.handleModerationCaseResolved(restoreDecision(user));
+        service.handleUserRestored(moderatorsRestore(user));
+
+        assertThat(messageKeysOf(user)).containsExactly("accountSuspended", "accountSuspended",
+                "appealAcceptedNotRestored", "accountRestored");
+    }
+
+    private static ModerationDecisionReversedEvent suspensionReversed(UUID appeal, UUID caseId, UUID user) {
+        return new ModerationDecisionReversedEvent(ModerationDecisionReversedEvent.eventIdFor(appeal), appeal,
+                caseId, user, "USER", user, ModerationDecisionReversedEvent.ACTION_SUSPEND_USER, Instant.now());
     }
 
     @Test
