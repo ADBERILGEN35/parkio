@@ -584,6 +584,24 @@ class NotificationApplicationServiceTest {
         assertThat(notifications.byId).isEmpty();
     }
 
+    /**
+     * C8: a suspension ends the owner's shares that wait for their review with this reason. The owner hears about
+     * the suspension; a "could not be reviewed, share it again" notice would tell a suspended account to do
+     * what it cannot.
+     */
+    @Test
+    void aShareEndedByTheOwnersSuspensionCreatesNoNotice() {
+        UUID owner = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(
+                eventId, UUID.randomUUID(), owner, "OWNER_SUSPENDED", NOW));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(inbox.claimed).as("the event is claimed").contains(eventId);
+    }
+
     @Test
     void notificationCreationEnqueuesPushAttemptWhenActiveTokenExists() {
         UUID user = UUID.randomUUID();
