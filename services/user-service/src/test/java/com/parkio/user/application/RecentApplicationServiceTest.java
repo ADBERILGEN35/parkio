@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,11 +85,20 @@ class RecentApplicationServiceTest {
         verifyNoInteractions(destinationRepo, parkingRepo);
     }
 
+    /** The repository inserts the row and reads it back, as the database does. */
+    private void destinationInsertsAreReadBack() {
+        AtomicReference<RecentDestination> inserted = new AtomicReference<>();
+        when(destinationRepo.insertIfAbsent(any())).thenAnswer(inv -> {
+            inserted.set(inv.getArgument(0));
+            return true;
+        });
+        when(destinationRepo.findByUserProfileIdAndDuplicateKey(eq(PROFILE), any()))
+                .thenAnswer(inv -> Optional.ofNullable(inserted.get()));
+    }
+
     @Test
     void confirmCreatesThenUpdatesRecencyOnRepeat() {
-        when(destinationRepo.findByUserProfileIdAndDuplicateKey(eq(PROFILE), any()))
-                .thenReturn(Optional.empty())
-                .thenReturn(Optional.empty());
+        destinationInsertsAreReadBack();
         when(destinationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(destinationRepo.findAllByUserProfileIdOrderByLastUsedAtDesc(PROFILE)).thenReturn(List.of());
 
@@ -111,9 +121,7 @@ class RecentApplicationServiceTest {
 
     @Test
     void confirmPrunesOldestBeyondLimit() {
-        when(destinationRepo.findByUserProfileIdAndDuplicateKey(eq(PROFILE), any()))
-                .thenReturn(Optional.empty());
-        when(destinationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        destinationInsertsAreReadBack();
 
         List<RecentDestination> afterSave = new ArrayList<>();
         RecentDestination newest = RecentDestination.create(
@@ -133,6 +141,24 @@ class RecentApplicationServiceTest {
     }
 
     @Test
+    void aConfirmationThatLosesTheInsertToAConcurrentOneCountsAsAnotherUse() {
+        RecentDestination winner = RecentDestination.create(
+                PROFILE, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN, null, null, NOW.minusSeconds(1));
+        when(destinationRepo.findByUserProfileIdAndDuplicateKey(eq(PROFILE), any()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(winner));
+        when(destinationRepo.insertIfAbsent(any())).thenReturn(false);
+        when(destinationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(destinationRepo.findAllByUserProfileIdOrderByLastUsedAtDesc(PROFILE)).thenReturn(List.of(winner));
+
+        RecentDestination result = destinations.confirm(
+                AUTH, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN, null, null);
+
+        assertThat(result.id()).isEqualTo(winner.id());
+        assertThat(result.useCount()).isEqualTo(2);
+    }
+
+    @Test
     void destinationDeleteRequiresOwnership() {
         when(destinationRepo.findByIdAndUserProfileId(any(), eq(PROFILE))).thenReturn(Optional.empty());
         assertThatThrownBy(() -> destinations.delete(AUTH, UUID.randomUUID()))
@@ -144,10 +170,14 @@ class RecentApplicationServiceTest {
 
     @Test
     void parkingRecordIsIdempotentAndRejectsUnsupportedKind() {
+        AtomicReference<RecentParking> inserted = new AtomicReference<>();
+        when(parkingRepo.insertIfAbsent(any())).thenAnswer(inv -> {
+            inserted.set(inv.getArgument(0));
+            return true;
+        });
         when(parkingRepo.findByUserProfileIdAndTarget(
                         PROFILE, RecentParkingTargetKind.MUNICIPAL_FACILITY, FACILITY))
-                .thenReturn(Optional.empty());
-        when(parkingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+                .thenAnswer(inv -> Optional.ofNullable(inserted.get()));
         when(parkingRepo.findAllByUserProfileIdOrderByLastUsedAtDesc(PROFILE)).thenReturn(List.of());
 
         RecentParking created = parking.record(AUTH, RecentParkingTargetKind.MUNICIPAL_FACILITY, FACILITY);
@@ -171,14 +201,12 @@ class RecentApplicationServiceTest {
     void identityPreferredOverCoordinates() {
         PlaceIdentity identity = PlaceIdentity.of("osm-nominatim", "N9");
         ArgumentCaptor<RecentDestination> captor = ArgumentCaptor.forClass(RecentDestination.class);
-        when(destinationRepo.findByUserProfileIdAndDuplicateKey(eq(PROFILE), any()))
-                .thenReturn(Optional.empty());
-        when(destinationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        destinationInsertsAreReadBack();
         when(destinationRepo.findAllByUserProfileIdOrderByLastUsedAtDesc(PROFILE)).thenReturn(List.of());
 
         destinations.confirm(
                 AUTH, "Place", 38.43, 27.14, PlaceDestinationSource.GEOCODING, identity, null);
-        verify(destinationRepo).save(captor.capture());
+        verify(destinationRepo).insertIfAbsent(captor.capture());
         assertThat(captor.getValue().duplicateKey()).isEqualTo("identity:osm-nominatim:N9");
     }
 

@@ -7,6 +7,11 @@ import com.parkio.user.domain.place.SavedPlaceKind;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * A saved place. {@code label} is the place's own label, or for a HOME or WORK place without one the English word
+ * "Home" or "Work", kept for installed clients; {@code labelIsDefault} is true in that case, and clients show their
+ * own translated word instead.
+ */
 public record SavedPlaceResponse(
         UUID id,
         SavedPlaceKind kind,
@@ -17,7 +22,8 @@ public record SavedPlaceResponse(
         PlaceIdentityResponse placeIdentity,
         String subtitle,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        boolean labelIsDefault) {
 
     public static SavedPlaceResponse from(SavedPlace place) {
         return new SavedPlaceResponse(
@@ -30,7 +36,8 @@ public record SavedPlaceResponse(
                 place.placeIdentityOptional().map(PlaceIdentityResponse::from).orElse(null),
                 place.subtitle(),
                 place.createdAt(),
-                place.updatedAt());
+                place.updatedAt(),
+                place.isDefaultLabel());
     }
 
     public record PlaceIdentityResponse(String provider, String providerPlaceId, String canonicalKey) {

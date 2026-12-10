@@ -38,7 +38,16 @@ public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
         int total = 0;
         int loops = 0;
         while (loops < 10_000) {
-            int migrated = savedPlaces.backfillLegacyHomes(batchSize);
+            int migrated;
+            try {
+                migrated = savedPlaces.backfillLegacyHomes(batchSize);
+            } catch (RuntimeException ex) {
+                // For example a profile erased while its batch ran. The backfill is idempotent: the next start
+                // continues it, and the service starts now instead of failing on a one-off task.
+                log.warn("saved-places home migration stopped after {} rows; the next start continues: {}",
+                        total, ex.getClass().getSimpleName());
+                return;
+            }
             total += migrated;
             loops++;
             if (migrated == 0) {

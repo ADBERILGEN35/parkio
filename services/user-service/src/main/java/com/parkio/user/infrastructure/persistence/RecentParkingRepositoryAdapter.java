@@ -14,9 +14,16 @@ import org.springframework.stereotype.Repository;
 public class RecentParkingRepositoryAdapter implements RecentParkingRepository {
 
     private final RecentParkingJpaRepository jpa;
+    private final PlaceRowInserts inserts;
 
-    public RecentParkingRepositoryAdapter(RecentParkingJpaRepository jpa) {
+    public RecentParkingRepositoryAdapter(RecentParkingJpaRepository jpa, PlaceRowInserts inserts) {
         this.jpa = jpa;
+        this.inserts = inserts;
+    }
+
+    @Override
+    public boolean insertIfAbsent(RecentParking recent) {
+        return inserts.recentParking(recent);
     }
 
     @Override
