@@ -73,6 +73,8 @@ export type EnglishCatalogueResult =
   | { readonly status: 'failed'; readonly error: unknown }
   /** The file of this release is gone (a deploy since the page loaded): a newer version is there. */
   | { readonly status: 'outdated' }
+  /** A failed import that names no file (WebKit): it may be gone, so the reload is offered too. */
+  | { readonly status: 'unknown' }
   /** At start-up, for a file that is gone: the page reloads once. */
   | { readonly status: 'reloading' };
 
@@ -91,18 +93,18 @@ export const FILE_CHECK_TIMEOUT_MS = 3_000;
 /**
  * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
  * replaced it; anything else (no answer in time, a 5xx, the file there after all) is a failed
- * request.
+ * request. An error that names no file (WebKit's "Importing a module script failed.") is unknown.
  */
-async function isFileGone(error: unknown): Promise<boolean> {
+async function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
   const url = failedFileUrl(error);
-  if (!url) return false;
+  if (!url) return 'unknown';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FILE_CHECK_TIMEOUT_MS);
   try {
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
-    return response.status === 404 || response.status === 410;
+    return response.status === 404 || response.status === 410 ? 'gone' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   } finally {
     clearTimeout(timer);
   }
@@ -129,9 +131,9 @@ export async function fetchEnglishCatalogues(
     return { status: 'loaded', catalogues };
   } catch (error: unknown) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (offline || !isChunkLoadError(error) || !(await isFileGone(error))) {
-      return { status: 'failed', error };
-    }
+    const state = offline || !isChunkLoadError(error) ? 'failed' : await failedFileState(error);
+    if (state === 'failed') return { status: 'failed', error };
+    if (state === 'unknown') return { status: 'unknown' };
     if (reloadIfGone && claimChunkReload()) {
       window.location.reload();
       return { status: 'reloading' };

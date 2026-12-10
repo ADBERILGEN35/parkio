@@ -46,15 +46,15 @@ function unwrapMockedImportErrors() {
   });
 }
 
-type Outcome = 'fail' | 'chunk' | 'ok' | 'unanswered';
+type Outcome = 'fail' | 'chunk' | 'ok' | 'unnamed' | 'unanswered';
 type EnglishFile = () => Promise<Outcome> | Outcome;
 
 /**
  * A new start of i18next (re-initialised), a fresh locale store and an English catalogue file whose behaviour the test decides per
  * attempt: `fail` is a failed request (offline, or online with the server not answering: the check
  * of the file gets no answer either), `chunk` the file of an old release that no longer exists (the
- * check of the file gets a 404), `ok` the real file, `unanswered` a failed file whose check never
- * answers.
+ * check of the file gets a 404), `ok` the real file, `unnamed` WebKit's import error that names no
+ * file, `unanswered` a failed file whose check never answers.
  */
 async function freshApp(englishFile: EnglishFile) {
   vi.resetModules();
@@ -77,6 +77,7 @@ async function freshApp(englishFile: EnglishFile) {
   vi.doMock('../catalogues/en', async (importOriginal) => {
     attempts += 1;
     lastOutcome = await englishFile();
+    if (lastOutcome === 'unnamed') throw new TypeError('Importing a module script failed.');
     if (lastOutcome !== 'ok') throw new TypeError(CHUNK_ERROR);
     return importOriginal();
   });
@@ -210,6 +211,25 @@ describe('English that cannot be loaded', () => {
       { action: { label: string; onClick: () => void } },
     ];
     expect(message).toMatch(NEW_VERSION_NOTICE);
+    expect(options.action.label).toBe('Yenile');
+    options.action.onClick();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the reload when the browser names no file, and does not reload by itself', async () => {
+    const app = await freshApp(() => 'unnamed');
+    await app.initI18n('tr');
+
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
+    // Nothing to ask the server about: no check, no reload, but the user can choose it.
+    expect(app.fileChecks).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+    const [message, options] = app.toastError.mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ];
+    expect(message).toMatch(TURKISH_NOTICE);
     expect(options.action.label).toBe('Yenile');
     options.action.onClick();
     expect(reload).toHaveBeenCalledTimes(1);
