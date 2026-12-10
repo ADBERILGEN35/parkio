@@ -32,19 +32,42 @@ export class PostHogSendError extends Error {
   readonly status?: number;
   /** Parsed Retry-After delay in ms when kind is http_429 (if header present). */
   readonly retryAfterMs?: number;
+  /**
+   * Events of the same `send` call that the vendor accepted before this failure (whole earlier
+   * slices, in order). The caller re-queues only the rest, so nothing is sent twice.
+   */
+  readonly deliveredCount: number;
 
   constructor(
     kind: PostHogSendFailureKind,
     message: string,
     status?: number,
     retryAfterMs?: number,
+    deliveredCount = 0,
   ) {
     super(message);
     this.name = 'PostHogSendError';
     this.kind = kind;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.deliveredCount = deliveredCount;
   }
+}
+
+/** UTF-8 size of a string: the body limit is in bytes, and one character can take up to four. */
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      // A surrogate pair is one four-byte character.
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
 }
 
 /** Parse Retry-After as delta-seconds or HTTP-date. Returns undefined when absent/invalid. */
@@ -69,7 +92,7 @@ export function isPostHogProjectApiKey(apiKey: string): boolean {
   return /^phc_[A-Za-z0-9]+$/.test(apiKey.trim());
 }
 
-function createEventUuid(): string {
+export function createEventUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
@@ -160,7 +183,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
             event: event.name,
             // Top-level distinct_id wins per PostHog docs.
             distinct_id: distinctId,
-            uuid: createEventUuid(),
+            // Kept on the event, so a resend carries the same uuid and the vendor can dedupe it.
+            uuid: (event.uuid ??= createEventUuid()),
             timestamp: new Date(event.occurredAtMs).toISOString(),
             properties: {
               ...(event.params ?? {}),
@@ -178,8 +202,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
       };
 
       const serialized = JSON.stringify(body);
-      if (serialized.length > this.maxBodyBytes) {
-        throw new PostHogSendError('payload', 'posthog_batch_too_large');
+      if (utf8ByteLength(serialized) > this.maxBodyBytes) {
+        throw new PostHogSendError('payload', 'posthog_batch_too_large', undefined, undefined, i);
       }
 
       const controller = new AbortController();
@@ -201,23 +225,31 @@ export class PostHogHttpTransport implements AnalyticsTransport {
               'posthog_http_429',
               429,
               retryAfterMs,
+              i,
             );
           }
           const kind: PostHogSendFailureKind =
             response.status >= 500 ? 'http_5xx' : 'http_4xx';
           // Permanent client errors (auth/payload rejection): caller drops.
           // Ambiguous after network/timeout: caller requeues (possible duplicate).
-          throw new PostHogSendError(kind, `posthog_http_${response.status}`, response.status);
+          throw new PostHogSendError(
+            kind,
+            `posthog_http_${response.status}`,
+            response.status,
+            undefined,
+            i,
+          );
         }
         // Note: PostHog may return 200 even when individual events lack distinct_id
         // and are silently dropped. We always send distinct_id to avoid that hole.
       } catch (error) {
         if (error instanceof PostHogSendError) throw error;
         if (error instanceof Error && error.name === 'AbortError') {
-          throw new PostHogSendError('timeout', 'posthog_timeout');
+          throw new PostHogSendError('timeout', 'posthog_timeout', undefined, undefined, i);
         }
-        // Delivery may already have been accepted server-side — requeue can duplicate.
-        throw new PostHogSendError('network', 'posthog_batch_failed');
+        // Delivery may already have been accepted server-side — requeue can duplicate (the uuid
+        // stays the same, so the vendor can drop the copy).
+        throw new PostHogSendError('network', 'posthog_batch_failed', undefined, undefined, i);
       } finally {
         clearTimeout(timer);
       }
