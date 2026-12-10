@@ -369,10 +369,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     handlers claim the inbox key `nameUUIDFromBytes("SpotPublishedNotice|" + eventId)` (event
     type `SpotPublishedNotice`) in the transaction that creates the notice, and the notice's id
     is `nameUUIDFromBytes("SpotPublishedNotice|notification|" + eventId)`, so the second event
-    finds what the first one created. A notice takes one reward: a further `PARKING_UPLOAD`
-    reward that names the same activation with other `points` or another `totalPoints` is
-    announced on its own. A level the reward reaches is a different outcome and keeps its
-    `LEVEL_UP` notice.
+    finds what the first one created. A notice takes one reward. gamification-service pays one
+    upload reward per activation (one ledger entry per event), so a second one is not a flow
+    today; a `PARKING_UPLOAD` reward that named the same activation with other `points` or
+    another `totalPoints` would be announced on its own instead of being lost. A level the
+    reward reaches is a different outcome and keeps its `LEVEL_UP` notice.
   - **Push:** one push attempt per notice and device token, queued by the event that creates
     the notice; the event that rewrites it queues none. The delivery worker reads the notice
     when it sends, so the push normally carries the final text; one sent between the two
