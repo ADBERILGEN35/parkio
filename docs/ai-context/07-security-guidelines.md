@@ -111,11 +111,17 @@ Privilege boundaries / enforcement notes:
   explicitly guarded dev/test configuration.
 - Registration is enumeration-safe (D-D1): a registered address gets the answer of a
   new one (`201`, same shape, a random user id), and every path does one password
-  hash and sends one mail or none. The mail depends on the account: a verification
-  link for a new account, a fresh link for an unverified account whose link still
-  works, a takeover with new password and link for an unverified account whose link
-  has expired (D-D3, same id), and an "you already have an account" notice (no link)
-  for any other account; nothing for an account being erased. One registration mail
+  hash, one password comparison (the account's hash or a fixed dummy) and sends one
+  mail or none. The mail depends on the account: a verification link for a new
+  account; for an unverified account registered again with its own password, a fresh
+  link (live link) or a takeover with a new link (expired link, D-D3, same id); for an
+  unverified account registered again with another password, no password is kept: the
+  account is left without a usable password and the address gets a "choose a
+  password" reset link (D-D3 amendment), so neither registrant's password ever lands
+  on the mailbox owner's account; an "you already have an account" notice (no link)
+  for any other account; nothing for an account being erased. A verification resend
+  for an account without a password sends the choose-a-password link instead, and
+  sign-in refuses it like a wrong password, at the same pace. One registration mail
   per address per `parkio.auth.registration.notice-cooldown` (default `PT1H`), keyed
   by a keyed digest. `parkio.auth.registration.enumeration-safe=false` restores
   `409 EMAIL_ALREADY_EXISTS`.
