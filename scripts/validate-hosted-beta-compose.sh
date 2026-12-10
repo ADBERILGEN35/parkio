@@ -74,6 +74,37 @@ if [ "$encoding_errors" -gt 0 ]; then
 fi
 echo "OK: config/script file encodings are UTF-8"
 
+# The edge serves the gateway on the API host and on the web host's /api/ route with one snippet, so
+# the body caps, the actuator block and the forwarded-header rules cannot differ between the two.
+# caddy_block START prints the lines of the top-level block that starts with the line START.
+caddy_block() {
+  tr -d '\r' < docker/caddy/Caddyfile | awk -v start="$1" '$0 == start { inside = 1 } inside { print } inside && /^}$/ { exit }'
+}
+caddy_errors=0
+snippet="$(caddy_block '(parkio_gateway_api) {')"
+for required in 'max_size {$PARKIO_MAX_UPLOAD_SIZE:25MB}' 'max_size {$PARKIO_MAX_JSON_BODY_SIZE:1MB}' \
+  '@blocked_actuator path /actuator/info' 'reverse_proxy gateway-service:8080 {' 'header_up X-Parkio-Edge-Relay 1' \
+  'header_up -Forwarded' 'header_up -X-Forwarded-Prefix' 'encode zstd gzip'; do
+  if ! grep -qF -- "$required" <<<"$snippet"; then
+    echo "ERROR: docker/caddy/Caddyfile: the parkio_gateway_api snippet lacks '$required'" >&2
+    caddy_errors=$((caddy_errors + 1))
+  fi
+done
+if ! caddy_block '{$PARKIO_DOMAIN} {' | grep -qxF $'\timport parkio_gateway_api'; then
+  echo "ERROR: docker/caddy/Caddyfile: the API host does not import parkio_gateway_api" >&2
+  caddy_errors=$((caddy_errors + 1))
+fi
+if ! caddy_block '{$PARKIO_WEB_DOMAIN} {' | grep -A1 -xF $'\thandle /api/* {' | grep -qxF $'\t\timport parkio_gateway_api'; then
+  echo "ERROR: docker/caddy/Caddyfile: the web host's /api/* route does not import parkio_gateway_api" >&2
+  caddy_errors=$((caddy_errors + 1))
+fi
+if caddy_block '{$PARKIO_WEB_DOMAIN} {' | grep -q 'gateway-service'; then
+  echo "ERROR: docker/caddy/Caddyfile: the web host proxies to the gateway outside the shared snippet" >&2
+  caddy_errors=$((caddy_errors + 1))
+fi
+[ "$caddy_errors" -eq 0 ] || exit 3
+echo "OK: the API host and the web host's /api/ route share the gateway rules"
+
 echo "=== validate-hosted-beta-compose ==="
 echo "envFile=$ENV_FILE"
 echo "deploymentProfile=$PARKIO_DEPLOYMENT_PROFILE"
