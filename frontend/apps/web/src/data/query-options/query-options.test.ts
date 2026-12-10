@@ -179,7 +179,8 @@ describe('roadside "not published" in the session', () => {
     const { nearbyRoadsideSegmentsQueryOptions: options } = await import('./parking');
     const { ParkioApiError: PageApiError } = await import('@parkio/api-client');
     const notPublished = () => new PageApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
-    return { options, notPublished };
+    const serverError = () => new PageApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Down'));
+    return { options, notPublished, serverError };
   }
   const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -213,6 +214,27 @@ describe('roadside "not published" in the session', () => {
       await expect(client().fetchQuery(options(sdk, viewport))).resolves.toEqual([]);
       expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
     }
+  });
+
+  // A failing server says nothing about whether roadside parking is published.
+  it('does not remember a server error, on this page or after a reload', async () => {
+    const page = await freshPage();
+    const sdk = createSdkMock();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(page.serverError());
+    await expect(client().fetchQuery(page.options(sdk, viewport))).rejects.toMatchObject({ status: 503 });
+
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockResolvedValue([]);
+    await expect(
+      client().fetchQuery(page.options(sdk, { ...(viewport as object), lat: 38.61 } as never)),
+    ).resolves.toEqual([]);
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(2);
+
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(page.serverError());
+    await expect(client().fetchQuery(page.options(sdk, viewport))).rejects.toMatchObject({ status: 503 });
+    const reloaded = createSdkMock();
+    vi.mocked(reloaded.parkingApi.getNearbyRoadsideSegments).mockResolvedValue([]);
+    await expect(client().fetchQuery((await freshPage()).options(reloaded, viewport))).resolves.toEqual([]);
+    expect(reloaded.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
   });
 
   it('works as before when the storage is blocked', async () => {
