@@ -214,19 +214,22 @@ describe('notification text in the app language', () => {
     });
   });
 
-  it('keeps the server text of a published share whose points it cannot read', async () => {
-    api.getMyNotifications.mockResolvedValue([
-      notification({
-        title: 'Server title',
-        body: 'Server body.',
-        metadata: { messageKey: 'spotPublished', points: 'many' },
-      }),
-    ]);
-    renderScreen(<NotificationsScreen />);
+  it.each(['many', ''])(
+    'keeps the server text of a published share whose points (%s) it cannot read',
+    async (points) => {
+      api.getMyNotifications.mockResolvedValue([
+        notification({
+          title: 'Server title',
+          body: 'Server body.',
+          metadata: { messageKey: 'spotPublished', points },
+        }),
+      ]);
+      renderScreen(<NotificationsScreen />);
 
-    expect(await screen.findByText('Server title')).toBeTruthy();
-    expect(screen.getByText('Server body.')).toBeTruthy();
-  });
+      expect(await screen.findByText('Server title')).toBeTruthy();
+      expect(screen.getByText('Server body.')).toBeTruthy();
+    },
+  );
 
   it('says who rejected the share and why, from the reason code', async () => {
     api.getMyNotifications.mockResolvedValue([

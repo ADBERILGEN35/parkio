@@ -147,7 +147,7 @@ describe('localizeNotification', () => {
     );
   });
 
-  it.each(['many', '-3', '1e9'])(
+  it.each(['many', '-3', '1e9', ''])(
     'keeps the server text of a published share whose points (%s) it cannot read',
     (points) => {
       expect(localizeNotification(stored('SYSTEM', { messageKey: 'spotPublished', points }))).toEqual({
