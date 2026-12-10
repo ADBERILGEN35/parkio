@@ -3,21 +3,16 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { failNextRead } from '@/test/failedRead';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { FriendlyApiErrorMessage } from './FriendlyApiErrorMessage';
 
 function Box() {
-  const query = useQuery({
-    queryKey: ['box'],
-    queryFn: async () => {
-      const response = await fetch(`${API_BASE}/box`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return (await response.json()) as { name: string };
-    },
-  });
-  if (query.data) return <p>{query.data.name}</p>;
+  const { parkingApi } = useParkioSdk();
+  const query = useQuery({ queryKey: ['box'], queryFn: () => parkingApi.getMySpots() });
+  if (query.data) return <p>{query.data.length} spots</p>;
   if (query.isPending && !query.isError) return <p>Loading</p>;
   return <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />;
 }
@@ -31,14 +26,14 @@ describe('FriendlyApiErrorMessage with a retry', () => {
     });
     let requests = 0;
     server.use(
-      http.get(`${API_BASE}/box`, async () => {
+      http.get(`${API_BASE}/parking/my-spots`, async () => {
         requests += 1;
         await answered;
         await delay(0);
-        return HttpResponse.json({ name: 'The data' });
+        return HttpResponse.json([]);
       }),
     );
-    failNextRead('/box');
+    failNextRead('/parking/my-spots');
     renderWithProviders(<Box />);
 
     const button = await screen.findByRole('button', { name: 'Try again' });
@@ -48,7 +43,7 @@ describe('FriendlyApiErrorMessage with a retry', () => {
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
     expect(requests).toBe(1);
     answer();
-    expect(await screen.findByText('The data')).toBeInTheDocument();
+    expect(await screen.findByText('0 spots')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
