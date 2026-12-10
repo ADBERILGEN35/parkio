@@ -1,14 +1,20 @@
 import { buildMapHtml } from '../mapHtml';
 
+interface FakeElement {
+  writes: number;
+  arc: FakeElement | null;
+  [member: string]: unknown;
+}
+
 /** A DOM element stand-in that counts the writes a redraw would follow. */
-function fakeElement() {
+function fakeElement(): FakeElement {
   const attrs = new Map<string, string>();
-  const element = {
+  const element: FakeElement = {
     writes: 0,
     className: '',
     style: {} as Record<string, string>,
     classList: { toggle: () => undefined },
-    arc: null as ReturnType<typeof fakeElement> | null,
+    arc: null,
     set innerHTML(_html: string) {
       element.arc = fakeElement();
     },
@@ -59,7 +65,7 @@ function loadPage() {
   };
   const clearInterval = (id: number) => timers.delete(id);
 
-  const elements: ReturnType<typeof fakeElement>[] = [];
+  const elements: FakeElement[] = [];
   const fakeMap = {
     on: () => undefined,
     touchZoomRotate: { disableRotation: () => undefined },
