@@ -185,6 +185,45 @@ export function staticImportsOutOfGroup(
   return violations;
 }
 
+/** A route page module: `<Name>Page.tsx` anywhere under `src/pages/`. */
+const PAGE_MODULE = /\/src\/pages\/(?:[\w-]+\/)*[A-Z]\w*Page\.tsx$/;
+
+export interface PageMixViolation {
+  group: string;
+  /** The chunk that holds code of the group and a page of another kind. */
+  chunk: string;
+  /** A module of the group in it. */
+  module: string;
+  /** The page module of another kind in the same chunk. */
+  page: string;
+}
+
+/**
+ * Chunks that hold code of a group together with a page that is not of the group. A public page
+ * that imports a staff-only module statically gets it in its own chunk, which no static import
+ * crosses ({@link staticImportsOutOfGroup} sees nothing): every visitor of that page downloads
+ * staff code.
+ */
+export function groupCodeWithOtherPages(
+  bundle: OutputBundle,
+  groups: readonly { name: string; rules: readonly RegExp[] }[] = STATIC_IMPORT_GROUPS,
+): PageMixViolation[] {
+  const violations: PageMixViolation[] = [];
+  for (const group of groups) {
+    const ofGroup = (id: string) => group.rules.some((rule) => rule.test(modulePath(id)));
+    for (const target of Object.values(bundle).filter(isChunk)) {
+      const module = target.moduleIds.find(ofGroup);
+      if (!module) continue;
+      for (const page of target.moduleIds) {
+        if (PAGE_MODULE.test(modulePath(page)) && !ofGroup(page)) {
+          violations.push({ group: group.name, chunk: target.fileName, module, page });
+        }
+      }
+    }
+  }
+  return violations;
+}
+
 /** A module id as the rules read it: forward slashes, without a `?query` suffix. */
 export function modulePath(id: string): string {
   return id.replace(/\\/g, '/').replace(/\?.*$/, '');
@@ -345,6 +384,16 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               '\nEvery visitor of the importing pages downloads that code (STATIC_IMPORT_GROUPS in ' +
               'vite-plugins/bootAssets.ts). Usually Rollup merged a small shared module into the ' +
               'chunk; vite-plugins/staffOnDemand.ts keeps staff chunks out of that merge.',
+          );
+        }
+        const mixed = groupCodeWithOtherPages(bundle);
+        if (mixed.length > 0) {
+          this.error(
+            'on-demand code in the chunk of a page that is not of its kind:' +
+              mixed.map(({ group, chunk, module, page }) => `\n  ${chunk}: ${page} with ${module} (${group})`).join('') +
+              '\nThat page imports it statically, so every visitor of the page downloads it ' +
+              '(STATIC_IMPORT_GROUPS in vite-plugins/bootAssets.ts). Import it with import(), or move ' +
+              'what the page needs out of the staff code.',
           );
         }
       },

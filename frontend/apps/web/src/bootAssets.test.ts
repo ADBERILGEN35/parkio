@@ -10,6 +10,7 @@ import {
   PROTECTED_ON_DEMAND,
   STATIC_IMPORT_GROUPS,
   staticImportsOutOfGroup,
+  groupCodeWithOtherPages,
   unmatchedRules,
   foldedModuleSizes,
   type BundleBudget,
@@ -251,6 +252,56 @@ describe('boot assets', () => {
         'English catalogue assets/i18n-1.js',
       ]);
       expect(STATIC_IMPORT_GROUPS.map(({ name }) => name)).toEqual(['staff-only', 'English catalogue']);
+    });
+
+    it('refuses staff code that a public page imports statically into its own chunk', () => {
+      // No static import crosses chunks here: only the chunk's contents show it.
+      const bundle = graph(
+        ['assets/App-1.js', [`${app}/App.tsx`], [], ['assets/ProfilePage-1.js', 'assets/AdminUsersPage-1.js']],
+        [
+          'assets/ProfilePage-1.js',
+          [`${app}/pages/ProfilePage.tsx`, `${app}/pages/admin/adminPageHelpers.ts`],
+          [],
+        ],
+        ['assets/AdminUsersPage-1.js', [`${app}/pages/admin/AdminUsersPage.tsx`, `${app}/lib/format.ts`], []],
+        ['assets/en-1.js', [`${app}/i18n/catalogues/en.ts`], []],
+      );
+
+      expect(staticImportsOutOfGroup(bundle)).toEqual([]);
+      expect(groupCodeWithOtherPages(bundle)).toEqual([
+        {
+          group: 'staff-only',
+          chunk: 'assets/ProfilePage-1.js',
+          module: `${app}/pages/admin/adminPageHelpers.ts`,
+          page: `${app}/pages/ProfilePage.tsx`,
+        },
+      ]);
+    });
+
+    it('allows a staff page with shared code, and finds a page in an English chunk, Windows ids included', () => {
+      const bundle = graph(
+        [
+          'assets/ModerationPage-1.js',
+          [
+            `${app}/pages/ModerationPage.tsx`,
+            `${app}/pages/ModerationPage.reports.tsx`,
+            `${app}/components/moderation/DecisionPanel.tsx`,
+          ],
+          [],
+        ],
+        [
+          'assets/en-1.js',
+          [
+            'C:\\repo\\frontend\\apps\\web\\src\\i18n\\catalogues\\en.ts',
+            'C:\\repo\\frontend\\apps\\web\\src\\pages\\profile\\LanguagePage.tsx',
+          ],
+          [],
+        ],
+      );
+
+      expect(groupCodeWithOtherPages(bundle).map(({ group, page }) => `${group} ${page}`)).toEqual([
+        'English catalogue C:\\repo\\frontend\\apps\\web\\src\\pages\\profile\\LanguagePage.tsx',
+      ]);
     });
   });
 });
