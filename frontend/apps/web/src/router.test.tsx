@@ -1,6 +1,6 @@
 import type { AuthRoleName } from '@parkio/types';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider } from 'react-router-dom';
@@ -83,5 +83,15 @@ describe('public explore route', () => {
     expect(await screen.findByText('Public explore page stub')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/explore');
     expect(screen.queryByRole('heading', { name: 'Welcome back' })).not.toBeInTheDocument();
+  });
+});
+
+// E2E-WA-14: the router shows the sign-in page for /LOGIN, so the tab names that page, not a missing one.
+describe('letter case in a path', () => {
+  it('names the sign-in page in the tab title when its path is typed in capitals', async () => {
+    renderAt('/LOGIN');
+
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Parkio — Login'));
   });
 });

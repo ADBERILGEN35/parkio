@@ -1152,6 +1152,14 @@ function normalizeInternalPath(value: string): string | null {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
+/**
+ * The router matches a path without regard to the case of its letters (a case-insensitive regular
+ * expression, which folds only A to Z), so /LOGIN renders the sign-in page. The lookup does the same.
+ */
+function foldAsciiLetters(value: string): string {
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
 function pathPatternMatchesEntry(
   entry: RouteManifestEntry,
   pathname: string,
@@ -1168,10 +1176,11 @@ function pathPatternMatchesEntry(
   }
 
   return templateSegments.every((segment, index) => {
+    const pathSegment = pathSegments[index];
     if (!segment.startsWith(':')) {
-      return segment === pathSegments[index];
+      return pathSegment !== undefined && foldAsciiLetters(segment) === foldAsciiLetters(pathSegment);
     }
-    return Boolean(pathSegments[index]);
+    return Boolean(pathSegment);
   });
 }
 
