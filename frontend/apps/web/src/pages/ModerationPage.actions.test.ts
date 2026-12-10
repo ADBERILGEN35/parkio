@@ -1,6 +1,11 @@
 import { MODERATION_ACTIONS, MODERATION_TARGET_TYPES } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
-import { caseActionsFor, moderationActionAppliesTo } from './ModerationPage.actions';
+import {
+  ERASED_USER_SENTINEL,
+  accountText,
+  caseActionsFor,
+  moderationActionAppliesTo,
+} from './ModerationPage.actions';
 
 describe('moderationActionAppliesTo', () => {
   it('matches the target types moderation-service accepts each action for', () => {
@@ -44,5 +49,17 @@ describe('caseActionsFor', () => {
 
   it('offers only dismissal on a photo case', () => {
     expect(caseActionsFor(['SUPER_ADMIN'], 'MEDIA')).toEqual(['APPROVE']);
+  });
+});
+
+describe('accountText', () => {
+  const t = (key: string) => `[${key}]`;
+
+  it('names an account by its first eight characters', () => {
+    expect(accountText(t, '0b8f6c3a-0000-0000-0000-0000000000b1')).toBe('0b8f6c3a…');
+  });
+
+  it('names the erased stand-in as a deleted account, not by its id', () => {
+    expect(accountText(t, ERASED_USER_SENTINEL)).toBe('[people.erased]');
   });
 });
