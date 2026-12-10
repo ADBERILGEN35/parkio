@@ -69,21 +69,36 @@ async function goOffline(page: Page) {
 
 /**
  * The parts inside `scopes` that show text or take input and lie under another of the scopes at
- * one of five points (the centre and four corners just inside), with what lies on top instead.
+ * one of five points (the centre and four corners just inside the part as it shows), with what lies
+ * on top instead. A part shows where a scrolling box of its scope does not hide it: a card scrolled
+ * out of the card stack is not covered by whatever lies there instead.
  */
 async function coveredParts(page: Page, scopes: string[]) {
   return page.evaluate((selectors) => {
     const describe = (element: Element) =>
       `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}"`;
+    const shown = (element: Element, scope: Element) => {
+      let { left, top, right, bottom } = element.getBoundingClientRect();
+      for (let box = element.parentElement; box && box !== scope.parentElement; box = box.parentElement) {
+        const { overflowY } = getComputedStyle(box);
+        if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+        const view = box.getBoundingClientRect();
+        left = Math.max(left, view.left);
+        top = Math.max(top, view.top);
+        right = Math.min(right, view.right);
+        bottom = Math.min(bottom, view.bottom);
+      }
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
     const covered: string[] = [];
     const scopes = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
     for (const scope of scopes) {
       const parts = [...scope.querySelectorAll('a, button, input, h2, h3, p')].filter((element) => {
-        const box = element.getBoundingClientRect();
+        const box = shown(element, scope);
         return box.width > 4 && box.height > 4 && getComputedStyle(element).visibility !== 'hidden';
       });
       for (const part of parts) {
-        const box = part.getBoundingClientRect();
+        const box = shown(part, scope);
         const points = [
           [box.left + box.width / 2, box.top + box.height / 2],
           [box.left + 2, box.top + 2],
