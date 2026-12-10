@@ -2,6 +2,7 @@ import type {
   CreateSpotRequest,
   MunicipalFacility,
   MunicipalFacilityNearbyParams,
+  MunicipalFacilityNearbyResult,
   NearbySearchParams,
   ParkingSessionHistoryParams,
   ParkingSessionHistoryResponse,
@@ -31,11 +32,12 @@ import {
   recommendationResponseSchema,
 } from '@parkio/validation';
 import { wrapLongitude } from './coordinates';
+import { headerValue } from './errors';
 import { IDEMPOTENCY_HEADER } from './idempotency';
 import { mediaVariantParams, type MediaAccessUrlOptions } from './media';
 import { withUuidPathId } from './pathId';
 import type { ObservabilityPorts } from './observability';
-import { parseResponse, parseResponseDetailed } from './response-contract';
+import { discoveryList, parseResponse, parseResponseDetailed } from './response-contract';
 import { ValidationError } from './sdk-errors';
 import type { RequestOptions } from './request-options';
 import type { AxiosInstance } from 'axios';
@@ -66,6 +68,14 @@ function isMySpotsLimit(limit: number): boolean {
   return Number.isInteger(limit) && limit >= 1 && limit <= MY_SPOTS_MAX_LIMIT;
 }
 
+/** Answer header of `GET /parking/facilities/nearby`: `true` exactly when roadside nearby is published. */
+export const ROADSIDE_PUBLISHED_HEADER = 'X-Parkio-Roadside-Published';
+
+function roadsidePublished(headers: unknown): boolean | null {
+  const value = String(headerValue(headers, ROADSIDE_PUBLISHED_HEADER.toLowerCase()) ?? '').toLowerCase();
+  return value === 'true' ? true : value === 'false' ? false : null;
+}
+
 export function createParkingApi(client: AxiosInstance, observability?: ObservabilityPorts) {
   const sessionParse = {
     contract: 'parking.parkingSessionResponse',
@@ -79,15 +89,27 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
   };
   const lifecycleParse = { contract: 'parking.parkingSessionLifecycleConfig', observability };
   const outcomeParse = { contract: 'parking.rankingEvaluationOutcomeResponse', observability };
+  const municipalNearby = (params: MunicipalFacilityNearbyParams, signal?: AbortSignal) => {
+    const radiusMeters = params.radiusMeters ?? params.radius;
+    return client.get<unknown>('/parking/facilities/nearby', {
+      params: {
+        lat: params.lat,
+        lng: wrapLongitude(params.lng),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        ...(radiusMeters !== undefined ? { radiusMeters } : {}),
+      },
+      signal,
+    });
+  };
 
   return {
     getNearbySpots(params: NearbySearchParams, signal?: AbortSignal): Promise<PublicSpot[]> {
       return client
-        .get<PublicSpot[]>('/parking/spots/nearby', {
+        .get<unknown>('/parking/spots/nearby', {
           params: { ...params, lng: wrapLongitude(params.lng) },
           signal,
         })
-        .then((r) => r.data);
+        .then((r) => discoveryList<PublicSpot>(r.data));
     },
 
     /**
@@ -99,21 +121,22 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
       params: MunicipalFacilityNearbyParams,
       signal?: AbortSignal,
     ): Promise<MunicipalFacility[]> {
-      const resolvedRadius = params.radiusMeters ?? params.radius;
-      const query: {
-        lat: number;
-        lng: number;
-        limit?: number;
-        radiusMeters?: number;
-      } = {
-        lat: params.lat,
-        lng: wrapLongitude(params.lng),
-        ...(params.limit !== undefined ? { limit: params.limit } : {}),
-        ...(resolvedRadius !== undefined ? { radiusMeters: resolvedRadius } : {}),
-      };
-      return client
-        .get<MunicipalFacility[]>('/parking/facilities/nearby', { params: query, signal })
-        .then((r) => r.data);
+      return municipalNearby(params, signal).then((r) => discoveryList<MunicipalFacility>(r.data));
+    },
+
+    /**
+     * The same request and list with its {@link ROADSIDE_PUBLISHED_HEADER}: ask for roadside segments
+     * only after an answer said `true`. `null` (an older server, or a header the page may not read)
+     * means as before.
+     */
+    getNearbyMunicipalFacilitiesWithRoadsideFlag(
+      params: MunicipalFacilityNearbyParams,
+      signal?: AbortSignal,
+    ): Promise<MunicipalFacilityNearbyResult> {
+      return municipalNearby(params, signal).then((r) => ({
+        facilities: discoveryList<MunicipalFacility>(r.data),
+        roadsidePublished: roadsidePublished(r.headers),
+      }));
     },
 
     /**
@@ -136,8 +159,8 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
         ...(params.radiusMeters !== undefined ? { radiusMeters: params.radiusMeters } : {}),
       };
       return client
-        .get<RoadsideSegment[]>('/parking/roadside/nearby', { params: query, signal })
-        .then((r) => r.data);
+        .get<unknown>('/parking/roadside/nearby', { params: query, signal })
+        .then((r) => discoveryList<RoadsideSegment>(r.data));
     },
 
     /**

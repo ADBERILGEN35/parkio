@@ -211,6 +211,11 @@
       "source": "./errors"
     },
     {
+      "name": "ROADSIDE_PUBLISHED_HEADER",
+      "kind": "value",
+      "source": "./parking"
+    },
+    {
       "name": "RateLimitError",
       "kind": "value",
       "source": "./errors"

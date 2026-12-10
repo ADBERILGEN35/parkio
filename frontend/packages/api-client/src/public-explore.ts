@@ -1,6 +1,7 @@
 import type { PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
 import type { AxiosInstance } from 'axios';
 import { wrapLongitude } from './coordinates';
+import { discoveryEnvelope } from './response-contract';
 
 /** R6A-bounded anonymous list query (server caps: limit ≤ 6, radius ≤ 5000). */
 interface PublicExploreListQuery {
@@ -36,11 +37,11 @@ export function createPublicExploreApi(client: AxiosInstance) {
       if (limit != null) params.limit = limit;
 
       return client
-        .get<PublicExploreDiscovery>('/public/explore/facilities', {
+        .get<unknown>('/public/explore/facilities', {
           params,
           signal: query.signal,
         })
-        .then((response) => response.data);
+        .then((response) => discoveryEnvelope<PublicExploreDiscovery>(response.data));
     },
 
     /**

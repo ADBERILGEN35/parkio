@@ -71,3 +71,25 @@ export function parseResponse<T>(
 ): T {
   return parseResponseDetailed(schema, data, options).data;
 }
+
+function isDiscoveryItem(item: unknown): boolean {
+  return typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string';
+}
+
+/**
+ * A discovery answer (nearby spots, car parks or roadside segments): a list of objects with a text
+ * id, as parking-service sends. Any other 200 (a captive portal's HTML page, an object, a misrouted
+ * proxy's answer) throws {@link ContractValidationError}, the error of a failed request, so a screen
+ * shows its list error instead of breaking (E2E-WB-40). Coordinates stay the screens' to check: they
+ * leave out an item they cannot place, as before.
+ */
+export function discoveryList<T>(data: unknown): T[] {
+  if (Array.isArray(data) && data.every(isDiscoveryItem)) return data as T[];
+  throw new ContractValidationError(undefined, { cause: { issues: [{ path: '', code: 'invalid_type' }] } });
+}
+
+/** An Explore discovery: an object whose `facilities` is a {@link discoveryList}. */
+export function discoveryEnvelope<T extends { facilities: unknown[] }>(data: unknown): T {
+  discoveryList((data as { facilities?: unknown } | null)?.facilities);
+  return data as T;
+}

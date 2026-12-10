@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DISPLAY_NAME_MIN_LENGTH, hasControlCharacter, isValidDisplayName, stripDisplayName } from './user';
 
 export const weakPasswordDenyList = new Set([
   'password',
@@ -115,26 +116,31 @@ export const changePasswordSchema = z
     path: ['confirmPassword'],
   });
 
+function displayNameMessage(value: string): string {
+  if (hasControlCharacter(value)) {
+    return 'Name must not contain control characters';
+  }
+  return stripDisplayName(value).length < DISPLAY_NAME_MIN_LENGTH
+    ? 'Enter your name (at least 2 characters)'
+    : 'Name must be 50 characters or fewer';
+}
+
 /**
- * Extended registration form. Only `email`/`password` are sent to
- * `POST /auth/register` (see `registerSchema`); the remaining fields are captured
- * in the UI and persisted after provisioning via `PATCH /users/me`. `phoneNumber`
- * is optional for beta and is NOT SMS-verified. Constraints mirror the user-service
- * profile DTO (displayName 2–50, phoneNumber ≤32).
+ * Extended registration form: `email`, `password` and the display name go to `POST /auth/register`
+ * (see `registerSchema`; the name since C9). It asks for no phone number (D-D5). The display name follows
+ * the server's rule (`isValidDisplayName`, C22) and comes out as the server stores it (`stripDisplayName`).
  */
 export const registerProfileSchema = z
   .object({
     displayName: z
       .string()
-      .trim()
-      .min(2, 'Enter your name (at least 2 characters)')
-      .max(50, 'Name must be 50 characters or fewer'),
+      .superRefine((value, context) => {
+        if (!isValidDisplayName(value)) {
+          context.addIssue({ code: z.ZodIssueCode.custom, message: displayNameMessage(value) });
+        }
+      })
+      .transform(stripDisplayName),
     email: z.string().email('Enter a valid email').max(255),
-    phoneNumber: z
-      .string()
-      .trim()
-      .max(32, 'Phone number must be 32 characters or fewer')
-      .optional(),
     password: passwordSchema,
     confirmPassword: z.string().min(1, 'Confirm your password'),
     termsAccepted: z.boolean().refine((value) => value === true, {

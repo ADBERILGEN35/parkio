@@ -16,6 +16,7 @@ import {
   analyticsMetricListResponseSchema,
   analyticsOverviewResponseSchema,
   dailyAnalyticsListResponseSchema,
+  dailyPointsRefundsListResponseSchema,
   parkingAnalyticsListResponseSchema,
   userAnalyticsListResponseSchema,
 } from './analytics';
@@ -430,6 +431,13 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     name: 'daily analytics',
     schema: dailyAnalyticsListResponseSchema,
     payload: [{ date: '2026-07-22', metricType: 'PARKING_CREATED', eventCount: 2, sumValue: 2 }],
+  },
+  {
+    name: 'daily points refunds',
+    schema: dailyPointsRefundsListResponseSchema,
+    payload: [
+      { date: '2026-07-22', penaltyRefunds: 2, penaltyRefundPoints: 20, rewardReversals: 1, rewardReversalPoints: 5 },
+    ],
   },
   {
     name: 'user analytics',

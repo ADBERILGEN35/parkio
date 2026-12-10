@@ -6,6 +6,7 @@ import {
   registerProfileSchema,
   registerSchema,
   utf8ByteLength,
+  type RegisterProfileFormValues,
 } from './auth';
 
 describe('loginSchema', () => {
@@ -70,24 +71,48 @@ describe('registerProfileSchema', () => {
   const valid = {
     displayName: 'Ada Lovelace',
     email: 'a@b.com',
-    phoneNumber: '',
     password: 'SaferPass123',
     confirmPassword: 'SaferPass123',
     termsAccepted: true,
   };
 
-  it('accepts a fully valid form (phone optional)', () => {
+  it('accepts a fully valid form', () => {
     expect(registerProfileSchema.safeParse(valid).success).toBe(true);
   });
 
-  it('accepts an optional phone number', () => {
-    expect(
-      registerProfileSchema.safeParse({ ...valid, phoneNumber: '5551234567' }).success,
-    ).toBe(true);
+  it('asks for no phone number (D-D5): a stray one is neither checked nor kept', () => {
+    const result = registerProfileSchema.safeParse({ ...valid, phoneNumber: '1'.repeat(33) });
+
+    expect(result.success).toBe(true);
+    expect(result.success && 'phoneNumber' in result.data).toBe(false);
+    // The form values carry no phone field at all.
+    const phoneIsAField: 'phoneNumber' extends keyof RegisterProfileFormValues ? true : false = false;
+    expect(phoneIsAField).toBe(false);
   });
 
   it('requires a display name of at least 2 characters', () => {
     expect(registerProfileSchema.safeParse({ ...valid, displayName: 'A' }).success).toBe(false);
+  });
+
+  it('checks the display name with the server rule (C22) and keeps it as the server stores it', () => {
+    for (const displayName of ['Ada\n', '\tAda', 'A\u0000da', 'a'.repeat(51), '\u3000A\u3000']) {
+      expect(registerProfileSchema.safeParse({ ...valid, displayName }).success).toBe(false);
+    }
+    const kept = registerProfileSchema.safeParse({ ...valid, displayName: '\u00A0Ada\u00A0' });
+    expect(kept.success && kept.data.displayName).toBe('\u00A0Ada\u00A0');
+    const stripped = registerProfileSchema.safeParse({ ...valid, displayName: '\u3000 Ada ' });
+    expect(stripped.success && stripped.data.displayName).toBe('Ada');
+  });
+
+  it('says why a display name is refused', () => {
+    const messageFor = (displayName: string) => {
+      const result = registerProfileSchema.safeParse({ ...valid, displayName });
+      return result.success ? null : result.error.issues.find((issue) => issue.path[0] === 'displayName')?.message;
+    };
+
+    expect(messageFor('Ada\n')).toBe('Name must not contain control characters');
+    expect(messageFor(' A ')).toBe('Enter your name (at least 2 characters)');
+    expect(messageFor('a'.repeat(51))).toBe('Name must be 50 characters or fewer');
   });
 
   it('rejects mismatched passwords', () => {
@@ -100,11 +125,6 @@ describe('registerProfileSchema', () => {
     expect(registerProfileSchema.safeParse({ ...valid, termsAccepted: false }).success).toBe(false);
   });
 
-  it('rejects a phone number longer than 32 characters', () => {
-    expect(
-      registerProfileSchema.safeParse({ ...valid, phoneNumber: '1'.repeat(33) }).success,
-    ).toBe(false);
-  });
 });
 
 describe('password byte limit (CL-F36)', () => {

@@ -14,6 +14,7 @@ export { createUsersApi, type UsersApi } from './users';
 export {
   createParkingApi,
   MY_SPOTS_MAX_LIMIT,
+  ROADSIDE_PUBLISHED_HEADER,
   type MySpotsOptions,
   type ParkingApi,
 } from './parking';

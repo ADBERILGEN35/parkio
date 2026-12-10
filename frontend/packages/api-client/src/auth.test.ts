@@ -181,6 +181,95 @@ describe('cookie-transport CSRF through the real client (response interceptor)',
     expect(currentCsrfToken()).toBe('tok-9');
   });
 
+  describe('sign-out bound to its account', () => {
+    const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+
+    interface SeenLogout {
+      body: unknown;
+      csrf: string | null;
+    }
+
+    async function seenLogout(request: Request): Promise<SeenLogout> {
+      const text = await request.text();
+      return { body: text ? (JSON.parse(text) as unknown) : undefined, csrf: request.headers.get('x-xsrf-token') };
+    }
+
+    /** Answers sign-out with `answer` and records each request. */
+    function serveLogout(answer: () => Response): SeenLogout[] {
+      const seen: SeenLogout[] = [];
+      server.use(
+        http.post(`${BASE}/auth/logout`, async ({ request }) => {
+          seen.push(await seenLogout(request));
+          return answer();
+        }),
+      );
+      return seen;
+    }
+
+    it('reads the answer of today, without a body, as revoked, and sends no account when none is given', async () => {
+      resetCsrfToken();
+      const seen = serveLogout(() => new HttpResponse(null, { status: 204 }));
+      const auth = createAuthApi(realClient());
+
+      await expect(auth.logout()).resolves.toEqual({ revoked: true });
+      await expect(auth.logout('native-refresh-1')).resolves.toEqual({ revoked: true });
+
+      expect(seen.map((request) => request.body)).toEqual([undefined, { refreshToken: 'native-refresh-1' }]);
+    });
+
+    it('names the expected account and reads a refusal to sign out another account', async () => {
+      resetCsrfToken();
+      const seen = serveLogout(() => HttpResponse.json({ revoked: false }));
+      const auth = createAuthApi(realClient());
+
+      await expect(auth.logout(undefined, { expectedUserId: USER_ID })).resolves.toEqual({ revoked: false });
+      await expect(auth.logout('native-refresh-2', { expectedUserId: USER_ID })).resolves.toEqual({
+        revoked: false,
+      });
+
+      expect(seen.map((request) => request.body)).toEqual([
+        { expectedUserId: USER_ID },
+        { refreshToken: 'native-refresh-2', expectedUserId: USER_ID },
+      ]);
+    });
+
+    it('reads any other success as revoked', async () => {
+      resetCsrfToken();
+      const auth = createAuthApi(realClient());
+
+      for (const answer of [
+        () => HttpResponse.json({ revoked: true }),
+        () => HttpResponse.json({}),
+        () => new HttpResponse(null, { status: 204 }),
+      ]) {
+        serveLogout(answer);
+        await expect(auth.logout(undefined, { expectedUserId: USER_ID })).resolves.toEqual({ revoked: true });
+      }
+    });
+
+    it('keeps the expected account when it retries with a CSRF token', async () => {
+      resetCsrfToken();
+      const seen: SeenLogout[] = [];
+      server.use(
+        http.post(`${BASE}/auth/logout`, async ({ request }) => {
+          seen.push(await seenLogout(request));
+          return request.headers.get('x-xsrf-token') === 'tok-7'
+            ? HttpResponse.json({ revoked: false })
+            : HttpResponse.json(apiError('CSRF_TOKEN_REQUIRED'), { status: 403 });
+        }),
+        http.get(`${BASE}/auth/csrf`, () => HttpResponse.json({ token: 'tok-7' })),
+      );
+      const auth = createAuthApi(realClient());
+
+      await expect(auth.logout(undefined, { expectedUserId: USER_ID })).resolves.toEqual({ revoked: false });
+
+      expect(seen).toEqual([
+        { body: { expectedUserId: USER_ID }, csrf: null },
+        { body: { expectedUserId: USER_ID }, csrf: 'tok-7' },
+      ]);
+    });
+  });
+
   it('surfaces a plain 403 as ForbiddenError without reading a token', async () => {
     resetCsrfToken();
     let csrfReads = 0;
