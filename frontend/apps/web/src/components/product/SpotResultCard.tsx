@@ -16,7 +16,7 @@ import {
   getTrustFreshnessVisual,
   type BadgeTone,
 } from '@parkio/ui';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
@@ -66,6 +66,8 @@ export interface SpotResultCardProps {
    * on every URL change.
    */
   mapSearch?: string;
+  /** One line under the status for the owner, such as why a spot was not published. */
+  note?: ReactNode;
 }
 
 function SpotResultCardImpl({
@@ -79,13 +81,16 @@ function SpotResultCardImpl({
   onSelect,
   nowMs,
   mapSearch,
+  note,
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
   const now = nowMs === undefined ? new Date() : new Date(nowMs);
   // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
   // it has no freshness: it shows its real age, the time since it was submitted (#808).
   const awaitingReview = isPendingModeration(spot.status);
-  const showsSubmissionAge = awaitingReview || spot.status === 'REVIEW_FAILED';
+  // A rejected spot was never published either: no freshness, no lifetime.
+  const showsSubmissionAge =
+    awaitingReview || spot.status === 'REVIEW_FAILED' || spot.status === 'REJECTED';
   const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
@@ -146,14 +151,16 @@ function SpotResultCardImpl({
         </p>
       )}
 
-      <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="schedule" className="text-[14px] leading-none" />
-        {spot.expiresAt ? formatRemaining(spot.expiresAt, undefined, now) : '—'} ·{' '}
-        {t('spotDetail.expiresAt', {
-          ns: 'parking',
-          time: spot.expiresAt ? formatInstant(spot.expiresAt) : '—',
-        })}
-      </p>
+      {note}
+
+      {/* A spot that never got a lifetime shows none, not "— · ends —". */}
+      {spot.expiresAt ? (
+        <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
+          <Icon name="schedule" className="text-[14px] leading-none" />
+          {formatRemaining(spot.expiresAt, undefined, now)} ·{' '}
+          {t('spotDetail.expiresAt', { ns: 'parking', time: formatInstant(spot.expiresAt) })}
+        </p>
+      ) : null}
 
       {spot.description ? (
         <p className={cn('m-0 text-body-md text-on-surface-variant', discovery ? 'mt-xs line-clamp-1' : 'mt-sm line-clamp-2')}>

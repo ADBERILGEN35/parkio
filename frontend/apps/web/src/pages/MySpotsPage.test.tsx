@@ -99,6 +99,56 @@ describe('MySpotsPage', () => {
     expect(screen.getByText(/Confidence 80/)).toBeInTheDocument();
   });
 
+  it('says why a rejected spot was not published, and shows no missing lifetime', async () => {
+    useMySpotsHandlers([
+      {
+        ...spot,
+        status: 'REJECTED',
+        expiresAt: null,
+        rejection: {
+          code: 'MANUAL_MODERATOR_REJECTION',
+          message: 'Internal note',
+          source: 'MODERATOR',
+          rejectedAt: '2026-06-13T11:00:00Z',
+          rejectedBy: null,
+          policyVersion: null,
+        },
+      },
+      {
+        ...spot,
+        id: `${spot.id.slice(0, -1)}7`,
+        addressText: '7 Hill Street',
+        status: 'REJECTED',
+        expiresAt: null,
+        rejection: {
+          code: 'FUTURE_CODE',
+          message: 'Internal text',
+          source: 'AI_POLICY',
+          rejectedAt: '2026-06-13T11:00:00Z',
+          rejectedBy: null,
+          policyVersion: null,
+        },
+      },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    expect(await screen.findByText(/rejected by a moderator/i)).toBeInTheDocument();
+    expect(screen.queryByText('Internal text')).not.toBeInTheDocument();
+    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent(/rejected under the validation policy/);
+  });
+
+  it('links to the spot page when the list does not carry the rejection, and keeps the review-failed sentence', async () => {
+    useMySpotsHandlers([
+      { ...spot, status: 'REJECTED', expiresAt: null },
+      { ...spot, id: `${spot.id.slice(0, -1)}8`, addressText: '8 Bay Road', status: 'REVIEW_FAILED', expiresAt: null },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    expect(await screen.findByRole('link', { name: 'See the reason' })).toHaveAttribute('href', `/spots/${spot.id}`);
+    expect(screen.getByText(/not reviewed in time/i)).toBeInTheDocument();
+  });
+
   it('lists each shared spot as a list item', async () => {
     useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}9`, addressText: '9 Pier Road' }]);
     renderWithProviders(<MySpotsPage />, {
