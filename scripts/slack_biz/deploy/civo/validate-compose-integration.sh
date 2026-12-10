@@ -303,8 +303,9 @@ YAML_PINNED = {
         "PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS",
     ),
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
-    # moderation-service's variable, read by notification-service to keep a notice naming a case while it may be
-    # appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate device tokens.
+    # moderation-service's variable, mapped into notification-service under a name of its own to keep a notice
+    # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
+    # device tokens.
     "notification-service": (
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -315,7 +316,7 @@ YAML_PINNED = {
         "PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN",
         "PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION",
         "PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE",
-        "PARKIO_MODERATION_APPEAL_WINDOW",
+        "PARKIO_NOTIFICATION_APPEAL_WINDOW",
     ),
     # AIV-07 / D-P1: validation-result retention (dry run by default).
     "ai-validation-service": (

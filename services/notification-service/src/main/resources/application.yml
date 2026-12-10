@@ -175,8 +175,9 @@ parkio:
       retention: ${PARKIO_NOTIFICATION_RETENTION:P90D}
       batch-size: ${PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE:500}
       # A notice naming a moderation case stays at least this long, while its appeal may be open: moderation-service's
-      # appeal window, read from the same variable so one switch moves both.
-      appeal-window: ${PARKIO_MODERATION_APPEAL_WINDOW:P30D}
+      # appeal window. The production Compose file sets this variable from PARKIO_MODERATION_APPEAL_WINDOW, so one
+      # switch moves both.
+      appeal-window: ${PARKIO_NOTIFICATION_APPEAL_WINDOW:P30D}
     delivery-attempt-retention:
       enabled: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED:true}
       dry-run: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN:true}

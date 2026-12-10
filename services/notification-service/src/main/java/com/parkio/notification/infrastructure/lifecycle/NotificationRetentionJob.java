@@ -18,8 +18,9 @@ import org.springframework.transaction.PlatformTransactionManager;
  * D-P1 (NOTIF-07): removes notifications older than {@code parkio.notification.notification-retention.retention}
  * (default 90 days after they were created), with their delivery attempts, on the retention schedule. A notice that
  * names a moderation case ({@code caseId}, the clients' way to that decision and its appeal) is kept, whatever the
- * retention, while its appeal may still be open: until {@code appeal-window} after it was created, which reads
- * moderation-service's {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both. Dry run by default
+ * retention, while its appeal may still be open: until {@code appeal-window} after it was created
+ * ({@code PARKIO_NOTIFICATION_APPEAL_WINDOW}, which the production Compose file sets from moderation-service's
+ * {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both). Dry run by default
  * (gauge {@code parkio_notification_notification_retention_dry_run_candidates}). A retention below
  * {@link #REDELIVERY_FLOOR} removes nothing.
  */

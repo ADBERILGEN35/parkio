@@ -425,8 +425,9 @@ hour), each in batches of its own transaction, oldest first, at most 20 batches 
 `NotificationRetentionJob` removes notifications 90 days after they were created, with their
 delivery attempts; `DeliveryAttemptRetentionJob` removes finished delivery attempts (all but
 `PENDING`) 30 days after they were created. A notification whose metadata names a moderation case
-(`caseId`) is kept while that case may still be appealed (`PARKIO_MODERATION_APPEAL_WINDOW`, the
-variable moderation-service reads, so one switch moves both). Both ship **in dry run**: a run counts
+(`caseId`) is kept while that case may still be appealed (`PARKIO_NOTIFICATION_APPEAL_WINDOW`, which
+the production Compose file sets from moderation-service's `PARKIO_MODERATION_APPEAL_WINDOW`, so one
+switch moves both). Both ship **in dry run**: a run counts
 what it would remove, sets the gauge
 `parkio.notification.{notification_retention,delivery_attempt_retention}.dry_run_candidates` and
 logs one line. After reading the numbers, the owner sets each `..._DRY_RUN` to `false`. A run that
@@ -447,7 +448,7 @@ age indexes the jobs read. The Compose overlay maps the settings with the same d
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN` | `true` | Count and log only |
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION` | `P30D` | Age of a removed finished attempt |
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE` | `500` | Attempts per batch |
-| `PARKIO_MODERATION_APPEAL_WINDOW` | `P30D` | How long a notice naming a case is kept at least |
+| `PARKIO_NOTIFICATION_APPEAL_WINDOW` | `P30D` | How long a notice naming a case is kept at least; Compose sets it from `PARKIO_MODERATION_APPEAL_WINDOW` |
 
 ### Required env vars for a real FCM provider (later)
 
