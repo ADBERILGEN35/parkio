@@ -1,5 +1,5 @@
 import { Button, Icon } from '@parkio/ui';
-import { Component, Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MapPickerProps } from './MapPicker';
 import type { SpotMapProps } from './SpotMap';
@@ -83,41 +83,48 @@ const mapPicker = lazyMap(loadMapPicker);
  */
 function useLazyMap<P extends object>(entry: LazyMap<P>) {
   const [attempt, setAttempt] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   const retry = () => {
     entry.Module = lazy(entry.load);
     setAttempt((count) => count + 1);
+    // The pressed button goes away: focus stays on the map's box instead of falling to the page.
+    box.current?.focus();
   };
-  return { Module: entry.Module, attempt, retry };
+  return { Module: entry.Module, attempt, retry, box };
 }
 
 export function LazySpotMap(props: SpotMapProps) {
   const { t } = useTranslation('common');
-  const { Module, attempt, retry } = useLazyMap(spotMap);
+  const { Module, attempt, retry, box } = useLazyMap(spotMap);
   const height = props.height ?? 220;
   return (
-    <MapErrorBoundary
-      key={attempt}
-      fallback={<MapUnavailable height={height} message={t('lazyMap.failed')} onRetry={retry} />}
-    >
-      <Suspense fallback={<MapPlaceholder height={height} />}>
-        <Module {...props} />
-      </Suspense>
-    </MapErrorBoundary>
+    <div ref={box} tabIndex={-1}>
+      <MapErrorBoundary
+        key={attempt}
+        fallback={<MapUnavailable height={height} message={t('lazyMap.failed')} onRetry={retry} />}
+      >
+        <Suspense fallback={<MapPlaceholder height={height} />}>
+          <Module {...props} />
+        </Suspense>
+      </MapErrorBoundary>
+    </div>
   );
 }
 
 export function LazyMapPicker(props: MapPickerProps) {
   const { t } = useTranslation('common');
-  const { Module, attempt, retry } = useLazyMap(mapPicker);
+  const { Module, attempt, retry, box } = useLazyMap(mapPicker);
   const height = props.height ?? 280;
   return (
-    <MapErrorBoundary
-      key={attempt}
-      fallback={<MapUnavailable height={height} message={t('lazyMap.pickerFailed')} onRetry={retry} />}
-    >
-      <Suspense fallback={<MapPlaceholder height={height} />}>
-        <Module {...props} />
-      </Suspense>
-    </MapErrorBoundary>
+    <div ref={box} tabIndex={-1}>
+      <MapErrorBoundary
+        key={attempt}
+        fallback={<MapUnavailable height={height} message={t('lazyMap.pickerFailed')} onRetry={retry} />}
+      >
+        <Suspense fallback={<MapPlaceholder height={height} />}>
+          <Module {...props} />
+        </Suspense>
+      </MapErrorBoundary>
+    </div>
   );
 }

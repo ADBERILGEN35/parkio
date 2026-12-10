@@ -80,8 +80,11 @@ describe('small maps load when shown', () => {
 
     maps[flag] = false;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('region', { name: 'Spot location' })).toBeInTheDocument();
+    const map = await screen.findByRole('region', { name: 'Spot location' });
     expect(screen.queryByTestId('map-unavailable')).toBeNull();
+    // The pressed button is gone: focus stays on the map's box, not on the page's body.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(map);
   });
 
   it('tells the share page how to go on without the picker', async () => {
