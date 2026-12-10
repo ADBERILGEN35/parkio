@@ -178,12 +178,17 @@ export function configureForegroundHandling(): void {
     });
     // Named in the app's language at start; a language changed later shows at the next start.
     const notifications = Notifications;
-    void readJson<ParkioLocale>(LOCALE_STORE_KEY).then((locale) =>
-      notifications.setNotificationChannelAsync(QUIET_CHANNEL_ID, {
-        name: QUIET_CHANNEL_NAMES[locale === 'en' ? 'en' : 'tr'],
-        importance: notifications.AndroidImportance.LOW,
-      }),
-    );
+    void readJson<ParkioLocale>(LOCALE_STORE_KEY)
+      .then((locale) =>
+        notifications.setNotificationChannelAsync(QUIET_CHANNEL_ID, {
+          name: QUIET_CHANNEL_NAMES[locale === 'en' ? 'en' : 'tr'],
+          importance: notifications.AndroidImportance.LOW,
+        }),
+      )
+      .catch((error: unknown) => {
+        // A push sent on `quiet` then shows on expo-notifications' fallback channel.
+        console.warn('[push] quiet channel setup failed', error instanceof Error ? error.message : 'error');
+      });
   }
 }
 

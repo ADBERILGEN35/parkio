@@ -67,6 +67,20 @@ describe('Android notification channels', () => {
     );
   });
 
+  it('says so, and rejects nothing, when the quiet channel cannot be created', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockSetNotificationChannelAsync.mockImplementation(async (id: string) => {
+      if (id === 'quiet') throw new Error('channel not created');
+      return null;
+    });
+
+    configureForegroundHandling();
+
+    await waitFor(() => expect(warn).toHaveBeenCalledWith('[push] quiet channel setup failed', 'channel not created'));
+    warn.mockRestore();
+  });
+
   it('creates no channel on iOS', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
 
