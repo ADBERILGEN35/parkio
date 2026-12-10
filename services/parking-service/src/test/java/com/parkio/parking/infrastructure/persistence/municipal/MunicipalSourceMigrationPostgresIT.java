@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -35,7 +36,7 @@ class MunicipalSourceMigrationPostgresIT {
         flyway.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "municipal_data_sources")).isTrue();
             assertThat(tableExists(connection, "municipal_source_sync_runs")).isTrue();
             assertThat(tableExists(connection, "municipal_parking_facilities")).isTrue();
@@ -62,7 +63,7 @@ class MunicipalSourceMigrationPostgresIT {
             assertThat(tableExists(connection, "ranking_evaluation_outcomes")).isTrue();
 
             flyway.migrate();
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(seedCount(connection, "izmir-izum-otoparklar")).isEqualTo(1);
                 assertThat(seedCount(connection, "izelman-open-parking-facilities")).isEqualTo(1);
             assertThat(seedCount(connection, "osm-geofabrik-turkey")).isEqualTo(1);
@@ -88,7 +89,7 @@ class MunicipalSourceMigrationPostgresIT {
         full.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "municipal_data_sources")).isTrue();
             assertThat(foreignKeyExists(connection, "municipal_facility_source_links",
                     "fk_municipal_facility_source_links_facility")).isTrue();

@@ -67,6 +67,10 @@ public class AuthUserEntity {
     @Column(name = "session_epoch", nullable = false)
     private long sessionEpoch;
 
+    /** The invite this account registered with, spent when the address is verified (V32); null without one. */
+    @Column(name = "registration_invite_id")
+    private UUID registrationInviteId;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "auth_user_roles",
@@ -175,5 +179,13 @@ public class AuthUserEntity {
 
     public Long getVersion() {
         return version;
+    }
+
+    public UUID getRegistrationInviteId() {
+        return registrationInviteId;
+    }
+
+    public void setRegistrationInviteId(UUID registrationInviteId) {
+        this.registrationInviteId = registrationInviteId;
     }
 }

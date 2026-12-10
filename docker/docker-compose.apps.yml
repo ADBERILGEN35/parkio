@@ -275,12 +275,31 @@ services:
       PARKIO_EMAIL_FROM: ${PARKIO_EMAIL_FROM:-}
       PARKIO_EMAIL_REPLY_TO: ${PARKIO_EMAIL_REPLY_TO:-}
       # Operational bounds, defaults equal to application.yml (validate-compose-integration.sh checks
-      # it). The pool size is not mapped: the invite-production template sets 4 for a managed database,
-      # which would replace the 8 of application.yml on a host built from it.
+      # it). AUTHINF-08: the pool size reads its own variable, not SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE,
+      # which the invite-production template sets to 4 for a managed database; the 8 of application.yml stays
+      # in force on a host built from it (the managed-db overlay still sets its own value).
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${PARKIO_AUTH_DATASOURCE_MAXIMUM_POOL_SIZE:-8}
       SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:-2000}
       SPRING_DATA_REDIS_TIMEOUT: ${SPRING_DATA_REDIS_TIMEOUT:-2s}
       PARKIO_RESEND_CONNECT_TIMEOUT: ${PARKIO_RESEND_CONNECT_TIMEOUT:-2s}
       PARKIO_RESEND_READ_TIMEOUT: ${PARKIO_RESEND_READ_TIMEOUT:-5s}
+      # Sign-in and registration rules (D-D1, D-D2), same defaults as application.yml. false restores the
+      # earlier answer: a throttled password check like a wrong password; 409 for a registered address.
+      PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE: ${PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE:-true}
+      PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:-true}
+      PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:-PT1H}
+      # D-P21 (AUTHAPI-14 / AUTHINF-05): clean-up of expired reset links and never-used invitations, dry run by
+      # default (only a count is logged and exported). Same defaults as application.yml.
+      PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED: ${PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED:-true}
+      PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_DRY_RUN: ${PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_DRY_RUN:-true}
+      PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION: ${PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION:-P30D}
+      PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_BATCH_SIZE: ${PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_BATCH_SIZE:-1000}
+      PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_ENABLED: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_ENABLED:-true}
+      PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN:-true}
+      PARKIO_AUTH_REGISTRATION_INVITE_RETENTION: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION:-P30D}
+      PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE:-1000}
+      # D-P22: PASSWORD_UNCHANGED answers per reset link (the last one uses the link up).
+      PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS: ${PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS:-3}
       # Local/dev only: logging sender prints verification/reset tokens when true.
       # Hosted/production must keep these false (see docker/.env.hosted-beta.example).
       PARKIO_EMAIL_VERIFICATION_LOG_TOKEN: ${PARKIO_EMAIL_VERIFICATION_LOG_TOKEN:-false}
@@ -360,6 +379,12 @@ services:
       PARKIO_LOCATION_LOG_RETENTION_ENABLED: ${PARKIO_LOCATION_LOG_RETENTION_ENABLED:-false}
       PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES: ${PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES:-20}
       PARKIO_LOCATION_LOG_RETENTION: ${PARKIO_LOCATION_LOG_RETENTION:-P30D}
+      # Spot rules (owner decisions 2026-12-10), defaults equal to application.yml. An older image
+      # does not read these keys.
+      PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES: ${PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES:-false}
+      PARKIO_PARKING_CLAIM_UNDO_WINDOW: ${PARKIO_PARKING_CLAIM_UNDO_WINDOW:-PT5M}
+      PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS: ${PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS:-true}
+      PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END: ${PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END:-true}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8083/actuator/health/readiness"]
@@ -593,6 +618,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-analytics:5432/${POSTGRES_ANALYTICS_DB:-parkio_analytics}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_ANALYTICS_USER:-parkio_analytics}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_ANALYTICS_PASSWORD}
+      # Raw analytics_events retention (same defaults as application.yml). Starts in dry run: it only
+      # counts and logs what it would delete; set DRY_RUN=false to purge. Images before this key
+      # existed ignore all three.
+      PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED: ${PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED:-true}
+      PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN: ${PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN:-true}
+      PARKIO_ANALYTICS_EVENTS_RETENTION: ${PARKIO_ANALYTICS_EVENTS_RETENTION:-P45D}
+      PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE: ${PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE:-1000}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8089/actuator/health/readiness"]

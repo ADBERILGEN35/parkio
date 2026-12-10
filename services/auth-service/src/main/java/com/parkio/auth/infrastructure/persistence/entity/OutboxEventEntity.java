@@ -32,7 +32,8 @@ public class OutboxEventEntity {
     @Column(name = "event_type", nullable = false)
     private String eventType;
 
-    @Column(name = "payload", nullable = false)
+    // TEXT in Postgres (V5); the length only sizes the H2 test schema, which would otherwise be VARCHAR(255).
+    @Column(name = "payload", nullable = false, length = 65535)
     private String payload;
 
     @Column(name = "occurred_at", nullable = false)

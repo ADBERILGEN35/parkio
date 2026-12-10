@@ -247,6 +247,32 @@ class SpotReviewQueueEndpointTest {
                 .andExpect(jsonPath("$.code").value("GATEWAY_AUTH_REQUIRED"));
     }
 
+    @Test
+    void internalMediaUsageAnswersWhichPhotosASpotUsesAndNeedsTheSecret() throws Exception {
+        String spot = createSpot(UUID.randomUUID(), "PASSED");
+        String mediaId = JsonPath.read(mockMvc.perform(moderator(get("/api/v1/parking/spots/{id}", spot)))
+                .andReturn().getResponse().getContentAsString(), "$.mediaId");
+        UUID unused = UUID.randomUUID();
+
+        mockMvc.perform(post("/internal/parking/media-usage")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("mediaIds", List.of(mediaId, unused)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inUse.length()").value(1))
+                .andExpect(jsonPath("$.inUse[0]").value(mediaId));
+        mockMvc.perform(post("/internal/parking/media-usage")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("mediaIds",
+                                java.util.stream.Stream.generate(UUID::randomUUID).limit(201).toList()))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/internal/parking/media-usage")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("mediaIds", List.of(unused)))))
+                .andExpect(status().isUnauthorized());
+    }
+
     /** Creates a spot as {@code owner} and applies the given AI verdict to it. */
     private String createSpot(UUID owner, String aiVerdict) throws Exception {
         MvcResult result = mockMvc.perform(authenticated(post("/api/v1/parking/spots"), owner)

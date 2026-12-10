@@ -35,7 +35,7 @@ absent/invalid.
 | Method & path | Purpose |
 |---------------|---------|
 | `GET /api/v1/gamification/me/progress` | Total points + current level |
-| `GET /api/v1/gamification/me/points` | Total points + recent ledger entries |
+| `GET /api/v1/gamification/me/points` | Total points + recent ledger entries (`refund: true` marks an entry that gives back an earlier one) |
 | `GET /api/v1/gamification/me/level` | Current level + points to next level |
 | `GET /api/v1/gamification/me/access-policy` | Access policy from the current level rule |
 | `GET /api/v1/gamification/levels` | All level definitions |
@@ -61,7 +61,15 @@ Inbound parking events are consumed **idempotently** via `inbox_events` (by
 - `ParkingSpotVerified` (AVAILABLE) → owner + verifier rewards
 - `ParkingSpotClaimed` → owner + claimer rewards
 - `ParkingSpotRejectedByModerator` (naming the owner) + `ParkingSpotRejectionApplied`
-  (source `MODERATOR`) → owner penalty, once per spot (`spot_rejection_penalties`)
+  (source `MODERATOR`) → owner penalty, once per spot (`spot_rejection_penalties`); a rejection
+  confirmed after the published spot ended (`appliedAfterEnd = true`) is charged the same way; a
+  rejection with `wasPublished = false` (rejected before anyone could see the spot, C17) charges
+  nothing but still completes the spot, so a duplicate changes nothing (absent counts as true)
+- `ModerationDecisionReversed` (an accepted appeal) → gives back, once per case, what the
+  decision cost the appellant (see "Refunds and the trust ledger")
+- `ParkingSpotClaimUndone` (a mistaken claim taken back) → reverses the rewards of the named
+  claimer's claim only (the claimer's latest unreversed claim reward names the claim event; the
+  owner's row and trust gain of that same event): owner and claimer points, owner trust gain
 
 Community `ParkingSpotVerified(result=ILLEGAL_OR_RISKY)` signals are recorded as
 processed but award/deduct no points. Legacy `ParkingSpotRejected` events are
@@ -76,11 +84,60 @@ and handled moderator applied events are the counter `parkio.gamification.reject
 Alert `GamificationRejectionPenaltiesWaiting` (parking-service stopped sending the applied event)
 fires when waiting decisions keep rising and no moderator applied event was handled for 6h.
 
-Each point change appends to the outbox: `PointsEarned` / `PointsDeducted`,
-`UserLevelChanged` (on level change), and `ContributionScoreUpdated`. The inbound
+Each point change appends to the outbox: `PointsEarned` / `PointsDeducted` and
+`UserLevelChanged` (on level change). Nothing read the per-change `contribution_snapshots` row
+or the `ContributionScoreUpdated` event, so neither is written any more; the table keeps older
+rows until account erasure deletes them. The inbound
 event DTOs are **local copies** of parking-service's payloads (contracts are
 duplicated, never shared). A Kafka consumer/publisher is not wired yet — handlers are
 invoked directly.
+
+## Refunds and the trust ledger
+
+A refund never edits a ledger row. It is a new `point_transactions` row with the source type of
+the row it gives back, the opposite direction, the amount that row actually applied (the total
+never went below zero, so a penalty may have taken less than its rule) and
+`reverses_transaction_id` naming it; a unique index allows one refund per row. Totals, levels
+and the points events follow the normal path; the events of a refund carry the causing event's
+id (`ModerationDecisionReversed` or `ParkingSpotClaimUndone`) as `relatedEventId`.
+
+Every trust change is recorded in `trust_adjustments` (unique `idempotency_key`, rule key, delta
+actually applied after clamping to 0..100, related event, case and spot). The ledger, not the
+inbox, makes a redelivered trust change a no-op, also after the inbox row was deleted. A trust
+refund gives back the recorded delta, or, for a penalty older than the ledger, the rule's amount;
+trust never goes above 100. Points penalties decided on a USER case record `related_case_id`.
+
+What an accepted appeal gives back: a spot rejection (`REJECT`, stored `MARK_RISKY`): the
+owner's penalty row of that spot and its trust loss; `DEDUCT_POINTS`: the deduction recorded for
+the case (a case decided before `related_case_id` existed gives nothing back); `REDUCE_TRUST`: the
+recorded trust loss or the rule's 15; `SUSPEND_USER`: nothing here (auth-service lifts it).
+
+The order of a change and its reversal does not matter (C16, V21). What a decision cost is taken
+from the records and given back exactly. Without a record, a penalty known to be older than the
+trust ledger gets the rule's amount back: a spot rejection with a points row but no trust row, or an
+account case whose `caseResolvedAt` is before `trust_ledger_start.started_at` (written by V21 in the
+same Flyway run as V20; a `DEDUCT_POINTS` also needs `caseReason`, and without the two fields gives
+nothing back). Otherwise the penalty was not handled yet: every accepted appeal leaves a row in
+`appeal_reversals` (case, appellant, spot), and a penalty handled after it takes nothing (the
+owner's rejection penalty of that spot, the case's `DEDUCT_POINTS` or `REDUCE_TRUST`); a
+redelivered reversal finds the row and changes nothing. An appeal of a spot rejected without a
+charge (C17) is a no-op and leaves no row. An undo that finds no claim reward of the named claimer
+leaves a row in `claim_undo_marks` (spot, claimer, owner, claim time); the first claim of that spot
+by that claimer that arrives afterwards (claim time within one second; any time when the undo
+carries no `claimedAt`) earns nothing and records its event id there, so the mark cancels at most
+one claim and its redelivery earns nothing either. Both tables are kept until account
+erasure, which deletes the user's rows in them and in `trust_adjustments`.
+
+Every `PointsEarned`, `PointsDeducted` and `TrustScoreUpdated` caused by a refund or an undone
+claim carries `refund = true` and the reversal or undo event's id as `relatedEventId`.
+
+Known bound: the total never goes below zero, so the amounts can interleave. An owner at 0 who gets
+a claim reward (+30) and then a rejection penalty (-25, total 5) has the undo of the claim take only
+the 5 it can; the accepted appeal then gives back the 25 the penalty took, ending at 25 instead of
+0. The gain is at most one reward and needs a penalty in between; it is accepted. Likewise a
+`DEDUCT_POINTS` older than the ledger is given back by the rule's amount, which can exceed what a
+deduction cut short at zero took, by at most that amount, in favour of the user whose appeal was
+accepted.
 
 ## Backlog (not yet implemented)
 

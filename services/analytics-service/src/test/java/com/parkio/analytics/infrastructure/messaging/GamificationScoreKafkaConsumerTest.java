@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.analytics.application.AnalyticsApplicationService;
+import com.parkio.analytics.application.event.PointsDeductedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
 import java.util.UUID;
@@ -74,8 +75,54 @@ class GamificationScoreKafkaConsumerTest {
     }
 
     @Test
-    void ignoresPointsDeductedButStillAcks() throws Exception {
-        // analytics does not project PointsDeducted from this topic — ignore + ack.
+    void readsTheRefundMarkerAndIgnoresUnknownProperties() throws Exception {
+        UUID userId = UUID.randomUUID();
+        ObjectNode earned = pointsPayload(userId, "PARKING_CLAIMED");
+        earned.put("refund", true);
+        earned.put("aggregateVersion", 7);
+        earned.put("someFutureField", "x");
+        ObjectNode deducted = pointsPayload(userId, "PARKING_CLAIMED");
+        deducted.put("refund", true);
+        ObjectNode older = pointsPayload(userId, "PARKING_VERIFIED");
+
+        consumer.onMessage(record(UUID.randomUUID(), userId, "PointsEarned", earned), "PointsEarned", ack);
+        consumer.onMessage(record(UUID.randomUUID(), userId, "PointsDeducted", deducted), "PointsDeducted", ack);
+        consumer.onMessage(record(UUID.randomUUID(), userId, "PointsEarned", older), "PointsEarned", ack);
+
+        ArgumentCaptor<PointsEarnedEvent> earnedCaptor = ArgumentCaptor.forClass(PointsEarnedEvent.class);
+        verify(service, org.mockito.Mockito.times(2)).handlePointsEarned(earnedCaptor.capture());
+        assertThat(earnedCaptor.getAllValues()).extracting(PointsEarnedEvent::isRefund).containsExactly(true, false);
+        assertThat(earnedCaptor.getAllValues().get(1).refund()).isNull();
+        ArgumentCaptor<PointsDeductedEvent> deductedCaptor = ArgumentCaptor.forClass(PointsDeductedEvent.class);
+        verify(service).handlePointsDeducted(deductedCaptor.capture());
+        assertThat(deductedCaptor.getValue().isRefund()).isTrue();
+        verify(ack, org.mockito.Mockito.times(3)).acknowledge();
+    }
+
+    @Test
+    void ignoresAnUnknownEventTypeButStillAcks() throws Exception {
+        UUID userId = UUID.randomUUID();
+        consumer.onMessage(record(UUID.randomUUID(), userId, "ContributionScoreUpdated",
+                pointsPayload(userId, "X")), "ContributionScoreUpdated", ack);
+
+        verify(service, never()).handlePointsEarned(any());
+        verify(service, never()).handlePointsDeducted(any());
+        verify(ack).acknowledge();
+    }
+
+    private ObjectNode pointsPayload(UUID userId, String sourceType) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("userId", userId.toString());
+        payload.put("points", 10);
+        payload.put("sourceType", sourceType);
+        payload.put("totalPoints", 90);
+        payload.put("occurredAt", "2026-06-08T12:00:00Z");
+        return payload;
+    }
+
+    @Test
+    void passesAPlainPointsDeductedToTheServiceWhichLeavesItUnprojected() throws Exception {
         UUID userId = UUID.randomUUID();
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("eventId", UUID.randomUUID().toString());
@@ -87,6 +134,9 @@ class GamificationScoreKafkaConsumerTest {
 
         consumer.onMessage(record(UUID.randomUUID(), userId, "PointsDeducted", payload), "PointsDeducted", ack);
 
+        ArgumentCaptor<PointsDeductedEvent> captor = ArgumentCaptor.forClass(PointsDeductedEvent.class);
+        verify(service).handlePointsDeducted(captor.capture());
+        assertThat(captor.getValue().isRefund()).isFalse();
         verify(service, never()).handlePointsEarned(any());
         verify(service, never()).handleUserLevelChanged(any());
         verify(ack).acknowledge();

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -35,7 +36,7 @@ class RewardShadowMigrationPostgresIT {
         flyway.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "pending_reward_ledger")).isTrue();
             assertThat(uniqueConstraintExists(connection, "pending_reward_ledger", "uq_pending_reward_ledger_evaluation"))
                     .isTrue();
@@ -62,7 +63,7 @@ class RewardShadowMigrationPostgresIT {
         full.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "pending_reward_ledger")).isTrue();
             assertThat(foreignKeyExists(connection, "pending_reward_ledger", "fk_pending_reward_ledger_outcome")).isTrue();
             assertThat(foreignKeyExists(connection, "pending_reward_ledger", "fk_pending_reward_ledger_spot")).isTrue();

@@ -39,6 +39,16 @@ public final class UserAnalyticsSnapshot {
         this.updatedAt = now;
     }
 
+    /** Takes one event back out, never below zero; false when there was nothing to take. */
+    public boolean removeOne(Instant now) {
+        if (eventCount <= 0) {
+            return false;
+        }
+        this.eventCount -= 1;
+        this.updatedAt = now;
+        return true;
+    }
+
     public UUID id() {
         return id;
     }

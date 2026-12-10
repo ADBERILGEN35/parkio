@@ -4,10 +4,16 @@ import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.presentation.dto.InternalSpotSubmitterCheckResponse;
+import com.parkio.parking.presentation.dto.MediaUsageRequest;
+import com.parkio.parking.presentation.dto.MediaUsageResponse;
 import io.swagger.v3.oas.annotations.Hidden;
+import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +49,16 @@ public class InternalParkingController {
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
         return new InternalSpotSubmitterCheckResponse(
                 spotId, parkingService.isSpotSubmittedBy(spotId, requireUserId(userId)));
+    }
+
+    /**
+     * Which of the given photos a spot uses (any spot whose status is not {@code REVIEW_FAILED}).
+     * media-service asks before it deletes a photo that never became a spot, and keeps every photo
+     * without a clear answer. At most 200 ids; more, a missing list or a null id is a 400.
+     */
+    @PostMapping("/media-usage")
+    public MediaUsageResponse mediaUsage(@Valid @RequestBody MediaUsageRequest request) {
+        return new MediaUsageResponse(List.copyOf(parkingService.findMediaIdsInUse(request.mediaIds())));
     }
 
     private static UUID requireUserId(String headerValue) {

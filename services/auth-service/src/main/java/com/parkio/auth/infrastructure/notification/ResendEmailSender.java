@@ -2,6 +2,8 @@ package com.parkio.auth.infrastructure.notification;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.parkio.auth.application.LoginThrottleKeys;
+import com.parkio.auth.application.port.AccountExistsNoticeSender;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.domain.EmailLocale;
@@ -21,7 +23,8 @@ import org.springframework.web.client.RestClientException;
 /** Resend-backed transactional email sender. Auth flows depend only on sender ports. */
 @Component
 @ConditionalOnProperty(prefix = "parkio.email", name = "provider", havingValue = "resend")
-public class ResendEmailSender implements EmailVerificationSender, PasswordResetEmailSender {
+public class ResendEmailSender
+        implements EmailVerificationSender, PasswordResetEmailSender, AccountExistsNoticeSender {
 
     private static final Logger log = LoggerFactory.getLogger(ResendEmailSender.class);
 
@@ -30,7 +33,18 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
     private final EmailDeliveryMetrics metrics;
     private final String verificationUrl;
     private final String resetUrl;
+    private final LoginThrottleKeys keys;
 
+    /** With a per-process log pseudonym key (tests). */
+    public ResendEmailSender(RestClient resendRestClient,
+                             TransactionalEmailProperties email,
+                             EmailDeliveryMetrics metrics,
+                             String verificationUrl,
+                             String resetUrl) {
+        this(resendRestClient, email, metrics, verificationUrl, resetUrl, LoginThrottleKeys.ephemeral());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public ResendEmailSender(RestClient resendRestClient,
                              TransactionalEmailProperties email,
                              EmailDeliveryMetrics metrics,
@@ -39,7 +53,9 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
                                      String verificationUrl,
                              @org.springframework.beans.factory.annotation.Value(
                                      "${parkio.security.password-reset.url:http://localhost:5173/reset-password}")
-                                     String resetUrl) {
+                                     String resetUrl,
+                             LoginThrottleKeys keys) {
+        this.keys = keys;
         this.resend = resendRestClient;
         this.email = email;
         this.metrics = metrics;
@@ -70,8 +86,8 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
         if (isPriv001aSyntheticEmail(recipientEmail)) {
             metrics.verificationSent();
             log.info(
-                    "Skipping Resend for PRIV-001A synthetic principal; template=email_verification, emailHash={}",
-                    emailHash(recipientEmail));
+                    "Skipping Resend for PRIV-001A synthetic principal; template=email_verification, emailRef={}",
+                    emailRef(recipientEmail));
             return;
         }
         String link = AuthTransactionalEmailTemplates.pageUrl(verificationUrl, rawToken, locale);
@@ -90,8 +106,8 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
     public void sendResetLink(String recipientEmail, String rawToken, EmailLocale locale) {
         if (isPriv001aSyntheticEmail(recipientEmail)) {
             log.info(
-                    "Skipping Resend for PRIV-001A synthetic principal; template=password_reset, emailHash={}",
-                    emailHash(recipientEmail));
+                    "Skipping Resend for PRIV-001A synthetic principal; template=password_reset, emailRef={}",
+                    emailRef(recipientEmail));
             return;
         }
         String link = AuthTransactionalEmailTemplates.pageUrl(resetUrl, rawToken, locale);
@@ -105,6 +121,25 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
                 AuthTransactionalEmailTemplates.renderHtml(copy));
     }
 
+    @Override
+    public void sendAccountExistsNotice(String recipientEmail, EmailLocale locale) {
+        if (isPriv001aSyntheticEmail(recipientEmail)) {
+            log.info(
+                    "Skipping Resend for PRIV-001A synthetic principal; template=account_exists, emailRef={}",
+                    emailRef(recipientEmail));
+            return;
+        }
+        AuthTransactionalEmailTemplates.Copy copy = AuthTransactionalEmailTemplates.accountExists(locale);
+        // No token: each notice is its own message (the registration cooldown bounds how often one is sent).
+        send(
+                "account_exists",
+                recipientEmail,
+                java.util.UUID.randomUUID().toString(),
+                copy.subject(),
+                AuthTransactionalEmailTemplates.renderText(copy),
+                AuthTransactionalEmailTemplates.renderHtml(copy));
+    }
+
     private void send(
             String template,
             String recipientEmail,
@@ -112,7 +147,7 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
             String subject,
             String text,
             String html) {
-        String idempotencyKey = idempotencyKey(template, recipientEmail, rawToken);
+        String idempotencyKey = idempotencyKey(template, rawToken);
         try {
             resend.post()
                     .uri("/emails")
@@ -125,31 +160,31 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
                     })
                     .toBodilessEntity();
             metrics.emailSent();
-            log.info("Transactional email accepted; provider=resend, template={}, emailHash={}",
-                    template, emailHash(recipientEmail));
+            log.info("Transactional email accepted; provider=resend, template={}, emailRef={}",
+                    template, emailRef(recipientEmail));
         } catch (EmailDeliveryException ex) {
             metrics.emailFailed();
-            log.warn("Transactional email rejected; provider=resend, template={}, emailHash={}, reason={}",
-                    template, emailHash(recipientEmail), ex.getMessage());
+            log.warn("Transactional email rejected; provider=resend, template={}, emailRef={}, reason={}",
+                    template, emailRef(recipientEmail), ex.getMessage());
             throw ex;
         } catch (RestClientException ex) {
             metrics.emailFailed();
-            log.warn("Transactional email failed; provider=resend, template={}, emailHash={}, exception={}",
-                    template, emailHash(recipientEmail), ex.getClass().getSimpleName());
+            log.warn("Transactional email failed; provider=resend, template={}, emailRef={}, exception={}",
+                    template, emailRef(recipientEmail), ex.getClass().getSimpleName());
             // No answer was read (time-out, broken connection): the provider may have taken the message.
             throw new EmailDeliveryException("Resend transactional email delivery failed", ex);
         }
     }
 
     /**
-     * Stable per exact send attempt for a given template/recipient/raw-token.
-     * Retries of that same triple reuse the provider response (24h). A new
-     * registration or resend that mints a different token intentionally uses a
-     * new key. Fingerprint is a truncated SHA-256 of the raw token — never the
-     * raw token itself.
+     * Stable per exact send attempt for a given template and raw token. Retries of that same pair reuse the
+     * provider response (24h). A new registration or resend that mints a different token intentionally uses a
+     * new key. The token is random, so the recipient adds nothing and is left out (AUTHINF-11: the key reaches
+     * the provider, and a plain hash of an address can be confirmed by hashing guesses). Fingerprint is a
+     * truncated SHA-256 of the raw token, never the raw token itself.
      */
-    static String idempotencyKey(String template, String recipientEmail, String rawToken) {
-        return "auth/" + template + "/" + emailHash(recipientEmail) + "/" + tokenFingerprint(rawToken);
+    static String idempotencyKey(String template, String rawToken) {
+        return "auth/" + template + "/" + tokenFingerprint(rawToken);
     }
 
     /**
@@ -185,8 +220,9 @@ public class ResendEmailSender implements EmailVerificationSender, PasswordReset
         return "other";
     }
 
-    private static String emailHash(String email) {
-        return Integer.toHexString(email.hashCode());
+    /** A keyed pseudonym of the address for logs (AUTHINF-11). */
+    private String emailRef(String email) {
+        return keys.logPseudonym(email);
     }
 
     private static String tokenFingerprint(String rawToken) {

@@ -220,6 +220,8 @@ AUTH_ALLOWED = {
     # CL-F15 v3: login-throttle keyed-hashing secret (required, no default) and its rotation predecessor.
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY",
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS",
+    # AUTHINF-06: production requires a live e-mail provider; pinned to "true" below.
+    "PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER",
 }
 # Settings a service reads from its application.yml that the production Compose set now passes. A
 # Compose `${VAR:-default}` overrides the YAML default, so each key leaves the drift comparison and the
@@ -260,6 +262,23 @@ YAML_PINNED = {
         "PARKIO_JWT_REFRESH_REUSE_GRACE",
         "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
         "PARKIO_REFRESH_TOKEN_RETENTION",
+        # AUTHINF-08: the connection pool, at application.yml's 8.
+        "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE",
+        # D-D1, D-D2: registration and throttle answers.
+        "PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE",
+        "PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE",
+        "PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN",
+        # D-P21 (AUTHAPI-14 / AUTHINF-05): reset-link and never-used invite clean-up, dry run by default.
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_DRY_RUN",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_BATCH_SIZE",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_ENABLED",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE",
+        # D-P22: PASSWORD_UNCHANGED answers per reset link.
+        "PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS",
     ),
     # media-service's image safety limits.
     "media-service": (
@@ -306,6 +325,12 @@ YAML_PINNED = {
         "PARKIO_GEOCODING_BASE_URL",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
+        # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the
+        # owner's open spots, a rejection after the spot ended is confirmed.
+        "PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES",
+        "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
+        "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
+        "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
@@ -319,6 +344,13 @@ YAML_PINNED = {
         "PARKIO_USER_TRUST_HISTORY_RETENTION",
         "PARKIO_USER_TRUST_HISTORY_RETENTION_BATCH_SIZE",
         "PARKIO_USER_TRUST_HISTORY_RETENTION_MAX_BATCHES",
+    ),
+    # ANA-05 / D-E3: raw analytics events retention, in dry run by default.
+    "analytics-service": (
+        "PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED",
+        "PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN",
+        "PARKIO_ANALYTICS_EVENTS_RETENTION",
+        "PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE",
     ),
 }
 
@@ -515,6 +547,8 @@ check("gateway full-name-required mapped", genv.get("PARKIO_WAITLIST_FULL_NAME_R
 check("gateway export row cap mapped", genv.get("PARKIO_WAITLIST_EXPORT_MAX_ROWS") == "50000")
 check("gateway consent text version required by example/default", genv.get("PARKIO_WAITLIST_CONSENT_REQUIRED") == "true")
 check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATION_MODE") == "closed")
+check("auth requires a live e-mail provider in production (AUTHINF-06)",
+      aenv.get("PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER") == "true")
 for svc_name, keys in sorted(YAML_PINNED.items()):
     senv = dis["services"].get(svc_name, {}).get("environment", {})
     drift = []

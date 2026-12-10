@@ -36,6 +36,13 @@ public class PasswordResetTokenEntity {
     @Column(name = "version", nullable = false)
     private Long version;
 
+    /**
+     * D-P22: PASSWORD_UNCHANGED answers given for this link (V34; null on rows of older images reads as 0). Written
+     * only by {@code PasswordResetTokenJpaRepository.recordUnchangedPasswordAnswer}, never by a save.
+     */
+    @Column(name = "unchanged_password_answers", insertable = false, updatable = false)
+    private Integer unchangedPasswordAnswers;
+
     protected PasswordResetTokenEntity() {
         // for JPA
     }

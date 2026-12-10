@@ -30,6 +30,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -78,7 +79,7 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
         Flyway v32 = flyway(MigrationVersion.fromVersion("32"));
         v32.clean();
         v32.migrate();
-        assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(15);
+        assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(ParkingMigrations.countAfter(32));
         assertThat(flyway(null).migrate().migrationsExecuted).isZero();
         assertThat(count("SELECT count(*) FROM information_schema.tables "
                 + "WHERE table_name='municipal_link_candidate_generation_runs'")).isEqualTo(1);

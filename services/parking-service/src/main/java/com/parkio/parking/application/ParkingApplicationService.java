@@ -20,7 +20,10 @@ import com.parkio.parking.application.port.ParkingSpotViewLogRepository;
 import com.parkio.parking.application.result.AiValidationApplyOutcome;
 import com.parkio.parking.application.result.SpotMediaAccess;
 import com.parkio.parking.application.result.SpotReviewQueueItem;
+import com.parkio.parking.application.result.SpotView;
 import com.parkio.parking.domain.ModerationPolicy;
+import com.parkio.parking.domain.ParkingSession;
+import com.parkio.parking.domain.ParkingSessionStatus;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotRejection;
 import com.parkio.parking.domain.ParkingSpotSearchLog;
@@ -34,6 +37,7 @@ import com.parkio.parking.domain.RejectionReasonCode;
 import com.parkio.parking.domain.RejectionSource;
 import com.parkio.parking.domain.VerificationResult;
 import com.parkio.parking.domain.event.ParkingSpotActivatedEvent;
+import com.parkio.parking.domain.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.parking.domain.event.ParkingSpotClaimedEvent;
 import com.parkio.parking.domain.event.ParkingSpotCreatedEvent;
 import com.parkio.parking.domain.event.ParkingSpotExpiredEvent;
@@ -48,10 +52,13 @@ import com.parkio.parking.outcome.history.OutcomeEvaluationTrigger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -138,6 +145,24 @@ public class ParkingApplicationService {
      */
     private static final ParkingSpotStatus PHOTO_FREE_AGAIN = ParkingSpotStatus.REVIEW_FAILED;
 
+    /** The most photo ids one media-usage question may carry. */
+    public static final int MAX_MEDIA_USAGE_IDS = 200;
+
+    /** History reason of a claim; an undo re-opens the spot only while this is the spot's latest row. */
+    static final String REASON_CLAIMED = "CLAIMED";
+
+    /** History reason of a claim taken back inside the undo window. */
+    static final String REASON_CLAIM_UNDONE = "CLAIM_UNDONE";
+
+    /**
+     * History reason of a moderator's case rejection confirmed on a published spot after it ended. The
+     * spot's status does not change; the row also keeps the confirmation to once per spot.
+     */
+    static final String REASON_REJECTED_AFTER_END = "MODERATOR_REJECTED_AFTER_END";
+
+    /** History reason of a spot ended, or a claim fixed, because its owner was suspended. */
+    static final String REASON_OWNER_SUSPENDED = ParkingSpotExpiredEvent.REASON_OWNER_SUSPENDED;
+
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
     private final ParkingSpotStatusHistoryRepository statusHistory;
@@ -153,6 +178,7 @@ public class ParkingApplicationService {
     private final OutcomeEvaluationTriggerPort outcomeTriggers;
     private final ExposureShadowOrchestrator exposureShadow;
     private final ParkingOwnerFence ownerFence;
+    private final SpotRuleSettings rules;
     /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
     /** A read that gives its connection back when it ends, also where the caller has no transaction. */
@@ -174,6 +200,7 @@ public class ParkingApplicationService {
                                      OutcomeEvaluationTriggerPort outcomeTriggers,
                                      ExposureShadowOrchestrator exposureShadow,
                                      ParkingOwnerFence ownerFence,
+                                     SpotRuleSettings rules,
                                      PlatformTransactionManager transactionManager,
                                      Clock clock) {
         this.spots = spots;
@@ -191,6 +218,7 @@ public class ParkingApplicationService {
         this.outcomeTriggers = outcomeTriggers;
         this.exposureShadow = exposureShadow;
         this.ownerFence = ownerFence;
+        this.rules = Objects.requireNonNull(rules, "rules");
         this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.shortReads = new TransactionTemplate(transactionManager);
@@ -282,18 +310,52 @@ public class ParkingApplicationService {
 
     /** Opens a spot detail view, hiding non-public spots from unrelated users. */
     public ParkingSpot getSpotForViewer(UUID spotId, UUID viewerUserId, boolean canModerate) {
+        return viewSpot(spotId, viewerUserId, canModerate).spot();
+    }
+
+    /**
+     * Opens a spot detail view. The owner and a moderator see any spot; everyone else a listed one,
+     * and the driver who claimed a spot sees it taken, with the link to their parking record. Anything
+     * else answers {@code SPOT_NOT_FOUND}, like an unknown id.
+     */
+    public SpotView viewSpot(UUID spotId, UUID viewerUserId, boolean canModerate) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
+        ParkingSession claim = null;
         if (spot.isOwnedBy(viewerUserId) || canModerate) {
             expireIfElapsed(spot, now);
-        } else if (!spot.isVisibleForSearch(now)) {
+        } else if (!spot.isVisibleForSearch(now, rules.singleReportHides())) {
             // An elapsed spot is not visible, and this refusal would roll its expiry back.
-            throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
+            claim = claimOf(spot, viewerUserId)
+                    .orElseThrow(() -> new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND));
         }
         if (viewerUserId != null && ownerFence.admitWrite(viewerUserId)) {
             viewLogs.save(ParkingSpotViewLog.record(spotId, viewerUserId, clock.instant()));
         }
-        return spot;
+        if (claim != null) {
+            return new SpotView(spot, null, claim.getId(),
+                    claim.isClaimUndoableAt(now) ? claim.getClaimUndoUntil() : null);
+        }
+        return publicView(spot);
+    }
+
+    /** {@code spot} as any caller who may see it sees it: with its community warning, if any. */
+    public SpotView publicView(ParkingSpot spot) {
+        return new SpotView(spot, spot.communityWarning(clock.instant(), rules.singleReportHides()), null, null);
+    }
+
+    /**
+     * The caller's record of the claim that filled a taken spot; empty for anyone else. A cancelled record
+     * (taken back, or given up) is no longer that claim's: once someone else takes the spot, a driver who
+     * claimed and undid sees what any other driver sees. A spot stays taken by the claim that filled it,
+     * so the caller's newest record, if it was not cancelled, is that claim's.
+     */
+    private Optional<ParkingSession> claimOf(ParkingSpot spot, UUID userId) {
+        if (userId == null || spot.status() != ParkingSpotStatus.FILLED) {
+            return Optional.empty();
+        }
+        return parkingSessions.findCommunityClaim(spot.id(), userId)
+                .filter(record -> record.getStatus() != ParkingSessionStatus.CANCELLED);
     }
 
     /**
@@ -327,7 +389,10 @@ public class ParkingApplicationService {
                                                  MediaAccessPort.Variant variant) {
         ParkingSpot spot = requireSpot(spotId);
         Instant now = clock.instant();
-        if (!spot.isOwnedBy(requesterUserId) && !canModerate && !spot.isVisibleForSearch(now)) {
+        if (!spot.isOwnedBy(requesterUserId) && !canModerate
+                && !spot.isVisibleForSearch(now, rules.singleReportHides())
+                // Read in a transaction: media-service is asked below, and may take seconds.
+                && Boolean.FALSE.equals(shortReads.execute(status -> claimOf(spot, requesterUserId).isPresent()))) {
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
         if (spot.mediaId() == null) {
@@ -404,7 +469,7 @@ public class ParkingApplicationService {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot verify parking spots.");
         }
-        ParkingSpot spot = requireSpot(spotId);
+        ParkingSpot spot = requireSpotKnownTo(spotId, verifierUserId);
         Instant now = clock.instant();
         if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
@@ -415,11 +480,6 @@ public class ParkingApplicationService {
         }
         if (verifications.existsBySpotIdAndVerifierUserId(spotId, verifierUserId)) {
             throw new ParkingException(ParkingErrorCode.ALREADY_VERIFIED, "You have already verified this spot.");
-        }
-        if (result == VerificationResult.AVAILABLE && !spot.isVisibleForSearch(now)) {
-            // Align mutations with read visibility: hidden SUSPICIOUS/terminal spots cannot be
-            // rehabilitated by users who cannot see them (prevents UUID probing).
-            throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
 
         ParkingSpotStatus previous = spot.status();
@@ -436,14 +496,39 @@ public class ParkingApplicationService {
         return saved;
     }
 
-    /** A non-owner claims an ACTIVE/VERIFIED spot, marking it filled. */
+    /**
+     * The spot, unless it is hidden from {@code userId}: for anyone but its owner a spot that was never
+     * public or that moderation or the community hid answers {@code SPOT_NOT_FOUND}, exactly like an
+     * unknown id. A spot that was public and has ended keeps the answers that say so.
+     */
+    private ParkingSpot requireSpotKnownTo(UUID spotId, UUID userId) {
+        ParkingSpot spot = requireSpot(spotId);
+        if (!spot.isOwnedBy(userId) && spot.isHiddenFromOthers(rules.singleReportHides())) {
+            throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
+        }
+        return spot;
+    }
+
+    /** A non-owner claims a listed spot, marking it filled. */
     public ParkingSpot claimSpot(UUID spotId, UUID claimerUserId) {
+        return claimSpotWithRecord(spotId, claimerUserId).spot();
+    }
+
+    /**
+     * A non-owner claims a listed spot, marking it filled and starting the claimer's COMMUNITY parking
+     * record. The answer links that record and says until when cancelling it re-opens the spot: the
+     * undo window from now, never past the spot's own expiry.
+     */
+    public SpotView claimSpotWithRecord(UUID spotId, UUID claimerUserId) {
         if (!ownerFence.admitWrite(claimerUserId)) {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot claim parking spots.");
         }
-        ParkingSpot spot = requireSpot(spotId);
-        Instant now = clock.instant();
+        ParkingSpot spot = requireSpotKnownTo(spotId, claimerUserId);
+        // PostgreSQL keeps microseconds: the claim's instant is cut to them here, so the stored record, the
+        // answer, ParkingSpotClaimed and a later ParkingSpotClaimUndone (read back from the record) name
+        // the same instant.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
@@ -453,21 +538,73 @@ public class ParkingApplicationService {
         }
 
         ParkingSpotStatus previous = spot.status();
-        spot.claim(claimerUserId, now);
-        var session = parkingSessions.startSession(
+        spot.claim(claimerUserId, now, rules.singleReportHides());
+        Instant undoableUntil = null;
+        if (rules.claimUndoEnabled()) {
+            Instant windowEnd = now.plus(rules.claimUndoWindow());
+            undoableUntil = spot.expiresAt() != null && spot.expiresAt().isBefore(windowEnd)
+                    ? spot.expiresAt()
+                    : windowEnd;
+        }
+        ParkingSession session = parkingSessions.startCommunityClaimSession(
                 claimerUserId,
-                ParkingSource.COMMUNITY,
+                spot.id(),
                 spot.latitude(),
                 spot.longitude(),
-                null,
-                null);
+                undoableUntil,
+                now);
         log.info("Community claim prepared spotId={} sessionId={} parkingSource={}",
                 spot.id(), session.getId(), session.getParkingSource());
         ParkingSpot saved = spots.save(spot);
-        ParkingSpotStatusHistory history = recordHistory(saved, previous, "CLAIMED", now);
+        ParkingSpotStatusHistory history = recordHistory(saved, previous, REASON_CLAIMED, now);
         enqueueOutcomeHistoryTrigger(saved, history);
         outbox.append(ParkingSpotClaimedEvent.of(saved, claimerUserId, now));
-        return saved;
+        return new SpotView(saved, null, session.getId(), session.getClaimUndoUntil());
+    }
+
+    /**
+     * Cancels the caller's parking record. Cancelling the record of a claim inside its undo window takes
+     * the claim back: the spot is listed again with its original expiry, provided its lifetime has not
+     * ended and nothing else happened to it since the claim, and {@code ParkingSpotClaimUndone} is
+     * emitted once. The answer says which happened.
+     *
+     * <p>Two cancels at once: the record's version lets one through; the other fails before anything is
+     * written. The spot is locked while it is re-opened, so a moderator's rejection or a suspension
+     * recorded on it meanwhile keeps it taken.
+     */
+    public ParkingSession cancelParkingSession(UUID userId, UUID sessionId) {
+        ParkingSession cancelled = parkingSessions.cancelSession(userId, sessionId);
+        if (!rules.claimUndoEnabled() || !cancelled.cancelledInsideClaimUndoWindow()) {
+            return cancelled;
+        }
+        Instant now = cancelled.getEndedAt();
+        return reopenClaimedSpot(cancelled, now)
+                ? parkingSessions.recordClaimUndone(cancelled, now)
+                : cancelled;
+    }
+
+    private boolean reopenClaimedSpot(ParkingSession cancelled, Instant now) {
+        Optional<ParkingSpot> locked = spots.lockById(cancelled.getCommunitySpotId());
+        if (locked.isEmpty()) {
+            return false;
+        }
+        ParkingSpot spot = locked.get();
+        // While the claim's record was active nothing but this claim could fill the spot, so its latest
+        // CLAIMED row is this claim; any later row (a confirmed rejection, a suspension) keeps it taken.
+        Optional<ParkingSpotStatusHistory> latest = statusHistory.findLatest(spot.id());
+        if (latest.isEmpty() || !REASON_CLAIMED.equals(latest.get().reason())
+                || !spot.undoClaim(latest.get().previousStatus(), now)) {
+            log.info("Claim not taken back spotId={} sessionId={} status={}",
+                    spot.id(), cancelled.getId(), spot.status());
+            return false;
+        }
+        ParkingSpot saved = spots.save(spot);
+        recordHistory(saved, ParkingSpotStatus.FILLED, REASON_CLAIM_UNDONE, now);
+        outbox.append(ParkingSpotClaimUndoneEvent.of(saved.id(), saved.ownerUserId(), cancelled.getUserId(),
+                cancelled.getStartedAt(), now));
+        log.info("Claim taken back spotId={} sessionId={} status={} expiresAt={}",
+                saved.id(), cancelled.getId(), saved.status(), saved.expiresAt());
+        return true;
     }
 
     /**
@@ -560,7 +697,8 @@ public class ParkingApplicationService {
             moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), "ERASED_ACTOR");
             return;
         }
-        Optional<ParkingSpot> found = spots.findById(spotId);
+        // A rejection locks the spot, so it and a claim being taken back meanwhile apply one after the other.
+        Optional<ParkingSpot> found = approve ? spots.findById(spotId) : spots.lockById(spotId);
         if (found.isEmpty() && fromReviewQueue) {
             log.info("Ignoring review-queue decision for an unknown spot spotId={} moderationRequestId={}",
                     spotId, moderationRequestId);
@@ -608,6 +746,11 @@ public class ParkingApplicationService {
             moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), OUTCOME_NOT_IN_REVIEW);
             return;
         }
+        if (!approve && spot.activatedAt() != null
+                && (previous == ParkingSpotStatus.EXPIRED || previous == ParkingSpotStatus.FILLED)) {
+            confirmRejectionAfterEnd(spot, moderationRequestId, now, startedNanos);
+            return;
+        }
         spot.trackModerationRequest(moderationRequestId);
 
         boolean changed;
@@ -647,6 +790,86 @@ public class ParkingApplicationService {
             appendRejectionApplied(saved, ParkingSpotRejectionAppliedEvent.Source.MODERATOR, now);
         }
         recordModerationOutcome(saved, previous, reason, moderationRequestId, now, startedNanos);
+    }
+
+    /**
+     * A moderator's case rejection reached a spot that was published and has since expired or been
+     * taken. The spot keeps its final state; the rejection is confirmed with a history row and
+     * {@code ParkingSpotRejectionApplied} ({@code appliedAfterEnd = true}), so the owner is charged and
+     * told as for a live spot and may appeal. At most once per spot: the history row is the guard, so a
+     * second decision or a replay settles as a no-op. Not for an erased owner's spot.
+     */
+    private void confirmRejectionAfterEnd(ParkingSpot spot, UUID moderationRequestId, Instant now,
+                                          long startedNanos) {
+        if (!rules.confirmRejectionAfterEnd()
+                || AccountErasureHandler.ERASED_USER_SENTINEL.equals(spot.ownerUserId())
+                || statusHistory.existsBySpotIdAndReason(spot.id(), REASON_REJECTED_AFTER_END)) {
+            moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), "NO_CHANGE");
+            return;
+        }
+        recordHistory(spot, spot.status(), REASON_REJECTED_AFTER_END, now);
+        outbox.append(ParkingSpotRejectionAppliedEvent.afterEnd(spot, now));
+        moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), REASON_REJECTED_AFTER_END);
+        log.info("Moderator rejection confirmed after the spot ended spotId={} moderationRequestId={} status={}",
+                spot.id(), moderationRequestId, spot.status());
+    }
+
+    /**
+     * Ends the open spots of an owner whose account was suspended: a pending spot fails its review, a
+     * published one expires, both with reason {@code OWNER_SUSPENDED} and the usual event carrying it.
+     * Nothing is charged and nothing comes back when the account is restored (a spot lives minutes). A
+     * spot the owner's suspension found taken by a claim that could still be taken back stays taken: a
+     * history row with the same reason closes the undo. Idempotent: a repeated suspension finds nothing
+     * open. An owner being erased is left to the erasure, which ends the spots itself.
+     *
+     * <p>Only spots created no later than {@code suspendedAt} end: a suspended account cannot share, so a
+     * newer spot means the account was restored since, and this suspension arrived late.
+     *
+     * @param suspendedAt when the suspension was decided; null or the epoch (the producer's value when the
+     *                    time is unknown, as in a re-emitted old suspension) means now
+     * @return the number of spots ended
+     */
+    public int endOpenSpotsOfSuspendedOwner(UUID ownerUserId, Instant suspendedAt) {
+        if (!rules.suspensionEndsOpenSpots() || !ownerFence.admitWrite(ownerUserId)) {
+            return 0;
+        }
+        Instant now = clock.instant();
+        Instant createdBy = suspendedAt == null || Instant.EPOCH.equals(suspendedAt) ? now : suspendedAt;
+        int ended = 0;
+        for (ParkingSpot spot : spots.lockOpenOrRecentlyFilledByOwner(ownerUserId, now.minus(rules.claimUndoWindow()))) {
+            if (spot.createdAt().isAfter(createdBy)) {
+                continue;
+            }
+            ParkingSpotStatus previous = spot.status();
+            if (previous == ParkingSpotStatus.FILLED) {
+                statusHistory.findLatest(spot.id())
+                        .filter(latest -> REASON_CLAIMED.equals(latest.reason()))
+                        .ifPresent(latest -> recordHistory(spot, previous, REASON_OWNER_SUSPENDED, now));
+            } else if (previous.isPendingModeration() ? spot.markReviewFailed(now) : spot.markExpired(now)) {
+                ParkingSpot saved = spots.save(spot);
+                recordHistory(saved, previous, REASON_OWNER_SUSPENDED, now);
+                outbox.append(saved.status() == ParkingSpotStatus.REVIEW_FAILED
+                        ? ParkingSpotReviewFailedEvent.of(saved, previous, REASON_OWNER_SUSPENDED, now)
+                        : ParkingSpotExpiredEvent.of(saved, now, REASON_OWNER_SUSPENDED));
+                ended++;
+            }
+        }
+        if (ended > 0) {
+            log.info("Suspended owner's open spots ended count={}", ended);
+        }
+        return ended;
+    }
+
+    /**
+     * Which of {@code mediaIds} a spot uses (any spot whose review did not fail), for media-service's
+     * clean-up of photos that never became a spot.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> findMediaIdsInUse(Collection<UUID> mediaIds) {
+        if (mediaIds == null || mediaIds.size() > MAX_MEDIA_USAGE_IDS || mediaIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("mediaIds must hold at most " + MAX_MEDIA_USAGE_IDS + " ids");
+        }
+        return spots.findMediaIdsInUse(Set.copyOf(mediaIds));
     }
 
     /**
@@ -1055,7 +1278,7 @@ public class ParkingApplicationService {
         int limit = resolveLimit(query.limit());
 
         List<ParkingSpot> visible = spots.findNearby(query.latitude(), query.longitude(), radius, limit).stream()
-                .filter(spot -> spot.isVisibleForSearch(now))
+                .filter(spot -> spot.isVisibleForSearch(now, rules.singleReportHides()))
                 .limit(limit)
                 .toList();
 

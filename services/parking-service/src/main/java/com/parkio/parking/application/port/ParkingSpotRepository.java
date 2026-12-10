@@ -3,8 +3,10 @@ package com.parkio.parking.application.port;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Persistence port for {@link ParkingSpot}. */
@@ -94,4 +96,19 @@ public interface ParkingSpotRepository {
      * Aggregate only — never returns rows.
      */
     long countNearbyVisible(double latitude, double longitude, double radiusMeters);
+
+    /** Locks the spot for the current transaction, waiting while another transaction holds it. */
+    Optional<ParkingSpot> lockById(UUID id);
+
+    /**
+     * Locks the owner's open spots (pending or published) and the owner's spots that turned FILLED at
+     * or after {@code filledSince}, oldest first, for the current transaction.
+     */
+    List<ParkingSpot> lockOpenOrRecentlyFilledByOwner(UUID ownerUserId, Instant filledSince);
+
+    /**
+     * Which of {@code mediaIds} a spot uses: any spot whose status is not {@code REVIEW_FAILED} (a failed
+     * review frees its photo).
+     */
+    Set<UUID> findMediaIdsInUse(Collection<UUID> mediaIds);
 }

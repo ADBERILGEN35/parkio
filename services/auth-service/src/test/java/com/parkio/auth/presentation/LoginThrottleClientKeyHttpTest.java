@@ -186,17 +186,18 @@ class LoginThrottleClientKeyHttpTest {
     }
 
     /**
-     * H-06 (#547): a change-password that the throttle refuses is answered exactly like a wrong current password,
-     * as on login: same status and body, no Retry-After, and the refused attempt is not counted as a failure.
+     * The decided rule (D-D2): a change-password that the throttle refuses tells the caller to wait (429
+     * RATE_LIMITED with the remaining seconds) instead of calling the right current password wrong; a wrong
+     * current password keeps its 400. The refused attempt is not counted as a failure.
      */
     @Test
-    void aThrottledChangePasswordIsAnsweredLikeAWrongCurrentPassword() throws Exception {
+    void aThrottledChangePasswordSaysHowLongToWait() throws Exception {
         String email = verifiedUser();
         String accessToken = accessToken(email);
         when(loginFailureTracker.recordFailure(eq(email), eq("198.51.100.23"), any(Instant.class)))
                 .thenReturn(new LoginFailureTracker.LoginFailureOutcome(1, 1, Duration.ZERO, null));
         when(loginFailureTracker.admit(eq(email), eq("198.51.100.24"), any(Instant.class)))
-                .thenReturn(Duration.ofSeconds(30));
+                .thenReturn(Duration.ofMillis(29_200));
 
         MockHttpServletResponse wrong = postAuthorized("/api/v1/auth/change-password", accessToken, "198.51.100.23",
                 Map.of("currentPassword", "wrong-password", "newPassword", NEW_PASSWORD));
@@ -204,15 +205,52 @@ class LoginThrottleClientKeyHttpTest {
                 "198.51.100.24", Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD));
 
         assertThat(wrong.getStatus()).isEqualTo(400);
-        assertThat(throttled.getStatus()).isEqualTo(400);
         assertThat(wrong.getHeader("Retry-After")).isNull();
-        assertThat(throttled.getHeader("Retry-After")).isNull();
-        JsonNode wrongBody = errorWithoutRequestFields(wrong);
-        assertThat(wrongBody.path("code").asText()).isEqualTo("CURRENT_PASSWORD_INCORRECT");
-        assertThat(errorWithoutRequestFields(throttled)).isEqualTo(wrongBody);
+        assertThat(errorWithoutRequestFields(wrong).path("code").asText()).isEqualTo("CURRENT_PASSWORD_INCORRECT");
+        assertThat(throttled.getStatus()).isEqualTo(429);
+        assertThat(throttled.getHeader("Retry-After")).isEqualTo("30");
+        assertThat(errorWithoutRequestFields(throttled).path("code").asText()).isEqualTo("RATE_LIMITED");
         verify(loginFailureTracker).recordFailure(eq(email), eq("198.51.100.23"), any(Instant.class));
         verify(loginFailureTracker, never()).recordFailure(eq(email), eq("198.51.100.24"), any(Instant.class));
         verify(loginFailureTracker, never()).clearAfterSuccess(anyString(), anyString());
+    }
+
+    /**
+     * D-D2: a throttled sign-in answers 429 with the wait, and the answer for an address without an account is
+     * the same (status, body, header), because the throttle counts and locks unknown addresses alike.
+     */
+    @Test
+    void aThrottledSignInSaysHowLongToWaitWithoutRevealingTheAccount() throws Exception {
+        String email = verifiedUser();
+        String unknown = "throttle-unknown-" + UUID.randomUUID() + "@example.com";
+        when(loginFailureTracker.admit(anyString(), eq("198.51.100.30"), any(Instant.class)))
+                .thenReturn(Duration.ofSeconds(30));
+
+        MockHttpServletResponse known = post("/api/v1/auth/login", "198.51.100.30",
+                Map.of("email", email, "password", PASSWORD));
+        MockHttpServletResponse nobody = post("/api/v1/auth/login", "198.51.100.30",
+                Map.of("email", unknown, "password", PASSWORD));
+
+        assertThat(known.getStatus()).isEqualTo(429);
+        assertThat(known.getHeader("Retry-After")).isEqualTo("30");
+        assertThat(errorWithoutRequestFields(known).path("code").asText()).isEqualTo("RATE_LIMITED");
+        assertThat(nobody.getStatus()).isEqualTo(known.getStatus());
+        assertThat(nobody.getHeader("Retry-After")).isEqualTo(known.getHeader("Retry-After"));
+        assertThat(errorWithoutRequestFields(nobody)).isEqualTo(errorWithoutRequestFields(known));
+    }
+
+    /** D-D2: the failure that reaches a tier is answered with that tier's wait too, not as a wrong password. */
+    @Test
+    void theFailureThatStartsAWaitAlreadySaysHowLongItIs() throws Exception {
+        String email = verifiedUser();
+        when(loginFailureTracker.recordFailure(eq(email), eq("198.51.100.31"), any(Instant.class)))
+                .thenReturn(new LoginFailureTracker.LoginFailureOutcome(5, 5, Duration.ofSeconds(30), null));
+
+        MockHttpServletResponse response = post("/api/v1/auth/login", "198.51.100.31",
+                Map.of("email", email, "password", "wrong-password"));
+
+        assertThat(response.getStatus()).isEqualTo(429);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("30");
     }
 
     private String accessToken(String email) {
