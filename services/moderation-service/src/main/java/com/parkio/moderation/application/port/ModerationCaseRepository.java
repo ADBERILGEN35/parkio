@@ -51,4 +51,11 @@ public interface ModerationCaseRepository {
      * recorded owner they are that rejected the spot ({@code REJECT}, or a stored {@code MARK_RISKY}).
      */
     List<ModerationCase> findDecisionsAbout(UUID userId);
+
+    /**
+     * The account's latest decision on its status (D-A5): of the RESOLVED cases about the account decided with
+     * {@code SUSPEND_USER} or {@code RESTORE_USER}, admin-panel suspensions recorded as cases included, the one
+     * decided last (latest {@code resolvedAt}, then the greatest id); empty when there is none.
+     */
+    Optional<ModerationCase> findLatestAccountStatusDecision(UUID userId);
 }

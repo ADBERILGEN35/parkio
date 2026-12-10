@@ -87,8 +87,8 @@ function withTraceId(body: unknown, header: unknown): unknown {
     : body;
 }
 
-/** One response header, case-insensitive, from axios headers or a plain record. */
-function headerValue(headers: unknown, name: string): unknown {
+/** One response header (`name` in lower case) from axios headers or a plain record. */
+export function headerValue(headers: unknown, name: string): unknown {
   if (!headers || typeof headers !== 'object') return undefined;
   const get = (headers as { get?: unknown }).get;
   if (typeof get === 'function') {
@@ -99,6 +99,26 @@ function headerValue(headers: unknown, name: string): unknown {
     if (key.toLowerCase() === name) return value;
   }
   return undefined;
+}
+
+/**
+ * A request that asks for a file (`responseType: 'blob'`) receives its JSON error envelope as a
+ * Blob, which cannot be read synchronously: read it as text first, so {@link getAxiosParkioError}
+ * keeps the error's code and trace id. Returns a promise only when there is a Blob to read; one that
+ * cannot be read stays as it is, and its status alone maps the error, as before.
+ */
+export function readBlobErrorBody(error: unknown): Promise<void> | undefined {
+  const response = isAxiosError(error) ? error.response : undefined;
+  const data: unknown = response?.data;
+  if (!response || typeof Blob === 'undefined' || !(data instanceof Blob) || typeof data.text !== 'function') {
+    return undefined;
+  }
+  return data.text().then(
+    (text) => {
+      response.data = text;
+    },
+    () => undefined,
+  );
 }
 
 /**

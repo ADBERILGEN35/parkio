@@ -30,4 +30,9 @@ export interface PublicExploreDiscovery {
   municipalTotalInScope: number;
   municipalHiddenCount: number;
   communitySpotCountInScope: number | null;
+  /**
+   * When the server built this answer (an ISO-8601 instant, the server's clock): show "as of" from
+   * it rather than from when a cache handed it over. Absent from an older server.
+   */
+  generatedAt?: string;
 }

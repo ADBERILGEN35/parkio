@@ -5,6 +5,7 @@ import type {
   CsrfTokenResponse,
   ForgotPasswordRequest,
   LoginRequest,
+  LogoutOutcome,
   RegisterRequest,
   ResendVerificationRequest,
   ResetPasswordRequest,
@@ -59,9 +60,9 @@ export function createAuthApi(client: AxiosInstance) {
    * is made once without the header (mocked and legacy backends accept it); a 403 then triggers one
    * token fetch and one retry.
    */
-  async function postCookieTransport<T>(path: string): Promise<T> {
+  async function postCookieTransport<T>(path: string, body?: unknown): Promise<T> {
     const attempt = (token: string | null) =>
-      client.post<T>(path, undefined, {
+      client.post<T>(path, body, {
         withCredentials: true,
         ...(token ? { headers: { [CSRF_HEADER]: token } } : {}),
       });
@@ -115,13 +116,20 @@ export function createAuthApi(client: AxiosInstance) {
       return postCookieTransport<AuthResponse>('/auth/refresh-token').then(rememberCsrf);
     },
 
-    logout(refreshToken?: string): Promise<void> {
-      if (refreshToken) {
-        return client
-          .post<void>('/auth/logout', { refreshToken }, { withCredentials: true })
-          .then(() => undefined);
-      }
-      return postCookieTransport<void>('/auth/logout').then(() => undefined);
+    /**
+     * Sign out: revoke the refresh token (web: the HttpOnly cookie with the CSRF header; native: the
+     * stored token in the body). With `expectedUserId`, auth-service revokes nothing when the token
+     * belongs to another account (another tab signed in since) and the result says `revoked: false`;
+     * an older server ignores it. Callers that ignore the result keep working as before.
+     */
+    logout(refreshToken?: string, options: { expectedUserId?: string } = {}): Promise<LogoutOutcome> {
+      const expected = options.expectedUserId ? { expectedUserId: options.expectedUserId } : undefined;
+      const answer = refreshToken
+        ? client
+            .post<unknown>('/auth/logout', { refreshToken, ...expected }, { withCredentials: true })
+            .then((r) => r.data)
+        : postCookieTransport<unknown>('/auth/logout', expected);
+      return answer.then((data) => ({ revoked: (data as { revoked?: unknown } | null)?.revoked !== false }));
     },
 
     logoutAll(): Promise<void> {

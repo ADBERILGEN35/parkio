@@ -66,7 +66,7 @@ the application service (defense in depth, fail closed).
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR` |
-| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for a suspension, `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
+| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for the suspension in force (D-A5), `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
 > events for auth/user/gamification to react to. The ADMIN gate on `resolveCase` actions
@@ -151,8 +151,12 @@ the case's reason code, never its free text),
 `AppealCreatedEvent`, `AppealResolvedEvent`, `ModerationDecisionReversedEvent` (on
 `parkio.moderation.action`, keyed by the case id, with the reversed decision's `caseReason` and
 `caseResolvedAt`, once per accepted appeal, unless
-`parkio.moderation.appeal.reversal-enabled=false`). Accepting an appeal against a
-`SUSPEND_USER` case also emits `UserRestoredEvent` with the case id.
+`parkio.moderation.appeal.reversal-enabled=false`). Accepting an appeal against the
+`SUSPEND_USER` case in force (of the account's `SUSPEND_USER` and `RESTORE_USER` cases,
+admin-panel suspensions included, the one decided last) also emits `UserRestoredEvent` with
+the case id; an older suspension's appeal emits none (D-A5). A `RESTORE_USER` decision emits
+`UserRestoredEvent` with the all-zero case id: it lifts the suspension in force whatever
+decision set it.
 
 ## Rollback
 
