@@ -30,6 +30,8 @@ public final class MediaFile {
     private Instant updatedAt;
     private Instant deletedAt;
     private final Long version;
+    /** Spot that uses the photo, as learned from parking-service's events; null when none is known. */
+    private final UUID attachedSpotId;
 
     public MediaFile(UUID id,
                      UUID ownerUserId,
@@ -65,6 +67,27 @@ public final class MediaFile {
                      Instant updatedAt,
                      Instant deletedAt,
                      Long version) {
+        this(id, ownerUserId, bucketName, objectKey, smallObjectKey, contentType, fileSize, checksum,
+                perceptualHash, claimedRegion, status, createdAt, updatedAt, deletedAt, version, null);
+    }
+
+    /** As above, with the spot that uses the photo ({@code null}: none known). */
+    public MediaFile(UUID id,
+                     UUID ownerUserId,
+                     String bucketName,
+                     String objectKey,
+                     String smallObjectKey,
+                     String contentType,
+                     long fileSize,
+                     String checksum,
+                     String perceptualHash,
+                     ClaimedRegion claimedRegion,
+                     MediaStatus status,
+                     Instant createdAt,
+                     Instant updatedAt,
+                     Instant deletedAt,
+                     Long version,
+                     UUID attachedSpotId) {
         this.id = Objects.requireNonNull(id, "id");
         this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
         this.bucketName = Objects.requireNonNull(bucketName, "bucketName");
@@ -83,6 +106,7 @@ public final class MediaFile {
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
         this.deletedAt = deletedAt;
         this.version = version;
+        this.attachedSpotId = attachedSpotId;
     }
 
     /** Creates a freshly-stored media file in {@link MediaStatus#PENDING_SCAN}. */
@@ -228,5 +252,15 @@ public final class MediaFile {
 
     public Long version() {
         return version;
+    }
+
+    /** Spot that uses the photo, as far as this service knows; null when none is known. */
+    public UUID attachedSpotId() {
+        return attachedSpotId;
+    }
+
+    /** Whether a spot is known to use the photo. Unknown is not "unused": ask parking-service. */
+    public boolean isAttached() {
+        return attachedSpotId != null;
     }
 }

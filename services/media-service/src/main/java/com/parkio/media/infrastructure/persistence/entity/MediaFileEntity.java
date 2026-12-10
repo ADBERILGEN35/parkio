@@ -74,6 +74,23 @@ public class MediaFileEntity {
     @Column(name = "version", nullable = false)
     private Long version;
 
+    /**
+     * Spot that uses the photo. Written only by the spot-event consumer and the clean-up with their own
+     * statements, never by an entity save, so a save with an older copy of the row cannot undo it.
+     */
+    @Column(name = "attached_spot_id", insertable = false, updatable = false)
+    private UUID attachedSpotId;
+
+    // Mapped so the schema the context tests generate has them; read and written only with SQL.
+    @Column(name = "attached_at", insertable = false, updatable = false)
+    private Instant attachedAt;
+
+    @Column(name = "released_at", insertable = false, updatable = false)
+    private Instant releasedAt;
+
+    @Column(name = "unattached_expired_at", insertable = false, updatable = false)
+    private Instant unattachedExpiredAt;
+
     protected MediaFileEntity() {
         // for JPA
     }
@@ -114,6 +131,12 @@ public class MediaFileEntity {
         this.updatedAt = updatedAt;
         this.deletedAt = deletedAt;
         this.version = version;
+    }
+
+    /** Carries the attachment read with the row along; a save never writes it. */
+    public MediaFileEntity withAttachedSpotId(UUID attachedSpotId) {
+        this.attachedSpotId = attachedSpotId;
+        return this;
     }
 
     public UUID getId() {
@@ -186,5 +209,9 @@ public class MediaFileEntity {
 
     public Long getVersion() {
         return version;
+    }
+
+    public UUID getAttachedSpotId() {
+        return attachedSpotId;
     }
 }

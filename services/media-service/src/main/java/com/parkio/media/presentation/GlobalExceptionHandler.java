@@ -144,11 +144,11 @@ public class GlobalExceptionHandler {
     private static HttpStatus statusFor(MediaErrorCode code) {
         return switch (code) {
             case MEDIA_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case DUPLICATE_MEDIA -> HttpStatus.CONFLICT;
+            case DUPLICATE_MEDIA, MEDIA_IN_USE -> HttpStatus.CONFLICT;
             case UNSUPPORTED_MEDIA_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
             case FILE_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case EMPTY_FILE, INVALID_CLAIMED_REGION -> HttpStatus.BAD_REQUEST;
-            case INVALID_IMAGE, PROGRESSIVE_IMAGE_TOO_LARGE -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case INVALID_IMAGE, PROGRESSIVE_IMAGE_TOO_LARGE, IMAGE_TOO_SMALL -> HttpStatus.UNPROCESSABLE_ENTITY;
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case ACCOUNT_ERASED -> HttpStatus.FORBIDDEN;
             case MEDIA_INFECTED -> HttpStatus.UNPROCESSABLE_ENTITY;

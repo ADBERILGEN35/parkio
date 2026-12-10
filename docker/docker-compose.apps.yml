@@ -397,11 +397,23 @@ services:
       PARKIO_MEDIA_MAX_IMAGE_WIDTH: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:-8000}
       PARKIO_MEDIA_MAX_IMAGE_HEIGHT: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:-8000}
       PARKIO_MEDIA_MAX_IMAGE_PIXELS: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:-40000000}
+      # Shorter side a spot photo must at least have (0 = off); same default as application.yml.
+      PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE: ${PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE:-480}
       # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
-      # lowers the slots to what its heap and pool carry: 2 with the hosted-beta 768m container.
+      # lowers the slots to what its heap and pool carry: 1 with the hosted-beta 768m container.
       PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
       PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
+      # Photos that never became a spot (D-E1): deleted after the retention once parking-service says
+      # no spot uses them. Dry-run (the default) only counts; the owner switches it off after seeing
+      # the first count. Same defaults as application.yml. An older media image ignores these.
+      PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:-true}
+      PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN:-true}
+      PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION:-P3D}
+      PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE:-100}
+      PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS:-3600000}
+      # parking-service answers which photos a spot uses (owner's delete and the clean-up).
+      PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
@@ -521,6 +533,9 @@ services:
       PARKIO_AI_VISION_CLAUDE_MODEL: ${PARKIO_AI_VISION_CLAUDE_MODEL:-claude-haiku-5-5}
       PARKIO_AI_VISION_CLAUDE_EFFORT: ${PARKIO_AI_VISION_CLAUDE_EFFORT:-low}
       PARKIO_AI_VISION_CLAUDE_MAX_TOKENS: ${PARKIO_AI_VISION_CLAUDE_MAX_TOKENS:-2048}
+      # Validation-result retention (off until the owner confirms the period); same defaults as application.yml.
+      PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED:-false}
+      PARKIO_AI_VALIDATION_RESULTS_RETENTION: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION:-P180D}
       PARKIO_MEDIA_SERVICE_URI: http://media-service:8084
     healthcheck:
       <<: *app-healthcheck
