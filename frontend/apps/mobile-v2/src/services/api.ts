@@ -1,6 +1,7 @@
 import {
   UnauthorizedError,
   createApiClient,
+  createAppealApi,
   createAuthApi,
   createAnalyticsApi,
   createGamificationApi,
@@ -78,6 +79,11 @@ export const gamificationApi = createGamificationApi(apiClient);
 export const geocodingApi = createGeocodingApi(apiClient);
 export const placesApi = createPlacesApi(apiClient);
 export const moderationApi = createModerationApi(apiClient);
+/**
+ * The suspended account's appeal session (C1): its calls carry only the token they are given, so
+ * they never use, refresh or end the app's own session, and the token is never stored.
+ */
+export const appealApi = createAppealApi(apiClient);
 export const analyticsApi = createAnalyticsApi(apiClient);
 /** Anonymous public Explore — no auth required; never fuse with private municipal nearby. */
 export const publicExploreApi = createPublicExploreApi(apiClient);

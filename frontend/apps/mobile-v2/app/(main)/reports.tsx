@@ -1,28 +1,25 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { CaseAboutMe } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Sheet } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { TextArea } from '@/components/ui/TextArea';
 import { reportsKeys } from '@/data/keys';
 import { casesAboutMeQueryOptions, myReportsQueryOptions } from '@/data/query-options/reports';
+import { AppealSheet } from '@/features/moderation/appeal/AppealSheet';
+import { describeAppealError, isFinalAppealError } from '@/features/moderation/appeal/appealErrors';
+import { DecisionList } from '@/features/moderation/appeal/DecisionList';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
+import type { FriendlyApiError } from '@/lib/apiErrors';
 import { formatRelative } from '@/lib/time';
-import { MODERATION_NOTE_MAX_LENGTH } from '@/features/moderation/caseActions';
 import { moderationApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -30,15 +27,16 @@ import { useTheme } from '@/theme/ThemeProvider';
 type Tab = 'sent' | 'penalties';
 
 /**
- * "Bildirimlerim & itirazlar" (brief §12.7): sent reports + the decisions about the
- * user (#667). A decision notification opens this screen with `caseId`, which opens
- * the appeal for that case while it can still be appealed.
+ * "Bildirimlerim & itirazlar" (brief §12.7): sent reports + the decisions about the user (#667):
+ * about the account and about the spots the user shared (D-A3). A decision notification opens this
+ * screen with `caseId`, which opens the appeal for that case while it can still be appealed.
  */
 export default function ReportsScreen() {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
   const toast = useToast();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ caseId?: string }>();
@@ -51,6 +49,10 @@ export default function ReportsScreen() {
     caseId: null,
     note: '',
   });
+  // Why the last appeal of a case was refused; `final` when it cannot be appealed any more.
+  const [failure, setFailure] = useState<{ caseId: string; error: FriendlyApiError; final: boolean } | null>(
+    null,
+  );
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -67,8 +69,10 @@ export default function ReportsScreen() {
   const appealCaseId = picked ? picked.caseId : requestedAppealable;
 
   const appealNote = appealDraft.caseId === appealCaseId ? appealDraft.note : '';
+  const shownFailure = failure && failure.caseId === appealCaseId ? failure : null;
 
   const closeAppeal = () => {
+    setFailure(null);
     setPicked({ caseId: null });
   };
 
@@ -85,8 +89,11 @@ export default function ReportsScreen() {
       // Also refreshes the decisions, which now show the appeal instead of the button.
       void queryClient.invalidateQueries({ queryKey: reportsKeys.all });
     },
-    onError: (error) => {
-      toast.show(describeApiError(error, t).message, 'error');
+    onError: (error, caseId) => {
+      const final = isFinalAppealError(error);
+      setFailure({ caseId, error: describeAppealError(error, t), final });
+      // The list offered an appeal it no longer has: read it again.
+      if (final) void queryClient.invalidateQueries({ queryKey: reportsKeys.casesAboutMe() });
     },
   });
 
@@ -169,95 +176,39 @@ export default function ReportsScreen() {
         ) : (cases.data ?? []).length === 0 ? (
           <EmptyState title={t('reports.penalties.empty')} />
         ) : (
-          (cases.data ?? []).map((item) => (
-            <DecisionCard
-              key={item.id}
-              item={item}
-              now={now}
-              onAppeal={() => setPicked({ caseId: item.id })}
-            />
-          ))
+          <DecisionList
+            cases={cases.data ?? []}
+            now={now}
+            onAppeal={(caseId) => {
+              setFailure(null);
+              setPicked({ caseId });
+            }}
+            onOpenSpot={(spotId) => router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })}
+          />
         )}
       </ScrollView>
 
-      {/* Appeal sheet — opened from a decision, so its case is already filled in. */}
-      <Sheet visible={appealCaseId !== null} onClose={closeAppeal} title={t('reports.appeal.title')}>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-          {t('reports.appeal.body')}
-        </AppText>
-        <View style={styles.caseField}>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-            {t('reports.appeal.caseId')}
-          </AppText>
-          <AppText variant="bodyMd" style={styles.mono} testID="appeal-case-id">
-            {appealCaseId ?? ''}
-          </AppText>
-        </View>
-        <TextArea
-          label={t('spot.report.descriptionLabel')}
-          placeholder={t('reports.appeal.placeholder')}
-          value={appealNote}
-          onChangeText={(note) => setAppealDraft({ caseId: appealCaseId, note })}
-          maxLength={MODERATION_NOTE_MAX_LENGTH}
-          minHeight={88}
-        />
-        <Button
-          label={t('reports.appeal.submit')}
-          loading={appealMutation.isPending}
-          disabled={appealCaseId === null}
-          onPress={() => {
-            if (appealCaseId) appealMutation.mutate(appealCaseId);
-          }}
-        />
-      </Sheet>
+      <AppealSheet
+        caseId={appealCaseId}
+        note={appealNote}
+        onNoteChange={(note) => {
+          setAppealDraft({ caseId: appealCaseId, note });
+          if (shownFailure && !shownFailure.final) setFailure(null);
+        }}
+        onClose={closeAppeal}
+        onSubmit={() => {
+          if (appealCaseId && !appealMutation.isPending) {
+            setFailure(null);
+            // Held open by its case, not by the list: a refusal re-reads the list and stays said here.
+            setPicked({ caseId: appealCaseId });
+            appealMutation.mutate(appealCaseId);
+          }
+        }}
+        submitting={appealMutation.isPending}
+        error={shownFailure?.error ?? null}
+        closed={shownFailure?.final ?? false}
+      />
     </SafeAreaView>
-  );
-}
-
-/** One decision about the user: an appeal button only while an appeal is possible. */
-function DecisionCard({
-  item,
-  now,
-  onAppeal,
-}: {
-  item: CaseAboutMe;
-  now: number;
-  onAppeal: () => void;
-}) {
-  const theme = useTheme();
-  const t = useT();
-  const { locale } = useLocale();
-  const { colors } = theme;
-
-  return (
-    <Card padding={14} style={styles.card}>
-      <View style={styles.cardHeader}>
-        <MaterialCommunityIcons name="gavel" size={18} color={colors.error} />
-        <AppText variant="bodyMd" style={styles.cardTitle} numberOfLines={2}>
-          {t(`reports.decision.${item.resolutionAction}`)}
-        </AppText>
-        <AppText variant="labelSm" color={colors.outline}>
-          {formatRelative(item.resolvedAt, now, locale)}
-        </AppText>
-      </View>
-      <View style={styles.cardFooter}>
-        <Chip icon="flag-outline" label={t(`report.${item.reason}`)} size="sm" />
-        <AppText variant="labelSm" color={colors.outline} numberOfLines={1} style={styles.mono}>
-          {item.id}
-        </AppText>
-      </View>
-      {item.appealable ? (
-        <Button
-          label={t('reports.appeal.cta')}
-          variant="tonal"
-          size="sm"
-          block={false}
-          onPress={onAppeal}
-        />
-      ) : item.appealStatus ? (
-        <Chip icon="scale-balance" label={t(`reports.appeal.${item.appealStatus}`)} size="sm" />
-      ) : null}
-    </Card>
   );
 }
 
@@ -268,8 +219,6 @@ const styles = StyleSheet.create({
   loading: { gap: 12 },
   card: { gap: 8 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardTitle: { flex: 1, fontFamily: 'Inter_600SemiBold' },
   cardFooter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  caseField: { gap: 2 },
   mono: { flex: 1 },
 });
