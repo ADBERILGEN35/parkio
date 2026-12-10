@@ -89,6 +89,20 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void anUnavailablePhotoIsUnprocessableLikeAPhotoNotReadyYet() {
+        ResponseEntity<ApiError> unavailable = handler.handleParking(
+                new ParkingException(ParkingErrorCode.MEDIA_UNAVAILABLE));
+        ResponseEntity<ApiError> notReady = handler.handleParking(
+                new ParkingException(ParkingErrorCode.MEDIA_NOT_READY));
+
+        assertThat(unavailable.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(unavailable.getBody()).isNotNull();
+        assertThat(unavailable.getBody().code()).isEqualTo("MEDIA_UNAVAILABLE");
+        assertThat(notReady.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(notReady.getBody().code()).isEqualTo("MEDIA_NOT_READY");
+    }
+
+    @Test
     void optimisticLockFailureRemainsAGenericConflict() {
         ResponseEntity<ApiError> response = handler.handleOptimisticConflict(
                 new ObjectOptimisticLockingFailureException("ParkingSpot", "spot-id"));

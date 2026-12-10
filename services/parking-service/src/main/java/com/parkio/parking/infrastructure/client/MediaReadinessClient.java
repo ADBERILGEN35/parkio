@@ -26,9 +26,11 @@ import org.springframework.web.client.RestClientResponseException;
  * cross-service capability is an independently mockable bean.
  *
  * <p>Sends the shared {@code X-Gateway-Auth} secret and the bound
- * {@code X-Correlation-Id}. Fail-closed: a non-{@code READY} status or a 404 maps to
- * {@code MEDIA_NOT_READY} (422); any transport failure maps to
- * {@code MEDIA_ACCESS_UNAVAILABLE} (503). Media never defaults to "ready".
+ * {@code X-Correlation-Id}. Fail-closed: a non-{@code READY} status maps to
+ * {@code MEDIA_NOT_READY} (422), a 404 (no such photo for this owner: deleted, cleaned up, never
+ * theirs) to {@code MEDIA_UNAVAILABLE} (422), so the client uploads the photo again instead of
+ * waiting for a scan; any transport failure maps to {@code MEDIA_ACCESS_UNAVAILABLE} (503). Media
+ * never defaults to "ready".
  */
 @Component
 public class MediaReadinessClient implements MediaReadinessPort {
@@ -74,8 +76,9 @@ public class MediaReadinessClient implements MediaReadinessPort {
                     .body(MediaStatusResponse.class);
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
-                // Media missing/deleted/not owned by this user — a spot may not reference it.
-                throw notReady();
+                // Media missing/deleted/not owned by this user: a spot may not reference it.
+                throw new ParkingException(ParkingErrorCode.MEDIA_UNAVAILABLE,
+                        "The selected photo is no longer available. Please upload the photo again.");
             }
             log.warn("media-service status call failed with status {}", ex.getStatusCode().value());
             throw unavailable();

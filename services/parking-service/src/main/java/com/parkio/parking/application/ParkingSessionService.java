@@ -98,6 +98,51 @@ public class ParkingSessionService {
         return saved;
     }
 
+    /**
+     * Starts the COMMUNITY record of a claim on {@code spotId}, as {@link #startSession} starts any other
+     * record. Cancelling it before {@code undoableUntil} may re-open the spot, unless the user already
+     * took back a claim on this spot once; then, as for a null {@code undoableUntil}, it cannot.
+     */
+    public ParkingSession startCommunityClaimSession(UUID userId,
+                                                     UUID spotId,
+                                                     double latitude,
+                                                     double longitude,
+                                                     Instant undoableUntil) {
+        UUID ownerId = Objects.requireNonNull(userId, "userId");
+        if (!ownerFence.admitWrite(ownerId)) {
+            throw new ParkingException(
+                    ParkingErrorCode.FORBIDDEN, "This account cannot start a parking session.");
+        }
+        if (sessions.findActiveByUserId(ownerId).isPresent()) {
+            throw new ParkingException(
+                    ParkingErrorCode.ACTIVE_PARKING_SESSION_EXISTS,
+                    "The user already has an active parking session.");
+        }
+        Instant until = undoableUntil != null && !sessions.existsUndoneCommunityClaim(spotId, ownerId)
+                ? undoableUntil
+                : null;
+        Instant now = clock.instant();
+        ParkingSession saved = sessions.save(
+                ParkingSession.startCommunityClaim(ownerId, spotId, latitude, longitude, until, now));
+        outbox.append(ParkingSessionStartedEvent.of(saved, now));
+        return saved;
+    }
+
+    /**
+     * The user's newest record started by claiming {@code spotId}: the claimer of a taken spot may still
+     * open it.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ParkingSession> findCommunityClaim(UUID spotId, UUID userId) {
+        return sessions.findLatestCommunityClaim(spotId, userId);
+    }
+
+    /** Records that cancelling {@code cancelled} re-opened its spot. */
+    public ParkingSession recordClaimUndone(ParkingSession cancelled, Instant now) {
+        cancelled.markClaimUndone(now);
+        return sessions.save(cancelled);
+    }
+
     public ParkingSession completeSession(UUID userId, UUID sessionId) {
         Instant now = clock.instant();
         ParkingSession session = requireOwnedSession(userId, sessionId);

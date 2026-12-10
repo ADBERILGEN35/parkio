@@ -1,6 +1,7 @@
 package com.parkio.parking.presentation.dto;
 
 import com.parkio.parking.domain.ParkingSession;
+import com.parkio.parking.domain.ParkingSessionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
@@ -44,9 +45,32 @@ public record ParkingSessionResponse(
                 + "null while ACTIVE; CANCELLED is always MANUAL",
                 allowableValues = {"MANUAL", "AUTO"},
                 nullable = true, requiredMode = Schema.RequiredMode.REQUIRED)
-        String completionType) {
+        String completionType,
+        @Schema(description = "The community spot this record was started by claiming; null otherwise",
+                format = "uuid", nullable = true)
+        UUID spotId,
+        @Schema(description = "While ACTIVE: until when (exclusive) cancelling this record takes the claim "
+                + "back and re-opens the spot, if the spot's lifetime has not ended; a past instant means "
+                + "the window has closed; null when it cannot", type = "string", format = "date-time",
+                nullable = true)
+        Instant claimUndoableUntil,
+        @Schema(description = "For a cancelled record of a claim: whether cancelling re-opened the spot; "
+                + "null for any other record",
+                allowableValues = {"SPOT_REOPENED", "SPOT_STAYS_TAKEN"}, nullable = true)
+        String claimUndoResult) {
+
+    public ParkingSessionResponse(UUID id, String status, String parkingSource, Instant startedAt,
+                                  Instant endedAt, double latitude, double longitude, String estimatedFee,
+                                  Instant lastConfirmedAt, String completionType) {
+        this(id, status, parkingSource, startedAt, endedAt, latitude, longitude, estimatedFee,
+                lastConfirmedAt, completionType, null, null, null);
+    }
 
     public static ParkingSessionResponse from(ParkingSession session) {
+        String claimUndoResult = null;
+        if (session.getCommunitySpotId() != null && session.getStatus() == ParkingSessionStatus.CANCELLED) {
+            claimUndoResult = session.getClaimUndoneAt() != null ? "SPOT_REOPENED" : "SPOT_STAYS_TAKEN";
+        }
         return new ParkingSessionResponse(
                 session.getId(),
                 session.getStatus().name(),
@@ -59,6 +83,9 @@ public record ParkingSessionResponse(
                         ? null
                         : session.getEstimatedFee().toPlainString(),
                 session.getLastConfirmedAt(),
-                session.getCompletionType() == null ? null : session.getCompletionType().name());
+                session.getCompletionType() == null ? null : session.getCompletionType().name(),
+                session.getCommunitySpotId(),
+                session.isActive() ? session.getClaimUndoUntil() : null,
+                claimUndoResult);
     }
 }

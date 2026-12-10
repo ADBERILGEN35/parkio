@@ -279,6 +279,10 @@
     "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
     "en": "The photo cannot be security-scanned right now. Please try again later."
   },
+  "MEDIA_UNAVAILABLE": {
+    "tr": "Fotoğraf artık kullanılamıyor. Lütfen fotoğrafı yeniden yükleyin.",
+    "en": "The photo is no longer available. Please upload the photo again."
+  },
   "METHOD_NOT_ALLOWED": {
     "tr": "Bu işlem desteklenmiyor.",
     "en": "This action is not supported."
