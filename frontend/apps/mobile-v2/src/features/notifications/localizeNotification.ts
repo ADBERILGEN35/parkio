@@ -13,6 +13,8 @@ const GENERIC_REJECTION_CODES = new Set(['OTHER', 'MANUAL_MODERATOR_REJECTION'])
 
 const SCORE = /^\d{1,3}$/;
 
+const POINTS = /^\d{1,9}$/;
+
 /**
  * Title and body in the app's language. notification-service stores the text in the language the
  * user had when it was created, plus `messageKey` and its variables in the metadata; the keys below
@@ -36,6 +38,17 @@ export function localizeNotification(notification: AppNotification, t: Translato
         title: t('notifications.message.spotReviewFailed.title'),
         body: t('notifications.message.spotReviewFailed.body'),
       };
+    case 'spotPublished': {
+      // The share's reward joins the notice a moment after the publication, so the points can be absent.
+      const { points } = meta;
+      if (points !== undefined && !POINTS.test(points)) return stored;
+      return {
+        title: t('notifications.message.spotPublished.title'),
+        body: points
+          ? t('notifications.message.spotPublished.bodyWithPoints', { points })
+          : t('notifications.message.spotPublished.body'),
+      };
+    }
     case 'spotRejected': {
       const decidedBy =
         meta.source === 'AI'

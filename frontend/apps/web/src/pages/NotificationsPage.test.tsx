@@ -68,6 +68,7 @@ function renderNotifications(initialEntries = ['/notifications']) {
       <Route path="/profile" element={<LocationProbe label="profile" />} />
       <Route path="/map" element={<LocationProbe label="map" />} />
       <Route path="/my-spots" element={<LocationProbe label="my-spots" />} />
+      <Route path="/spots/:spotId" element={<LocationProbe label="spot" />} />
     </Routes>,
     { authRoles: ['USER'], initialEntries },
   );
@@ -210,6 +211,69 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
     // Following the row counts as reading it.
     await waitFor(() => expect(rows[0]?.status).toBe('READ'));
+  });
+
+  it('says that a share is live with what it earned, and opens the spot from it', async () => {
+    const spotId = '0b8f6c3a-0000-4000-8000-000000000001';
+    const rows: AppNotification[] = [
+      {
+        id: 'spot-published',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'Paylaşımınız yayında',
+        body: 'Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.',
+        metadata: {
+          messageKey: 'spotPublished',
+          parkingSpotId: spotId,
+          points: '5',
+          totalPoints: '45',
+          deeplink: `/spots/${spotId}`,
+        },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ];
+    useNotificationHandlers(rows);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Your shared spot is live')).toBeInTheDocument();
+    expect(
+      screen.getByText('The parking spot you shared was published. Points earned: 5.'),
+    ).toBeInTheDocument();
+    const row = screen.getByText('Your shared spot is live').closest('li')!;
+    expect(within(row).getByText('Moderation')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open spot' }));
+
+    expect(screen.getByText(`spot:/spots/${spotId}`)).toBeInTheDocument();
+    // Following the row counts as reading it.
+    await waitFor(() => expect(rows[0]?.status).toBe('READ'));
+  });
+
+  it('opens My spots from a published share that names no spot', async () => {
+    useNotificationHandlers([
+      {
+        id: 'spot-published-bare',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'Paylaşımınız yayında',
+        body: 'Paylaştığınız park yeri yayınlandı.',
+        metadata: { messageKey: 'spotPublished' },
+        status: 'READ',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: '2026-06-11T09:05:00Z',
+      },
+    ]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('The parking spot you shared was published.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open spot' }));
+
+    expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
   });
 
   it('finds a rejected share under Moderation and labels it so', async () => {

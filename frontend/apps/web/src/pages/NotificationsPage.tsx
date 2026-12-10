@@ -301,8 +301,9 @@ function decisionNotificationAction(
   );
 }
 
-/** Rows that ask for something elsewhere: a share that was not published, a session to confirm. */
+/** Rows that lead somewhere else: a share that was published or was not, a session to confirm. */
 const FOLLOW_UPS: Readonly<Record<string, { fallback: string; icon: string; labelKey: string }>> = {
+  spotPublished: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
   spotRejected: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
   spotReviewFailed: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
   parkingSessionReminder1: { fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
