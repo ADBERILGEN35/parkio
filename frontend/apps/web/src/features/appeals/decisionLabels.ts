@@ -1,4 +1,11 @@
-import { isModerationAction, type AppealStatus, type CaseAboutMe, type ParkioLocale } from '@parkio/types';
+import {
+  isAppealedCaseTargetType,
+  isModerationAction,
+  type AppealedCaseTargetType,
+  type AppealStatus,
+  type CaseAboutMe,
+  type ParkioLocale,
+} from '@parkio/types';
 import type { BadgeTone } from '@parkio/ui';
 import { INTL_LOCALE } from '@/i18n/config';
 import { enumLabel } from '@/lib/format';
@@ -18,14 +25,27 @@ const SPOT_DECISIONS: ReadonlySet<string> = new Set(['REJECT', 'MARK_RISKY']);
 const OWN_REASON_LABELS: ReadonlySet<string> = new Set(['ABUSE_REPORT']);
 
 /**
+ * What a decision is about, or null for a target this build does not know (a newer server). An item
+ * without `targetType` (an older server) is a decision about the account, as before.
+ */
+export function decisionTarget(item: CaseAboutMe): AppealedCaseTargetType | null {
+  if (item.targetType === undefined || item.targetType === null) return 'USER';
+  return isAppealedCaseTargetType(item.targetType) ? item.targetType : null;
+}
+
+/**
  * What was decided, in the words of the person it is about. A decision on a shared spot names the
  * spot, and never a penalty: whether one was charged depends on whether the spot had been published.
- * An item without `targetType` (an older server) is a decision about the account, as before.
+ * A decision about a target or with an action this build does not know is said in general words.
  */
 export function decisionTitle(item: CaseAboutMe, t: Translate): string {
-  if (item.targetType === 'PARKING_SPOT' && SPOT_DECISIONS.has(item.resolutionAction)) {
-    return t(`parking:reports.spotDecision.${item.resolutionAction}`);
+  const target = decisionTarget(item);
+  if (target === 'PARKING_SPOT') {
+    return SPOT_DECISIONS.has(item.resolutionAction)
+      ? t(`parking:reports.spotDecision.${item.resolutionAction}`)
+      : t('parking:reports.otherDecision');
   }
+  if (target === null) return t('parking:reports.otherDecision');
   // An action this build does not know (a newer server) reads as unknown, not as a key.
   return isModerationAction(item.resolutionAction)
     ? t(`parking:reports.decision.${item.resolutionAction}`)

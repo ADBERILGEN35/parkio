@@ -117,4 +117,14 @@ describe('DecisionsAboutMe', () => {
 
     expect(screen.queryByRole('link', { name: 'View spot' })).not.toBeInTheDocument();
   });
+
+  it('names a decision about a target this build does not know in general words', () => {
+    renderList([{ ...spotRejection, targetType: 'PARKING_SESSION' }], { showSpotLink: true });
+
+    expect(screen.getByText('A decision was made')).toBeInTheDocument();
+    expect(screen.queryByText('A spot you shared was rejected')).not.toBeInTheDocument();
+    expect(screen.queryByText('The report about you was upheld')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View spot' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Appeal this decision' })).toBeInTheDocument();
+  });
 });

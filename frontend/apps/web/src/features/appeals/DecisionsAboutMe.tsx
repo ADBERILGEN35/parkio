@@ -8,6 +8,7 @@ import {
   APPEAL_STATUS_TONE,
   appealDeadlineNote,
   caseReasonLabel,
+  decisionTarget,
   decisionTitle,
   formatAppealDeadline,
 } from './decisionLabels';
@@ -58,7 +59,7 @@ function DecisionItem({
 }) {
   const { t, i18n } = useTranslation(['parking', 'common']);
   const deadline = appealDeadlineNote(item, now);
-  const spotId = item.targetType === 'PARKING_SPOT' ? item.spotId : null;
+  const spotId = decisionTarget(item) === 'PARKING_SPOT' ? item.spotId : null;
 
   return (
     <ProductCard as="li" className="rounded-xl">
