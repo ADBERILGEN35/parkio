@@ -124,6 +124,14 @@ describe('sanitizeInternalRedirect', () => {
     expect(params.get(AUTH_RETURN_QUERY_PARAM)).toBe('/map');
   });
 
+  // E2E-WA-14: /PROFILE is the profile page to the router, so sign-in returns there.
+  it('keeps a return target typed in capitals, which the router shows as that page', () => {
+    const search = createSanitizedLoginReturnSearch('/PROFILE?tab=security');
+    const params = new URLSearchParams(search.slice(1));
+    expect(params.get(AUTH_RETURN_QUERY_PARAM)).toBe('/PROFILE?tab=security');
+    expect(sanitizeInternalRedirect('/PROFILE')).toBe('/PROFILE');
+  });
+
   it('derives the complete recognized redirect set from manifest eligibility', () => {
     for (const entry of ROUTE_MANIFEST.filter(
       (candidate) => candidate.redirectEligible,

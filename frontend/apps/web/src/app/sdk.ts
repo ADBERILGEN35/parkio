@@ -2,6 +2,7 @@ import {
   type AdminApi,
   type AnalyticsApi,
   type ApiClientOptions,
+  type AppealApi,
   type AuthApi,
   type GamificationApi,
   type GeocodingApi,
@@ -9,6 +10,7 @@ import {
   type ModerationApi,
   type NotificationsApi,
   type ParkingApi,
+  type PasswordResetApi,
   type PlacesApi,
   type PublicExploreApi,
   type PublicGeocodingApi,
@@ -17,6 +19,7 @@ import {
   createAdminApi,
   createAnalyticsApi,
   createApiClient,
+  createAppealApi,
   createAuthApi,
   createGamificationApi,
   createGeocodingApi,
@@ -24,6 +27,7 @@ import {
   createModerationApi,
   createNotificationsApi,
   createParkingApi,
+  createPasswordResetApi,
   createPlacesApi,
   createPublicExploreApi,
   createPublicGeocodingApi,
@@ -34,6 +38,10 @@ import {
 /** Domain-only SDK surface exposed to Web features. The raw transport stays private here. */
 export interface ParkioSdk {
   readonly authApi: AuthApi;
+  /** The reset-link check, sent without the app's session. */
+  readonly passwordResetApi: PasswordResetApi;
+  /** The suspended account's appeal calls: a short session of their own, never the app's. */
+  readonly appealApi: AppealApi;
   readonly usersApi: UsersApi;
   readonly parkingApi: ParkingApi;
   readonly mediaApi: MediaApi;
@@ -54,6 +62,8 @@ export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
 
   return Object.freeze({
     authApi: createAuthApi(transport),
+    passwordResetApi: createPasswordResetApi(transport),
+    appealApi: createAppealApi(transport),
     usersApi: createUsersApi(transport),
     parkingApi: createParkingApi(transport),
     mediaApi: createMediaApi(transport),
