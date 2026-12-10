@@ -211,8 +211,9 @@ sentinel, the report limit, the ended-spot report window, `resolvedBy`,
 Rollback stays forward fix only.
 
 The erasure backfill (`ErasureBackfillJob`, D-P7) adds no migration and ships in dry run: it only counts until
-`PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN=false`. The report and appeal text it then deletes cannot be brought
-back, and an earlier image reads the changed rows as it reads those of any later erasure: forward fix only.
+`PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN=false`. The report and appeal text it then deletes, and the ids it
+replaces, cannot be brought back: forward fix only. An earlier image, even one from before #986, shows the sentinel
+where it showed the erased id: the columns have no constraint, and staff views take any well-formed id.
 
 ## Event handling (inbox)
 
