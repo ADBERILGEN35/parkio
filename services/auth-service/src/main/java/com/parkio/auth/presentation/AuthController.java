@@ -28,6 +28,7 @@ import com.parkio.auth.presentation.dto.LoginRequest;
 import com.parkio.auth.presentation.dto.MobileTokenRequest;
 import com.parkio.auth.presentation.dto.RegisterRequest;
 import com.parkio.auth.presentation.dto.ResendVerificationRequest;
+import com.parkio.auth.presentation.dto.ResetPasswordCheckRequest;
 import com.parkio.auth.presentation.dto.ResetPasswordRequest;
 import com.parkio.auth.presentation.dto.UserResponse;
 import com.parkio.auth.presentation.dto.VerifyEmailRequest;
@@ -105,7 +106,8 @@ public class AuthController {
                         request.email(),
                         request.password(),
                         EmailLocale.fromNullable(request.locale()),
-                        request.inviteToken()));
+                        request.inviteToken(),
+                        request.displayName()));
         return ResponseEntity.status(HttpStatus.CREATED).body(AuthResponse.pendingVerification(result));
     }
 
@@ -210,6 +212,19 @@ public class AuthController {
                 request.email(), EmailLocale.fromNullable(request.locale()));
         dispatchRecovery("password-reset", () -> authService.forgotPassword(command));
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * C12: 204 when the reset link can still be used, 400 INVALID_RESET_TOKEN otherwise, so the page can say so
+     * before the user types a new password. The token travels in the body, never in the query string.
+     */
+    @Operation(summary = "Check whether a password reset token can still be used")
+    @PostMapping("/reset-password/check")
+    public ResponseEntity<Void> checkResetToken(@RequestBody ResetPasswordCheckRequest request,
+                                                HttpServletRequest httpRequest) {
+        validateOriginIfPresent(httpRequest);
+        authService.checkResetToken(request.token());
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "Reset password with a reset token")

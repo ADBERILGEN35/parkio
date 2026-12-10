@@ -55,6 +55,40 @@ class EmailDeliveryConfigTest {
                 .run(context -> assertThat(context).hasFailed());
     }
 
+    /** AUTHINF-06: the production overlay's setting runs the production guards without a profile. */
+    @Test
+    void requiringALiveProviderRefusesTheLoggingSender() {
+        runner.withPropertyValues(
+                        "parkio.email.require-live-provider=true",
+                        "parkio.email.provider=logging")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void requiringALiveProviderRefusesTokenLogging() {
+        runner.withPropertyValues(
+                        "parkio.email.require-live-provider=true",
+                        "parkio.email.provider=resend",
+                        "parkio.email.resend.api-key=re_test_key",
+                        "parkio.email.from=Parkio <verify@example.com>",
+                        "parkio.security.email-verification.url=https://app.parkio.dev/verify-email",
+                        "parkio.security.password-reset.url=https://app.parkio.dev/reset-password",
+                        "parkio.security.password-reset.log-token=true")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void requiringALiveProviderStartsWithResend() {
+        runner.withPropertyValues(
+                        "parkio.email.require-live-provider=true",
+                        "parkio.email.provider=resend",
+                        "parkio.email.resend.api-key=re_test_key",
+                        "parkio.email.from=Parkio <verify@example.com>",
+                        "parkio.security.email-verification.url=https://app.parkio.dev/verify-email",
+                        "parkio.security.password-reset.url=https://app.parkio.dev/reset-password")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     @Test
     void resendProviderStartsWhenRequiredConfigurationIsPresent() {
         runner.withPropertyValues(

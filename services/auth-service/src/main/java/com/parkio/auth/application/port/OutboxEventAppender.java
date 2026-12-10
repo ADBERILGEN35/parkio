@@ -1,5 +1,6 @@
 package com.parkio.auth.application.port;
 
+import java.util.UUID;
 import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
@@ -22,4 +23,11 @@ public interface OutboxEventAppender {
     void append(UserErasureRequestedEvent event);
 
     void append(UserErasureRestoreReplayRequestedEvent event);
+
+    /**
+     * AUTHINF-11: when an account's erasure completes, the account's stored {@code UserRegistered} events keep
+     * no address or name: {@code email} becomes {@code tombstoneEmail} and {@code displayName} null, in the
+     * caller's transaction. Returns how many stored events were rewritten.
+     */
+    int forgetRegistrationDetails(UUID userId, String tombstoneEmail);
 }

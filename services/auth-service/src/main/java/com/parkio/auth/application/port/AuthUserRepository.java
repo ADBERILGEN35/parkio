@@ -59,4 +59,11 @@ public interface AuthUserRepository {
      * account before cannot write the old language back. Returns whether a row changed.
      */
     boolean applyPreferredLocale(UUID userId, EmailLocale locale, Instant occurredAt);
+
+    /**
+     * S5 (D-D1 pace): one row write that changes nothing, for the registration paths that would otherwise write
+     * nothing, so every registration does the same kind of database work. No-op by default (test doubles).
+     */
+    default void touchForRegistration(UUID userId) {
+    }
 }
