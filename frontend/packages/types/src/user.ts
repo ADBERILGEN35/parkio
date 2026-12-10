@@ -15,7 +15,11 @@ type TrustBand = 'UNTRUSTED' | 'LOW_TRUST' | 'MEDIUM_TRUST' | 'HIGH_TRUST';
 
 /** The caller's own profile (`GET /users/me`) — mirrors `ProfileResponse`. */
 export interface Profile {
-  id: string;
+  /**
+   * The internal profile id. The server still sends it (installed apps require it), but no client
+   * reads it and a later server may leave it out: use `authUserId` for the account.
+   */
+  id?: string;
   authUserId: string;
   email: string;
   displayName: string | null;

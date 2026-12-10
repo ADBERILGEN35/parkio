@@ -20,6 +20,20 @@ public enum ModerationAction {
         return this == SUSPEND_USER || this == REDUCE_TRUST || this == DEDUCT_POINTS;
     }
 
+    /** Whether this action rejects a spot: {@code REJECT}, or a stored {@code MARK_RISKY}. */
+    public boolean isSpotRejection() {
+        return this == REJECT || this == MARK_RISKY;
+    }
+
+    /**
+     * Whether this action is retired: refused for new decisions, but still loaded, listed and
+     * appealable where a stored decision carries it. {@code MARK_RISKY} had the effect of
+     * {@code REJECT} under another name.
+     */
+    public boolean isRetired() {
+        return this == MARK_FILLED || this == MARK_RISKY;
+    }
+
     /**
      * Whether this action requires the {@code ADMIN} role (separation of duties,
      * ai-context/07). Account sanctions and trust/score overrides — suspending or
@@ -49,14 +63,17 @@ public enum ModerationAction {
     }
 
     /**
-     * Whether a case resolved with this action is a decision its target can appeal (#667): a
-     * decision against them. {@code APPROVE} dismisses the case and {@code RESTORE_USER} decides
-     * in their favour, so neither can be appealed; {@code MARK_FILLED} never resolves a case.
+     * Whether a case about {@code targetType} resolved with this action costs someone something
+     * they can appeal: an account penalty on a case about the account, a rejection on a case about
+     * a spot (its owner pays). {@code APPROVE} dismisses the case, {@code RESTORE_USER} decides in
+     * the user's favour, and a spot action stored on an account case before such decisions were
+     * refused costs nobody anything.
      */
-    public boolean isAppealable() {
-        return switch (this) {
-            case REJECT, MARK_RISKY, REDUCE_TRUST, DEDUCT_POINTS, SUSPEND_USER -> true;
-            case APPROVE, MARK_FILLED, RESTORE_USER -> false;
+    public boolean isAppealableOn(ModerationTargetType targetType) {
+        return switch (targetType) {
+            case USER -> isUserPenalty();
+            case PARKING_SPOT -> isSpotRejection();
+            case MEDIA -> false;
         };
     }
 }

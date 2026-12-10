@@ -397,6 +397,11 @@
           "title": "Güncelleme",
           "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
         },
+        "spotPublished": {
+          "title": "Paylaşımınız yayında",
+          "body": "Paylaştığınız park yeri yayınlandı.",
+          "bodyEarned": "Paylaştığınız park yeri yayınlandı ve {{points}} puan kazandınız."
+        },
         "spotRejected": {
           "title": "Paylaşımınız reddedildi",
           "bodyAi": "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.",

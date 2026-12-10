@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_IMAGE_TYPES, MEDIA_MAX_FILE_SIZE_BYTES, mediaUploadSchema } from './media';
+import {
+  ALLOWED_IMAGE_TYPES,
+  MEDIA_MAX_FILE_SIZE_BYTES,
+  MEDIA_MIN_SHORT_SIDE_PX,
+  mediaUploadSchema,
+  meetsMinimumPhotoSize,
+} from './media';
 
 function makeFile(type: string, sizeBytes = 16) {
   return new File([new Uint8Array(sizeBytes)], 'photo', { type });
@@ -37,5 +43,23 @@ describe('mediaUploadSchema', () => {
 
   it('rejects non-File values', () => {
     expect(mediaUploadSchema.safeParse({ file: 'photo.jpg' }).success).toBe(false);
+  });
+});
+
+describe('minimum photo size', () => {
+  it('is 480 px on the shorter side', () => {
+    expect(MEDIA_MIN_SHORT_SIDE_PX).toBe(480);
+  });
+
+  it.each([
+    [480, 480, true],
+    [1600, 533, true],
+    [533, 1600, true],
+    [479, 4000, false],
+    [4000, 479, false],
+    [48, 48, false],
+    [Number.NaN, 1000, false],
+  ])('%s x %s -> %s', (width, height, ok) => {
+    expect(meetsMinimumPhotoSize(width, height)).toBe(ok);
   });
 });

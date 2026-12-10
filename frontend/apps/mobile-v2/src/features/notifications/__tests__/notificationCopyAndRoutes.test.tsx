@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { AppNotification } from '@parkio/types';
 import NotificationsScreen from '../../../../app/(main)/notifications';
-import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { interpolate, LocaleProvider, type Translator } from '@/i18n/LocaleProvider';
+import { translations } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { notificationsApi } from '@/services/api';
@@ -97,6 +99,37 @@ describe('notification links', () => {
 
     expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/my-spots');
   });
+
+  it('opens the published spot from the notice that says it is live', async () => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({
+        metadata: {
+          messageKey: 'spotPublished',
+          parkingSpotId: SPOT_ID,
+          deeplink: `/spots/${SPOT_ID}`,
+        },
+      }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Paylaşımınız yayında'));
+
+    expect(mockPush).toHaveBeenCalledWith(`/(main)/spots/${SPOT_ID}`);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no link', {}],
+    ['a link that is not a spot of the app', { deeplink: '/spots/../reports' }],
+  ])('opens the owner spots from a published share with %s', async (_case, link) => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({ metadata: { messageKey: 'spotPublished', parkingSpotId: SPOT_ID, ...link } }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Paylaşımınız yayında'));
+
+    expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/my-spots');
+  });
 });
 
 describe('notification text in the app language', () => {
@@ -135,6 +168,68 @@ describe('notification text in the app language', () => {
 
     expect(await screen.findByText('Paylaşımınız incelenemedi')).toBeTruthy();
   });
+
+  it('says that the share is live, and what it earned once the reward has joined', async () => {
+    const published = { messageKey: 'spotPublished', parkingSpotId: SPOT_ID, locale: 'en' };
+    api.getMyNotifications.mockResolvedValue([
+      notification({
+        id: 'n-live',
+        title: 'Your shared spot is live',
+        body: 'The parking spot you shared was published.',
+        metadata: { ...published, deeplink: `/spots/${SPOT_ID}` },
+      }),
+      notification({
+        id: 'n-live-earned',
+        title: 'Your shared spot is live',
+        body: 'The parking spot you shared was published. Points earned: 5.',
+        metadata: { ...published, points: '5', totalPoints: '45', deeplink: `/spots/${SPOT_ID}` },
+      }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    expect(await screen.findByText('Paylaştığınız park yeri yayınlandı.')).toBeTruthy();
+    expect(screen.getByText('Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.')).toBeTruthy();
+    expect(screen.getAllByText('Paylaşımınız yayında')).toHaveLength(2);
+    expect(screen.queryByText('Your shared spot is live')).toBeNull();
+  });
+
+  it('words the published share in English as the server does', () => {
+    const en: Translator = (key, params) => interpolate(translations.en[key] ?? key, params);
+    const stored = { title: 'Paylaşımınız yayında', body: 'Paylaştığınız park yeri yayınlandı.' };
+
+    expect(
+      localizeNotification(notification({ ...stored, metadata: { messageKey: 'spotPublished' } }), en),
+    ).toEqual({
+      title: 'Your shared spot is live',
+      body: 'The parking spot you shared was published.',
+    });
+    expect(
+      localizeNotification(
+        notification({ ...stored, metadata: { messageKey: 'spotPublished', points: '5' } }),
+        en,
+      ),
+    ).toEqual({
+      title: 'Your shared spot is live',
+      body: 'The parking spot you shared was published. Points earned: 5.',
+    });
+  });
+
+  it.each(['many', ''])(
+    'keeps the server text of a published share whose points (%s) it cannot read',
+    async (points) => {
+      api.getMyNotifications.mockResolvedValue([
+        notification({
+          title: 'Server title',
+          body: 'Server body.',
+          metadata: { messageKey: 'spotPublished', points },
+        }),
+      ]);
+      renderScreen(<NotificationsScreen />);
+
+      expect(await screen.findByText('Server title')).toBeTruthy();
+      expect(screen.getByText('Server body.')).toBeTruthy();
+    },
+  );
 
   it('says who rejected the share and why, from the reason code', async () => {
     api.getMyNotifications.mockResolvedValue([

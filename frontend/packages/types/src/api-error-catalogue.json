@@ -43,6 +43,10 @@
     "tr": "Yönetici kurulumu devre dışı.",
     "en": "Admin setup is disabled."
   },
+  "CASE_ASSIGNED": {
+    "tr": "Bu vaka başka bir moderatöre atanmış.",
+    "en": "This case is assigned to another moderator."
+  },
   "CASE_EXPIRED": {
     "tr": "Bu yerin incelemesi karar verilmeden sona erdi; yer yayınlanmayacak, bu yüzden karar verilemez.",
     "en": "This spot's review ended before a decision; the spot will not be published, so no decision can be made."

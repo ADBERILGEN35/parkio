@@ -3,6 +3,7 @@ package com.parkio.moderation.application.port;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,9 @@ public interface ModerationCaseRepository {
     ModerationCase save(ModerationCase moderationCase);
 
     Optional<ModerationCase> findById(UUID id);
+
+    /** The cases with the given ids that exist, in one query, in no particular order. */
+    List<ModerationCase> findAllById(Collection<UUID> ids);
 
     /** A still-open (OPEN or IN_REVIEW) case for the target, if any — used to dedupe cases. */
     Optional<ModerationCase> findActiveByTarget(ModerationTargetType targetType, UUID targetId);
@@ -42,8 +46,9 @@ public interface ModerationCaseRepository {
     int CASES_ABOUT_USER_LIMIT = 50;
 
     /**
-     * The newest {@value #CASES_ABOUT_USER_LIMIT} RESOLVED cases that targeted the user's
-     * account, newest decision first.
+     * The newest {@value #CASES_ABOUT_USER_LIMIT} decisions about the user, newest decision first:
+     * the RESOLVED cases that targeted their account, and the RESOLVED cases about a spot whose
+     * recorded owner they are that rejected the spot ({@code REJECT}, or a stored {@code MARK_RISKY}).
      */
-    List<ModerationCase> findResolvedTargetingUser(UUID userId);
+    List<ModerationCase> findDecisionsAbout(UUID userId);
 }
