@@ -1,18 +1,36 @@
-import { isModerationAction, isModerationCaseReason, type CaseAboutMe } from '@parkio/types';
+import {
+  isAppealedCaseTargetType,
+  isModerationAction,
+  isModerationCaseReason,
+  type AppealedCaseTargetType,
+  type CaseAboutMe,
+} from '@parkio/types';
 import type { Translator } from '@/i18n/LocaleProvider';
+
+/**
+ * What a decision is about, or null for a target this build does not know (a newer server). An item
+ * without `targetType` (an older server) is a decision about the account, as before.
+ */
+export function decisionTarget(item: CaseAboutMe): AppealedCaseTargetType | null {
+  if (item.targetType === undefined || item.targetType === null) return 'USER';
+  return isAppealedCaseTargetType(item.targetType) ? item.targetType : null;
+}
 
 /**
  * What was decided, in the words of the person it is about. A decision on a shared spot names the
  * spot, and never a penalty: whether one was charged depends on whether the spot had been published.
- * A stored MARK_RISKY reads as a decision on the spot too. An item without `targetType` (an older
- * server) is a decision about the account, as before.
+ * A stored MARK_RISKY reads as a decision on the spot too. A decision about a target or with an
+ * action this build does not know is said in general words, never as a key.
  */
 export function decisionTitle(item: CaseAboutMe, t: Translator): string {
   const action: string = item.resolutionAction;
-  if (item.targetType === 'PARKING_SPOT' && (action === 'REJECT' || action === 'MARK_RISKY')) {
-    return t(`reports.spotDecision.${action}`);
+  const target = decisionTarget(item);
+  if (target === 'PARKING_SPOT') {
+    return action === 'REJECT' || action === 'MARK_RISKY'
+      ? t(`reports.spotDecision.${action}`)
+      : t('reports.decision.unknown');
   }
-  // An action this build does not know (a newer server) reads as a decision, not as a key.
+  if (target === null) return t('reports.decision.unknown');
   return isModerationAction(action) ? t(`reports.decision.${action}`) : t('reports.decision.unknown');
 }
 
@@ -45,5 +63,5 @@ export function appealDeadlineNote(item: CaseAboutMe, now: number): AppealDeadli
 
 /** The spot a decision is about, for a decision on a spot the user shared. */
 export function decisionSpotId(item: CaseAboutMe): string | null {
-  return item.targetType === 'PARKING_SPOT' && item.spotId ? item.spotId : null;
+  return decisionTarget(item) === 'PARKING_SPOT' && item.spotId ? item.spotId : null;
 }
