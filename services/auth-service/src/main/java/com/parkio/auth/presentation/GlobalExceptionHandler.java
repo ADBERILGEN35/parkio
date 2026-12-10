@@ -266,7 +266,8 @@ public class GlobalExceptionHandler {
 
     private static HttpStatus statusFor(AuthErrorCode code) {
         return switch (code) {
-            case EMAIL_ALREADY_EXISTS, CONFLICT, LAST_SUPER_ADMIN, PRIVILEGE_ESCALATION -> HttpStatus.CONFLICT;
+            case EMAIL_ALREADY_EXISTS, CONFLICT, LAST_SUPER_ADMIN, PRIVILEGE_ESCALATION, ACCOUNT_NOT_SUSPENDED ->
+                    HttpStatus.CONFLICT;
             case INVALID_CREDENTIALS, INVALID_REFRESH_TOKEN -> HttpStatus.UNAUTHORIZED;
             case ACCOUNT_NOT_VERIFIED, USER_NOT_ACTIVE, FORBIDDEN, BOOTSTRAP_DISABLED,
                     ACCOUNT_ERASURE_DISABLED, ACCOUNT_ERASURE_IN_PROGRESS, REGISTRATION_CLOSED,

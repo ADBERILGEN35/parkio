@@ -17,6 +17,8 @@ public enum AuthErrorCode {
     PASSWORD_TOO_LONG("Password must be at most 72 bytes when UTF-8 encoded."),
     PASSWORD_UNCHANGED("New password must be different from the current password."),
     USER_NOT_ACTIVE("Account is not active."),
+    /** An appeal session was asked for an account that is not suspended: it signs in instead (C1). */
+    ACCOUNT_NOT_SUSPENDED("Account is not suspended."),
     USER_NOT_FOUND("User not found."),
     FORBIDDEN("You are not allowed to perform this action."),
     CONFLICT("The request conflicts with the current state."),

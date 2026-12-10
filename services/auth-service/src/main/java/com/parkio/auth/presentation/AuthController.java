@@ -25,6 +25,7 @@ import com.parkio.auth.presentation.dto.AuthResponse;
 import com.parkio.auth.presentation.dto.ChangePasswordRequest;
 import com.parkio.auth.presentation.dto.ForgotPasswordRequest;
 import com.parkio.auth.presentation.dto.LoginRequest;
+import com.parkio.auth.presentation.dto.LogoutRequest;
 import com.parkio.auth.presentation.dto.MobileTokenRequest;
 import com.parkio.auth.presentation.dto.RegisterRequest;
 import com.parkio.auth.presentation.dto.ResendVerificationRequest;
@@ -48,6 +49,8 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,6 +138,20 @@ public class AuthController {
         }
         addRefreshCookies(httpResponse, result);
         return ResponseEntity.ok(AuthResponse.from(result).withCsrfToken(csrfToken(httpRequest)));
+    }
+
+    /**
+     * C1: the short session of a suspended account, to see its decisions and appeal them. Checked like sign-in;
+     * the same answer on both transports, with no refresh token and no cookie.
+     */
+    @Operation(summary = "Appeal session of a suspended account")
+    @PostMapping("/appeal-session")
+    public ResponseEntity<AuthResponse> appealSession(@Valid @RequestBody LoginRequest request,
+                                                      HttpServletRequest httpRequest) {
+        validateOriginIfPresent(httpRequest);
+        AuthResult result = authService.appealSession(new LoginCommand(
+                request.email(), request.password(), clientIdentity.clientKey(httpRequest)));
+        return ResponseEntity.ok(AuthResponse.from(result));
     }
 
     @Operation(summary = "Rotate refresh token")
@@ -256,15 +273,20 @@ public class AuthController {
 
     @Operation(summary = "Revoke refresh token (logout)")
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletRequest request,
-                                       HttpServletResponse response,
-                                       @RequestBody(required = false) MobileTokenRequest body) {
+    public ResponseEntity<Object> logout(HttpServletRequest request,
+                                         HttpServletResponse response,
+                                         @RequestBody(required = false) LogoutRequest body) {
         boolean mobile = isMobileClient(request);
         if (!mobile) {
             validateOrigin(request);
         }
-        String token = mobile ? mobileRefreshToken(body) : refreshTokenCookie(request);
-        authService.logout(new LogoutCommand(token));
+        String token = mobile ? mobileRefreshToken(body == null ? null : body.refreshToken())
+                : refreshTokenCookie(request);
+        UUID expectedUserId = body == null ? null : body.expectedUserId();
+        if (!authService.logout(new LogoutCommand(token, expectedUserId))) {
+            // C27: the session is another account's. Nothing ended, and a web cookie (that account's) stays.
+            return ResponseEntity.ok(Map.of("revoked", false));
+        }
         if (mobile) {
             // Nothing to clear on native — there is no cookie.
             return ResponseEntity.noContent().build();
@@ -283,8 +305,13 @@ public class AuthController {
         if (!mobile) {
             validateOrigin(request);
         }
+        // C27: a refresh cookie of another account (the browser has signed in to it since) is that account's
+        // session, and stays.
+        boolean othersCookie = !mobile && presentedRefreshCookie(request)
+                .map(cookie -> authService.isLiveSessionOfAnotherAccount(cookie, principal.userId()))
+                .orElse(false);
         authService.logoutAll(principal.userId());
-        if (mobile) {
+        if (mobile || othersCookie) {
             return ResponseEntity.noContent().build();
         }
         clearRefreshCookies(response);
@@ -339,16 +366,19 @@ public class AuthController {
     }
 
     private String refreshTokenCookie(HttpServletRequest request) {
+        return presentedRefreshCookie(request).orElseThrow(this::invalidRefreshToken);
+    }
+
+    private Optional<String> presentedRefreshCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
-            throw invalidRefreshToken();
+            return Optional.empty();
         }
         return Arrays.stream(cookies)
                 .filter(cookie -> refreshCookie.getName().equals(cookie.getName()))
                 .map(Cookie::getValue)
                 .filter(value -> value != null && !value.isBlank())
-                .findFirst()
-                .orElseThrow(this::invalidRefreshToken);
+                .findFirst();
     }
 
     /** The CSRF token Spring Security loaded for this (web-shaped) request, or null. */
@@ -369,10 +399,14 @@ public class AuthController {
     }
 
     private String mobileRefreshToken(MobileTokenRequest body) {
-        if (body == null || body.refreshToken() == null || body.refreshToken().isBlank()) {
+        return mobileRefreshToken(body == null ? null : body.refreshToken());
+    }
+
+    private String mobileRefreshToken(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
             throw invalidRefreshToken();
         }
-        return body.refreshToken();
+        return refreshToken;
     }
 
     private RuntimeException invalidRefreshToken() {
