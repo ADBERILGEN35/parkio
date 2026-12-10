@@ -16,9 +16,7 @@ export function AccessDeniedPage({ requirement }: { readonly requirement: 'privi
   const canGoBack = useLocation().key !== 'default' || window.history.length > 1;
 
   return (
-    // Rendered inside the application shell's <main> (RoutePolicyBoundary): a second one would
-    // nest landmarks.
-    <div className="mx-auto w-full max-w-3xl p-md">
+    <main className="mx-auto w-full max-w-3xl p-md">
       <PageShell title={t('accessDenied.title')}>
         <Card title={t('accessDenied.forbidden')}>
           <p className="m-0">
@@ -42,6 +40,6 @@ export function AccessDeniedPage({ requirement }: { readonly requirement: 'privi
           </div>
         </Card>
       </PageShell>
-    </div>
+    </main>
   );
 }
