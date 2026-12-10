@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Modal } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ParkioApiError } from '@parkio/api-client';
@@ -145,6 +146,16 @@ function renderScreen(ui: React.ReactElement) {
   );
 }
 
+/**
+ * Chooses an action in the open action sheet. The confirm dialog opens once the sheet's modal has
+ * gone (MPROF-21), which iOS reports through `onDismiss`; the test reports it the same way.
+ */
+function chooseAction(label: string) {
+  fireEvent.press(screen.getByLabelText(label));
+  const sheet = screen.UNSAFE_getAllByType(Modal).find((modal) => typeof modal.props.onDismiss === 'function');
+  act(() => (sheet?.props.onDismiss as () => void)());
+}
+
 const CONTENT_ACTIONS = ['Sorun yok — kapat', 'Paylaşımı reddet'];
 const ACCOUNT_ACTIONS = ['Güven puanı düşür', 'Puan düş', 'Kullanıcıyı askıya al', 'Hesabı geri aç'];
 
@@ -195,7 +206,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    chooseAction('Sorun yok — kapat');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(await screen.findByText('Moderatör veya yönetici yetkisi gerekir')).toBeTruthy();
@@ -280,7 +291,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Kullanıcıyı askıya al'));
+    chooseAction('Kullanıcıyı askıya al');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(
@@ -301,7 +312,7 @@ describe('moderation resolve actions by role', () => {
       resolutionAction: 'APPROVE',
       resolvedAt: '2026-06-11T10:00:00Z',
     });
-    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    chooseAction('Sorun yok — kapat');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(await screen.findByText('Sorun yok — kapatıldı')).toBeTruthy();
@@ -394,7 +405,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Kullanıcıyı askıya al'));
+    chooseAction('Kullanıcıyı askıya al');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     await waitFor(() => expect(resolveModerationCase).toHaveBeenCalled());

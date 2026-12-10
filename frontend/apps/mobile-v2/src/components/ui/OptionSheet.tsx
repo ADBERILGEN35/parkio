@@ -19,6 +19,8 @@ export interface SheetOption<T extends string> {
 export interface OptionSheetProps<T extends string> {
   visible: boolean;
   onClose: () => void;
+  /** Called once the sheet has closed, for the next dialog: see `Sheet`'s `onDismissed`. */
+  onDismissed?: () => void;
   title: string;
   hint?: string;
   options: SheetOption<T>[];
@@ -30,6 +32,7 @@ export interface OptionSheetProps<T extends string> {
 export function OptionSheet<T extends string>({
   visible,
   onClose,
+  onDismissed,
   title,
   hint,
   options,
@@ -40,7 +43,7 @@ export function OptionSheet<T extends string>({
   const { colors } = theme;
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={title}>
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} title={title}>
       {hint ? (
         <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hint}>
           {hint}

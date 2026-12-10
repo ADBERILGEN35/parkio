@@ -32,7 +32,7 @@ import { CaseReportsSection } from '@/features/moderation/StaffReports';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatRelative } from '@/lib/time';
+import { formatDateTime, formatRelative } from '@/lib/time';
 import { moderationApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { useToast } from '@/providers/ToastProvider';
@@ -49,6 +49,14 @@ const ACTION_ICONS: Record<ModerationAction, React.ComponentProps<typeof Materia
   RESTORE_USER: 'account-check-outline',
 };
 
+/** How a spot ended, as parking-service reports it (D-B6); another value reads as a plain ended spot. */
+const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+type SpotEndReason = (typeof SPOT_END_REASONS)[number];
+
+function isSpotEndReason(value: string | null | undefined): value is SpotEndReason {
+  return (SPOT_END_REASONS as readonly (string | null | undefined)[]).includes(value);
+}
+
 /** Case detail: evidence, snapshot, role-gated resolution (brief §12.10). */
 export default function ModerationCaseScreen() {
   const theme = useTheme();
@@ -62,6 +70,8 @@ export default function ModerationCaseScreen() {
   const insets = useSafeAreaInsets();
   const [actionSheet, setActionSheet] = useState(false);
   const [pendingAction, setPendingAction] = useState<ModerationAction | null>(null);
+  // The action chosen in the sheet, confirmed once the sheet has gone (MPROF-21).
+  const [chosenAction, setChosenAction] = useState<ModerationAction | null>(null);
   const [note, setNote] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -92,7 +102,15 @@ export default function ModerationCaseScreen() {
       queryClient.setQueryData(moderationKeys.caseDetail(caseId), updated);
       void queryClient.invalidateQueries({ queryKey: [...moderationKeys.all, 'cases'] });
     },
-    onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
+    onError: (error) => {
+      toast.show(describeApiError(error, t).message, 'error');
+      // 409: the case changed meanwhile; CASE_ASSIGNED: another moderator took it first (D-B7). Show
+      // the case as it is now, without the assign button.
+      if (isParkioApiError(error) && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) });
+        void queryClient.invalidateQueries({ queryKey: [...moderationKeys.all, 'cases'] });
+      }
+    },
   });
 
   const resolve = useMutation({
@@ -131,6 +149,11 @@ export default function ModerationCaseScreen() {
   // APPROVE on a spot waiting for review publishes it, so nobody publishes a photo they have not seen.
   const approvePublishes = Boolean(isSpotTarget && spotQuery.data && isPendingModeration(spotQuery.data.status));
   const approveNeedsPhoto = approvePublishes && !(photo.data && imageLoaded && !imageFailed);
+  // D-B6 (MOD-14): the spot of an open case ended while published; the case stays decidable.
+  const spotEndedAt = moderationCase && !terminal ? (moderationCase.spotEndedAt ?? null) : null;
+  const spotEndReason = isSpotEndReason(moderationCase?.spotEndReason)
+    ? t(`mod.spotEndReason.${moderationCase.spotEndReason}`)
+    : null;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -166,7 +189,20 @@ export default function ModerationCaseScreen() {
               <Chip label={t(`reports.target.${moderationCase.targetType}`)} size="sm" />
               <Chip label={t(`mod.severity.${moderationCase.severity}`)} size="sm" />
               <Chip icon="flag-outline" label={t('mod.case.reports', { count: moderationCase.reportCount })} size="sm" />
+              {spotEndedAt ? <Chip icon="timer-off-outline" label={t('mod.case.spotEnded')} size="sm" /> : null}
             </View>
+            {spotEndedAt ? (
+              <View style={styles.spotEnded}>
+                <AppText variant="bodySm">
+                  {spotEndReason
+                    ? t('mod.case.spotEndedAt', { when: formatDateTime(spotEndedAt, locale), reason: spotEndReason })
+                    : t('mod.case.spotEndedAtNoReason', { when: formatDateTime(spotEndedAt, locale) })}
+                </AppText>
+                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                  {t('mod.case.spotEndedDecision')}
+                </AppText>
+              </View>
+            ) : null}
             <AppText variant="labelSm" color={colors.outline}>
               {formatRelative(moderationCase.openedAt, now, locale)} ·{' '}
               {moderationCase.assignedModeratorId ? t('mod.case.assigned') : t('mod.case.unassigned')}
@@ -305,14 +341,18 @@ export default function ModerationCaseScreen() {
           ...(action === 'APPROVE' && approveNeedsPhoto
             ? { disabled: true, description: t('mod.case.approveNeedsPhoto') }
             : {}),
-          tone:
-            action === 'SUSPEND_USER' || action === 'REJECT' || action === 'MARK_RISKY'
-              ? ('danger' as const)
-              : ('default' as const),
+          // MARK_RISKY is never offered (E2E-WD-07); its icon stays for decisions stored with it.
+          tone: action === 'SUSPEND_USER' || action === 'REJECT' ? ('danger' as const) : ('default' as const),
         }))}
         onSelect={(action) => {
+          setChosenAction(action);
           setActionSheet(false);
-          setPendingAction(action);
+        }}
+        onDismissed={() => {
+          // iOS may refuse a second modal while the sheet is still being dismissed (MPROF-21).
+          if (chosenAction === null) return;
+          setPendingAction(chosenAction);
+          setChosenAction(null);
         }}
       />
       <ConfirmModal
@@ -347,4 +387,5 @@ const styles = StyleSheet.create({
   },
   photo: { width: '100%', height: '100%' },
   photoError: { alignItems: 'center', gap: 8, padding: 12 },
+  spotEnded: { gap: 4 },
 });
