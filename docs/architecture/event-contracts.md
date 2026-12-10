@@ -370,7 +370,12 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     type `SpotPublishedNotice`) in the transaction that creates the notice, and the notice's id
     is `nameUUIDFromBytes("SpotPublishedNotice|notification|" + eventId)`, so the second event
     finds what the first one created. A notice takes one reward: a further `PARKING_UPLOAD`
-    reward that names the same activation is announced on its own.
+    reward that names the same activation is announced on its own. A level the reward reaches
+    is a different outcome and keeps its `LEVEL_UP` notice.
+  - **Push:** one push attempt per publication and device token, queued by the event that
+    creates the notice. The delivery worker reads the notice when it sends, so the push
+    normally carries the final text; one sent between the two events carries what the notice
+    said then.
   - **Order:** the activation is normally handled first. The two events come from different
     topics, so the reward can be handled first; it is then announced as any reward
     (`POINT_EARNED`, `pointEarned`) under the derived id, and the activation rewrites that
@@ -382,9 +387,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     event was written, or the erasure sentinel as owner, gets nothing: no notification, no push
     attempt, no key.
   - **Key lifetime:** the key lives as long as inbox rows
-    (`parkio.lifecycle.retention.inbox-retention`, 30 days). A dead-letter replay or a consumer
-    offset reset of the activation after that would notify the owner again, and a reward
-    replayed after that is announced on its own.
+    (`parkio.lifecycle.retention.inbox-retention`, 30 days); notifications are kept. Both
+    handlers therefore also look for the notice itself. An activation replayed after that (a
+    dead-letter replay, a consumer offset reset) finds its notice and leaves it as it is, and a
+    reward that arrives after that still joins a publication notice that has no points yet. A
+    reward replayed after that is announced on its own, as every replayed reward is.
   - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
     payload, throws before the inbox claim. The listener's error handler retries the record
     twice and then publishes it to `parkio.dlt.notification` and moves on.

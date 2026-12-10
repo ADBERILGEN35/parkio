@@ -214,6 +214,31 @@ class SpotPublishedNoticePostgresKafkaIT {
         assertThat(notices(owner)).hasSize(1);
     }
 
+    /**
+     * Inbox rows are deleted after the retention period and notifications are kept, so a publication replayed
+     * after that (a dead-letter replay, an offset reset) meets the notice it created. It is handled like any other
+     * record: the notice stays as it is, and the record is claimed again instead of being dead-lettered.
+     */
+    @Test
+    void aPublicationReplayedAfterInboxRetentionKeepsTheOneNotice() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID activation = UUID.randomUUID();
+        sendActivated(activation, spotId, owner);
+        awaitClaimed(activation);
+        awaitClaimed(sendPointsEarned(owner, 5, 5, "PARKING_UPLOAD", activation));
+        List<Map<String, Object>> before = notices(owner);
+        // What the retention job does to rows older than the retention period.
+        jdbc.update("DELETE FROM inbox_events");
+
+        sendActivated(activation, spotId, owner);
+        awaitClaimed(activation);
+
+        assertThat(notices(owner)).isEqualTo(before).singleElement().satisfies(row ->
+                assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotPublished\"")
+                        .contains("\"points\":\"5\""));
+    }
+
     /** A reward for anything but a publication keeps its own notice, as before. */
     @Test
     void otherRewardsKeepTheirOwnNotice() throws Exception {

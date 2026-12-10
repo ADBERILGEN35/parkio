@@ -45,6 +45,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -154,7 +155,8 @@ public class NotificationApplicationService {
      * parking-service announces as well ({@link #handleParkingSpotActivated}); the owner gets one notice for both.
      * The reward names the activation as its related event, so it finds the publication's notice and adds its
      * points to it in place: same row, same read state, no second push. A reward that overtakes its publication
-     * is announced as any other reward, under the id the publication will look for.
+     * is announced as any other reward, under the id the publication will look for. The key expires with the
+     * inbox rows and the notice does not, so a notice that is already there counts as much as a claimed key.
      */
     public void handlePointsEarned(PointsEarnedEvent event) {
         if (!claimEvent(event.eventId(), "PointsEarned")) {
@@ -175,11 +177,13 @@ public class NotificationApplicationService {
             return;
         }
         UUID noticeId = spotPublishedNoticeId(event.relatedEventId());
-        if (claimEvent(spotPublishedNoticeKey(event.relatedEventId()), SPOT_PUBLISHED_NOTICE)) {
+        boolean first = claimEvent(spotPublishedNoticeKey(event.relatedEventId()), SPOT_PUBLISHED_NOTICE);
+        Optional<Notification> notice = notifications.findById(noticeId);
+        if (first && notice.isEmpty()) {
             createInAppNotification(noticeId, userId, NotificationType.POINT_EARNED, reward, link);
             return;
         }
-        String parkingSpotId = notifications.findById(noticeId)
+        String parkingSpotId = notice
                 .filter(published -> published.isOwnedBy(userId))
                 .filter(published -> published.metadata().get("points") == null)
                 .map(published -> published.metadata().get("parkingSpotId"))
@@ -257,9 +261,10 @@ public class NotificationApplicationService {
      * points join this notice ({@link #handlePointsEarned}), so one publication is one notice. A key per
      * activation, claimed in the inbox with the notice, lets the first of the two events create it, and the
      * notice's id is derived from the activation as well, so the second finds it. When the reward came first,
-     * its notice is rewritten in place into this one and keeps its points. A payload that breaks the contract
-     * is refused before the inbox claim, so it is dead-lettered. The fence runs before the key, so an erased
-     * owner leaves none.
+     * its notice is rewritten in place into this one and keeps its points. The key expires with the inbox rows
+     * and the notice does not, so a publication replayed after that finds its notice and leaves it as it is. A
+     * payload that breaks the contract is refused before the inbox claim, so it is dead-lettered. The fence runs
+     * before the key, so an erased owner leaves none.
      */
     public void handleParkingSpotActivated(ParkingSpotActivatedEvent event) {
         event.requireValid();
@@ -272,23 +277,29 @@ public class NotificationApplicationService {
         }
         UUID noticeId = spotPublishedNoticeId(event.eventId());
         String parkingSpotId = event.parkingSpotId().toString();
-        if (claimEvent(spotPublishedNoticeKey(event.eventId()), SPOT_PUBLISHED_NOTICE)) {
+        boolean first = claimEvent(spotPublishedNoticeKey(event.eventId()), SPOT_PUBLISHED_NOTICE);
+        Optional<Notification> notice = notifications.findById(noticeId);
+        if (first && notice.isEmpty()) {
             createInAppNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
                     spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
             return;
         }
-        Map<String, String> reward = notifications.findById(noticeId)
-                .filter(earned -> earned.isOwnedBy(ownerUserId))
+        Map<String, String> earlier = notice
+                .filter(existing -> existing.isOwnedBy(ownerUserId))
                 .map(Notification::metadata)
                 .orElse(null);
-        if (reward == null) {
-            // No reward notice of this owner to join, so the publication is announced on its own.
+        if (earlier == null) {
+            // No notice of this owner to join, so the publication is announced on its own.
             createInAppNotification(ownerUserId, NotificationType.SYSTEM,
                     spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
             return;
         }
+        if ("spotPublished".equals(earlier.get("messageKey"))) {
+            // Replayed after its inbox rows expired: the owner already has this notice.
+            return;
+        }
         rewriteNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
-                spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId));
+                spotPublishedVariables(parkingSpotId, earlier), spotPublishedLink(parkingSpotId));
     }
 
     /**
