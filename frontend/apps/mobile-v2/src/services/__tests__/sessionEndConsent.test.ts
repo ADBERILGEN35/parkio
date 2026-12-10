@@ -141,7 +141,7 @@ describe('analytics consent when the server ends the session', () => {
 
   it('resets when there is no refresh token left (the api client ends the session)', async () => {
     await signedInWithConsent();
-    tokenStorage.setTokens({ accessToken: 'access-user-a', refreshToken: null });
+    tokenStorage.setTokens({ accessToken: 'access-user-a', refreshToken: '' });
     expiredAccessWith(() => ({ status: 500 }));
 
     await usersApi.updateMyProfile({ displayName: 'A' }).catch(() => undefined);
