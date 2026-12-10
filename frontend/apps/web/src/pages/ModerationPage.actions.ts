@@ -10,6 +10,14 @@ import {
  */
 export const DECISION_NOTE_MAX_LENGTH = 1000;
 
+/** moderation-service's stand-in for an erased account (`AccountErasureHandler`, #908). */
+export const ERASED_USER_SENTINEL = '00000000-0000-4000-8000-000000000001';
+
+/** Another account as plain text, for copy that cannot hold a link: the erased one by name. */
+export function accountText(t: (key: string) => string, userId: string): string {
+  return userId === ERASED_USER_SENTINEL ? t('people.erased') : `${userId.slice(0, 8)}…`;
+}
+
 /**
  * Whether `action` has an effect on a case about `targetType`, as moderation-service decides
  * (`ModerationAction.appliesTo`): it refuses any other action with `409 INVALID_CASE_STATE`.

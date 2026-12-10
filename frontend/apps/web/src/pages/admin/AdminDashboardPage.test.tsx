@@ -102,3 +102,18 @@ describe('AdminDashboardPage verification counts', () => {
     ).toBeInTheDocument();
   });
 });
+
+// On a phone two cards share a row: a label longer than its card wraps inside it, even within a
+// word, instead of running past the edge, where "Doğrulanmamış" read as "Doğrulanmamı".
+describe('AdminDashboardPage card labels', () => {
+  it('wraps a long label inside its card instead of cutting it', async () => {
+    await withLocale('tr');
+    useDashboardHandlers();
+    renderPage();
+
+    const label = await screen.findByText('Doğrulanmamış');
+    expect(label).toHaveClass('break-words');
+    expect(label).not.toHaveClass('truncate');
+    expect(screen.getByText('Son 24 saatte kayıt olan')).toHaveClass('break-words');
+  });
+});

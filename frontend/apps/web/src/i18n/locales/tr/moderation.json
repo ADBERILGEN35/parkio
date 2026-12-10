@@ -42,7 +42,8 @@
     "unassigned": "atanmamış",
     "reportCount": "{{count}} rapor",
     "reportCount_plural": "{{count}} rapor",
-    "opened": "Açıldı {{when}}"
+    "opened": "Açıldı {{when}}",
+    "spotEnded": "Park yeri sona erdi"
   },
   "detail": {
     "title": "Vaka detayı",
@@ -59,12 +60,20 @@
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Karar verilmeden kapandı · {{when}}. Yerin incelemesi bir moderatör karar vermeden sona erdi ({{reason}}); yer yayınlanmayacak, bu yüzden bir karar hiçbir şeyi değiştirmez.",
     "expiredOwnerErased": "Karar verilmeden kapandı · {{when}}. Yerin sahibinin hesabı silindi ve Parkio yeri kaldırdı; bu yüzden bir karar hiçbir şeyi değiştirmez.",
+    "spotEnded": "Park yeri sona erdi · {{when}} ({{reason}}).",
+    "spotEndedNoReason": "Park yeri sona erdi · {{when}}.",
+    "spotEndedDecision": "Vaka açık kalır ve karar yine sayılır: yayınlanmış bu yerin reddi, sahibine aynı cezayı getirir ve sahibi buna itiraz edebilir. Yerin kendisi değişmez.",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
     "assignToMe": "Bana ata",
     "assigning": "Atanıyor…",
     "assignSuccess": "Vaka size atandı.",
     "assignError": "Vaka atanamadı.",
+    "takeOverTitle": "Vaka devralınsın mı?",
+    "takeOverDescription": "Bu vaka başka bir moderatöre atanmış ({{who}}). Devralırsanız vaka size atanır.",
+    "takeOver": "Devral",
+    "takeOverMoved": "Bu vaka bu arada başka bir moderatöre atandı ({{who}}). Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız yeniden deneyin.",
+    "takeOverReleased": "Bu vaka artık kimseye atanmış değil. Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız kendinize atayın.",
     "resolveWithAction": "Eylemle çöz",
     "resolveHint": "ONAYLA vakayı işlem yapmadan kapatır (bildirilen yer olduğu gibi kalır); diğer eylemler vakayı onaylar.",
     "selectAction": "Bir eylem seçin…",
@@ -77,6 +86,24 @@
     "resolveSuccess": "Vaka çözüldü.",
     "resolveError": "Vaka çözülemedi.",
     "penaltyAmountHint": "Miktar sunucudaki ceza kurallarından gelir. Bu sayfa miktarı ve kullanıcının mevcut bakiyesini gösteremez; bakiye sıfırın altına inmez.",
+    "confirmAction": {
+      "SUSPEND_USER": {
+        "title": "Kullanıcı askıya alınsın mı?",
+        "description": "Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz."
+      },
+      "RESTORE_USER": {
+        "title": "Kullanıcının askısı kaldırılsın mı?",
+        "description": "Askı kaldırılır ve kullanıcı hesabını yeniden kullanabilir."
+      },
+      "DEDUCT_POINTS": {
+        "title": "Kullanıcıdan puan düşülsün mü?",
+        "description": "Kullanıcı, ceza kurallarındaki miktar kadar puan kaybeder; bakiye sıfırın altına inmez. Kullanıcı bu karara itiraz edebilir."
+      },
+      "REDUCE_TRUST": {
+        "title": "Kullanıcının güven puanı düşürülsün mü?",
+        "description": "Kullanıcının güven puanı, ceza kurallarındaki miktar kadar düşer. Kullanıcı bu karara itiraz edebilir."
+      }
+    },
     "ownAccount": "Bu vaka sizin hesabınızla ilgili; çözemezsiniz. Kararı başka bir yetkili verir."
   },
   "appeals": {
@@ -98,6 +125,20 @@
     "resolvedAt": "Çözüldü {{when}}",
     "adminOnly": "İtirazı yalnızca bir yönetici çözebilir.",
     "decision": "İtiraz edilen karar: {{action}} (vakanın açılma nedeni: {{reason}})",
+    "decidedAt": "Karar verildi {{when}}",
+    "ifAccepted": "Kabul edilirse:",
+    "givesBack": {
+      "SUSPEND_USER": "Bu kararın getirdiği askı kaldırılır.",
+      "DEDUCT_POINTS": "Bu kararla düşülen puan geri verilir.",
+      "REDUCE_TRUST": "Bu kararla düşürülen güven puanı geri verilir; güven puanı 100'ü geçmez.",
+      "spotRejection": "Bu ret yüzünden yerin sahibinden puan ve güven puanı düşüldüyse bunlar geri verilir (hiç yayınlanmamış bir yerin reddi hiçbir şey düşürmez). Park yeri geri gelmez.",
+      "unknown": "Karar kullanıcıdan ne aldıysa bir kez geri verilir: askı kaldırılır, düşülen puan ve güven puanı geri verilir. Park yeri geri gelmez."
+    },
+    "confirmAcceptTitle": "İtiraz kabul edilsin mi?",
+    "confirmAccept": "İtirazı kabul et",
+    "confirmRejectTitle": "İtiraz reddedilsin mi?",
+    "confirmReject": "İtirazı reddet",
+    "rejectKeeps": "Karar olduğu gibi kalır ve hiçbir şey geri verilmez.",
     "resolverLabel": "Karar veren:"
   },
   "errors": {
@@ -105,6 +146,7 @@
     "notFound": "Bulunamadı — kaldırılmış olabilir.",
     "appealAlreadyResolved": "Bu itiraz zaten çözüldü.",
     "caseAlreadyClosed": "Bu vaka zaten kapatıldı.",
+    "caseAssigned": "Bu vaka az önce başka bir moderatöre atandı. Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız yeniden deneyin.",
     "adminRequired": "Bu işlem için yönetici rolü gerekir."
   },
   "status": {
@@ -118,6 +160,13 @@
     "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
     "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "OWNER_ERASED": "sahibinin hesabı silindi"
+  },
+  "spotEndReason": {
+    "EXPIRED": "süresi doldu",
+    "FILLED": "dolu olarak bildirildi",
+    "CLAIMED": "alındı",
+    "OWNER_SUSPENDED": "sahibinin hesabı askıya alındı",
     "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "severity": {
