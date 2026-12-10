@@ -2573,6 +2573,33 @@ class ModerationApplicationServiceTest {
                         .isEqualTo(ModerationAction.REDUCE_TRUST));
     }
 
+    /**
+     * A list of reports reads the states of the cases it fed at once: one read for the whole list, whatever the
+     * number of reports and cases, and none for a list without a case.
+     */
+    @Test
+    void theCaseStatusesOfAListOfReportsAreReadAtOnce() {
+        UUID openCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        UUID closedCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(closedCase, UUID.randomUUID(), ModerationAction.REDUCE_TRUST, "x",
+                true));
+        List<UserReport> listed = List.of(reportOnCase(openCase), reportOnCase(openCase), reportOnCase(closedCase),
+                reportOnCase(null));
+        int before = cases.findAllByIdCalls;
+
+        assertThat(service.caseStatusesOf(listed)).containsOnly(
+                Map.entry(openCase, ModerationStatus.OPEN), Map.entry(closedCase, ModerationStatus.RESOLVED));
+        assertThat(cases.findAllByIdCalls - before).isEqualTo(1);
+
+        assertThat(service.caseStatusesOf(List.of(reportOnCase(null)))).isEmpty();
+        assertThat(cases.findAllByIdCalls - before).isEqualTo(1);
+    }
+
+    private static UserReport reportOnCase(UUID caseId) {
+        return new UserReport(UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", caseId, Instant.parse("2026-06-08T12:00:00Z"));
+    }
+
     /** An admin-panel suspension is recorded as a decided case about the account. */
     @Test
     void anAdminPanelSuspensionBecomesADecidedCaseTheUserCanAppeal() {
@@ -2710,6 +2737,7 @@ class ModerationApplicationServiceTest {
 
     private static final class FakeCaseRepository implements ModerationCaseRepository {
         private final Map<UUID, ModerationCase> byId = new HashMap<>();
+        private int findAllByIdCalls;
 
         @Override
         public ModerationCase save(ModerationCase c) {
@@ -2724,6 +2752,7 @@ class ModerationApplicationServiceTest {
 
         @Override
         public List<ModerationCase> findAllById(java.util.Collection<UUID> ids) {
+            findAllByIdCalls++;
             return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
         }
 

@@ -54,6 +54,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -675,6 +676,21 @@ public class ModerationApplicationService {
         List<UUID> ids = listed.stream().map(Appeal::caseId).distinct().toList();
         return cases.findAllById(ids).stream()
                 .collect(Collectors.toMap(ModerationCase::id, Function.identity()));
+    }
+
+    /**
+     * The status of each case the given reports fed, by case id, read at once for the whole list (one read, never
+     * one per report), so each report can say whether its case is still open; reports that fed no case add
+     * nothing, and a list without a case reads nothing.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, ModerationStatus> caseStatusesOf(Collection<UserReport> listed) {
+        List<UUID> ids = listed.stream().map(UserReport::caseId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return cases.findAllById(ids).stream()
+                .collect(Collectors.toMap(ModerationCase::id, ModerationCase::status));
     }
 
     /**

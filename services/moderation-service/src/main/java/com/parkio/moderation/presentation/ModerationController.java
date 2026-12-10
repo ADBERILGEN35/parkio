@@ -2,6 +2,7 @@ package com.parkio.moderation.presentation;
 
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
+import com.parkio.moderation.application.StaffListedReport;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
@@ -90,16 +91,21 @@ public class ModerationController {
                 request.reason(), request.description()));
         return ResponseEntity
                 .created(URI.create("/api/v1/moderation/reports/" + report.id()))
-                .body(ReportResponse.from(report));
+                .body(ReportResponse.from(report, moderationService.caseStatusesOf(List.of(report))));
     }
 
-    @Operation(summary = "List current user's reports")
+    @Operation(summary = "List current user's reports",
+            description = "Newest first. caseState says whether the case the report fed is still open: null when "
+                    + "the report fed no case, OPEN while the case waits or is in review, CLOSED once it is "
+                    + "resolved, dismissed or expired. Nothing about the outcome is shown.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/reports/me")
     public List<ReportResponse> getMyReports(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
-        return moderationService.getMyReports(requireUserId(userId)).stream()
-                .map(ReportResponse::from)
+        List<UserReport> mine = moderationService.getMyReports(requireUserId(userId));
+        Map<UUID, ModerationStatus> caseStatuses = moderationService.caseStatusesOf(mine);
+        return mine.stream()
+                .map(r -> ReportResponse.from(r, caseStatuses))
                 .toList();
     }
 
@@ -157,7 +163,8 @@ public class ModerationController {
     }
 
     @Operation(summary = "List the reports behind a moderation case (moderator)",
-            description = "Newest first, with reporter id, reason, description and time. Paged: page from 0, "
+            description = "Newest first, with reporter id, reason, description, time and caseState (OPEN or "
+                    + "CLOSED). Paged: page from 0, "
                     + "size 1-200 (default 200). A case about the caller's own account (403 OWN_CASE_DECISION, "
                     + "SUPER_ADMIN excepted) or own spot (403 OWN_SPOT_DECISION) is refused.")
     @SecurityRequirement(name = "bearerAuth")
@@ -170,8 +177,11 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         UUID viewerId = requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listCaseReports(caseId, viewerId, hasSuperAdminRole(roles), page, size).stream()
-                .map(ReportResponse::forStaff)
+        List<UserReport> listed =
+                moderationService.listCaseReports(caseId, viewerId, hasSuperAdminRole(roles), page, size);
+        Map<UUID, ModerationStatus> caseStatuses = moderationService.caseStatusesOf(listed);
+        return listed.stream()
+                .map(r -> ReportResponse.forStaff(r, caseStatuses))
                 .toList();
     }
 
@@ -191,8 +201,12 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         UUID viewerId = requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size).stream()
-                .map(listed -> ReportResponse.forStaff(listed.report(), listed.reporterWithheld()))
+        List<StaffListedReport> listed =
+                moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size);
+        Map<UUID, ModerationStatus> caseStatuses =
+                moderationService.caseStatusesOf(listed.stream().map(StaffListedReport::report).toList());
+        return listed.stream()
+                .map(l -> ReportResponse.forStaff(l.report(), l.reporterWithheld(), caseStatuses))
                 .toList();
     }
 

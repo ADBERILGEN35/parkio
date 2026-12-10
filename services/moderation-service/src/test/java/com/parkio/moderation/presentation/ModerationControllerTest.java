@@ -1,5 +1,6 @@
 package com.parkio.moderation.presentation;
 
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -655,6 +658,147 @@ class ModerationControllerTest {
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verify(reportIntake, never()).file(any());
+    }
+
+    // --- a reporter sees whether the case their report fed is still open, and nothing more ---
+
+    /** A report that fed no case says so with a null {@code caseState}; the field is always there. */
+    @Test
+    void aReportThatFedNoCaseHasANullCaseState() throws Exception {
+        UUID reporter = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), reporter, ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.SPAM_BEHAVIOR, "not serious enough for a case", null, CLOCK.instant());
+        when(service.getMyReports(reporter)).thenReturn(List.of(report));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseId").value(nullValue()))
+                .andExpect(jsonPath("$[0]").value(hasKey("caseState")))
+                .andExpect(jsonPath("$[0].caseState").value(nullValue()));
+    }
+
+    @Test
+    void aReportOnAnOpenCaseSaysOpen() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.OPEN, "OPEN");
+    }
+
+    @Test
+    void aReportOnACaseInReviewSaysOpen() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.IN_REVIEW, "OPEN");
+    }
+
+    @Test
+    void aReportOnAResolvedCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.RESOLVED, "CLOSED");
+    }
+
+    @Test
+    void aReportOnADismissedCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.REJECTED, "CLOSED");
+    }
+
+    @Test
+    void aReportOnAnExpiredCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.EXPIRED, "CLOSED");
+    }
+
+    /**
+     * The reporter's exact view of a report on an open case and one on a closed case: the state and nothing
+     * about the outcome, with the states of the whole list asked for once.
+     */
+    @Test
+    void theReporterSeesOpenOrClosedAndNothingAboutTheOutcome() throws Exception {
+        UUID reporter = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UUID openCase = UUID.fromString("00000000-0000-4000-8000-0000000000d1");
+        UUID closedCase = UUID.fromString("00000000-0000-4000-8000-0000000000d2");
+        com.parkio.moderation.domain.UserReport onOpen = new com.parkio.moderation.domain.UserReport(
+                UUID.fromString("00000000-0000-4000-8000-0000000000a1"), reporter, ModerationTargetType.PARKING_SPOT,
+                UUID.fromString("00000000-0000-4000-8000-0000000000c1"), ModerationReason.FAKE_PHOTO,
+                "not this street", openCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport onClosed = new com.parkio.moderation.domain.UserReport(
+                UUID.fromString("00000000-0000-4000-8000-0000000000a2"), reporter, ModerationTargetType.USER,
+                UUID.fromString("00000000-0000-4000-8000-0000000000c2"), ModerationReason.ABUSE_REPORT,
+                "abusive messages", closedCase, CLOCK.instant().minusSeconds(3600));
+        when(service.getMyReports(reporter)).thenReturn(List.of(onOpen, onClosed));
+        when(service.caseStatusesOf(List.of(onOpen, onClosed))).thenReturn(java.util.Map.of(
+                openCase, ModerationStatus.IN_REVIEW, closedCase, ModerationStatus.RESOLVED));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"id":"00000000-0000-4000-8000-0000000000a1",
+                          "reporterUserId":"00000000-0000-4000-8000-0000000000b1",
+                          "targetType":"PARKING_SPOT","targetId":"00000000-0000-4000-8000-0000000000c1",
+                          "reason":"FAKE_PHOTO","description":"not this street",
+                          "caseId":"00000000-0000-4000-8000-0000000000d1",
+                          "createdAt":"2026-06-08T12:00:00Z","caseState":"OPEN"},
+                         {"id":"00000000-0000-4000-8000-0000000000a2",
+                          "reporterUserId":"00000000-0000-4000-8000-0000000000b1",
+                          "targetType":"USER","targetId":"00000000-0000-4000-8000-0000000000c2",
+                          "reason":"ABUSE_REPORT","description":"abusive messages",
+                          "caseId":"00000000-0000-4000-8000-0000000000d2",
+                          "createdAt":"2026-06-08T11:00:00Z","caseState":"CLOSED"}]
+                        """, JsonCompareMode.STRICT));
+        verify(service, org.mockito.Mockito.times(1)).caseStatusesOf(any());
+    }
+
+    /** The answer to a new report and both staff report lists carry the same field, asked for once per answer. */
+    @Test
+    void aNewReportAndTheStaffReportListsCarryTheCaseState() throws Exception {
+        UUID openCase = UUID.randomUUID();
+        UUID closedCase = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport filed = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", openCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport decided = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
+                ModerationReason.FAKE_PHOTO, "not this street", closedCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport withoutCase = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.SPAM_BEHAVIOR, "not serious enough for a case", null, CLOCK.instant());
+        when(reportIntake.file(any())).thenReturn(filed);
+        when(service.caseStatusesOf(any())).thenReturn(java.util.Map.of(
+                openCase, ModerationStatus.OPEN, closedCase, ModerationStatus.REJECTED));
+        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any())).thenReturn(List.of(
+                new com.parkio.moderation.application.StaffListedReport(decided, false),
+                new com.parkio.moderation.application.StaffListedReport(withoutCase, false)));
+        when(service.listCaseReports(any(), any(), anyBoolean(), any(), any())).thenReturn(List.of(decided));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", filed.reporterUserId().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":\"" + filed.targetId()
+                                + "\",\"reason\":\"ABUSE_REPORT\",\"description\":\"abusive messages\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.caseState").value("OPEN"));
+        mockMvc.perform(get("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseState").value("CLOSED"))
+                .andExpect(jsonPath("$[1].caseState").value(nullValue()));
+        mockMvc.perform(get("/api/v1/moderation/cases/" + closedCase + "/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseState").value("CLOSED"));
+        verify(service, org.mockito.Mockito.times(3)).caseStatusesOf(any());
+    }
+
+    private void expectCaseStateOfMyReport(ModerationStatus caseStatus, String caseState) throws Exception {
+        UUID reporter = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), reporter, ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", caseId, CLOCK.instant());
+        when(service.getMyReports(reporter)).thenReturn(List.of(report));
+        when(service.caseStatusesOf(List.of(report))).thenReturn(java.util.Map.of(caseId, caseStatus));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseId").value(caseId.toString()))
+                .andExpect(jsonPath("$[0].caseState").value(caseState));
     }
 
     // --- staff read the reports; a user never does ---
