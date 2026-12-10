@@ -81,3 +81,55 @@ export function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'un
     new Promise<'failed'>((resolve) => setTimeout(resolve, FILE_CHECK_TIMEOUT_MS, 'failed')),
   ]);
 }
+
+/**
+ * Stylesheets of lazy chunks whose request failed, each with the request that is asking for it
+ * again while there is one. Vite asks for a chunk's stylesheet once per page and remembers that it
+ * asked, so the next import that needs the same stylesheet runs without it. For a map that is a
+ * map drawn with its pins far off their place.
+ */
+const failedStylesheets = new Map<string, Promise<void> | null>();
+
+/**
+ * Asks again, with a copy of the failed link that Vite left in the page. Two imports that need the
+ * stylesheet at the same time wait for the same request.
+ */
+function requestStylesheet(href: string): Promise<void> {
+  const asking = failedStylesheets.get(href);
+  if (asking) return asking;
+  const request = new Promise<void>((resolve, reject) => {
+    const failed = document.querySelector(`link[href="${href}"]`);
+    if (!failed) return resolve();
+    const link = failed.cloneNode() as HTMLLinkElement;
+    link.onload = () => {
+      failedStylesheets.delete(href);
+      resolve();
+    };
+    link.onerror = () => {
+      failedStylesheets.set(href, null);
+      reject(new Error(`Unable to preload CSS for ${href}`));
+    };
+    failed.replaceWith(link);
+  });
+  failedStylesheets.set(href, request);
+  return request;
+}
+
+/**
+ * An import that never gives a module whose stylesheet is missing. Every stylesheet that failed
+ * earlier on this page is asked for again before the import runs. When one fails again the import
+ * fails too, with the error Vite gives for a stylesheet, so the caller handles it as it handles
+ * the first failure. A stylesheet that fails in this import is remembered for the next one.
+ */
+export function withFailedStylesheets<T>(load: () => Promise<T>): () => Promise<T> {
+  return async () => {
+    await Promise.all([...failedStylesheets.keys()].map(requestStylesheet));
+    try {
+      return await load();
+    } catch (error) {
+      const file = failedFileUrl(error);
+      if (file?.endsWith('.css')) failedStylesheets.set(file, null);
+      throw error;
+    }
+  };
+}

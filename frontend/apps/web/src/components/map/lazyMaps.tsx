@@ -1,7 +1,7 @@
 import { Button, Icon } from '@parkio/ui';
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { failedFileState, failedFileUrl, isChunkLoadError } from '@/lib/chunkReload';
+import { failedFileState, isChunkLoadError, withFailedStylesheets } from '@/lib/chunkReload';
 import type { MapPickerProps } from './MapPicker';
 import type { SpotMapProps } from './SpotMap';
 
@@ -95,39 +95,9 @@ type LazyMap<P extends object> = {
   Module: ComponentType<P>;
 };
 
-/**
- * Stylesheets of the maps whose request failed. Vite asks for a chunk's stylesheet once per page,
- * so a retry would draw the map without it (its pins far off their place): the retry asks here,
- * with a copy of the failed link that Vite left in the page.
- */
-const failedStylesheets = new Set<string>();
-
-function requestStylesheet(href: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const failed = document.querySelector(`link[href="${href}"]`);
-    if (!failed) return resolve();
-    const link = failed.cloneNode() as HTMLLinkElement;
-    link.onload = () => {
-      failedStylesheets.delete(href);
-      resolve();
-    };
-    link.onerror = () => reject(new Error(`Unable to preload CSS for ${href}`));
-    failed.replaceWith(link);
-  });
-}
-
 function lazyMap<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): LazyMap<P> {
-  // The map is not drawn while a stylesheet it needs is missing.
-  const withStylesheets = async () => {
-    await Promise.all([...failedStylesheets].map(requestStylesheet));
-    try {
-      return await load();
-    } catch (error) {
-      const file = failedFileUrl(error);
-      if (file?.endsWith('.css')) failedStylesheets.add(file);
-      throw error;
-    }
-  };
+  // The map is not drawn while a stylesheet it needs is missing: a retry asks for it again.
+  const withStylesheets = withFailedStylesheets(load);
   return { load: withStylesheets, Module: lazy(withStylesheets) };
 }
 
