@@ -196,7 +196,7 @@ public class UserApplicationService {
         if (!profiles.existsByAuthUserId(event.userId())) {
             PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
             String displayName = UserProfile.isValidDisplayName(event.displayName())
-                    ? event.displayName().trim()
+                    ? event.displayName().strip()
                     : defaultDisplayName(event.userId(), locale);
             createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
         }

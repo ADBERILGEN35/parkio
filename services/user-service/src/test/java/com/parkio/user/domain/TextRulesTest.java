@@ -38,6 +38,24 @@ class TextRulesTest {
         assertThat(profile.displayName()).isEqualTo("Synthetic Driver");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Ali\tVeli", "Ali\nVeli", "Ali\u007fVeli", "Ali\u0085Veli"})
+    void aStoredNameFromBeforeTheRuleLoadsAndAnotherFieldCanChange(String storedName) {
+        UserProfile stored = new UserProfile(UUID.randomUUID(), UUID.randomUUID(), null, storedName, null, null,
+                UserStatus.ACTIVE, null, NOW, 0L);
+
+        stored.update(null, "0532 111 22 33", "Izmir");
+        assertThat(stored.displayName()).isEqualTo(storedName);
+        assertThat(stored.city()).isEqualTo("Izmir");
+        // A form that sends every field back sends the stored name: it stays.
+        stored.update(storedName, null, null);
+        assertThat(stored.displayName()).isEqualTo(storedName);
+        // A new name must follow the rule.
+        expectFieldError(() -> stored.update(storedName + "\u0007", null, null), "displayName");
+        stored.update("Ali Veli", null, null);
+        assertThat(stored.displayName()).isEqualTo("Ali Veli");
+    }
+
     @Test
     void aDisplayNameWithoutControlCharactersStaysValid() {
         assertThat(UserProfile.isValidDisplayName("  Ali Veli  ")).isTrue();

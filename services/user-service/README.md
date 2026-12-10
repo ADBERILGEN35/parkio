@@ -46,7 +46,8 @@ This service follows clean architecture. Source lives under
   since then passes the client rule and is refused by the server.
 - **Display name**: 2 to 50 characters once trimmed and no control character (Unicode
   category Cc). In `UserRegistered` an invalid name counts as absent (default name); on a
-  profile update it is a field error on `displayName`.
+  profile update it is a field error on `displayName`. A name stored before this rule is
+  not re-checked: it loads and stays until the user sets a new one.
 - **Other free text** (city, place labels and subtitles, place identity, Smart Return home
   label) refuses U+0000, which PostgreSQL cannot store, with a field error instead of a 500.
 

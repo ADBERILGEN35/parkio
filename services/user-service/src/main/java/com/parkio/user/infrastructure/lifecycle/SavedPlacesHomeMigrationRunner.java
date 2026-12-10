@@ -5,6 +5,9 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.lang.reflect.Method;
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,6 +23,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
+
+    private static final int MAX_CAUSE_DEPTH = 20;
 
     static final String FAILED_BATCHES = "parkio.user.saved_places_home_migration.failed_batches";
 
@@ -80,7 +85,10 @@ public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
     static RuntimeException safeFailure(RuntimeException ex) {
         String sqlState = null;
         String constraint = null;
-        for (Throwable t = ex; t != null && t.getCause() != t; t = t.getCause()) {
+        // At most MAX_CAUSE_DEPTH causes, and never one already seen, so a cause cycle cannot loop.
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        int depth = 0;
+        for (Throwable t = ex; t != null && depth < MAX_CAUSE_DEPTH && seen.add(t); t = t.getCause(), depth++) {
             if (t instanceof SQLException sql && sqlState == null) {
                 sqlState = sql.getSQLState();
             }
