@@ -30,9 +30,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Refunds and the trust ledger on PostgreSQL with the Flyway schema (V20): refund rows, the
- * one-refund-per-row index, the ledger queries, erasure of the new rows, and no contribution
- * snapshot per point change.
+ * Refunds and the trust ledger on PostgreSQL with the Flyway schema (V20, V21): refund rows, the
+ * one-refund-per-row index, the ledger queries, reversals handled before what they reverse,
+ * erasure of the new rows, and no contribution snapshot per point change.
  */
 @Tag("integration")
 @SpringBootTest
@@ -68,6 +68,8 @@ class RefundsAndTrustLedgerPostgresIT {
         jdbc.update("DELETE FROM trust_scores");
         jdbc.update("DELETE FROM user_level_progress");
         jdbc.update("DELETE FROM contribution_snapshots");
+        jdbc.update("DELETE FROM appeal_reversals");
+        jdbc.update("DELETE FROM claim_undo_marks");
     }
 
     @Test
@@ -198,6 +200,135 @@ class RefundsAndTrustLedgerPostgresIT {
     }
 
     @Test
+    void spotAppealHandledBeforeTheRejectionChargesNothingAlsoAfterTheInboxAndRejectionRowsAreGone() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 60)", owner);
+        ModerationDecisionReversedEvent accepted = reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT");
+        ParkingSpotRejectedByModeratorEvent decided = decision(spot, owner);
+        ParkingSpotRejectionAppliedEvent applied = new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", false, T0.plusSeconds(1));
+
+        service.handleModerationDecisionReversed(accepted);
+        service.handleParkingSpotRejectedByModerator(decided);
+        service.handleParkingSpotRejectionApplied(applied);
+        jdbc.update("DELETE FROM inbox_events");
+        jdbc.update("DELETE FROM spot_rejection_penalties");
+        service.handleParkingSpotRejectedByModerator(decided);
+        service.handleParkingSpotRejectionApplied(applied);
+        service.handleModerationDecisionReversed(accepted);
+
+        assertThat(total(owner)).isEqualTo(60);
+        assertThat(trust(owner)).isEqualTo(100);
+        assertThat(count("SELECT count(*) FROM point_transactions WHERE user_id = ?", owner)).isZero();
+        assertThat(count("SELECT count(*) FROM trust_adjustments WHERE user_id = ?", owner)).isZero();
+        assertThat(count("SELECT count(*) FROM appeal_reversals WHERE spot_id = ?", spot)).isOne();
+    }
+
+    @Test
+    void caseAppealsHandledBeforeTheirPenaltiesEndWhereTheOtherOrderEnds() {
+        UUID target = UUID.randomUUID();
+        UUID pointsCase = UUID.randomUUID();
+        UUID trustCase = UUID.randomUUID();
+        jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 40)", target);
+        jdbc.update("INSERT INTO trust_scores (user_id, score) VALUES (?, 95)", target);
+        ModerationCaseResolvedEvent deduct = new ModerationCaseResolvedEvent(UUID.randomUUID(), pointsCase, "USER",
+                target, "DEDUCT_POINTS", "SPAM_BEHAVIOR", UUID.randomUUID(), T0);
+        ModerationCaseResolvedEvent reduce = new ModerationCaseResolvedEvent(UUID.randomUUID(), trustCase, "USER",
+                target, "REDUCE_TRUST", "ABUSE_REPORT", UUID.randomUUID(), T0);
+
+        service.handleModerationDecisionReversed(reversal(pointsCase, target, "USER", target, "DEDUCT_POINTS"));
+        service.handleModerationDecisionReversed(reversal(trustCase, target, "USER", target, "REDUCE_TRUST"));
+        assertThat(trust(target)).isEqualTo(95); // nothing was taken yet, so nothing is given
+        service.handleModerationCaseResolved(deduct);
+        service.handleModerationCaseResolved(reduce);
+        jdbc.update("DELETE FROM inbox_events");
+        service.handleModerationCaseResolved(deduct);
+        service.handleModerationCaseResolved(reduce);
+        service.handleModerationDecisionReversed(reversal(trustCase, target, "USER", target, "REDUCE_TRUST"));
+
+        assertThat(total(target)).isEqualTo(40);
+        assertThat(trust(target)).isEqualTo(95);
+        assertThat(count("SELECT count(*) FROM point_transactions WHERE user_id = ?", target)).isZero();
+        assertThat(count("SELECT count(*) FROM trust_adjustments WHERE user_id = ?", target)).isZero();
+    }
+
+    @Test
+    void casesDecidedBeforeTheLedgerMigrationRanGetTheRuleAmountBackOnce() {
+        Instant ledgerStart = jdbc.queryForObject("SELECT started_at FROM trust_ledger_start WHERE id = 1",
+                java.sql.Timestamp.class).toInstant();
+        UUID target = UUID.randomUUID();
+        jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 10)", target);
+        jdbc.update("INSERT INTO trust_scores (user_id, score) VALUES (?, 60)", target);
+        UUID pointsCase = UUID.randomUUID();
+        UUID trustCase = UUID.randomUUID();
+        Instant decided = ledgerStart.minusSeconds(86_400);
+
+        for (int round = 0; round < 2; round++) {
+            service.handleModerationDecisionReversed(new ModerationDecisionReversedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), pointsCase, target, "USER", target, "DEDUCT_POINTS", T0, "SPAM_BEHAVIOR",
+                    decided));
+            service.handleModerationDecisionReversed(new ModerationDecisionReversedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), trustCase, target, "USER", target, "REDUCE_TRUST", T0, "ABUSE_REPORT",
+                    decided));
+            jdbc.update("DELETE FROM inbox_events");
+        }
+
+        assertThat(total(target)).isEqualTo(25); // SPAM rule: 15
+        assertThat(trust(target)).isEqualTo(75); // REDUCE_TRUST rule: 15
+        assertThat(count("SELECT count(*) FROM point_transactions WHERE related_case_id = ?", pointsCase)).isOne();
+    }
+
+    @Test
+    void aRejectionBeforePublicationChargesNothingAndItsAppealLeavesNoMark() {
+        UUID owner = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 60)", owner);
+        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", false, T0.plusSeconds(1), false));
+        service.handleParkingSpotRejectedByModerator(decision(spot, owner));
+        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", false, T0.plusSeconds(2), true));
+        service.handleModerationDecisionReversed(reversal(caseId, owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(total(owner)).isEqualTo(60);
+        assertThat(trust(owner)).isEqualTo(100);
+        assertThat(count("SELECT count(*) FROM point_transactions WHERE user_id = ?", owner)).isZero();
+        assertThat(count("SELECT count(*) FROM appeal_reversals WHERE case_id = ?", caseId)).isZero();
+    }
+
+    @Test
+    void claimUndoHandledBeforeTheClaimLeavesNoRewardAlsoAfterTheInboxIsGone() {
+        UUID owner = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        jdbc.update("INSERT INTO trust_scores (user_id, score) VALUES (?, 50)", owner);
+        ParkingSpotClaimUndoneEvent undone = undo(spot, owner, claimer);
+        ParkingSpotClaimedEvent claimed = new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, claimer,
+                T0.plusMillis(3));
+
+        service.handleParkingSpotClaimUndone(undone);
+        service.handleParkingSpotClaimed(claimed);
+        jdbc.update("DELETE FROM inbox_events");
+        service.handleParkingSpotClaimed(claimed);
+        service.handleParkingSpotClaimUndone(undone);
+
+        assertThat(total(owner)).isZero();
+        assertThat(total(claimer)).isZero();
+        assertThat(trust(owner)).isEqualTo(50);
+        assertThat(count("SELECT count(*) FROM point_transactions WHERE related_spot_id = ?", spot)).isZero();
+        assertThat(count("SELECT count(*) FROM claim_undo_marks WHERE consumed_by_event_id = ?", claimed.eventId()))
+                .isOne();
+
+        // The same driver claiming the spot again later earns as usual.
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, claimer,
+                T0.plusSeconds(600)));
+        assertThat(total(owner)).isEqualTo(30);
+        assertThat(total(claimer)).isEqualTo(10);
+    }
+
+    @Test
     void erasureLeavesNoTraceOfTheUserInAnyTable() {
         UUID user = UUID.randomUUID();
         UUID spot = UUID.randomUUID();
@@ -212,6 +343,12 @@ class RefundsAndTrustLedgerPostgresIT {
         service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(),
                 "USER", user, "REDUCE_TRUST", "ABUSE_REPORT", UUID.randomUUID(), T0));
         assertThat(count("SELECT count(*) FROM trust_adjustments WHERE user_id = ?", user)).isEqualTo(4);
+        // Pending undo marks naming the user as claimer and as owner.
+        service.handleParkingSpotClaimUndone(undo(UUID.randomUUID(), UUID.randomUUID(), user));
+        service.handleParkingSpotClaimUndone(undo(UUID.randomUUID(), user, UUID.randomUUID()));
+        assertThat(count("SELECT count(*) FROM appeal_reversals WHERE user_id = ?", user)).isOne();
+        assertThat(count("SELECT count(*) FROM claim_undo_marks WHERE claimer_user_id = ? OR owner_user_id = ?",
+                user, user)).isEqualTo(2);
 
         erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), user, T0));
 
@@ -276,7 +413,7 @@ class RefundsAndTrustLedgerPostgresIT {
         return scores.isEmpty() ? 100 : scores.get(0);
     }
 
-    private long count(String sql, UUID id) {
-        return jdbc.queryForObject(sql, Long.class, id);
+    private long count(String sql, Object... args) {
+        return jdbc.queryForObject(sql, Long.class, args);
     }
 }

@@ -818,6 +818,7 @@ not an implemented restore guard.
 | `relatedEventId` | UUID (string) | no | The upstream event (e.g. the parking event) that caused this award; for a refund the `ModerationDecisionReversed` event; may be `null`. |
 | `occurredAt` | timestamp (UTC) | yes | When the award was applied. |
 | `aggregateVersion` | integer | yes (since U12) | `user_level_progress` row version after this change; see Ordering. |
+| `refund` | boolean | no (since the refunds release) | `true` when the change gives back an earlier one (accepted appeal or undone claim); `relatedEventId` is then the reversal or undo event. analytics-service leaves such events out of earned and deducted counts; notification-service sends no separate notice for them. Absent or `false` otherwise. |
 
 - **Version:** 1. **Compatibility:** append-only; new `sourceType` values may appear.
 
@@ -839,6 +840,7 @@ not an implemented restore guard.
 | `relatedEventId` | UUID (string) | no | The upstream event that triggered the penalty; for a reversed reward the `ParkingSpotClaimUndone` event; may be `null`. |
 | `occurredAt` | timestamp (UTC) | yes | When the deduction was applied. |
 | `aggregateVersion` | integer | yes (since U12) | `user_level_progress` row version after this change; see Ordering. |
+| `refund` | boolean | no (since the refunds release) | `true` when the change gives back an earlier one (accepted appeal or undone claim); `relatedEventId` is then the reversal or undo event. analytics-service leaves such events out of earned and deducted counts; notification-service sends no separate notice for them. Absent or `false` otherwise. |
 
 - **Version:** 1. **Compatibility:** append-only; new `sourceType` values may appear.
 
@@ -901,30 +903,53 @@ additive boolean `refund`.
 Every trust change is recorded in `trust_adjustments` with the delta applied after clamping to
 0..100 and a unique idempotency key, so a redelivered trust change is a no-op even after its inbox
 row was deleted. `TrustScoreUpdated` of a refund carries the rule key of the change it gives back
-as `reason` and the causing event's id as `relatedEventId`.
+as `reason` and the causing event's id as `relatedEventId`. Every `PointsEarned`, `PointsDeducted` and
+`TrustScoreUpdated` emitted because of a refund or an undone claim carries the additive boolean
+`refund = true` (C16); other events carry `false`. Deploy notification-service and analytics-service
+(which skip such events) before gamification-service, and gamification-service before
+moderation-service and parking-service.
 
-- **`ModerationDecisionReversed`** (topic `parkio.moderation.action`, producer moderation-service,
-  fields `eventId, appealId, caseId, userId, targetType, targetId, resolutionAction, occurredAt`):
-  once per case, for the appellant `userId`:
+- **`ModerationDecisionReversed`** (topic `parkio.moderation.action`, key `caseId`, producer
+  moderation-service, fields `eventId, appealId, caseId, userId, targetType, targetId,
+  resolutionAction, occurredAt` and, additive (C16), `caseReason, caseResolvedAt`): once per case,
+  for the appellant `userId`, what the decision cost as recorded; with no record, the rule's amount
+  for a penalty known to be older than the trust ledger; otherwise nothing now and nothing later:
   - `PARKING_SPOT` with `REJECT` or `MARK_RISKY`: the owner's `PARKING_REJECTED_OWNER` penalty row
-    of spot `targetId` and its trust loss (the recorded delta, or the rule's +10 for a penalty older
-    than the trust ledger), when the owner was charged; otherwise nothing.
-  - `USER` with `DEDUCT_POINTS`: the deduction recorded with `related_case_id = caseId` (recorded
-    from the refunds release on; an older case gives nothing back).
-  - `USER` with `REDUCE_TRUST`: the trust loss recorded for the case, or the rule's +15 for an older
-    one.
+    of spot `targetId` and its trust loss (the recorded delta; the rule's +10 when the points row
+    exists but no trust row, a penalty older than the ledger). A spot rejected without a charge
+    (C17) gives nothing and leaves no mark.
+  - `USER` with `DEDUCT_POINTS`: the deduction recorded with `related_case_id = caseId`; with none
+    and `caseResolvedAt` before the ledger start, the rule's amount for `caseReason` (a `refund:`
+    row with the penalty's source type); without the two fields, nothing (logged).
+  - `USER` with `REDUCE_TRUST`: the trust loss recorded for the case; with none and
+    `caseResolvedAt` before the ledger start, the rule's +15.
   - `SUSPEND_USER`: nothing here; auth-service restores the account from `UserRestored`.
-  Trust never goes above 100. An erased appellant is fenced.
+  Trust never goes above 100. An erased appellant is fenced. The ledger start is the moment the
+  ledger migration ran, recorded by gamification-service's own migration (`trust_ledger_start`).
 - **`ParkingSpotClaimUndone`** (topic `parkio.parking.spot`, producer parking-service, fields
   `eventId, spotId, ownerUserId, claimerUserId, claimedAt, occurredAt`): reverses, once per undo
-  event, the latest claim rewards of the spot that are not reversed yet (owner `PARKING_CLAIMED_OWNER`
-  and claimer `PARKING_CLAIMED_CLAIMER` points, owner `TRUST_SPOT_CLAIMED_OWNER` gain). The claim is
-  the claimer's latest unreversed claim reward of the spot. Refund rows carry the undo event's id, so
-  a redelivery after the inbox row was deleted changes nothing; a later claim by someone else is
-  untouched by a redelivered earlier undo. A claim recorded before the trust ledger keeps its +1.
-- **Release order.** Deploy gamification-service with or before the producers. An older
+  event, the rewards of the named claimer's claim only: the claimer's latest unreversed
+  `PARKING_CLAIMED_CLAIMER` row names the claim event, and that event's owner `PARKING_CLAIMED_OWNER`
+  row and owner `TRUST_SPOT_CLAIMED_OWNER` gain are reversed with it. Without `claimerUserId`
+  nothing is reversed (logged). Refund rows carry the undo event's id, so a redelivery after the
+  inbox row was deleted changes nothing, and another driver's claim is never touched. A claim
+  recorded before the trust ledger keeps its +1.
+- **Order (C16).** A change and its reversal may be consumed in either order: the decision
+  (`ModerationCaseResolved` on `parkio.moderation.case`, `ParkingSpotRejectedByModerator` on
+  `parkio.moderation.action`, `ParkingSpotRejectionApplied` on `parkio.parking.spot`) and
+  `ModerationDecisionReversed` do not share a topic, and a claim and its undo (same topic, both
+  keyed by spot id) can still be split by a dead-letter redrive. A reversal that finds no record of
+  a penalty not known to be older than the ledger keeps a mark per case (`appeal_reversals`), and
+  the penalty handled after it charges nothing. An undo handled before its claim keeps a mark
+  (`claim_undo_marks`), and the first claim of that spot by that claimer afterwards (`claimedAt`
+  within one second of the claim's `occurredAt`) grants nothing. The marks outlive the inbox, so
+  redelivery changes nothing; account erasure deletes them.
+- **Release order.** Deploy notification-service and analytics-service (which leave `refund = true`
+  events out) before gamification-service, and gamification-service before moderation-service and
+  parking-service. An older
   gamification image ignores both types (nothing is given back, nothing breaks), keeps running
-  against the V20 schema (additive columns and table) and lists refund rows as ordinary entries.
+  against the V20 and V21 schema (additive columns and tables) and lists refund rows as ordinary
+  entries.
 
 ---
 
@@ -1089,7 +1114,10 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   waiting over an hour are the gauge `parkio.gamification.rejection.penalty.waiting.count`.
   A `MODERATOR` applied event with `appliedAfterEnd = true` (a published spot that had already
   ended) is charged exactly like a live one, once per spot; an accepted appeal gives the penalty
-  back (see "Refunds and the trust ledger").
+  back (see "Refunds and the trust ledger"). C17: an applied event with `wasPublished = false`
+  charges nothing (points and trust) but completes the spot's row, so a later duplicate, even one
+  with `true`, changes nothing; an absent field counts as `true`. An accepted appeal of such a
+  rejection is a no-op and leaves no mark.
 - **analytics-service** (`PARKING_REJECTED`): every applied event counts (both sources); a
   moderator decision counts only while it is older than the milestone or none is recorded. One
   count per spot (`spot_rejection_counts`, kept without a retention). `PARKING_REJECTED` includes

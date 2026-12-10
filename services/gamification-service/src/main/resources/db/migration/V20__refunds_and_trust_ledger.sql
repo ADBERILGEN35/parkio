@@ -5,6 +5,19 @@
 -- Additive: both columns are nullable and every existing row keeps NULL, so the partial unique
 -- index cannot be violated by old rows. The previous image neither reads nor writes them and
 -- shows a refund row as an ordinary entry of its source type.
+--
+-- The three indexes on point_transactions are built without CONCURRENTLY, as in auth-service V30 and
+-- notification-service V17/V19: CREATE INDEX CONCURRENTLY cannot run in Flyway's migration
+-- transaction. Each build holds a SHARE lock on point_transactions, which blocks point changes (the
+-- consumers' writes) but not reads, for one scan of the table. The ledger holds one row per point
+-- change of a small user base on one host, so this is seconds at most; check its row count before
+-- the release. lock_timeout bounds the wait for the lock behind a long writer: the migration fails
+-- and the service does not start, instead of consumers queueing behind it. IF NOT EXISTS lets an
+-- operator create the same indexes CONCURRENTLY before a deploy should the table ever be large
+-- (drop an INVALID one left by a failed concurrent build first). The two ADD COLUMNs are nullable
+-- without a default, so they change only the catalogue.
+SELECT set_config('lock_timeout', '5s', true);
+
 ALTER TABLE point_transactions ADD COLUMN IF NOT EXISTS related_case_id UUID;
 ALTER TABLE point_transactions ADD COLUMN IF NOT EXISTS reverses_transaction_id UUID;
 

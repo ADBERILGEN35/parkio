@@ -17,6 +17,8 @@ import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
 import com.parkio.gamification.application.port.PenaltyRuleRepository;
 import com.parkio.gamification.application.port.PointTransactionRepository;
+import com.parkio.gamification.application.port.ReversalMarkRepository;
+import com.parkio.gamification.application.port.TrustAdjustmentRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.TrustRuleRepository;
 import com.parkio.gamification.application.port.TrustScoreRepository;
@@ -27,6 +29,7 @@ import com.parkio.gamification.domain.PointSourceType;
 import com.parkio.gamification.domain.PointTransaction;
 import com.parkio.gamification.domain.RewardRule;
 import com.parkio.gamification.domain.TrustRule;
+import com.parkio.gamification.domain.TrustAdjustment;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
 import com.parkio.gamification.domain.event.GamificationEvent;
@@ -109,7 +112,7 @@ class GamificationKafkaIT {
         GamificationApplicationService gamification = new GamificationApplicationService(
                 progress, transactions, new FakeLevelRuleRepository(), new FakeRewardRuleRepository(),
                 new FakePenaltyRuleRepository(), new FakeTrustScoreRepository(), new FakeTrustRuleRepository(),
-                null, new FakeInboxRepository(), new FakeOutbox(), // trust ledger: not reached by this test
+                new FakeTrustAdjustments(), new FakeReversalMarks(), new FakeInboxRepository(), new FakeOutbox(),
                 new GamificationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
@@ -355,6 +358,61 @@ class GamificationKafkaIT {
         public Optional<TrustRule> findByRuleKey(String ruleKey) {
             return Optional.empty();
         }
+    }
+
+    /** In-memory trust ledger: every trust change keeps its key, so a repeat is a no-op. */
+    private static final class FakeTrustAdjustments implements TrustAdjustmentRepository {
+        private final List<TrustAdjustment> all = new ArrayList<>();
+
+        @Override
+        public TrustAdjustment save(TrustAdjustment adjustment) {
+            all.add(adjustment);
+            return adjustment;
+        }
+
+        @Override
+        public boolean existsByIdempotencyKey(String idempotencyKey) {
+            return all.stream().anyMatch(a -> a.idempotencyKey().equals(idempotencyKey));
+        }
+
+        @Override
+        public Optional<TrustAdjustment> findByIdempotencyKey(String idempotencyKey) {
+            return all.stream().filter(a -> a.idempotencyKey().equals(idempotencyKey)).findFirst();
+        }
+
+        @Override
+        public Optional<TrustAdjustment> findOriginalForCase(UUID userId, UUID caseId, String ruleKey) {
+            return all.stream()
+                    .filter(a -> a.userId().equals(userId) && caseId.equals(a.relatedCaseId())
+                            && a.ruleKey().equals(ruleKey) && !a.isRefund()
+                            && !a.idempotencyKey().startsWith("refund:"))
+                    .reduce((first, second) -> second);
+        }
+
+        @Override
+        public boolean isReversed(UUID adjustmentId) {
+            return all.stream().anyMatch(a -> adjustmentId.equals(a.reversesAdjustmentId()));
+        }
+
+        @Override
+        public boolean existsByRelatedEventId(UUID eventId) {
+            return all.stream().anyMatch(a -> eventId.equals(a.relatedEventId()));
+        }
+    }
+
+    /** No reversal was ever accepted and no undo is pending; the ledger started long ago. */
+    private static final class FakeReversalMarks implements ReversalMarkRepository {
+        @Override public Optional<Instant> ledgerStartedAt() { return Optional.of(Instant.EPOCH); }
+        @Override public void recordAppealReversal(UUID caseId, UUID userId, String targetType, UUID spotId,
+                                                   UUID reversalEventId, Instant now) { }
+        @Override public boolean appealReversedForCase(UUID caseId) { return false; }
+        @Override public boolean appealReversedForSpot(UUID spotId, UUID ownerId) { return false; }
+        @Override public boolean claimUndoRecorded(UUID undoEventId) { return false; }
+        @Override public void recordPendingClaimUndo(UUID undoEventId, UUID spotId, UUID claimerId, UUID ownerId,
+                                                     Instant claimedAt, Instant now) { }
+        @Override public boolean claimCancelledByUndo(UUID claimEventId) { return false; }
+        @Override public boolean cancelClaimByPendingUndo(UUID spotId, UUID claimerId, Instant claimedAt,
+                                                          UUID claimEventId) { return false; }
     }
 
     private static final class FakeInboxRepository implements InboxEventRepository {

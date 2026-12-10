@@ -107,6 +107,31 @@ class ParkingEventsKafkaConsumerTest {
         verify(service).handleParkingSpotRejectionApplied(captor.capture());
         assertThat(captor.getValue().appliedAfterEnd()).isTrue();
         assertThat(captor.getValue().byModerator()).isTrue();
+        assertThat(captor.getValue().wasPublished()).isNull();
+        assertThat(captor.getValue().spotWasPublished()).isTrue(); // absent counts as published (C17)
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void readsTheWasPublishedFlagOfAnAppliedRejection() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("source", "MODERATOR");
+        payload.put("reasonCode", "MANUAL_MODERATOR_REJECTION");
+        payload.put("wasPublished", false);
+        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload),
+                "ParkingSpotRejectionApplied", ack);
+
+        ArgumentCaptor<ParkingSpotRejectionAppliedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotRejectionAppliedEvent.class);
+        verify(service).handleParkingSpotRejectionApplied(captor.capture());
+        assertThat(captor.getValue().spotWasPublished()).isFalse();
         verify(ack).acknowledge();
     }
 

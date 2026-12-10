@@ -67,9 +67,12 @@ public final class PointTransaction {
         return direction == PointDirection.EARNED ? points : -points;
     }
 
-    /** Whether this entry gives back what an earlier entry changed. */
+    /**
+     * Whether this entry gives back what an earlier entry changed: it names that entry, or (a
+     * penalty older than the ledger, given back by the rule's amount) it has a {@code refund:} key.
+     */
     public boolean isRefund() {
-        return reversesTransactionId != null;
+        return reversesTransactionId != null || (idempotencyKey != null && idempotencyKey.startsWith("refund:"));
     }
 
     public UUID id() {

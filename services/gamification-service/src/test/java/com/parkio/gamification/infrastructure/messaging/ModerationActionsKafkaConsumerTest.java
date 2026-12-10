@@ -84,6 +84,31 @@ class ModerationActionsKafkaConsumerTest {
     }
 
     @Test
+    void readsTheCaseReasonAndDecisionTimeOfAReversal() throws Exception {
+        UUID userId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("appealId", UUID.randomUUID().toString());
+        payload.put("caseId", UUID.randomUUID().toString());
+        payload.put("userId", userId.toString());
+        payload.put("targetType", "USER");
+        payload.put("targetId", userId.toString());
+        payload.put("resolutionAction", "DEDUCT_POINTS");
+        payload.put("occurredAt", "2026-12-10T12:00:00Z");
+        payload.put("caseReason", "FAKE_PHOTO");
+        payload.put("caseResolvedAt", "2026-12-01T08:00:00Z");
+
+        consumer.onMessage(record("ModerationDecisionReversed", payload), null, ack);
+
+        ArgumentCaptor<ModerationDecisionReversedEvent> captor =
+                ArgumentCaptor.forClass(ModerationDecisionReversedEvent.class);
+        verify(service).handleModerationDecisionReversed(captor.capture());
+        assertThat(captor.getValue().caseReason()).isEqualTo("FAKE_PHOTO");
+        assertThat(captor.getValue().caseResolvedAt()).isEqualTo(Instant.parse("2026-12-01T08:00:00Z"));
+        verify(ack).acknowledge();
+    }
+
+    @Test
     void dispatchesUserSuspendedAndRestoredToTheLeaderboardAndAcks() throws Exception {
         UUID userId = UUID.randomUUID();
 

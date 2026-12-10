@@ -16,6 +16,7 @@ import com.parkio.gamification.application.port.OutboxEventAppender;
 import com.parkio.gamification.application.port.PenaltyRuleRepository;
 import com.parkio.gamification.application.port.PointTransactionRepository;
 import com.parkio.gamification.application.port.ProducerMilestoneRepository;
+import com.parkio.gamification.application.port.ReversalMarkRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository;
 import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository.SpotRejection;
@@ -81,6 +82,7 @@ public class GamificationApplicationService {
     private final TrustScoreRepository trustScores;
     private final TrustRuleRepository trustRules;
     private final TrustAdjustmentRepository trustAdjustments;
+    private final ReversalMarkRepository reversalMarks;
     private final InboxEventRepository inbox;
     private final OutboxEventAppender outbox;
     private final GamificationOwnerFence ownerFence;
@@ -97,6 +99,7 @@ public class GamificationApplicationService {
                                           TrustScoreRepository trustScores,
                                           TrustRuleRepository trustRules,
                                           TrustAdjustmentRepository trustAdjustments,
+                                          ReversalMarkRepository reversalMarks,
                                           InboxEventRepository inbox,
                                           OutboxEventAppender outbox,
                                           GamificationOwnerFence ownerFence,
@@ -112,6 +115,7 @@ public class GamificationApplicationService {
         this.trustScores = trustScores;
         this.trustRules = trustRules;
         this.trustAdjustments = trustAdjustments;
+        this.reversalMarks = reversalMarks;
         this.inbox = inbox;
         this.outbox = outbox;
         this.ownerFence = ownerFence;
@@ -167,9 +171,21 @@ public class GamificationApplicationService {
         }
     }
 
-    /** Owner + claimer rewards (and an owner trust gain) when a spot is successfully claimed. */
+    /**
+     * Owner + claimer rewards (and an owner trust gain) when a spot is successfully claimed. A claim
+     * whose undo was handled first (its pending undo mark names the spot, the claimer and the claim
+     * time) earns nothing, also when it is redelivered later.
+     */
     public void handleParkingSpotClaimed(ParkingSpotClaimedEvent event) {
         if (!claimEvent(event.eventId(), "ParkingSpotClaimed")) {
+            return;
+        }
+        if (event.parkingSpotId() != null && event.actorUserId() != null
+                && (reversalMarks.claimCancelledByUndo(event.eventId())
+                        || reversalMarks.cancelClaimByPendingUndo(event.parkingSpotId(), event.actorUserId(),
+                                event.occurredAt(), event.eventId()))) {
+            log.info("Claim {} of spot {} was undone before it arrived; it earns nothing",
+                    event.eventId(), event.parkingSpotId());
             return;
         }
         award(event.ownerUserId(), transactionKey(event.eventId(), RewardRuleKeys.CLAIMED_OWNER),
@@ -212,8 +228,8 @@ public class GamificationApplicationService {
 
     /**
      * parking-service applied a rejection. A moderator's one completes the owner penalty when
-     * the moderator's decision named the owner, now or when that event arrives. An AI rejection
-     * penalises no one.
+     * the moderator's decision named the owner, now or when that event arrives, and the spot was
+     * published (C17: {@code wasPublished} not false). An AI rejection penalises no one.
      */
     public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
         if (!claimEvent(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE)) {
@@ -235,6 +251,14 @@ public class GamificationApplicationService {
             return;
         }
         rejection = rejection.applied(appliedAt);
+        if (!event.spotWasPublished()) {
+            // C17: a spot rejected before anyone could see it costs nothing; the row records that the
+            // spot is done, so a duplicate (even one saying it was published) changes nothing.
+            log.info("Rejection of spot {} came before it was published; the owner is not charged",
+                    event.parkingSpotId());
+            spotRejections.save(rejection.penalised(now));
+            return;
+        }
         UUID named = rejection.ownerUserId();
         if (named != null && (named.equals(owner) || ownerFence.admitWrite(named))) {
             penaliseRejectedOwner(rejection, event.eventId());
@@ -253,13 +277,16 @@ public class GamificationApplicationService {
     /**
      * Takes the rejection penalty from the owner once per spot. The ledger check also covers a
      * penalty recorded before this table existed (keyed by the moderator's event id), so a late
-     * redelivery of that event cannot take points or trust twice.
+     * redelivery of that event cannot take points or trust twice. An accepted appeal handled
+     * before the penalty (its mark names the spot and the owner) leaves nothing to take.
      */
     private void penaliseRejectedOwner(SpotRejection rejection, UUID causeEventId) {
         UUID owner = rejection.ownerUserId();
         UUID spotId = rejection.parkingSpotId();
         PenaltyRule rule = penalty(RewardRuleKeys.REJECTED_OWNER);
-        if (!pointTransactions.existsForSpot(owner, spotId, rule.sourceType())
+        if (reversalMarks.appealReversedForSpot(spotId, owner)) {
+            log.info("Rejection of spot {} was reversed on appeal before its penalty; nothing is taken", spotId);
+        } else if (!pointTransactions.existsForSpot(owner, spotId, rule.sourceType())
                 && deduct(owner, "spot:" + spotId + ":" + RewardRuleKeys.REJECTED_OWNER, rule,
                         causeEventId, spotId)) {
             applyTrustRule(owner, TrustRuleKeys.SPOT_REJECTED_OWNER, spotRejectionTrustKey(spotId), causeEventId,
@@ -281,7 +308,10 @@ public class GamificationApplicationService {
             return;
         }
         if (event.targetsUser()) {
-            if (ModerationCaseResolvedEvent.ACTION_REDUCE_TRUST.equals(event.action())) {
+            if (event.caseId() != null && reversalMarks.appealReversedForCase(event.caseId())) {
+                // The appeal was accepted before this decision was handled (C16): it costs nothing.
+                log.info("Penalty of case {} arrived after its accepted appeal; nothing is taken", event.caseId());
+            } else if (ModerationCaseResolvedEvent.ACTION_REDUCE_TRUST.equals(event.action())) {
                 applyTrustRule(event.targetId(), TrustRuleKeys.MODERATION_PENALTY,
                         transactionKey(event.eventId(), TrustRuleKeys.MODERATION_PENALTY), event.eventId(),
                         event.caseId(), null);
@@ -294,13 +324,18 @@ public class GamificationApplicationService {
         }
     }
 
+    private static String legacyModerationRefundKey(UUID caseId) {
+        return REFUND_KEY_PREFIX + "case:" + caseId + ":" + TrustRuleKeys.MODERATION_PENALTY;
+    }
+
     /**
      * An appeal against a case decision was accepted: gives back, once per case, what that decision
-     * cost the appellant, as new ledger rows. A spot rejection gives back the owner's penalty row
-     * of that spot and its trust loss; {@code DEDUCT_POINTS} the deduction recorded for the case
-     * (none for a case decided before the case was recorded); {@code REDUCE_TRUST} the trust loss
-     * recorded for the case, or the rule's amount for one older than the trust ledger. A suspension
-     * took nothing here (auth-service lifts it). Trust never goes above 100.
+     * cost the appellant, as new ledger rows (C16). A spot rejection gives back the owner's penalty
+     * row of that spot and its trust loss; {@code DEDUCT_POINTS} the deduction recorded for the case;
+     * {@code REDUCE_TRUST} the trust loss recorded for the case. With no record, a case decided before
+     * the trust ledger started gets the rule's amount back; otherwise its penalty was not handled yet
+     * and, finding this case's mark, will take nothing. A suspension took nothing here (auth-service
+     * lifts it). Trust never goes above 100.
      */
     public void handleModerationDecisionReversed(ModerationDecisionReversedEvent event) {
         if (!claimEvent(event.eventId(), ModerationDecisionReversedEvent.TYPE)) {
@@ -311,27 +346,83 @@ public class GamificationApplicationService {
         if (user == null || caseId == null || !ownerFence.admitWrite(user)) {
             return;
         }
+        // The mark outlives the inbox row: a redelivery finds it and changes nothing, and a penalty
+        // of this case (or of this owner's spot) handled later takes nothing.
+        if (reversalMarks.appealReversedForCase(caseId)) {
+            return;
+        }
         String action = event.resolutionAction();
-        if (ModerationDecisionReversedEvent.TARGET_PARKING_SPOT.equals(event.targetType())
-                && ("REJECT".equals(action) || "MARK_RISKY".equals(action))) {
+        boolean spotRejection = ModerationDecisionReversedEvent.TARGET_PARKING_SPOT.equals(event.targetType())
+                && ("REJECT".equals(action) || "MARK_RISKY".equals(action));
+        if (spotRejection && rejectedWithoutACharge(user, event.targetId())) {
+            // C17: nothing was taken, and no mark is left that could swallow a later penalty.
+            log.info("Accepted appeal of case {}: spot {} was rejected without a charge; nothing to give back",
+                    caseId, event.targetId());
+            return;
+        }
+        UUID markedSpot = ModerationDecisionReversedEvent.TARGET_PARKING_SPOT.equals(event.targetType())
+                ? event.targetId() : null;
+        reversalMarks.recordAppealReversal(caseId, user, event.targetType(), markedSpot, event.eventId(),
+                clock.instant());
+        if (spotRejection) {
             refundSpotRejection(user, event.targetId(), caseId, event.eventId());
         } else if (ModerationDecisionReversedEvent.TARGET_USER.equals(event.targetType())
                 && ModerationCaseResolvedEvent.ACTION_DEDUCT_POINTS.equals(action)) {
             List<PointTransaction> deductions = pointTransactions.findUnreversedDeductionsForCase(user, caseId);
-            if (deductions.isEmpty()) {
-                log.info("Accepted appeal of case {} finds no recorded deduction to give back", caseId);
+            if (!deductions.isEmpty()) {
+                deductions.forEach(deduction -> refundPoints(deduction, caseId, event.eventId()));
+            } else if (decidedBeforeTheLedger(event) && event.caseReason() != null) {
+                // Decided before cases were recorded: the rule's amount for the case reason.
+                PenaltyRule rule = penalty(penaltyRuleKeyFor(event.caseReason()));
+                applyPoints(user, REFUND_KEY_PREFIX + "case:" + caseId + ":points", rule.sourceType(),
+                        PointDirection.EARNED, rule.points(), event.eventId(), null, caseId, null);
+            } else {
+                log.info("Accepted appeal of case {} finds no recorded deduction; the penalty, if it comes, "
+                        + "takes nothing (caseResolvedAt={}, caseReason={})", caseId, event.caseResolvedAt(),
+                        event.caseReason());
             }
-            deductions.forEach(deduction -> refundPoints(deduction, caseId, event.eventId()));
         } else if (ModerationDecisionReversedEvent.TARGET_USER.equals(event.targetType())
                 && ModerationCaseResolvedEvent.ACTION_REDUCE_TRUST.equals(action)) {
-            refundTrust(user, trustAdjustments.findOriginalForCase(user, caseId, TrustRuleKeys.MODERATION_PENALTY),
-                    TrustRuleKeys.MODERATION_PENALTY,
-                    REFUND_KEY_PREFIX + "case:" + caseId + ":" + TrustRuleKeys.MODERATION_PENALTY,
-                    event.eventId(), caseId, null);
+            Optional<TrustAdjustment> loss =
+                    trustAdjustments.findOriginalForCase(user, caseId, TrustRuleKeys.MODERATION_PENALTY);
+            if (loss.isPresent() || decidedBeforeTheLedger(event)) {
+                refundTrust(user, loss, TrustRuleKeys.MODERATION_PENALTY, legacyModerationRefundKey(caseId),
+                        event.eventId(), caseId, null);
+            } else {
+                log.info("Accepted appeal of case {} finds no recorded trust loss; the penalty, if it comes, "
+                        + "takes nothing (caseResolvedAt={})", caseId, event.caseResolvedAt());
+            }
         }
     }
 
-    /** Gives back the owner's rejection penalty of the spot (points and trust), if one was taken. */
+    /**
+     * Whether the spot's rejection is done without having cost the owner anything (C17: rejected
+     * before it was published): its per-spot row is complete and the ledger holds no penalty row.
+     * Takes the spot's row lock after the owner fence, in the order erasure takes them.
+     */
+    private boolean rejectedWithoutACharge(UUID owner, UUID spotId) {
+        if (spotId == null) {
+            return false;
+        }
+        PenaltyRule rule = penalty(RewardRuleKeys.REJECTED_OWNER);
+        return !pointTransactions.existsForSpot(owner, spotId, rule.sourceType())
+                && spotRejections.lockForUpdate(spotId, clock.instant()).penalisedAt() != null;
+    }
+
+    /**
+     * Whether the reversed decision is known to be older than the trust ledger (C16): its
+     * {@code caseResolvedAt} is before the moment the ledger migration ran. An older producer omits
+     * the time, and then it is not known.
+     */
+    private boolean decidedBeforeTheLedger(ModerationDecisionReversedEvent event) {
+        Instant decidedAt = event.caseResolvedAt();
+        return decidedAt != null && reversalMarks.ledgerStartedAt().map(decidedAt::isBefore).orElse(false);
+    }
+
+    /**
+     * Gives back the owner's rejection penalty of the spot (points and trust), if one was taken. A
+     * points row without a trust row is a penalty older than the trust ledger: the rule's trust amount.
+     */
     private void refundSpotRejection(UUID owner, UUID spotId, UUID caseId, UUID causeEventId) {
         if (spotId == null) {
             return;
@@ -349,10 +440,13 @@ public class GamificationApplicationService {
     }
 
     /**
-     * The claimer took back a mistaken claim: reverses, once per undo event, the latest claim
-     * rewards of the spot that are not reversed yet (owner and claimer points, owner trust gain).
-     * The refunds carry the undo event's id, so a redelivery after its inbox row was deleted
-     * changes nothing.
+     * The claimer took back a mistaken claim: reverses, once per undo event, the rewards of the
+     * named claimer's claim (C16): the claimer's latest unreversed claim reward of the spot names the
+     * claim event, and only rows of that event are reversed (owner and claimer points, owner trust
+     * gain). Without a named claimer nothing is reversed. When the claimer has no such reward the
+     * claim was not handled yet: a pending mark makes it earn nothing when it arrives. The refunds
+     * and the mark carry the undo event's id, so a redelivery after its inbox row was deleted changes
+     * nothing.
      */
     public void handleParkingSpotClaimUndone(ParkingSpotClaimUndoneEvent event) {
         if (!claimEvent(event.eventId(), ParkingSpotClaimUndoneEvent.TYPE)) {
@@ -360,26 +454,33 @@ public class GamificationApplicationService {
         }
         UUID spotId = event.spotId();
         if (spotId == null || pointTransactions.existsRefundCausedBy(event.eventId())
-                || trustAdjustments.existsByRelatedEventId(event.eventId())) {
+                || trustAdjustments.existsByRelatedEventId(event.eventId())
+                || reversalMarks.claimUndoRecorded(event.eventId())) {
             return;
         }
-        Set<UUID> users = new LinkedHashSet<>();
-        if (event.claimerUserId() != null) {
-            users.add(event.claimerUserId());
+        UUID claimer = event.claimerUserId();
+        if (claimer == null) {
+            log.info("Claim undo {} of spot {} names no claimer; nothing is reversed", event.eventId(), spotId);
+            return;
         }
-        if (event.ownerUserId() != null) {
-            users.add(event.ownerUserId());
-        }
-        UUID claimEventId = users.stream()
-                .flatMap(user -> pointTransactions.findUnreversedForSpot(user, spotId,
-                        PointSourceType.PARKING_CLAIMED, PointDirection.EARNED).stream().limit(1))
+        UUID claimEventId = pointTransactions.findUnreversedForSpot(claimer, spotId,
+                        PointSourceType.PARKING_CLAIMED, PointDirection.EARNED).stream()
                 .map(PointTransaction::relatedEventId)
                 .filter(java.util.Objects::nonNull)
                 .findFirst()
                 .orElse(null);
         if (claimEventId == null) {
-            log.info("Claim undo {} finds no claim rewards of spot {} to reverse", event.eventId(), spotId);
+            // The claimer's claim was not handled yet: it earns nothing when it arrives.
+            log.info("Claim undo {} finds no claim reward of the claimer for spot {}; the claim, if it comes, "
+                    + "earns nothing", event.eventId(), spotId);
+            reversalMarks.recordPendingClaimUndo(event.eventId(), spotId, claimer, event.ownerUserId(),
+                    event.claimedAt(), clock.instant());
             return;
+        }
+        Set<UUID> users = new LinkedHashSet<>();
+        users.add(claimer);
+        if (event.ownerUserId() != null) {
+            users.add(event.ownerUserId());
         }
         for (UUID user : users) {
             pointTransactions.findUnreversedForSpot(user, spotId, PointSourceType.PARKING_CLAIMED,
@@ -472,6 +573,8 @@ public class GamificationApplicationService {
         int previousLevel = progress.currentLevel();
         long previousTotal = progress.totalPoints();
 
+        // Every refund key starts with the prefix (C16 refund marker on the emitted events).
+        boolean refund = idempotencyKey.startsWith(REFUND_KEY_PREFIX);
         long delta = direction == PointDirection.EARNED ? magnitude : -magnitude;
         progress.applyPoints(delta, levelRuleSet(), now);
         UserLevelProgress saved = progressRepository.save(progress);
@@ -484,10 +587,10 @@ public class GamificationApplicationService {
         long version = savedVersion(saved.version());
         if (direction == PointDirection.EARNED) {
             outbox.append(PointsEarnedEvent.of(userId, applied, sourceType, saved.totalPoints(),
-                    relatedEventId, now, version));
+                    relatedEventId, now, version, refund));
         } else if (applied > 0) {
             outbox.append(PointsDeductedEvent.of(userId, applied, sourceType, saved.totalPoints(),
-                    relatedEventId, now, version));
+                    relatedEventId, now, version, refund));
         }
 
         if (saved.currentLevel() != previousLevel) {
@@ -565,7 +668,8 @@ public class GamificationApplicationService {
         if (trust.apply(delta, now)) {
             TrustScore saved = trustScores.save(trust);
             outbox.append(TrustScoreUpdatedEvent.of(userId, previousScore, saved.score(),
-                    ruleKey, relatedEventId, now, savedVersion(saved.version())));
+                    ruleKey, relatedEventId, now, savedVersion(saved.version()),
+                    idempotencyKey.startsWith(REFUND_KEY_PREFIX)));
         }
         trustAdjustments.save(new TrustAdjustment(UUID.randomUUID(), userId, idempotencyKey, ruleKey,
                 trust.score() - previousScore, relatedEventId, relatedCaseId, relatedSpotId,

@@ -102,6 +102,9 @@ public class AccountErasureHandler {
         jdbc.update("DELETE FROM contribution_snapshots WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM leaderboard_exclusions WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM spot_rejection_penalties WHERE owner_user_id = ?", authUserId);
+        jdbc.update("DELETE FROM appeal_reversals WHERE user_id = ?", authUserId);
+        jdbc.update("DELETE FROM claim_undo_marks WHERE claimer_user_id = ? OR owner_user_id = ?",
+                authUserId, authUserId);
         jdbc.update("UPDATE point_transactions SET user_id = ? WHERE user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
     }
