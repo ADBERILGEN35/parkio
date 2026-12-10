@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isReportCaseClosed, type ModerationReport } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
@@ -148,11 +149,7 @@ export default function ReportsScreen() {
                   {report.description ? ` · ${report.description}` : ''}
                 </AppText>
                 <View style={styles.cardFooter}>
-                  <Chip
-                    icon={report.caseId ? 'briefcase-outline' : 'check'}
-                    label={report.caseId ? t('reports.sent.caseOpened') : t('reports.sent.noCase')}
-                    size="sm"
-                  />
+                  <Chip icon={caseChip(report).icon} label={t(caseChip(report).label)} size="sm" />
                   {report.caseId ? (
                     <AppText variant="labelSm" color={colors.outline} numberOfLines={1} style={styles.mono}>
                       {report.caseId}
@@ -210,6 +207,18 @@ export default function ReportsScreen() {
       />
     </SafeAreaView>
   );
+}
+
+/**
+ * What became of a sent report (C24): recorded without a case, or the case it opened, closed only
+ * when the server says "CLOSED". An open case, a state this build does not know and an older
+ * server's answer without the state read as opened. Nothing about the outcome.
+ */
+function caseChip(report: ModerationReport) {
+  if (!report.caseId) return { icon: 'check', label: 'reports.sent.noCase' } as const;
+  return isReportCaseClosed(report)
+    ? ({ icon: 'briefcase-check-outline', label: 'reports.sent.caseClosed' } as const)
+    : ({ icon: 'briefcase-outline', label: 'reports.sent.caseOpened' } as const);
 }
 
 const styles = StyleSheet.create({

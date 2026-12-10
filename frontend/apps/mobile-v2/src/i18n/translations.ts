@@ -788,6 +788,7 @@ export const tr = {
   'reports.sent.empty': 'Henüz rapor göndermediniz.',
   'reports.sent.loadError': 'Gönderdiğiniz raporlar yüklenemedi.',
   'reports.sent.caseOpened': 'Vaka açıldı',
+  'reports.sent.caseClosed': 'Vaka kapandı',
   'reports.sent.noCase': 'Kayıt alındı',
   'reports.penalties.empty':
     'Hesabınız veya paylaştığınız park yerleri hakkında bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz.',
@@ -2039,6 +2040,7 @@ export const en: Record<TranslationKey, string> = {
   'reports.sent.empty': "You haven't sent any reports.",
   'reports.sent.loadError': 'The reports you sent could not be loaded.',
   'reports.sent.caseOpened': 'Case opened',
+  'reports.sent.caseClosed': 'Case closed',
   'reports.sent.noCase': 'Recorded',
   'reports.penalties.empty':
     'If a moderation decision is made about your account or a spot you shared, it appears here and you can appeal it from here.',
