@@ -8,8 +8,10 @@ import {
   type NonIndexRouteObject,
   type RouteObject,
 } from 'react-router-dom';
+import { readSessionHint } from '@/auth/sessionHint';
 import {
   ROUTE_MANIFEST,
+  classifyRoutePath,
   getRoutePath,
   type RouteId,
   type RouteManifestEntry,
@@ -167,8 +169,13 @@ export function createAppRouter(
   options?: AppBrowserRouterOptions,
 ): AppRouter {
   const routes = compileAppRoutes();
-  // The page module loads alongside the session restore instead of after it.
-  preloadRouteModules(routes, window.location.pathname);
+  // The page module loads alongside the session restore instead of after it. A protected page's
+  // module waits unless this browser is known to hold a session: the restore sends any other
+  // visitor on to the sign-in page, and the module would be downloaded for nothing (WX-29).
+  const { pathname } = window.location;
+  if (classifyRoutePath(pathname) !== 'protected' || readSessionHint() === 'session') {
+    preloadRouteModules(routes, pathname);
+  }
   preloadOnLinkIntent(routes);
   return createBrowserRouter(routes, options);
 }
