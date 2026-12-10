@@ -5,6 +5,7 @@ import enModeration from '../locales/en/moderation.json';
 
 const CHUNK_ERROR = 'Failed to fetch dynamically imported module: /assets/en-old.js';
 const TURKISH_NOTICE = /İngilizce dil dosyası yüklenemedi/;
+const NEW_VERSION_NOTICE = /yeni bir sürümü var/;
 
 function read(language: string, namespace: string): Promise<unknown> {
   return import('../catalogueBackend').then(
@@ -49,8 +50,9 @@ type EnglishFile = () => Promise<'fail' | 'chunk' | 'ok'> | 'fail' | 'chunk' | '
 
 /**
  * A new start of i18next (re-initialised), a fresh locale store and an English catalogue file whose behaviour the test decides per
- * attempt: `fail` is a failed request (the device is offline), `chunk` the file of an old release
- * that no longer exists (a 404 while online), `ok` the real file.
+ * attempt: `fail` is a failed request (offline, or online with the server not answering: the check
+ * of the file gets no answer either), `chunk` the file of an old release that no longer exists (the
+ * check of the file gets a 404), `ok` the real file.
  */
 async function freshApp(englishFile: EnglishFile) {
   vi.resetModules();
@@ -58,16 +60,23 @@ async function freshApp(englishFile: EnglishFile) {
   vi.doMock('sonner', () => ({ toast: { error: toastError } }));
   unwrapMockedImportErrors();
   let attempts = 0;
+  let lastOutcome: 'fail' | 'chunk' | 'ok' = 'ok';
+  const fileChecks: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    fileChecks.push(`${init?.method} ${String(input)} ${init?.cache}`);
+    if (lastOutcome === 'chunk') return new Response(null, { status: 404 });
+    throw new TypeError('Failed to fetch');
+  });
   vi.doMock('../catalogues/en', async (importOriginal) => {
     attempts += 1;
-    const outcome = await englishFile();
-    if (outcome !== 'ok') throw new TypeError(CHUNK_ERROR);
+    lastOutcome = await englishFile();
+    if (lastOutcome !== 'ok') throw new TypeError(CHUNK_ERROR);
     return importOriginal();
   });
   const { initI18n } = await import('@/i18n');
   const { useLocaleStore } = await import('@/i18n/localeStore');
   const i18n = (await import('i18next')).default;
-  return { initI18n, useLocaleStore, i18n, toastError, attempts: () => attempts };
+  return { initI18n, useLocaleStore, i18n, toastError, attempts: () => attempts, fileChecks };
 }
 
 let online = true;
@@ -159,21 +168,59 @@ describe('English that cannot be loaded', () => {
     expect(app.useLocaleStore.getState().locale).toBe('en');
   });
 
-  it('reloads once when the file of this release is gone, and does not reload in a loop', async () => {
+  it('does not reload on a failed request while online at a switch, says so and fetches again (VWC-01)', async () => {
+    let next: 'fail' | 'ok' = 'fail';
+    const app = await freshApp(() => next);
+    await app.initI18n('tr');
+
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
+    expect(app.toastError).toHaveBeenCalledWith(expect.stringMatching(TURKISH_NOTICE), expect.anything());
+    // The file was asked for past every cache, got no answer: a failed request, not a new release.
+    expect(app.fileChecks).toEqual(['HEAD /assets/en-old.js no-store']);
+    expect(reload).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(app.useLocaleStore.getState().locale).toBe('tr'));
+    expect(app.i18n.language).toBe('tr');
+
+    next = 'ok';
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('offers the reload, never does it, when the file is gone at a switch (VWC-01)', async () => {
     const app = await freshApp(() => 'chunk');
     await app.initI18n('tr');
 
     app.useLocaleStore.getState().setLocale('en');
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    // A reload replaces the page: no notice for it.
-    expect(app.toastError).not.toHaveBeenCalled();
-
-    // The reload was used: the next failure is reported instead of reloading again.
-    app.useLocaleStore.getState().setLocale('en');
     await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
     expect(app.i18n.language).toBe('tr');
-    expect(app.useLocaleStore.getState().locale).toBe('tr');
+    await vi.waitFor(() => expect(app.useLocaleStore.getState().locale).toBe('tr'));
+
+    const [message, options] = app.toastError.mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ];
+    expect(message).toMatch(NEW_VERSION_NOTICE);
+    expect(options.action.label).toBe('Yenile');
+    options.action.onClick();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads once at start-up when the file is gone, and does not reload in a loop', async () => {
+    const first = await freshApp(() => 'chunk');
+    await first.initI18n('en');
+    expect(reload).toHaveBeenCalledTimes(1);
+    // A reload replaces the page: no notice for it.
+    expect(first.toastError).not.toHaveBeenCalled();
+
+    // After the reload the file is still gone: the page starts in Turkish and offers the reload.
+    const second = await freshApp(() => 'chunk');
+    await second.initI18n('en');
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(second.i18n.language).toBe('tr');
+    expect(second.toastError).toHaveBeenCalledWith(expect.stringMatching(NEW_VERSION_NOTICE), expect.anything());
   });
 
   it('does not wait for a file that never arrives, and ignores it when it arrives late', async () => {

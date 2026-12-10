@@ -71,20 +71,48 @@ export type EnglishCatalogueResult =
   | { readonly status: 'loaded'; readonly catalogues: Catalogues }
   /** Offline, a failed request or a time-out: the page stays in Turkish and says so. */
   | { readonly status: 'failed'; readonly error: unknown }
-  /** The file of this release is gone (a deploy since the page loaded): the page reloads once. */
+  /** The file of this release is gone (a deploy since the page loaded): a newer version is there. */
+  | { readonly status: 'outdated' }
+  /** At start-up, for a file that is gone: the page reloads once. */
   | { readonly status: 'reloading' };
+
+/** The file a failed import or stylesheet preload names, if any. */
+function failedFileUrl(error: unknown): string | null {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const match = /(?:https?:\/\/[^\s'"]+|\/[^\s'"]+)\.(?:js|css)\b/.exec(current.message);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/**
+ * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
+ * replaced it; anything else (no answer, a 5xx, the file there after all) is a failed request.
+ */
+async function isFileGone(error: unknown): Promise<boolean> {
+  const url = failedFileUrl(error);
+  if (!url) return false;
+  try {
+    const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    return response.status === 404 || response.status === 410;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Fetches the English catalogues without adding them to i18next: the caller adds them all at once
  * ({@link addCatalogues}) and only if it still wants English, so a file that arrives after the
  * time-out or after another language was chosen is never half-applied.
  *
- * A missing file (a chunk error while online) takes the reload path of the lazy routes: one
- * guarded reload per tab ({@link claimChunkReload}); when that reload was already used, or the
- * device is offline, the result is `failed`.
+ * A chunk error while online is a missing file only when the server says so (VWC-01: a failed
+ * request looks the same). A missing file is `outdated`, for the caller to offer the reload; only
+ * at start-up (`reloadIfGone`, nothing typed yet) does it take the lazy routes' one guarded reload
+ * per tab ({@link claimChunkReload}). Everything else is `failed`.
  */
 export async function fetchEnglishCatalogues(
   timeoutMs: number = CATALOGUE_TIMEOUT_MS,
+  { reloadIfGone = false }: { reloadIfGone?: boolean } = {},
 ): Promise<EnglishCatalogueResult> {
   try {
     const catalogues = await withTimeout(loadEnglish(), timeoutMs, () => {
@@ -92,11 +120,15 @@ export async function fetchEnglishCatalogues(
     });
     return { status: 'loaded', catalogues };
   } catch (error: unknown) {
-    if (isChunkLoadError(error) && claimChunkReload()) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (offline || !isChunkLoadError(error) || !(await isFileGone(error))) {
+      return { status: 'failed', error };
+    }
+    if (reloadIfGone && claimChunkReload()) {
       window.location.reload();
       return { status: 'reloading' };
     }
-    return { status: 'failed', error };
+    return { status: 'outdated' };
   }
 }
 

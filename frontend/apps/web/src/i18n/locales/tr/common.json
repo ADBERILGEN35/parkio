@@ -36,7 +36,9 @@
     "close": "Bildirimi kapat"
   },
   "language": {
-    "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin."
+    "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin.",
+    "newVersion": "Parkio'nun yeni bir sürümü var ve İngilizce için gerekli. Geçmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",
+    "reload": "Yenile"
   },
   "status": {
     "online": "Çevrimiçi",

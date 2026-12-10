@@ -51,11 +51,22 @@ function shownLocale(lng: string): ParkioLocale {
   return i18n.hasResourceBundle(locale, DEFAULT_NS) ? locale : FALLBACK_LOCALE;
 }
 
-/** Tells the user, in the language still shown, that English could not be loaded. */
-function reportEnglishUnavailable(): void {
+/**
+ * Tells the user, in the language still shown, that English could not be loaded. When its file is
+ * gone because a newer version was deployed, the reload is offered, never done by itself: the page
+ * may hold what the user typed (VWC-01).
+ */
+function reportEnglishUnavailable(reason: 'failed' | 'outdated'): void {
+  const t = (key: string) => i18n.t(key, { lng: FALLBACK_LOCALE });
   // Sonner keeps a toast made before its Toaster mounts, so this also works on a first visit.
-  toast.error(i18n.t('common:language.englishUnavailable', { lng: FALLBACK_LOCALE }), {
+  if (reason === 'failed') {
+    toast.error(t('common:language.englishUnavailable'), { id: 'language-unavailable' });
+    return;
+  }
+  toast.error(t('common:language.newVersion'), {
     id: 'language-unavailable',
+    duration: Infinity,
+    action: { label: t('common:language.reload'), onClick: () => window.location.reload() },
   });
 }
 
@@ -64,8 +75,8 @@ interface PreparedLocale {
   readonly locale: ParkioLocale;
   /** English catalogues fetched before i18next was initialised, for its start-up resources. */
   readonly english?: Parameters<typeof addCatalogues>[1];
-  /** English could not be loaded: tell the user once the page shows Turkish. */
-  readonly unavailable: boolean;
+  /** Why English could not be loaded, to tell the user once the page shows Turkish. */
+  readonly unavailable: false | 'failed' | 'outdated';
 }
 
 /**
@@ -77,11 +88,15 @@ async function prepareLocale(locale: ParkioLocale): Promise<PreparedLocale> {
   if (locale === FALLBACK_LOCALE || (initialized && i18n.hasResourceBundle(locale, DEFAULT_NS))) {
     return { locale, unavailable: false };
   }
-  const result = await fetchEnglishCatalogues();
+  // Only the start-up may reload by itself: nothing has been typed yet.
+  const result = await fetchEnglishCatalogues(undefined, { reloadIfGone: !initialized });
   if (result.status === 'loaded') {
     return { locale, english: result.catalogues, unavailable: false };
   }
-  return { locale: FALLBACK_LOCALE, unavailable: result.status === 'failed' };
+  return {
+    locale: FALLBACK_LOCALE,
+    unavailable: result.status === 'reloading' ? false : result.status,
+  };
 }
 
 /**
@@ -98,7 +113,7 @@ export async function showLanguage(locale: ParkioLocale): Promise<ParkioLocale> 
   if (prepared.english) addCatalogues(prepared.locale, prepared.english);
   if (i18n.language !== prepared.locale) await i18n.changeLanguage(prepared.locale);
   applyDocumentLocale(shownLocale(prepared.locale));
-  if (prepared.unavailable) reportEnglishUnavailable();
+  if (prepared.unavailable) reportEnglishUnavailable(prepared.unavailable);
   return prepared.locale;
 }
 
@@ -137,7 +152,7 @@ export async function initI18n(explicitLocale?: ParkioLocale | null): Promise<ty
     if (request === languageRequest) {
       applyDocumentLocale(shownLocale(locale));
       if (locale !== requested) useLocaleStore.setState({ locale });
-      if (unavailable) reportEnglishUnavailable();
+      if (unavailable) reportEnglishUnavailable(unavailable);
     }
   } else if (i18n.language !== requested) {
     await showLanguage(requested);
