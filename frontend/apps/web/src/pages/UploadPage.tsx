@@ -303,6 +303,7 @@ export function UploadPage() {
   const pickerLng = hasCoords ? lngValue : null;
   const locationMissing = !hasCoords && Boolean(errors.latitude || errors.longitude);
   const locationErrorRef = useRef<HTMLParagraphElement>(null);
+  const fileErrorRef = useRef<HTMLParagraphElement>(null);
 
   // The address the wizard filled from a place search; replaced or cleared when the pin moves,
   // so a spot is never published with the street of a place it is not at.
@@ -445,11 +446,16 @@ export function UploadPage() {
   /** Validates the current step; returns true when it is safe to advance. */
   const validateStep = async (current: number): Promise<boolean> => {
     if (current === STEP_PHOTO) {
+      // The step stays, so its message is all that changes on the page: the message takes the
+      // focus, as the location step's does, and a screen reader says it.
       if (!file && !uploadedMedia) {
         setFileError(t('upload.choosePhoto'));
+        requestAnimationFrame(() => fileErrorRef.current?.focus());
         return false;
       }
-      return uploadedMedia !== null || (preparedPhoto !== null && !preparingPhoto);
+      const ready = uploadedMedia !== null || (preparedPhoto !== null && !preparingPhoto);
+      if (!ready) requestAnimationFrame(() => fileErrorRef.current?.focus());
+      return ready;
     }
     if (current === STEP_LOCATION) {
       const valid = await trigger(['latitude', 'longitude', 'addressText']);
@@ -688,7 +694,12 @@ export function UploadPage() {
                 {t('upload.privacyNote')}
               </p>
               {fileError ? (
-                <p className="m-0 flex items-center gap-xs text-label-sm text-error">
+                <p
+                  ref={fileErrorRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="m-0 flex items-center gap-xs text-label-sm text-error"
+                >
                   <Icon name="error" className="text-[14px] leading-none" />
                   {fileError}
                 </p>
