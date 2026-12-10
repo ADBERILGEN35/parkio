@@ -1449,7 +1449,7 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
 | `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
 | `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |
