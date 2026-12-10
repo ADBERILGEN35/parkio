@@ -2,11 +2,14 @@ package com.parkio.notification.infrastructure.persistence.jpa;
 
 import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.infrastructure.persistence.entity.NotificationEntity;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,6 +17,11 @@ import org.springframework.data.repository.query.Param;
 public interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UUID> {
 
     List<NotificationEntity> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
+
+    /** The notification, with its row locked until the transaction ends ({@code SELECT ... FOR UPDATE}). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from NotificationEntity n where n.id = :id")
+    Optional<NotificationEntity> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * The user's notifications with any status but READ, the rule of the apps' {@code isUnreadNotification}.

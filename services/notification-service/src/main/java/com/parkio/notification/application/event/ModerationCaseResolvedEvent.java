@@ -23,4 +23,7 @@ public record ModerationCaseResolvedEvent(
 
     public static final String TYPE = "ModerationCaseResolved";
     public static final String TARGET_TYPE_USER = "USER";
+
+    /** The case is dismissed: no violation. */
+    public static final String ACTION_APPROVE = "APPROVE";
 }

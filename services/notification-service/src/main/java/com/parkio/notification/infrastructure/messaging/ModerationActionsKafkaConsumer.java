@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
@@ -16,8 +17,9 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumes {@code parkio.moderation.action} (group {@code parkio.notification}) and
- * notifies users of suspension/restoration and spot owners of moderator rejections.
+ * Consumes {@code parkio.moderation.action} (group {@code parkio.notification}): suspensions and restorations,
+ * moderator rejections of spots, and the reversal of a decision whose appeal was accepted (D-B8 decides which of
+ * them the user is told about, see {@link NotificationApplicationService}).
  * Idempotency is enforced by the inbox inside each handler (dedupe by {@code eventId});
  * the offset is acknowledged only after the handler's transaction commits.
  *
@@ -63,6 +65,8 @@ public class ModerationActionsKafkaConsumer {
                     objectMapper.treeToValue(envelope.payload(), UserRestoredEvent.class));
             case SPOT_REJECTED_BY_MODERATOR -> notificationService.handleParkingSpotRejectedByModerator(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectedByModeratorEvent.class));
+            case ModerationDecisionReversedEvent.TYPE -> notificationService.handleModerationDecisionReversed(
+                    objectMapper.treeToValue(envelope.payload(), ModerationDecisionReversedEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, MODERATION_ACTION_TOPIC);
         }
         ack.acknowledge();

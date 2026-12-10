@@ -78,7 +78,8 @@ public final class LocalizedNotificationCatalog {
 
     /**
      * The AI gate rejects only a share still waiting to be published; a moderator can also take down a published
-     * one. The reason itself is a code the clients translate on the owner's spots, where the link leads.
+     * one, or reject one that had already ended, which the notice says (C5). The reason itself is a code the
+     * clients translate on the owner's spots, where the link leads.
      */
     private static Template spotRejectedTemplate(NotificationLocale locale, Map<String, String> variables) {
         boolean automatic = "AI".equals(variables.get("source"));
@@ -86,13 +87,97 @@ public final class LocalizedNotificationCatalog {
             return new Template("Paylaşımınız reddedildi", automatic
                     ? "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı."
                             + " Nedenini Yerlerim sayfasında görebilirsiniz."
-                    : "Paylaştığınız park yeri bir moderatör tarafından reddedildi."
+                    : "Paylaştığınız park yeri bir moderatör tarafından reddedildi." + afterEnd(locale, variables)
                             + " Nedenini Yerlerim sayfasında görebilirsiniz.");
         }
         return new Template("Your shared spot was rejected", automatic
                 ? "The photo of the parking spot you shared did not pass the automatic check, so the spot was not"
                         + " published. You can see why in My spots."
-                : "The parking spot you shared was rejected by a moderator. You can see why in My spots.");
+                : "The parking spot you shared was rejected by a moderator." + afterEnd(locale, variables)
+                        + " You can see why in My spots.");
+    }
+
+    /** A moderator's rejection that reached the share after it had ended (C5): it did not take the share down. */
+    private static String afterEnd(NotificationLocale locale, Map<String, String> variables) {
+        if (!"true".equals(variables.get("appliedAfterEnd"))) {
+            return "";
+        }
+        return locale == NotificationLocale.TR
+                ? " Karar, paylaşımınız sona erdikten sonra uygulandı."
+                : " The decision was applied after your share had ended.";
+    }
+
+    private static String trustLowered(NotificationLocale locale, Map<String, String> variables) {
+        if (variables.get("newScore") == null) {
+            return "";
+        }
+        return locale == NotificationLocale.TR
+                ? " Güven puanınız {previousScore} değerinden {newScore} değerine düştü."
+                : " Your trust score went down from {previousScore} to {newScore}.";
+    }
+
+    /**
+     * A moderator's rejection that cost the owner points or trust names them (D-B8). Only a moderator's rejection
+     * of a published share is charged, so the text is a moderator's.
+     */
+    private static Template spotRejectedPenaltyTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        StringBuilder body = new StringBuilder(tr
+                ? "Paylaştığınız park yeri bir moderatör tarafından reddedildi."
+                : "The parking spot you shared was rejected by a moderator.");
+        body.append(afterEnd(locale, variables));
+        if (variables.get("points") != null) {
+            body.append(tr ? " Bu nedenle {points} puan düşüldü." : " {points} points were deducted for it.");
+        }
+        body.append(trustLowered(locale, variables));
+        body.append(tr ? " Nedenini Yerlerim sayfasında görebilirsiniz." : " You can see why in My spots.");
+        return new Template(tr ? "Paylaşımınız reddedildi" : "Your shared spot was rejected", body.toString());
+    }
+
+    /** A moderator's decision about the account that took points or trust names what it took (D-B8). */
+    private static Template moderationPenaltyTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        StringBuilder body = new StringBuilder(tr
+                ? "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
+                : "A moderation case about your account was resolved.");
+        if (variables.get("points") != null) {
+            body.append(tr ? " {points} puan düşüldü." : " {points} points were deducted.");
+        }
+        body.append(trustLowered(locale, variables));
+        return new Template(tr ? "Moderasyon kararı" : "Moderation decision", body.toString());
+    }
+
+    /** An accepted appeal names what it gave back (D-B8). */
+    private static Template appealAcceptedTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        StringBuilder body = new StringBuilder(tr ? "İtirazınız kabul edildi." : "Your appeal was accepted.");
+        if ("true".equals(variables.get("accountRestored"))) {
+            body.append(tr ? " Hesabınız yeniden etkinleştirildi." : " Your account has been restored.");
+        }
+        if (variables.get("points") != null) {
+            body.append(tr ? " {points} puanınız iade edildi." : " {points} points were given back.");
+        }
+        if (variables.get("newScore") != null) {
+            body.append(tr
+                    ? " Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi."
+                    : " Your trust score went up from {previousScore} to {newScore}.");
+        }
+        return new Template(tr ? "İtiraz güncellemesi" : "Appeal update", body.toString());
+    }
+
+    /** A claim of the owner's spot taken back (C6), and what the claim had earned the owner taken back too (C16). */
+    private static Template spotClaimUndoneTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        StringBuilder body = new StringBuilder(tr
+                ? "Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi."
+                : "The driver who claimed your spot took the claim back, so your spot is listed again.");
+        if (variables.get("points") != null) {
+            body.append(tr
+                    ? " Bu alım için kazandığınız {points} puan geri alındı."
+                    : " The {points} points you earned for that claim were taken back.");
+        }
+        body.append(trustLowered(locale, variables));
+        return new Template(tr ? "Park yeriniz yeniden listelendi" : "Your spot is listed again", body.toString());
     }
 
     /**
@@ -160,6 +245,10 @@ public final class LocalizedNotificationCatalog {
                             "The parking spot you shared was not published because it could not be reviewed in time."
                                     + " You can share it again.");
             case "spotRejected" -> spotRejectedTemplate(locale, variables);
+            case "spotRejectedPenalty" -> spotRejectedPenaltyTemplate(locale, variables);
+            case "moderationPenalty" -> moderationPenaltyTemplate(locale, variables);
+            case "appealAccepted" -> appealAcceptedTemplate(locale, variables);
+            case "spotClaimUndone" -> spotClaimUndoneTemplate(locale, variables);
             case "spotPublished" -> spotPublishedTemplate(locale, variables);
             case "spotRejectedIllegal" -> locale == NotificationLocale.TR
                     ? new Template(

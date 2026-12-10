@@ -4,8 +4,10 @@ import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
+import com.parkio.notification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
+import com.parkio.notification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -46,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +83,12 @@ public class NotificationApplicationService {
 
     /** The inbox event type of the per-activation key that lets one publication notify its owner once. */
     static final String SPOT_PUBLISHED_NOTICE = "SpotPublishedNotice";
+
+    /** The inbox event type of the per-decision key that lets one decision and what it moved make one notice. */
+    static final String DECISION_NOTICE = "DecisionNotice";
+
+    /** What rendering adds to a notice's metadata besides the facts a decision's events brought. */
+    private static final Set<String> RENDERED_KEYS = Set.of("messageKey", "locale", "deeplink");
 
     /** The owner parking-service writes in place of an erased user; nobody to tell. */
     static final UUID ERASED_OWNER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
@@ -157,10 +166,18 @@ public class NotificationApplicationService {
      * points to it in place: same row, same read state, no second push. A reward that overtakes its publication
      * is announced as any other reward, under the id the publication will look for. The key expires with the
      * inbox rows and the notice does not, so a notice that is already there counts as much as a claimed key, and
-     * a reward replayed after that finds its points in the notice and adds nothing.
+     * a reward replayed after that finds its points in the notice and adds nothing. Points an accepted appeal gives
+     * back are no notice of their own: they join the appeal's ({@link #handleAppealResolved}, D-B8, C16).
      */
     public void handlePointsEarned(PointsEarnedEvent event) {
         if (!claimEvent(event.eventId(), "PointsEarned")) {
+            return;
+        }
+        if (event.isRefund()) {
+            if (event.relatedEventId() != null) {
+                noticeDecision(event.relatedEventId(), event.userId(), DecisionNotice.APPEAL,
+                        Map.of("points", Long.toString(event.points())), true);
+            }
             return;
         }
         UUID userId = event.userId();
@@ -202,8 +219,30 @@ public class NotificationApplicationService {
                 spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId));
     }
 
+    /**
+     * Points taken from the user. A moderator's penalty joins the notice of the decision that caused it, which
+     * gamification-service names as the related event: the spot's applied rejection, or the case's decision about
+     * the account (D-B8). The reward of an undone claim, taken back, joins the spot owner's notice of the undo and
+     * is told to nobody else: the claimer undid the claim. Any other deduction is a notice of its own.
+     */
     public void handlePointsDeducted(PointsDeductedEvent event) {
         if (!claimEvent(event.eventId(), "PointsDeducted")) {
+            return;
+        }
+        UUID related = event.relatedEventId();
+        Map<String, String> cost = Map.of("points", Long.toString(event.points()));
+        if (event.isRefund()) {
+            if (related != null && PointsDeductedEvent.SOURCE_PARKING_CLAIMED.equals(event.sourceType())) {
+                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, cost, false);
+            }
+            return;
+        }
+        if (related != null && PointsDeductedEvent.SOURCE_PENALTY_ILLEGAL_RISK.equals(event.sourceType())) {
+            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, cost, true);
+            return;
+        }
+        if (related != null && PointsDeductedEvent.ACCOUNT_PENALTY_SOURCES.contains(event.sourceType())) {
+            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, cost, true);
             return;
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
@@ -213,11 +252,39 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/reports"));
     }
 
+    /**
+     * A trust score change. A moderator's penalty joins the notice of its decision, as its points do
+     * ({@link #handlePointsDeducted}); trust an accepted appeal gives back joins the appeal's notice; the owner's
+     * trust taken back with an undone claim joins the owner's notice of the undo. Any other refund is no notice
+     * (C16); any other change is a notice of its own.
+     */
     public void handleTrustScoreUpdated(TrustScoreUpdatedEvent event) {
         if (!claimEvent(event.eventId(), "TrustScoreUpdated")) {
             return;
         }
-        boolean increased = event.newScore() >= event.previousScore();
+        boolean increased = event.increased();
+        UUID related = event.relatedEventId();
+        Map<String, String> change = Map.of(
+                "previousScore", Integer.toString(event.previousScore()),
+                "newScore", Integer.toString(event.newScore()));
+        if (event.isRefund()) {
+            if (related != null && increased) {
+                noticeDecision(related, event.userId(), DecisionNotice.APPEAL, change, true);
+            } else if (related != null && TrustScoreUpdatedEvent.REASON_SPOT_CLAIMED_OWNER.equals(event.reason())) {
+                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, change, true);
+            }
+            return;
+        }
+        if (related != null && !increased
+                && TrustScoreUpdatedEvent.REASON_SPOT_REJECTED_OWNER.equals(event.reason())) {
+            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, change, true);
+            return;
+        }
+        if (related != null && !increased
+                && TrustScoreUpdatedEvent.REASON_MODERATION_PENALTY.equals(event.reason())) {
+            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, change, true);
+            return;
+        }
         // Good news is filed with the other score gains, so the clients neither warn nor list it under moderation.
         createInAppNotification(event.userId(), increased ? NotificationType.POINT_EARNED : NotificationType.WARNING,
                 Map.of(
@@ -238,26 +305,39 @@ public class NotificationApplicationService {
     }
 
     /**
-     * A rejection by the AI gate or a moderator ended the owner's share. Not a penalty, so not a warning: the
-     * owner learns that the spot was rejected and why, and the link opens the owner's spots, where the reason
-     * is shown. A payload that breaks the contract is refused before the inbox claim, so it is dead-lettered.
-     * When moderation's decision already told the owner, that notice is rewritten into this one.
+     * A rejection by the AI gate or a moderator ended the owner's share: the owner learns that the spot was
+     * rejected and why, and the link opens the owner's spots, where the reason is shown. It is the owner's one
+     * notice of the rejection (D-B8): moderation's decision itself tells nothing
+     * ({@link #handleParkingSpotRejectedByModerator}), and the points and trust a moderator's rejection of a
+     * published share costs join it whichever comes first, which makes it a warning that names them. Nothing
+     * charged, nothing named (C17). A rejection that reached the share after it had ended says so (C5). A notice
+     * an earlier image wrote for the spot is rewritten in place instead of adding a second one. A payload that
+     * breaks the contract is refused before the inbox claim, so it is dead-lettered.
      */
     public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
         event.requireValid();
         if (!claimEvent(event.eventId(), ParkingSpotRejectionAppliedEvent.TYPE)) {
             return;
         }
-        if (ERASED_OWNER_SENTINEL.equals(event.ownerUserId())) {
+        UUID ownerUserId = event.ownerUserId();
+        if (ERASED_OWNER_SENTINEL.equals(ownerUserId) || !ownerFence.admitWrite(ownerUserId)) {
             return;
         }
-        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.SYSTEM,
-                Map.of(
-                        "messageKey", "spotRejected",
-                        "source", event.source(),
-                        "reasonCode", event.knownReasonCode(),
-                        "parkingSpotId", event.parkingSpotId().toString()),
-                Map.of("deeplink", "/my-spots"), true);
+        UUID parkingSpotId = event.parkingSpotId();
+        // The per-spot key keeps the legacy ParkingSpotRejected of the same spot from adding a second notice.
+        claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE);
+        Map<String, String> rejection = new LinkedHashMap<>();
+        rejection.put("source", event.source());
+        rejection.put("reasonCode", event.knownReasonCode());
+        rejection.put("parkingSpotId", parkingSpotId.toString());
+        if (event.isAppliedAfterEnd()) {
+            rejection.put("appliedAfterEnd", "true");
+        }
+        UUID earlier = spotRejectionNoticeId(parkingSpotId);
+        UUID noticeId = notifications.findByIdForUpdate(earlier).filter(n -> n.isOwnedBy(ownerUserId)).isPresent()
+                ? earlier
+                : decisionNoticeId(event.eventId());
+        foldIntoNotice(noticeId, event.eventId(), ownerUserId, DecisionNotice.SPOT_REJECTION, rejection, true);
     }
 
     /**
@@ -328,7 +408,10 @@ public class NotificationApplicationService {
      * A suspension ends every session of the user, so their devices stop receiving the user's pushes: the device
      * that is signed out cannot deactivate its own token. The user's devices register again at their next sign-in.
      * A token registered after the suspension (a late or replayed event, the user restored and signed in again)
-     * belongs to a session the suspension did not end, and stays active.
+     * belongs to a session the suspension did not end, and stays active. The user is told once (D-B8): a
+     * moderator's suspension by its case's decision ({@link #handleModerationCaseResolved}), the admin panel's by
+     * this event, with the case moderation-service records for it when auth-service names one (C3). auth-service's
+     * re-emission of an old suspension ends the sessions as well and is no news.
      */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
@@ -341,13 +424,26 @@ public class NotificationApplicationService {
                 deviceTokens.save(token);
             }
         }
+        if (!event.announcesItself()) {
+            return;
+        }
+        UUID caseId = event.announcedCaseId();
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of("messageKey", "accountSuspended"),
-                Map.of("deeplink", "/reports"));
+                caseId == null
+                        ? Map.of("deeplink", "/reports")
+                        : Map.of("deeplink", "/reports", "caseId", caseId.toString()));
     }
 
+    /**
+     * The admin panel's restoration is told here. moderation-service's belongs to a decision or an accepted appeal,
+     * whose notice tells it (D-B8).
+     */
     public void handleUserRestored(UserRestoredEvent event) {
         if (!claimEvent(event.eventId(), "UserRestored")) {
+            return;
+        }
+        if (!event.announcesItself()) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.SYSTEM,
@@ -356,50 +452,92 @@ public class NotificationApplicationService {
     }
 
     /**
-     * Notifies the spot owner of a moderator rejection, only when the owner is known. parking-service announces
-     * the same rejection once it is applied; the owner hears about it once ({@link #noticeSpotRejection}).
+     * moderation-service's rejection of a spot tells the owner nothing itself (D-B8): parking-service's applied
+     * rejection follows it with the owner and the reason, and is the owner's one notice
+     * ({@link #handleParkingSpotRejectionApplied}). A review-queue decision names no owner anyway.
      */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
-        if (!claimEvent(event.eventId(), "ParkingSpotRejectedByModerator")) {
+        claimEvent(event.eventId(), "ParkingSpotRejectedByModerator");
+    }
+
+    /**
+     * An accepted appeal reversed its decision. It joins the appeal's notice ({@link #handleAppealResolved}); a
+     * reversed suspension is told there as the account restored, since moderation-service's {@code UserRestored}
+     * beside it tells nothing itself. gamification-service names this event as the related event of what it gives
+     * back, which joins the same notice.
+     */
+    public void handleModerationDecisionReversed(ModerationDecisionReversedEvent event) {
+        if (!claimEvent(event.eventId(), ModerationDecisionReversedEvent.TYPE)) {
             return;
         }
-        noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
-                Map.of("messageKey", "spotRejectedByModerator"),
-                Map.of("deeplink", spotDeeplink(event.parkingSpotId())), false);
+        Map<String, String> reversal = new LinkedHashMap<>();
+        reversal.put("outcome", "accepted");
+        if (ModerationDecisionReversedEvent.ACTION_SUSPEND_USER.equals(event.resolutionAction())) {
+            reversal.put("accountRestored", "true");
+        }
+        noticeDecision(event.eventId(), event.userId(), DecisionNotice.APPEAL, reversal, true);
+    }
+
+    /**
+     * The claimer took back a claim of the owner's spot, so the spot is listed again (C6). The owner is told once,
+     * and what the claim had earned the owner, which gamification-service takes back naming this event, joins that
+     * notice whichever comes first (C16). The claimer is told nothing: the undo is the claimer's own act.
+     */
+    public void handleParkingSpotClaimUndone(ParkingSpotClaimUndoneEvent event) {
+        if (!claimEvent(event.eventId(), ParkingSpotClaimUndoneEvent.TYPE)) {
+            return;
+        }
+        if (event.spotId() == null) {
+            return;
+        }
+        noticeDecision(event.eventId(), event.ownerUserId(), DecisionNotice.CLAIM_UNDONE,
+                Map.of("parkingSpotId", event.spotId().toString()), true);
     }
 
     // --- Moderation case events (parkio.moderation.case) ---
 
+    /**
+     * The appellant learns the appeal's outcome. An accepted appeal reverses its decision: moderation-service's
+     * {@code ModerationDecisionReversed}, whose id it derives from the appeal, and what gamification-service gives
+     * back with it join this notice, whichever comes first (D-B8).
+     */
     public void handleAppealResolved(AppealResolvedEvent event) {
         if (!claimEvent(event.eventId(), "AppealResolved")) {
             return;
         }
-        String outcome = event.accepted() ? "accepted" : "rejected";
-        createInAppNotification(event.userId(), NotificationType.SYSTEM,
-                Map.of(
-                        "messageKey", "appealResolved",
-                        "outcome", outcome),
-                Map.of("deeplink", "/reports"));
+        Map<String, String> outcome = Map.of("outcome", event.accepted() ? "accepted" : "rejected");
+        if (event.appealId() == null) {
+            announce(event.userId(), DecisionNotice.APPEAL, outcome);
+            return;
+        }
+        noticeDecision(ModerationDecisionReversedEvent.eventIdFor(event.appealId()), event.userId(),
+                DecisionNotice.APPEAL, outcome, true);
     }
 
     /**
-     * Notifies the affected user when a USER-targeted case is resolved; otherwise a no-op.
-     * A decision the user can appeal carries its {@code caseId}, so the apps can open the appeal
-     * for that case. moderation-service decides that ({@code appealable}), with the rule its
-     * appeal endpoint applies; a dismissal or a decision in the user's favour carries none.
+     * Tells the user about a decision on a case about their account (D-B8): nothing for a dismissal; a suspension
+     * or a restoration as such; a penalty with the points or trust it took, which gamification-service names this
+     * event for and which join this notice whichever comes first. A decision the user can appeal carries its
+     * {@code caseId}, so the apps can open the appeal for that case: moderation-service decides that
+     * ({@code appealable}) with the rule its appeal endpoint applies. A decision on a spot is told by
+     * parking-service's events.
      */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
             return;
         }
-        if (ModerationCaseResolvedEvent.TARGET_TYPE_USER.equals(event.targetType()) && event.targetId() != null) {
-            Map<String, String> metadata = event.caseId() != null && Boolean.TRUE.equals(event.appealable())
-                    ? Map.of("deeplink", "/reports", "caseId", event.caseId().toString())
-                    : Map.of("deeplink", "/reports");
-            createInAppNotification(event.targetId(), NotificationType.SYSTEM,
-                    Map.of("messageKey", "moderationCaseResolved"),
-                    metadata);
+        if (!ModerationCaseResolvedEvent.TARGET_TYPE_USER.equals(event.targetType()) || event.targetId() == null
+                || ModerationCaseResolvedEvent.ACTION_APPROVE.equals(event.action())) {
+            return;
         }
+        Map<String, String> decision = new LinkedHashMap<>();
+        if (event.action() != null) {
+            decision.put("action", event.action());
+        }
+        if (event.caseId() != null && Boolean.TRUE.equals(event.appealable())) {
+            decision.put("caseId", event.caseId().toString());
+        }
+        noticeDecision(event.eventId(), event.targetId(), DecisionNotice.ACCOUNT_DECISION, decision, true);
     }
 
     // --- Queries / commands ---
@@ -641,6 +779,71 @@ public class NotificationApplicationService {
     static UUID spotPublishedNoticeId(UUID activationEventId) {
         return UUID.nameUUIDFromBytes(
                 (SPOT_PUBLISHED_NOTICE + "|notification|" + activationEventId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * One decision is one notice (D-B8). A decision reaches this service as several events: the decision and the
+     * points and trust it moved, which gamification-service sends naming the decision's event as their related
+     * event, on other topics and in no fixed order. The notice's id is derived from the decision, so whichever of
+     * them comes first creates it and the others add what they say to it in place: same row, same read state, no
+     * second push. An event that may not tell anything alone ({@code mayCreate} false) only adds to a notice that is
+     * there. A key per decision, claimed in the inbox, makes a concurrent first event wait for the other's commit,
+     * and the notice's row is locked while it is read and rewritten, so no event's facts are lost to another's. An
+     * event that adds nothing new, such as one replayed after its inbox rows expired, leaves the notice as it is.
+     * The fence runs before the key, so an erased user leaves none.
+     */
+    private void noticeDecision(UUID decisionId, UUID userId, DecisionNotice kind, Map<String, String> facts,
+                                boolean mayCreate) {
+        if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
+            return;
+        }
+        foldIntoNotice(decisionNoticeId(decisionId), decisionId, userId, kind, facts, mayCreate);
+    }
+
+    private void foldIntoNotice(UUID noticeId, UUID decisionId, UUID userId, DecisionNotice kind,
+                                Map<String, String> facts, boolean mayCreate) {
+        claimEvent(decisionNoticeKey(decisionId), DECISION_NOTICE);
+        Optional<Notification> notice = notifications.findByIdForUpdate(noticeId);
+        if (notice.isEmpty()) {
+            if (mayCreate) {
+                DecisionNotice.Content content = kind.compose(facts);
+                createInAppNotification(noticeId, userId, content.type(), content.variables(), content.metadata());
+            }
+            return;
+        }
+        if (!notice.get().isOwnedBy(userId)) {
+            // Another user's notice of the decision, such as the owner's of a claim whose claimer's reward was taken
+            // back: what this user may be told is told on its own.
+            if (mayCreate) {
+                announce(userId, kind, facts);
+            }
+            return;
+        }
+        Map<String, String> said = notice.get().metadata();
+        if (facts.entrySet().stream().allMatch(fact -> fact.getValue().equals(said.get(fact.getKey())))) {
+            return;
+        }
+        Map<String, String> known = new LinkedHashMap<>(said);
+        known.keySet().removeAll(RENDERED_KEYS);
+        known.putAll(facts);
+        DecisionNotice.Content content = kind.compose(known);
+        rewriteNotification(noticeId, userId, content.type(), content.variables(), content.metadata());
+    }
+
+    /** A notice of a decision that has no notice to join. */
+    private void announce(UUID userId, DecisionNotice kind, Map<String, String> facts) {
+        DecisionNotice.Content content = kind.compose(facts);
+        createInAppNotification(userId, content.type(), content.variables(), content.metadata());
+    }
+
+    static UUID decisionNoticeKey(UUID decisionId) {
+        return UUID.nameUUIDFromBytes((DECISION_NOTICE + "|" + decisionId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The id of the notice of the decision, so each event of that decision can find it. */
+    static UUID decisionNoticeId(UUID decisionId) {
+        return UUID.nameUUIDFromBytes(
+                (DECISION_NOTICE + "|notification|" + decisionId).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Whether the notice already says this reward: the same points, and the same total after them. */

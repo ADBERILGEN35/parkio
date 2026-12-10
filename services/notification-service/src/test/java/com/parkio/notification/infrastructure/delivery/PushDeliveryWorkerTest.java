@@ -446,6 +446,11 @@ class PushDeliveryWorkerTest {
             }
 
             @Override
+            public Optional<Notification> findByIdForUpdate(UUID id) {
+                return notifications.findByIdForUpdate(id);
+            }
+
+            @Override
             public List<Notification> findRecentByUserId(UUID userId, int limit) {
                 return notifications.findRecentByUserId(userId, limit);
             }
@@ -767,6 +772,11 @@ class PushDeliveryWorkerTest {
         @Override
         public Optional<Notification> findById(UUID id) {
             return Optional.ofNullable(byId.get(id));
+        }
+
+        @Override
+        public Optional<Notification> findByIdForUpdate(UUID id) {
+            return findById(id);
         }
 
         @Override

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
 import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
+import com.parkio.notification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
@@ -165,7 +166,57 @@ class ParkingEventsKafkaConsumerTest {
                 ArgumentCaptor.forClass(ParkingSpotRejectionAppliedEvent.class);
         verify(service).handleParkingSpotRejectionApplied(captor.capture());
         assertThat(captor.getValue()).isEqualTo(new ParkingSpotRejectionAppliedEvent(eventId, spotId, owner,
-                "MODERATOR", "MANUAL_MODERATOR_REJECTION", java.time.Instant.parse(occurredAt)));
+                "MODERATOR", "MANUAL_MODERATOR_REJECTION", java.time.Instant.parse(occurredAt), null, null));
+        verify(ack).acknowledge();
+    }
+
+    /** The fields parking-service added for C5 and C17 (#973) reach the handler. */
+    @Test
+    void readsTheRejectionsAppliedAfterEndAndWasPublishedFields() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("source", "MODERATOR");
+        payload.put("reasonCode", "MANUAL_MODERATOR_REJECTION");
+        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+        payload.put("appliedAfterEnd", true);
+        payload.put("wasPublished", true);
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload), null, ack);
+
+        ArgumentCaptor<ParkingSpotRejectionAppliedEvent> captor =
+                ArgumentCaptor.forClass(ParkingSpotRejectionAppliedEvent.class);
+        verify(service).handleParkingSpotRejectionApplied(captor.capture());
+        assertThat(captor.getValue().isAppliedAfterEnd()).isTrue();
+        assertThat(captor.getValue().wasPublished()).isTrue();
+        verify(ack).acknowledge();
+    }
+
+    /** The contract's payload of a claim taken back (#973). */
+    @Test
+    void dispatchesParkingSpotClaimUndoneAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("spotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("claimerUserId", claimer.toString());
+        payload.put("claimedAt", "2026-12-09T09:58:00Z");
+        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotClaimUndone", payload), null, ack);
+
+        ArgumentCaptor<ParkingSpotClaimUndoneEvent> captor = ArgumentCaptor.forClass(ParkingSpotClaimUndoneEvent.class);
+        verify(service).handleParkingSpotClaimUndone(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ParkingSpotClaimUndoneEvent(eventId, spotId, owner, claimer,
+                java.time.Instant.parse("2026-12-09T09:58:00Z"), java.time.Instant.parse("2026-12-09T10:00:00Z")));
         verify(ack).acknowledge();
     }
 

@@ -15,6 +15,12 @@ public interface NotificationRepository {
 
     Optional<Notification> findById(UUID id);
 
+    /**
+     * {@link #findById} that also locks the row until the transaction ends, so a read followed by
+     * {@link #rewriteContent} is not interleaved with another transaction's.
+     */
+    Optional<Notification> findByIdForUpdate(UUID id);
+
     List<Notification> findRecentByUserId(UUID userId, int limit);
 
     /** How many of the user's notifications are unread (any status but READ), all of them, not only recent ones. */
