@@ -85,6 +85,11 @@ server:
   # Graceful shutdown: on SIGTERM stop accepting new requests and let in-flight
   # ones drain (spring.lifecycle.timeout-per-shutdown-phase, 30s) before the JVM exits.
   shutdown: graceful
+  tomcat:
+    # A refused oversized upload still has its body in flight. Tomcat reads (and drops) up to this
+    # much of it so the caller gets the 413 FILE_TOO_LARGE answer instead of a reset connection;
+    # above the edge's 25MB upload limit (Caddy PARKIO_MAX_UPLOAD_SIZE).
+    max-swallow-size: 32MB
 
 logging:
   pattern:
@@ -158,6 +163,14 @@ parkio:
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
+  parking:
+    client:
+      # parking-service says which photos a spot uses (POST /internal/parking/media-usage) before a
+      # photo is deleted by its owner or by the unattached-photo clean-up. No clear answer: nothing
+      # is deleted (the owner's delete answers 503).
+      base-url: ${PARKIO_PARKING_SERVICE_URI:http://localhost:8083}
+      connect-timeout: 2s
+      read-timeout: 5s
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.
@@ -190,11 +203,36 @@ parkio:
       max-backoff-ms: 900000
       attempt-budget-ms: 60000
       listing-page-size: 100
+    # Photos that never became a spot (owner decision D-E1). A ready photo no spot is known to use
+    # (spots report it through parkio.parking.spot) and older than the retention is deleted with
+    # every stored version of it and of its small copy, but only after parking-service answered
+    # POST /internal/parking/media-usage that no spot uses it (asked again just before the objects
+    # are removed). No answer, an unclear answer, or a parking-service without the endpoint: the
+    # photo is kept. dry-run (the default) only counts and logs them (gauges
+    # parkio.media.unattached.candidates, parkio_media_unattached_cleanup_dry_run_candidates and
+    # parkio_media_unattached_cleanup_usage_unknown) and deletes nothing. retention: the 24-hour
+    # mobile draft plus a margin for an outage.
+    unattached-cleanup:
+      enabled: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:true}
+      dry-run: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN:true}
+      retention: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION:P3D}
+      # A withdrawn photo is removed for good only this long after its withdrawal, and only after
+      # parking-service says once more that no spot uses it (a value under PT10M is raised to PT10M).
+      removal-grace: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE:PT24H}
+      # Photos per question to parking-service (at most 200) and per step.
+      batch-size: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE:100}
+      max-batches-per-run: 50
+      initial-delay-ms: 300000
+      fixed-delay-ms: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS:3600000}
     # Application-level upload constraints.
     max-file-size: 10MB
     max-image-width: ${PARKIO_MEDIA_MAX_IMAGE_WIDTH:8000}
     max-image-height: ${PARKIO_MEDIA_MAX_IMAGE_HEIGHT:8000}
     max-image-pixels: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:40000000}
+    # Shorter side a spot photo must at least have (upright, in pixels); smaller photos are refused
+    # with 422 IMAGE_TOO_SMALL. 480 admits every phone photo and a 3:1 panorama reduced to 1600 px.
+    # 0 switches the minimum off.
+    min-image-short-edge: ${PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE:480}
     # Uploads processed at once. Each holds its file, one decoded photo (bounded, whatever the
     # photo's pixel count) and up to two pooled connections. The service lowers this at startup
     # to what half the heap and the connection pool carry, never below one. An upload that gets

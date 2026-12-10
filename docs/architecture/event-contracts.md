@@ -312,6 +312,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 - **Producer:** `parking-service`
 - **Expected consumers:** `gamification-service` (owner upload reward — wired);
   `moderation-service` (spot owner for account erasure, #841 — wired);
+  `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`, inbox dedupe:
+  marks `mediaId` attached to the spot, so the owner's delete answers `409 MEDIA_IN_USE` and the
+  unattached-photo clean-up skips it; events without `mediaId` are ignored);
   `notification-service`, `analytics-service` (planned).
 - **Envelope:** `eventType=ParkingSpotCreated`.
 
@@ -686,7 +689,11 @@ how `notification-service` consumes it.
   was still pending (AI gate or human review) at `max-publishable-age`, an approval arrived
   after that age, or the bounded AI retries ran out. The spot is never published, and
   parking-service ignores any later moderator decision about it.
-- **Consumers:** `moderation-service` (`ParkingEventsKafkaConsumer`, group `parkio.moderation`,
+- **Consumers:** `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`,
+  inbox dedupe): frees the photo from this spot only (the photo stays attached to a later spot
+  that took it); events without `mediaId` (reason `OWNER_ERASED`) are ignored. The automatic
+  check's refusal (`ParkingSpotRejected`) frees nothing: that photo stays single-use.
+  `moderation-service` (`ParkingEventsKafkaConsumer`, group `parkio.moderation`,
   inbox dedupe; #814). The spot's open case closes as `EXPIRED` with `reason` as its
   `expiryReason`, without a decision: no `ModerationDecision`, no `ModerationCaseResolved` and
   no spot event. The photo's case still on its media (`mediaId`, #821) moves to the spot and
