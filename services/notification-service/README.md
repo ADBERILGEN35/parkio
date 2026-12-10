@@ -120,7 +120,12 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   back, which gamification-service names the decision's event for, join that notice in place,
   whichever event comes first: same row, same read state, one push. The notice's id is derived
   from the decision's event id, so a redelivery adds nothing. New message keys:
-  `spotRejectedPenalty`, `moderationPenalty`, `appealAccepted`, `spotClaimUndone`. A
+  `spotRejectedPenalty`, `moderationPenalty`, `appealAccepted`, `appealAcceptedNotRestored`,
+  `spotClaimUndone`. Whether an accepted appeal restored the account is moderation-service's
+  `AppealResolved` to say (`accountRestored`, C3 amendment "Appeal outcome"): `true` tells the
+  account restored and counts for the account's status; `false` for a suspension appeal that
+  lifted nothing (D-A5) gives `appealAcceptedNotRestored`, which says a later suspension stays
+  in force. Without the field (an older moderation image) a reversed suspension says restored. A
   rejection that cost nothing names nothing (C17); one that reached a share after it had
   ended says so (`appliedAfterEnd`, C5). moderation-service's `ParkingSpotRejectedByModerator`,
   `ModerationCaseResolved` with `APPROVE`, and its own `UserSuspended` / `UserRestored` of a

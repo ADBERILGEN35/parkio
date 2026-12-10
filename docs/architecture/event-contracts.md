@@ -757,7 +757,7 @@ that belong to no decision are notices of their own, as before.
 |---|---|---|---|
 | Spot rejection | `ParkingSpotRejectionApplied.eventId` (an older parking image: the per-spot id) | the applied rejection; the owner's `PointsDeducted` (`PENALTY_ILLEGAL_RISK`) and `TrustScoreUpdated` (`TRUST_SPOT_REJECTED_OWNER`, a loss) naming it | `spotRejected` (`SYSTEM`); with a charge `spotRejectedPenalty` (`WARNING`) |
 | Decision on an account | `ModerationCaseResolved.eventId` (USER case; `APPROVE` tells nothing) | the decision; the user's `PointsDeducted` (`PENALTY_FAKE`, `PENALTY_SPAM`) and `TrustScoreUpdated` (`TRUST_MODERATION_PENALTY`, a loss) naming it | `accountSuspended`, `accountRestored`, `moderationPenalty` with a charge, else `moderationCaseResolved`; `caseId` when `appealable = true` |
-| Appeal | `nameUUIDFromBytes("parkio:moderation-decision-reversed:" + appealId)`, the `eventId` of `ModerationDecisionReversed` | `AppealResolved` (accepted or rejected); `ModerationDecisionReversed` (a reversed suspension adds "account restored"); `PointsEarned` with `refund = true` and a `TrustScoreUpdated` with `refund = true` that raises the score, naming it | `appealAccepted` once something was given back, else `appealResolved` (`SYSTEM`) |
+| Appeal | `nameUUIDFromBytes("parkio:moderation-decision-reversed:" + appealId)`, the `eventId` of `ModerationDecisionReversed` | `AppealResolved` (accepted or rejected; its `accountRestored` says whether the account was restored, C3 amendment); `ModerationDecisionReversed` (says the reversed decision was a suspension; without `accountRestored`, from an older moderation image, that means "account restored"); `PointsEarned` with `refund = true` and a `TrustScoreUpdated` with `refund = true` that raises the score, naming it | `appealAccepted` once something was given back or the account restored (which counts for the account's status); `appealAcceptedNotRestored` for an accepted suspension appeal that lifted nothing (D-A5: a newer suspension stands); else `appealResolved` (`SYSTEM`) |
 | Undone claim | `ParkingSpotClaimUndone.eventId` | the undo (to the spot owner); the owner's `TrustScoreUpdated` (`TRUST_SPOT_CLAIMED_OWNER`, `refund = true`) naming it; the owner's `PointsDeducted` (`PARKING_CLAIMED`, `refund = true`) naming it joins in either order: arriving before the notice, it is held (`held_decision_facts`, V22) until the undo or the trust refund creates the notice | `spotClaimUndone` (`SYSTEM`); the claimer gets nothing (the claimer's points refund, held as well, is removed when the owner's notice is created) |
 
 - **Silent events of a decision:** moderation-service's `ParkingSpotRejectedByModerator`, its
@@ -1387,6 +1387,12 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 > `POST /appeals` applies: an account penalty on a USER case, or a rejection of a spot whose
 > owner the case records, within `parkio.moderation.appeal.window`). notification-service names the case in its decision
 > notification only when it is `true`; an absent field counts as `false`.
+> `AppealResolved` carries an additive `accountRestored` (boolean, C3 amendment "Appeal
+> outcome"): `true` exactly when the same transaction sends `UserRestored` with the appeal's
+> case id (the accepted appeal of the suspension in force, D-A5); `false` for an accepted
+> appeal that lifts nothing and for a rejected one. notification-service tells the outcome
+> from it; an absent field (an older moderation image) keeps its earlier rule, a reversed
+> suspension restores, and an older notification image ignores the field.
 
 ## ModerationDecisionReversedEvent
 
