@@ -92,6 +92,18 @@ describe('createProfileUpdateSchema (C22, profile edit)', () => {
     }
   });
 
+  // Review of #996: JavaScript trim() removes these, Java strip() keeps them (U+3000: the old trim() rule kept it).
+  it('keeps an untouched stored name made only of spaces that JavaScript trims', () => {
+    for (const stored of ['\u00A0\u00A0', '\u2007\u2007', '\u202F\u202F', '\uFEFF\uFEFF', '\u3000\u3000']) {
+      const schema = createProfileUpdateSchema(stored);
+      const untouched = schema.safeParse({ ...valid, displayName: stored, city: 'Izmir' });
+      expect(untouched.success && untouched.data).toEqual({ displayName: stored, phoneNumber: '', city: 'Izmir' });
+      // A field the user cleared is still empty, so the forms can say a name cannot be removed.
+      const cleared = schema.safeParse({ ...valid, displayName: '' });
+      expect(cleared.success && cleared.data.displayName).toBe('');
+    }
+  });
+
   it('keeps the phone and city limits', () => {
     const schema = createProfileUpdateSchema('Ada');
     expect(schema.safeParse({ ...valid, phoneNumber: '1'.repeat(33) }).success).toBe(false);

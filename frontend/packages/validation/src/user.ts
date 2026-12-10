@@ -94,27 +94,31 @@ function displayNameIssue(value: string): z.IssueData {
  * Profile edit form of a profile whose stored display name is `storedDisplayName` (C22, profile edit).
  * Empty strings mean "not provided": the forms leave an empty name out (phone and city: empty clears).
  *
- * The display name passes when it is empty, when it is the stored name (compared as user-service compares
- * it, stripped at both ends, so a name stored before C22 still saves with the rest of the form), or when
+ * The display name passes when it is the stored name (compared as user-service compares it, stripped at both
+ * ends, so a name stored before C22 still saves with the rest of the form), when it is empty, or when
  * user-service accepts it as a new name (`isValidDisplayName`). Its issue codes: `custom` for a control
  * character, `too_small` and `too_big` for the length. It comes out as the stored name when unchanged,
  * otherwise as user-service stores it (`stripDisplayName`).
+ *
+ * "Unchanged" is checked first: the stored name as it is passes even when JavaScript's `trim()` empties it
+ * (U+00A0, U+2007, U+202F and U+FEFF stay under Java's `strip()`; the old `trim()` rule kept U+3000).
  */
 export function createProfileUpdateSchema(storedDisplayName?: string | null) {
   const stored = storedDisplayName ?? '';
   const isEmpty = (value: string) => value.trim() === '';
   const isStored = (value: string) => stripDisplayName(value) === stripDisplayName(stored);
+  const isUnchanged = (value: string) => value === stored || (!isEmpty(value) && isStored(value));
   return z.object({
     displayName: z
       .string()
       .superRefine((value, context) => {
-        if (!isEmpty(value) && !isStored(value) && !isValidDisplayName(value)) {
+        if (!isUnchanged(value) && !isEmpty(value) && !isValidDisplayName(value)) {
           context.addIssue(displayNameIssue(value));
         }
       })
       .transform((value) => {
-        if (isEmpty(value)) return '';
-        return isStored(value) ? stored : stripDisplayName(value);
+        if (isUnchanged(value)) return stored;
+        return isEmpty(value) ? '' : stripDisplayName(value);
       }),
     phoneNumber: z.string().trim().max(32, 'Phone number must be at most 32 characters'),
     city: z.string().trim().max(100, 'City must be at most 100 characters'),
