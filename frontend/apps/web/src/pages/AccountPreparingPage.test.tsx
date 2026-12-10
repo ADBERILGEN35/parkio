@@ -13,12 +13,7 @@ import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import { createWebAppRuntime } from '@/app/runtime';
-import {
-  clearPendingProfile,
-  pendingProfileStorageContainsPhoneForTests,
-  resetPendingProfileMemoryForTests,
-  setPendingProfile,
-} from '@/auth/pendingProfile';
+import { clearPendingProfile, setPendingProfile } from '@/auth/pendingProfile';
 import i18n from '@/i18n';
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -261,17 +256,19 @@ describe('AccountPreparingPage', () => {
     ]);
   });
 
-  it('PATCHes in-memory phone without ever persisting it to browser storage', async () => {
+  // D-D5: a record a build that asked for a phone number wrote before the release.
+  it('sends no phone number, and asks for none, for a record an older build wrote with one', async () => {
+    localStorage.setItem(
+      'parkio.pendingProfile',
+      JSON.stringify({
+        ownerUserId: meUser.id,
+        displayName: 'New Driver',
+        phoneNumber: '5551234567',
+        needsPhoneReentry: true,
+        savedAt: Date.now(),
+      }),
+    );
     let patchBody: Record<string, unknown> | null = null;
-    setPendingProfile({ displayName: 'New Driver', phoneNumber: '5551234567' }, meUser.id);
-    expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
-      ownerUserId: meUser.id,
-      displayName: 'New Driver',
-      needsPhoneReentry: true,
-      savedAt: expect.any(Number),
-    });
-    expect(pendingProfileStorageContainsPhoneForTests()).toBe(false);
-
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
       profileAnswer(),
@@ -284,57 +281,21 @@ describe('AccountPreparingPage', () => {
     const { runtime } = renderPreparing();
 
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();
-    expect(patchBody).toEqual({
-      displayName: 'New Driver',
-      phoneNumber: '5551234567',
-    });
+    expect(patchBody).toEqual({ displayName: 'New Driver' });
+    expect(screen.queryByText(/phone number/i)).not.toBeInTheDocument();
     expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(sessionStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
 
-  it('asks for phone re-entry after reload when phone was lost from memory', async () => {
-    setPendingProfile({ displayName: 'New Driver', phoneNumber: '5551234567' }, meUser.id);
-    // Simulate reload: memory gone, non-sensitive re-entry flag remains.
-    resetPendingProfileMemoryForTests();
-
-    let patchBody: Record<string, unknown> | null = null;
-    server.use(
-      http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
-      profileAnswer(),
-      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
-        patchBody = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({});
-      }),
-    );
-
-    const { runtime, navigationTransitions } = renderPreparing();
-
-    expect(
-      await screen.findByText(
-        'For security, we keep your phone number only in the tab where you registered, so we could not save it. You can add it from Profile.',
-      ),
-    ).toBeInTheDocument();
-    expect(patchBody).toEqual({
-      displayName: 'New Driver',
-    });
-    expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
-    expect(runtime.authStore.getState().lifecycle).toBe('provisioning');
-    expect(navigationTransitions).toEqual([]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to Parkio' }));
-    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
-    expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
-  });
-
   it('never writes the registration name over a name the user has set since', async () => {
-    setPendingProfile({ displayName: 'Registered Name', phoneNumber: '5551234567' }, meUser.id);
-    let patchBody: Record<string, unknown> | null = null;
+    setPendingProfile({ displayName: 'Registered Name' }, meUser.id);
+    let patches = 0;
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
       profileAnswer({ displayName: 'Changed Later' }),
-      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
-        patchBody = (await request.json()) as Record<string, unknown>;
+      http.patch(`${API_BASE}/users/me`, () => {
+        patches += 1;
         return HttpResponse.json({});
       }),
     );
@@ -342,17 +303,18 @@ describe('AccountPreparingPage', () => {
     const { runtime } = renderPreparing();
 
     expect(await screen.findByText('Map page stub')).toBeInTheDocument();
-    expect(patchBody).toEqual({ phoneNumber: '5551234567' });
+    expect(patches).toBe(0);
     expect(localStorage.getItem('parkio.pendingProfile')).toBeNull();
     expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
   });
 
-  it('sends nothing when the profile already has a chosen name and a phone', async () => {
-    setPendingProfile({ displayName: 'Registered Name', phoneNumber: '5551234567' }, meUser.id);
+  // D-D5 / C9: a current server creates the profile with the name sent at registration.
+  it('sends nothing when the server already took the name with the registration', async () => {
+    setPendingProfile({ displayName: 'Registered Name' }, meUser.id);
     let patches = 0;
     server.use(
       http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(meUser)),
-      profileAnswer({ displayName: 'Changed Later', phoneNumber: '5550000000' }),
+      profileAnswer({ displayName: 'Registered Name' }),
       http.patch(`${API_BASE}/users/me`, () => {
         patches += 1;
         return HttpResponse.json({});
@@ -474,8 +436,9 @@ describe('AccountPreparingPage', () => {
       http.get(`${API_BASE}/auth/me`, () =>
         HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'Unauthorized'), { status: 401 }),
       ),
+      // A renewal that does not get through keeps the session (#672); a refused one ends it (D-P15, below).
       http.post(`${API_BASE}/auth/refresh-token`, () =>
-        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Forbidden'), { status: 403 }),
+        HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 }),
       ),
     );
 
@@ -487,6 +450,24 @@ describe('AccountPreparingPage', () => {
     expect(runtime.authStore.getState().lifecycle).not.toBe('anonymous');
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument();
+  });
+
+  // D-P15: every call would fail as expired, so the session ends and the route policy takes the visitor on.
+  it('ends the session and leaves for the sign-in page when the server refuses to renew it', async () => {
+    server.use(
+      http.get(`${API_BASE}/auth/me`, () =>
+        HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'Unauthorized'), { status: 401 }),
+      ),
+      http.post(`${API_BASE}/auth/refresh-token`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'Forbidden'), { status: 403 }),
+      ),
+    );
+
+    const { runtime } = renderPreparing();
+
+    expect(await screen.findByText('Login page stub')).toBeInTheDocument();
+    expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
+    expect(runtime.authStore.getState().sessionRenewalRefused).toBe(true);
   });
 
   it('retries from the timed-out state and forwards when ready', async () => {

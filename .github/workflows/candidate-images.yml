@@ -53,6 +53,9 @@ on:
       - "scripts/ci/candidate-acceptance/**"
       - "scripts/ci/test-candidate-scripts.sh"
       - "scripts/web-candidate-evidence.sh"
+      # The helper tests compare the app link build arguments with these two (D-G2).
+      - ".github/workflows/release.yml"
+      - ".github/workflows/web-candidate-evidence.yml"
 
 permissions:
   contents: read
@@ -231,6 +234,9 @@ jobs:
         id: webargs
         env:
           WEB_MAPTILER_KEY: ${{ secrets.WEB_MAPTILER_KEY }}
+          # Verified app links (D-G2): the same repository variables release.yml passes; unset = no files.
+          PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}
+          PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           if [ -z "${WEB_MAPTILER_KEY}" ]; then

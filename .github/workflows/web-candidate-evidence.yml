@@ -83,6 +83,9 @@ jobs:
           # The same repository variables and defaults as release.yml's web bake check.
           WEB_APP_ENV: ${{ vars.WEB_APP_ENV || 'hosted-beta' }}
           WEB_API_BASE_URL: ${{ vars.WEB_API_BASE_URL || 'https://api.parkio.dev/api/v1' }}
+          # Verified app links (D-G2): the same repository variables release.yml passes; unset = no files.
+          PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}
+          PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}
           # Recorded in provenance.json; empty outside pull requests.
           PARKIO_EVIDENCE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PARKIO_EVIDENCE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

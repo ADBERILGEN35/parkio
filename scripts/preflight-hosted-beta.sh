@@ -452,13 +452,22 @@ case "$ACME" in
   *) fail "PARKIO_ACME_EMAIL" "'$ACME' is not an email address" "set a monitored mailbox" ;;
 esac
 
+# The web build calls the API on the API host (today), or on the web host's /api route, which the edge
+# proxies to the gateway with the API host's rules (docker/caddy/Caddyfile). The second form is the
+# release-2 switch of docs/operations/web-same-origin-api.md: it is valid only once an edge that has
+# the route is live. Anything else is refused.
 if require_https_url VITE_API_BASE_URL; then
-  API_HOST=$(env_get VITE_API_BASE_URL | sed -e 's|^https://||' -e 's|[/?].*$||')
+  API_URL=$(env_get VITE_API_BASE_URL)
+  API_HOST=$(printf '%s\n' "$API_URL" | sed -e 's|^https://||' -e 's|[/?].*$||')
   DOMAIN=$(env_get PARKIO_DOMAIN)
-  if [ -n "$DOMAIN" ] && [ "$API_HOST" != "$DOMAIN" ]; then
-    fail "VITE_API_BASE_URL" "host '$API_HOST' does not match PARKIO_DOMAIN '$DOMAIN'" "the SPA must call the public API domain: https://\$PARKIO_DOMAIN/api/v1"
-  else
+  API_WEB_DOMAIN=$(env_get PARKIO_WEB_DOMAIN)
+  if [ -z "$DOMAIN" ] || [ "$API_HOST" = "$DOMAIN" ]; then
     ok
+  elif [ -n "$API_WEB_DOMAIN" ] && [ "$API_URL" = "https://$API_WEB_DOMAIN/api/v1" ]; then
+    echo "  INFO VITE_API_BASE_URL: the web build calls the API on the web host's /api route (same origin)"
+    ok
+  else
+    fail "VITE_API_BASE_URL" "'$API_URL' is neither on PARKIO_DOMAIN '$DOMAIN' nor exactly https://$API_WEB_DOMAIN/api/v1" "the SPA must call the public API domain, https://\$PARKIO_DOMAIN/api/v1, or the web host's API route, https://\$PARKIO_WEB_DOMAIN/api/v1"
   fi
 fi
 
@@ -468,11 +477,10 @@ if [ "$DEPLOYMENT_PROFILE" = "azure-hosted-beta" ]; then
   else
     ok
   fi
-  if [ "$(env_get VITE_API_BASE_URL)" != "https://api.parkio.dev/api/v1" ]; then
-    fail "VITE_API_BASE_URL" "Azure hosted beta must use the canonical API URL" "set VITE_API_BASE_URL=https://api.parkio.dev/api/v1"
-  else
-    ok
-  fi
+  case "$(env_get VITE_API_BASE_URL)" in
+    https://api.parkio.dev/api/v1|https://app.parkio.dev/api/v1) ok ;;
+    *) fail "VITE_API_BASE_URL" "Azure hosted beta must use the canonical API URL or the web host's API route" "set VITE_API_BASE_URL=https://api.parkio.dev/api/v1 (or https://app.parkio.dev/api/v1 once the edge serves it)" ;;
+  esac
   if [ "$(env_get VITE_WAITLIST_INTAKE_MODE)" != "api" ]; then
     fail "VITE_WAITLIST_INTAKE_MODE" "Azure web must explicitly use API-backed waitlist intake" "set VITE_WAITLIST_INTAKE_MODE=api"
   else
@@ -1215,6 +1223,54 @@ if [ "$DEPLOYMENT_PROFILE" = "azure-hosted-beta" ]; then
     ok
   fi
 fi
+
+# Redis memory limit (docker/docker-compose.yml: --maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb} with
+# noeviction). The value goes into the redis-server command line, so it must be a size redis-server
+# reads, and it must stay below the redis container's mem_limit in the hosted-beta overlay. 0 (no limit)
+# is the documented way back and only warns. The validator checks the rendered command as well.
+# shellcheck source=lib/redis-memory.sh
+. "$ROOT/scripts/lib/redis-memory.sh"
+REDIS_MAXMEMORY=$(compose_env_value PARKIO_REDIS_MAXMEMORY)
+if [ "$?" -eq 4 ]; then
+  fail "PARKIO_REDIS_MAXMEMORY" "the quote that opens the value is not closed, so docker compose cannot read the env file" "close the quote"
+else
+  REDIS_MAXMEMORY=${REDIS_MAXMEMORY:-$PARKIO_REDIS_MAXMEMORY_DEFAULT}
+  REDIS_CONTAINER_LIMIT=$(awk '/^  redis:/ { inside = 1; next } inside && /^  [^ #]/ { exit } inside && /^    mem_limit:/ { print $2; exit }' \
+    "$ROOT/docker/docker-compose.hosted-beta.yml" | tr -d '\r"')
+  REDIS_CONTAINER_BYTES=
+  if [ -n "$REDIS_CONTAINER_LIMIT" ]; then
+    REDIS_CONTAINER_BYTES=$(docker_memory_bytes "$REDIS_CONTAINER_LIMIT") || REDIS_CONTAINER_BYTES=
+  fi
+  redis_memory_verdict "$REDIS_MAXMEMORY" "$REDIS_CONTAINER_BYTES"
+  case $? in
+    0) ok ;;
+    2) warn "PARKIO_REDIS_MAXMEMORY" "$RM_MESSAGE" ;;
+    *) fail "PARKIO_REDIS_MAXMEMORY" "$RM_MESSAGE" "leave it unset (256mb), or set a size below the container limit (${REDIS_CONTAINER_LIMIT:-unknown}) such as 300mb; 0 switches the limit off" ;;
+  esac
+fi
+
+# --------------------------------------------------------------------------- #
+category "Municipal flags (printed at every deploy, not checked)"
+# --------------------------------------------------------------------------- #
+# Both run on in the live system (owner decision 2026-12-10, D-F1): duplicate presentation since its
+# leave-on gate DATA-WP-12A; provenance publication without its observation step DATA-WP-11A. The kill
+# switch is the variable set to false in the host env file. No deployment activates the `prod` Spring
+# profile, whose application-prod.yml would switch both off.
+for MUNI_FLAG in PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED; do
+  MUNI_VALUE=$(compose_env_value "$MUNI_FLAG")
+  if [ "$?" -eq 4 ]; then
+    MUNI_SHOWN="unreadable (the quote that opens the value is not closed)"
+  elif [ "$DEPLOYMENT_PROFILE" = "invite-production" ] && [ "$MUNI_FLAG" = PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED ]; then
+    MUNI_SHOWN="true, parking-service's own default (the invite-production overlays do not map this variable)"
+  elif [ -n "$MUNI_VALUE" ]; then
+    MUNI_SHOWN="$MUNI_VALUE, from the env file"
+  elif [ "$DEPLOYMENT_PROFILE" = "invite-production" ]; then
+    MUNI_SHOWN="unset (the invite-production overlay requires it)"
+  else
+    MUNI_SHOWN="true, the overlay default (docker/docker-compose.azure-hosted-beta.yml)"
+  fi
+  echo "  INFO $MUNI_FLAG: $MUNI_SHOWN"
+done
 
 # --------------------------------------------------------------------------- #
 category "Compose"

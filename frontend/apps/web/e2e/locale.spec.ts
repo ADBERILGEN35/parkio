@@ -263,7 +263,7 @@ test.describe('Locale flows', () => {
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page).toHaveURL(/\/check-email/);
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-    await expect(page.getByText(/We sent a verification link/i)).toBeVisible();
+    await expect(page.getByText(/We sent an email to the address you entered/i)).toBeVisible();
 
     await page.goto('/verify-email?token=test-token');
     await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible();

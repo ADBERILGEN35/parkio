@@ -134,6 +134,10 @@ args=(
   "VERIFY_REQUIRE_PUBLIC_EXPLORE=true"
   "VERIFY_REQUIRE_MUNICIPAL=$municipal"
 )
+# Verified app links (D-G2), as release.yml passes them from the repository variables
+# WEB_ANDROID_CERT_SHA256 and WEB_APPLE_TEAM_ID: only when the caller's env has the values.
+[ -z "${PARKIO_ANDROID_CERT_SHA256:-}" ] || args+=("PARKIO_ANDROID_CERT_SHA256=$PARKIO_ANDROID_CERT_SHA256")
+[ -z "${PARKIO_APPLE_TEAM_ID:-}" ] || args+=("PARKIO_APPLE_TEAM_ID=$PARKIO_APPLE_TEAM_ID")
 build_args=()
 for arg in "${args[@]}"; do build_args+=(--build-arg "$arg"); done
 printf '%s\n' "${args[@]}" | grep -v '^VITE_MAPTILER_KEY=' >"$OUT/build-args.txt"

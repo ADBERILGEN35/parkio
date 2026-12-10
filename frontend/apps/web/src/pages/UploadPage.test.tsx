@@ -228,9 +228,12 @@ describe('UploadPage', () => {
     expect(screen.getByLabelText('Spot photo')).toHaveAttribute('accept', 'image/jpeg,image/png');
     await user.upload(screen.getByLabelText('Spot photo'), imageFile('photo.webp', 'image/webp'));
 
-    expect(await screen.findByText('Only JPEG and PNG images are allowed')).toBeInTheDocument();
+    const refusal = await screen.findByText('Only JPEG and PNG images are allowed');
+    expect(refusal).toHaveAttribute('role', 'alert');
     await clickNext(user);
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    // "Continue" does not go on, and the reason takes the focus.
+    await vi.waitFor(() => expect(refusal).toHaveFocus());
     expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
   });
 
@@ -250,15 +253,18 @@ describe('UploadPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('requires a photo before advancing past the first step', async () => {
+  it('requires a photo before advancing past the first step, and says so', async () => {
     renderUpload();
     const user = userEvent.setup();
 
     await clickNext(user);
 
-    expect(await screen.findByText('Choose a photo to upload')).toBeInTheDocument();
+    const message = await screen.findByText('Choose a photo to upload');
     // Still on the Photo step — navigation was blocked.
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    // The reason is announced and takes the focus, as the location step's does.
+    expect(message).toHaveAttribute('role', 'alert');
+    await vi.waitFor(() => expect(message).toHaveFocus());
   });
 
   it('moves focus to the new step and ignores the second click of a double click on the summary', async () => {

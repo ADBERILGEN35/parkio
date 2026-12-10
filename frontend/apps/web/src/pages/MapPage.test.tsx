@@ -85,7 +85,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
-    onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number) => void;
+    onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
     return (
@@ -109,23 +109,43 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 }, stubView.widthMeters, true)}
       >
         stub-pan-to-ankara
       </button>
       {/* A settled view about 110 m north of the centre the page gave the map. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng }, stubView.widthMeters, true)}
       >
         stub-nudge-map
       </button>
       {/* A settled view about 2 km north of that centre. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters, true)}
       >
         stub-pan-2km
+      </button>
+      {/* The map settling, not moved by the user, about 2 km north of that centre and at it. */}
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters, false)}
+      >
+        stub-settle-2km-away
+      </button>
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat, lng: center.lng }, stubView.widthMeters, false)}
+      >
+        stub-settle-at-center
+      </button>
+      {/* The map settling, not moved by the user, at 38.5,27.2: where the tests' location fix is. */}
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: 38.5, lng: 27.2 }, stubView.widthMeters, false)}
+      >
+        stub-settle-at-located-point
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -2726,6 +2746,47 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
   });
 
+  it('opens a phone card stack that is taller than its room at the selected place, with its actions', async () => {
+    // WMAP-27: the selected place's card is the last of the stack. The stack scrolls when it is
+    // taller than the room above the sheet; opened at its top, the card's last button lay out of view.
+    const scrollHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    try {
+      const first = makeMunicipalFacility({
+        id: 'fac-first',
+        displayName: 'First Lot',
+        latitude: 38.421,
+        longitude: 27.141,
+      });
+      const facility = makeMunicipalFacility({
+        id: 'fac-url',
+        displayName: 'Linked Lot',
+        latitude: 38.42,
+        longitude: 27.14,
+      });
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([first, facility])),
+      );
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: ['/map?lat=38.42&lng=27.14&facility=fac-url'],
+      });
+      const user = userEvent.setup();
+
+      expect(await screen.findByTestId('municipal-facility-view-details')).toBeInTheDocument();
+      const scroller = () => screen.getByTestId('map-phone-card-stack').firstElementChild as HTMLElement;
+      expect(scroller().scrollTop).toBe(900);
+
+      // The user scrolls the cards up, then picks another place on the map: its card opens at the end
+      // of the stack again.
+      scroller().scrollTop = 0;
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+      await waitFor(() => expect(router.state.location.search).toContain('facility=fac-first'));
+      expect(scroller().scrollTop).toBe(900);
+    } finally {
+      scrollHeight.mockRestore();
+    }
+  });
+
   it('adds no history entry when the same layers stand in another order in the URL', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
@@ -3160,6 +3221,81 @@ describe('MapPage searches where the user points the map', () => {
     // Panning back next to the searched centre takes the offer away again.
     await user.click(screen.getByRole('button', { name: 'stub-nudge-map' }));
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer "Search this area" while the map is still on its way to a new search centre', async () => {
+    // WMAP-26: after sign-in the map settles once where it started, the fallback centre, before it
+    // reaches the located one. The page moved it; the user did not.
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // Once the map has reached the centre, a move away that the page makes counts: a result far off
+    // that the list shows on the map.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
+  it('offers "Search this area" for a move of the user before the map has reached the search centre', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-pan-2km' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
+  it('does not take a settle on the way to the next search centre for a move away from it', async () => {
+    // The map reached the located centre; a place search then moves the search to Karşıyaka, and
+    // the map settles once near where it was, on its way there.
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+
+    await searchPlaceInKarsiyaka(user);
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-located-point' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // There, a move away that the page makes counts again.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
+  it('offers "Search this area" after a search at coordinates the map already shows', async () => {
+    // The map follows coordinates typed into the search options before they are searched, so it
+    // stands at the new centre when "Search nearby" is pressed, and nothing moves it then.
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+
+    await openSearchOptions(user);
+    await user.clear(screen.getByLabelText('Latitude'));
+    await user.type(screen.getByLabelText('Latitude'), '38.6');
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.6,27.2'));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument(),
+    );
+
+    // A result far off that the list shows on the map: the page moves the map away from there.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
   });
 
   it('brings a result into view each time "show on map" is pressed in the list', async () => {

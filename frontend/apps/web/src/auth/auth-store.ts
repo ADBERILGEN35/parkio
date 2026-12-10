@@ -78,6 +78,12 @@ export interface AuthState {
    */
   sessionEndedElsewhere: boolean;
   /**
+   * True once this tab's session ended because the server refused to renew it for a reason other
+   * than the account (D-P15). The sign-in page says the session could not be renewed, once, and it
+   * ends as `sessionEndedElsewhere` does.
+   */
+  sessionRenewalRefused: boolean;
+  /**
    * True once this tab signed out because another account signed in on this browser (#767), until
    * a session starts here again. Meanwhile the tab refreshes nothing, and the sign-in page says
    * why (#778).
@@ -97,6 +103,7 @@ export interface AuthState {
   clearSession: (options?: {
     readonly forAnotherAccount?: boolean;
     readonly endedElsewhere?: boolean;
+    readonly renewalRefused?: boolean;
   }) => boolean;
   setUser: (user: User) => void;
   markAccountRestricted: (restriction: AuthRestriction) => void;
@@ -105,7 +112,10 @@ export interface AuthState {
   endProvisioning: () => void;
   endBootstrap: () => void;
   markRestorePending: (failed?: boolean) => void;
-  /** The sign-in page has shown `sessionEndedElsewhere`: a later visit does not repeat it. */
+  /**
+   * The sign-in page has shown `sessionEndedElsewhere` or `sessionRenewalRefused`: a later visit
+   * does not repeat it.
+   */
   sessionEndNoticeShown: () => void;
 }
 
@@ -201,6 +211,7 @@ function sessionFields(
     restorePending: false,
     signedOutForAnotherAccount: false,
     sessionEndedElsewhere: false,
+    sessionRenewalRefused: false,
   };
 }
 
@@ -286,6 +297,7 @@ export function createAuthStore(): AuthStore {
     restorePending: false,
     restoreFailed: false,
     sessionEndedElsewhere: false,
+    sessionRenewalRefused: false,
     signedOutForAnotherAccount: false,
     sessionEpoch: 0,
 
@@ -307,7 +319,7 @@ export function createAuthStore(): AuthStore {
       return restored;
     },
 
-    clearSession({ forAnotherAccount = false, endedElsewhere = false } = {}) {
+    clearSession({ forAnotherAccount = false, endedElsewhere = false, renewalRefused = false } = {}) {
       let cleared = false;
       let sessionEnded = false;
       let endedUserId: string | null = null;
@@ -343,6 +355,7 @@ export function createAuthStore(): AuthStore {
             // Only a session starting ends it, not a later sign-out (#778).
             signedOutForAnotherAccount: forAnotherAccount || state.signedOutForAnotherAccount,
             sessionEndedElsewhere: sessionEnded ? endedElsewhere : state.sessionEndedElsewhere,
+            sessionRenewalRefused: sessionEnded ? renewalRefused : state.sessionRenewalRefused,
           },
           true,
         );
@@ -455,7 +468,11 @@ export function createAuthStore(): AuthStore {
     },
 
     sessionEndNoticeShown() {
-      set((state) => (state.sessionEndedElsewhere ? { sessionEndedElsewhere: false } : state));
+      set((state) =>
+        state.sessionEndedElsewhere || state.sessionRenewalRefused
+          ? { sessionEndedElsewhere: false, sessionRenewalRefused: false }
+          : state,
+      );
     },
 
     endBootstrap() {
