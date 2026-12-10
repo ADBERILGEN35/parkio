@@ -155,6 +155,18 @@ parkio:
       initial-delay-ms: 60000
       fixed-delay-ms: ${PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS:900000}
       batch-size: ${PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE:200}
+    # Owner decision D-P1: moderation's notes about a spot (its recorded end, its owner) are deleted once the
+    # spot has been gone for the retention period and nothing needs them (no case about it or its photos
+    # waits, closed inside the period or the appeal window, or has an open appeal). Ships in dry run: it
+    # counts and reports (parkio_moderation_spot_notes_retention_dry_run_candidates) and deletes nothing
+    # until dry-run is false. docker/docker-compose.apps.yml pins the same defaults.
+    spot-notes-retention:
+      enabled: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION:P90D}
+      batch-size: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:1000}
+      max-batches-per-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:50}
+      fixed-delay: PT6H
     appeal:
       # How long after a decision the person it costs may appeal it. PT0S closes new appeals.
       # docker/docker-compose.apps.yml pins the same default.
