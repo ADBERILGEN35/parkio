@@ -47,6 +47,9 @@ describe('authentication request contracts', () => {
     expect(registerRequestSchema.safeParse({ ...base, displayName: 'a'.repeat(51) }).success).toBe(
       false,
     );
+    // C22: a control character is refused even where trimming would leave a valid name.
+    expect(registerRequestSchema.safeParse({ ...base, displayName: 'Ada\n' }).success).toBe(false);
+    expect(registerRequestSchema.safeParse({ ...base, displayName: '\u00A0A\u00A0' }).success).toBe(true);
   });
 
   it('sends the appeal session and the reset-link check with their fields only', () => {
