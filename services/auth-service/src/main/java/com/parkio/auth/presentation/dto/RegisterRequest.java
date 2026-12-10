@@ -14,5 +14,11 @@ public record RegisterRequest(
         @NotBlank @Email @Size(max = 255) String email,
         @NotBlank @Size(min = 12, max = 100, message = "must be at least 12 characters") String password,
         String locale,
-        String inviteToken) {
+        String inviteToken,
+        // D-D5: optional; validated like the profile's display name, which it starts.
+        @Size(min = 2, max = 50, message = "displayName must be between 2 and 50 characters") String displayName) {
+
+    public RegisterRequest(String email, String password, String locale, String inviteToken) {
+        this(email, password, locale, inviteToken, null);
+    }
 }

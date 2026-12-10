@@ -5,10 +5,21 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface OutboxEventJpaRepository extends JpaRepository<OutboxEventEntity, UUID> {
+
+    /** AUTHINF-11: the account's stored events of one type, to rewrite their payload on erasure. */
+    @Query("select event from OutboxEventEntity event where event.aggregateId = :aggregateId"
+            + " and event.eventType = :eventType")
+    List<OutboxEventEntity> findByAggregateIdAndEventType(@Param("aggregateId") UUID aggregateId,
+                                                          @Param("eventType") String eventType);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update OutboxEventEntity event set event.payload = :payload where event.id = :id")
+    int replacePayload(@Param("id") UUID id, @Param("payload") String payload);
 
     /**
      * Claims a batch of unpublished rows for this relay instance, oldest first.

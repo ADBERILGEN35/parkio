@@ -157,6 +157,12 @@ parkio:
       # Refresh tokens are deleted this long after they expired (an expired token is refused anyway).
       refresh-token-enabled: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:true}
       refresh-token-retention: ${PARKIO_REFRESH_TOKEN_RETENTION:P30D}
+      # AUTHAPI-14 / AUTHINF-05: used or expired password-reset links, and expired registration invites, are
+      # deleted this long after they stopped working. An invite reserved for an unverified account is kept.
+      password-reset-token-enabled: ${PARKIO_PASSWORD_RESET_TOKEN_RETENTION_ENABLED:true}
+      password-reset-token-retention: ${PARKIO_PASSWORD_RESET_TOKEN_RETENTION:P30D}
+      registration-invite-enabled: ${PARKIO_REGISTRATION_INVITE_RETENTION_ENABLED:true}
+      registration-invite-retention: ${PARKIO_REGISTRATION_INVITE_RETENTION:P30D}
   auth:
     # One-shot re-sending of UserSuspended for every suspended account (ADMIN-PANEL.md, "Re-sending
     # suspensions"): runs only under the suspension-reemission profile, in its own small context, and is a
@@ -165,6 +171,18 @@ parkio:
       dry-run: ${PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN:true}
       batch-size: ${PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE:200}
       max-batches: ${PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES:50}
+    login:
+      throttle:
+        # D-D2: a throttled password check (sign-in, change-password, account deletion) answers 429 RATE_LIMITED
+        # with Retry-After. The throttle never reveals whether an account exists: unknown addresses are counted
+        # and locked the same way. false restores the old answer (the same error as a wrong password).
+        distinct-response: ${PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE:true}
+    registration:
+      # D-D1: registering an address that already has an account answers like a new registration (201, same
+      # shape, a random id) and mails the owner instead. false restores 409 EMAIL_ALREADY_EXISTS.
+      enumeration-safe: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:true}
+      # One registration mail per address (link or "you already have an account" notice) per this period.
+      notice-cooldown: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:PT1H}
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.
@@ -237,6 +255,9 @@ parkio:
     # Transactional email provider. Local/dev defaults to logging; hosted beta and
     # production should set PARKIO_EMAIL_PROVIDER=resend (or use the prod profile).
     provider: ${PARKIO_EMAIL_PROVIDER:logging}
+    # AUTHINF-06: true makes startup refuse anything but a live provider, and token logging, as the prod profile
+    # does. The production Compose overlay sets it (the deployment activates no Spring profile).
+    require-live-provider: ${PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER:false}
     from: ${PARKIO_EMAIL_FROM:}
     reply-to: ${PARKIO_EMAIL_REPLY_TO:}
     resend:

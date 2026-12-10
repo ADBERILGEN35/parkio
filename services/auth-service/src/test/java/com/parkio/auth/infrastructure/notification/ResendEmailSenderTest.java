@@ -68,8 +68,7 @@ class ResendEmailSenderTest {
 
     @Test
     void sendsVerificationEmailInTurkishByDefault(CapturedOutput output) {
-        String expectedKey = ResendEmailSender.idempotencyKey(
-                "email_verification", "user@example.com", TOKEN);
+        String expectedKey = ResendEmailSender.idempotencyKey("email_verification", TOKEN);
         server.expect(requestTo("https://api.resend.test/emails"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer " + API_KEY))
@@ -103,8 +102,7 @@ class ResendEmailSenderTest {
     @Test
     void sendsVerificationEmailInEnglishWhenRequested() {
         server.expect(requestTo("https://api.resend.test/emails"))
-                .andExpect(header("Idempotency-Key", ResendEmailSender.idempotencyKey(
-                        "email_verification", "user@example.com", TOKEN)))
+                .andExpect(header("Idempotency-Key", ResendEmailSender.idempotencyKey("email_verification", TOKEN)))
                 .andExpect(jsonPath("$.subject").value("Verify your Parkio application account"))
                 .andExpect(jsonPath("$.html").value(Matchers.containsString("Verify application account")))
                 .andExpect(jsonPath("$.html").value(Matchers.containsString("not a waitlist signup")))
@@ -120,8 +118,7 @@ class ResendEmailSenderTest {
     @Test
     void sendsPasswordResetInTurkishByDefault() {
         server.expect(requestTo("https://api.resend.test/emails"))
-                .andExpect(header("Idempotency-Key", ResendEmailSender.idempotencyKey(
-                        "password_reset", "user@example.com", TOKEN)))
+                .andExpect(header("Idempotency-Key", ResendEmailSender.idempotencyKey("password_reset", TOKEN)))
                 .andExpect(jsonPath("$.subject").value(TR_RESET_SUBJECT))
                 .andExpect(jsonPath("$.html").value(Matchers.containsString("Şifreyi sıfırla")))
                 .andExpect(jsonPath("$.text").value(Matchers.containsString("reset-password?token=" + TOKEN)))
@@ -331,9 +328,9 @@ class ResendEmailSenderTest {
 
     @Test
     void idempotencyKeyIsStableForSameTemplateRecipientAndToken() {
-        String first = ResendEmailSender.idempotencyKey("email_verification", "User@Example.com", TOKEN);
-        String second = ResendEmailSender.idempotencyKey("email_verification", "User@Example.com", TOKEN);
-        String otherToken = ResendEmailSender.idempotencyKey("email_verification", "User@Example.com", TOKEN + "-b");
+        String first = ResendEmailSender.idempotencyKey("email_verification", TOKEN);
+        String second = ResendEmailSender.idempotencyKey("email_verification", TOKEN);
+        String otherToken = ResendEmailSender.idempotencyKey("email_verification", TOKEN + "-b");
 
         assertThat(first).isEqualTo(second);
         assertThat(first).isNotEqualTo(otherToken);

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -112,7 +113,7 @@ class AccountErasureHttpIntegrationTest {
                         .header("X-User-Id", "00000000-0000-4000-8000-000000000099")
                         .contentType("application/json")
                         .content("{\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .header("X-Gateway-Auth", GATEWAY_SECRET)
@@ -133,7 +134,7 @@ class AccountErasureHttpIntegrationTest {
                         .header("Authorization", "Bearer " + access)
                         .contentType("application/json")
                         .content("{\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
 
         org.mockito.Mockito.verify(loginFailureTracker).forgetAccount(email);
     }
@@ -151,7 +152,7 @@ class AccountErasureHttpIntegrationTest {
                         .header("Authorization", "Bearer " + access)
                         .contentType("application/json")
                         .content("{\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
     }
 
@@ -164,7 +165,7 @@ class AccountErasureHttpIntegrationTest {
 
         MockHttpServletResponse response = deleteAccount(access, "2001:DB8:5:6::7", PASSWORD);
 
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getStatus()).isEqualTo(202);
         verify(loginFailureTracker).admit(eq(email), eq("2001:db8:5:6:0:0:0:0/64"), any(Instant.class));
         verify(loginFailureTracker, never()).recordFailure(anyString(), anyString(), any(Instant.class));
         verify(loginFailureTracker, never()).clearAfterSuccess(anyString(), anyString());
@@ -172,11 +173,12 @@ class AccountErasureHttpIntegrationTest {
     }
 
     /**
-     * #563: a deletion request that the throttle refuses is answered exactly like a wrong password, as on login:
-     * same status and body, no Retry-After; the refused attempt is not counted and starts no erasure.
+     * D-D7 and D-D2: a wrong password is answered like change-password's (400 CURRENT_PASSWORD_INCORRECT, not the
+     * 401 that tells a signed-in client its session ended); a request the throttle refuses says how long to wait
+     * (429 RATE_LIMITED). The refused attempt is not counted and starts no erasure.
      */
     @Test
-    void aThrottledDeletionIsAnsweredLikeAWrongPassword() throws Exception {
+    void aWrongPasswordIsRefusedLikeChangePasswordAndAThrottledOneSaysWait() throws Exception {
         String email = registerAndVerify("erase-throttled-" + UUID.randomUUID() + "@example.com");
         String access = accessToken(email);
         when(loginFailureTracker.recordFailure(eq(email), eq("198.51.100.23"), any(Instant.class)))
@@ -187,17 +189,41 @@ class AccountErasureHttpIntegrationTest {
         MockHttpServletResponse wrong = deleteAccount(access, "198.51.100.23", "wrong-password");
         MockHttpServletResponse throttled = deleteAccount(access, "198.51.100.24", PASSWORD);
 
-        assertThat(wrong.getStatus()).isEqualTo(401);
-        assertThat(throttled.getStatus()).isEqualTo(401);
+        assertThat(wrong.getStatus()).isEqualTo(400);
         assertThat(wrong.getHeader("Retry-After")).isNull();
-        assertThat(throttled.getHeader("Retry-After")).isNull();
-        JsonNode wrongBody = errorWithoutRequestFields(wrong);
-        assertThat(wrongBody.path("code").asText()).isEqualTo("INVALID_CREDENTIALS");
-        assertThat(errorWithoutRequestFields(throttled)).isEqualTo(wrongBody);
+        assertThat(errorWithoutRequestFields(wrong).path("code").asText()).isEqualTo("CURRENT_PASSWORD_INCORRECT");
+        assertThat(throttled.getStatus()).isEqualTo(429);
+        assertThat(throttled.getHeader("Retry-After")).isEqualTo("30");
+        assertThat(errorWithoutRequestFields(throttled).path("code").asText()).isEqualTo("RATE_LIMITED");
         verify(loginFailureTracker).recordFailure(eq(email), eq("198.51.100.23"), any(Instant.class));
         verify(loginFailureTracker, never()).recordFailure(eq(email), eq("198.51.100.24"), any(Instant.class));
         verify(loginFailureTracker, never()).forgetAccount(anyString());
         assertThat(users.findByEmail(email).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    /** D-D7: the session ends with the request, so the web refresh cookie is cleared by the answer itself. */
+    @Test
+    void theDeletionAnswerClearsTheWebRefreshCookie() throws Exception {
+        String email = registerAndVerify("erase-cookie-" + UUID.randomUUID() + "@example.com");
+
+        MockHttpServletResponse deleted = deleteAccount(accessToken(email), "203.0.113.92", PASSWORD);
+
+        assertThat(deleted.getStatus()).isEqualTo(202);
+        assertThat(deleted.getHeaders("Set-Cookie"))
+                .hasSize(2)
+                .allSatisfy(cookie -> assertThat(cookie).startsWith("parkio_refresh=;").contains("Max-Age=0"));
+    }
+
+    /** D-D7: with no deletion requested the status is NONE (it was 404 USER_NOT_FOUND). */
+    @Test
+    void theStatusWithoutARequestIsNone() throws Exception {
+        String email = registerAndVerify("erase-none-" + UUID.randomUUID() + "@example.com");
+
+        mockMvc.perform(get("/api/v1/account/deletion-status")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("Authorization", "Bearer " + accessToken(email)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NONE"));
     }
 
     @Test
@@ -210,7 +236,7 @@ class AccountErasureHttpIntegrationTest {
                         .header("Authorization", "Bearer " + access)
                         .contentType("application/json")
                         .content("{\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andReturn()
                 .getResponse()
@@ -224,7 +250,7 @@ class AccountErasureHttpIntegrationTest {
                         .contentType("application/json")
                         .content(credentials(email)))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("USER_NOT_ACTIVE"));
+                .andExpect(jsonPath("$.code").value("ACCOUNT_ERASURE_IN_PROGRESS"));
 
         assertThat(erasure.status(users.findByEmail(email).orElseThrow().id()).status())
                 .isEqualTo("IN_PROGRESS");
@@ -246,7 +272,7 @@ class AccountErasureHttpIntegrationTest {
         long epochAfterDeletion = authApplicationService.sessionEpoch(userId);
         var repeated = erasure.requestDeletion(userId, PASSWORD);
 
-        assertThat(deleted.getStatus()).isEqualTo(200);
+        assertThat(deleted.getStatus()).isEqualTo(202);
         assertThat(epochAfterDeletion).isGreaterThan(epochOfTheToken);
         assertThat(repeated.erasureRequestId().toString())
                 .isEqualTo(objectMapper.readTree(deleted.getContentAsString()).get("erasureRequestId").asText());

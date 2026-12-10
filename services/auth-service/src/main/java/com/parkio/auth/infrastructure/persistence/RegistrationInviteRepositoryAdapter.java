@@ -6,6 +6,8 @@ import com.parkio.auth.infrastructure.persistence.entity.RegistrationInviteEntit
 import com.parkio.auth.infrastructure.persistence.jpa.RegistrationInviteJpaRepository;
 import com.parkio.auth.infrastructure.persistence.mapper.AuthPersistenceMapper;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link RegistrationInviteRepository} port to Spring Data JPA. */
@@ -25,7 +27,29 @@ public class RegistrationInviteRepositoryAdapter implements RegistrationInviteRe
     }
 
     @Override
-    public boolean consumeIfValid(String tokenHash, Instant now) {
-        return jpa.consumeIfValid(tokenHash, now) == 1;
+    public Optional<HeldInvite> lockUsable(String tokenHash, Instant now) {
+        return jpa.lockUsable(tokenHash, now)
+                .map(invite -> new HeldInvite(invite.getId(), invite.getReservedByUserId()));
+    }
+
+    @Override
+    public void reserve(UUID inviteId, UUID userId, Instant now) {
+        if (userId == null) {
+            jpa.releaseReservation(inviteId);
+        } else {
+            jpa.reserve(inviteId, userId, now);
+        }
+    }
+
+    @Override
+    public int releaseReservationsOf(UUID userId, UUID keptInviteId) {
+        return keptInviteId == null
+                ? jpa.releaseReservationsOf(userId)
+                : jpa.releaseReservationsOfExcept(userId, keptInviteId);
+    }
+
+    @Override
+    public boolean spendReservedFor(UUID inviteId, UUID userId, Instant now) {
+        return jpa.spendReservedFor(inviteId, userId, now) == 1;
     }
 }

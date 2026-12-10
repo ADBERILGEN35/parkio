@@ -30,6 +30,8 @@ public final class AuthUser {
     private Instant emailVerificationSentAt;
     private EmailLocale preferredLocale;
     private long sessionEpoch;
+    /** The invite this account registered with (D-D4); null in open registration and for older accounts. */
+    private UUID registrationInviteId;
     private final Set<Role> roles;
     private final Instant createdAt;
     private final Long version;
@@ -124,6 +126,10 @@ public final class AuthUser {
 
     /** Guards authentication: the account must be allowed to authenticate. */
     public void ensureCanAuthenticate() {
+        // Told apart from a suspension: the session ended with the deletion request, and sign-in reports it.
+        if (status.isErasureLocked()) {
+            throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS);
+        }
         if (status == AuthUserStatus.PENDING_VERIFICATION || !emailVerified) {
             throw new AuthException(AuthErrorCode.ACCOUNT_NOT_VERIFIED);
         }
@@ -155,6 +161,44 @@ public final class AuthUser {
             this.status = AuthUserStatus.ACTIVE;
         }
         return true;
+    }
+
+    /**
+     * D-D3: a registration of the address of an unverified account whose link has expired takes it over: the new
+     * registrant's password, language and link replace the old ones; the id stays.
+     */
+    public void restartRegistration(String passwordHash,
+                                    String emailVerificationTokenHash,
+                                    Instant emailVerificationExpiresAt,
+                                    Instant emailVerificationSentAt,
+                                    EmailLocale preferredLocale) {
+        if (emailVerified || status != AuthUserStatus.PENDING_VERIFICATION) {
+            throw new IllegalStateException("Only an unverified registration can be restarted");
+        }
+        this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
+        this.emailVerificationTokenHash = Objects.requireNonNull(emailVerificationTokenHash, "tokenHash");
+        this.emailVerificationExpiresAt = Objects.requireNonNull(emailVerificationExpiresAt, "expiresAt");
+        this.emailVerificationSentAt = Objects.requireNonNull(emailVerificationSentAt, "sentAt");
+        if (preferredLocale != null) {
+            this.preferredLocale = preferredLocale;
+        }
+    }
+
+    /** The link of an unverified account stops working (its invite went to another registration, D-D4). */
+    public void withdrawEmailVerificationToken() {
+        if (emailVerified) {
+            return;
+        }
+        this.emailVerificationTokenHash = null;
+        this.emailVerificationExpiresAt = null;
+    }
+
+    public void assignRegistrationInvite(UUID inviteId) {
+        this.registrationInviteId = inviteId;
+    }
+
+    public UUID registrationInviteId() {
+        return registrationInviteId;
     }
 
     public boolean emailVerificationTokenExpired(Instant now) {
