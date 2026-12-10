@@ -210,7 +210,7 @@ class ErasureBackfillPostgresIT {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         List<Map<String, Object>> before = snapshot();
 
-        Map<String, Long> counted = new ErasureBackfillJob(jdbc, registry, true, true, 500).run();
+        Map<String, Long> counted = new ErasureBackfillJob(jdbc, registry, true, true, 500, 50).run();
 
         assertThat(counted).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
@@ -239,15 +239,62 @@ class ErasureBackfillPostgresIT {
     void switchedOffItCountsNothingAndChangesNothing() {
         List<Map<String, Object>> before = snapshot();
 
-        assertThat(new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), false, false, 500).run())
+        assertThat(new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), false, false, 500, 50).run())
                 .containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L), Map.entry(REPORTER, 0L),
                         Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L), Map.entry(DECISION_MODERATOR, 0L),
                         Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L), Map.entry(CASE_ASSIGNEE, 0L));
         assertThat(snapshot()).isEqualTo(before);
     }
 
+    /**
+     * A run stops after its batch cap, the columns in order, and the next run goes on where it stopped: with one row
+     * per batch and three batches, the first run deletes three report descriptions and reaches no other column.
+     */
+    @Test
+    void aRunStopsAtItsBatchCapAndTheNextRunGoesOn() {
+        Map<String, Long> first = new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), true, false, 1, 3).run();
+
+        assertThat(first).containsExactly(Map.entry(REPORT_TEXT, 3L), Map.entry(APPEAL_NOTE, 0L),
+                Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
+                Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
+                Map.entry(CASE_ASSIGNEE, 0L));
+        // The erased reporters' fourth description is left for the next run, beside the live reporter's words.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reports WHERE description IS NOT NULL",
+                Long.class)).isEqualTo(2L);
+
+        assertThat(job(false, 500).run()).containsExactly(Map.entry(REPORT_TEXT, 1L), Map.entry(APPEAL_NOTE, 2L),
+                Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
+                Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
+                Map.entry(CASE_ASSIGNEE, 1L));
+    }
+
+    /**
+     * No tombstone names the sentinel. If one ever did, the rows already moved to the sentinel would still match no
+     * column: the counts stay as without it, a run with one row per batch ends, and the next run changes nothing.
+     */
+    @Test
+    void aTombstoneOfTheSentinelMatchesNoRow() {
+        jdbc.update("INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, ?)", SENTINEL,
+                Timestamp.from(AT));
+
+        assertThat(job(true, 500).run()).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
+                Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
+                Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
+                Map.entry(CASE_ASSIGNEE, 1L));
+        assertThat(job(false, 1).run()).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
+                Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
+                Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
+                Map.entry(CASE_ASSIGNEE, 1L));
+        List<Map<String, Object>> afterFirst = snapshot();
+        assertThat(job(false, 1).run()).containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L),
+                Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
+                Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
+                Map.entry(CASE_ASSIGNEE, 0L));
+        assertThat(snapshot()).isEqualTo(afterFirst);
+    }
+
     private ErasureBackfillJob job(boolean dryRun, int batchSize) {
-        return new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), true, dryRun, batchSize);
+        return new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), true, dryRun, batchSize, 50);
     }
 
     private static double candidates(SimpleMeterRegistry registry, String column) {

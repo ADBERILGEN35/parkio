@@ -12,8 +12,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The erasure backfill's settings (owner decision D-P7) agree in the production {@code application.yml} and the
- * Compose passthrough, whose own {@code :-default} wins in production: on, in dry run, 500 rows per batch. The files
- * are read from disk on purpose: {@code src/test/resources} carries its own {@code application.yml}.
+ * Compose passthrough, whose own {@code :-default} wins in production: on, in dry run, 500 rows per batch and 50
+ * batches per run. The files are read from disk on purpose: {@code src/test/resources} carries its own
+ * {@code application.yml}.
  */
 class ErasureBackfillDefaultsTest {
 
@@ -27,7 +28,8 @@ class ErasureBackfillDefaultsTest {
         assertThat(lines).contains(
                 "enabled: ${PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED:true}",
                 "dry-run: ${PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN:true}",
-                "batch-size: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:500}");
+                "batch-size: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:500}",
+                "max-batches-per-run: ${PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES:50}");
     }
 
     @Test
@@ -39,12 +41,15 @@ class ErasureBackfillDefaultsTest {
         assertThat(mappings).containsExactly(
                 "PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED: ${PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED:-true}",
                 "PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN: ${PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN:-true}",
-                "PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:-500}");
+                "PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:-500}",
+                "PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES: ${PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES:-50}");
     }
 
     @Test
-    void anEmptyBatchStopsTheServiceFromStarting() {
-        assertThatThrownBy(() -> new ErasureBackfillJob(new JdbcTemplate(), new SimpleMeterRegistry(), true, true, 0))
-                .isInstanceOf(IllegalArgumentException.class);
+    void anEmptyBatchOrCapStopsTheServiceFromStarting() {
+        assertThatThrownBy(() -> new ErasureBackfillJob(new JdbcTemplate(), new SimpleMeterRegistry(), true, true, 0,
+                50)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ErasureBackfillJob(new JdbcTemplate(), new SimpleMeterRegistry(), true, true, 500,
+                0)).isInstanceOf(IllegalArgumentException.class);
     }
 }

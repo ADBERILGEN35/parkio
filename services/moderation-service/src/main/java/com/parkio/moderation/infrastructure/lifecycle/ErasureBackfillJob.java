@@ -7,12 +7,13 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -29,13 +30,16 @@ import org.springframework.stereotype.Component;
  * sentinel, or an id in {@code erased_user_tombstones}) and puts the sentinel in place of every erased id in those
  * seven id columns. It has no period: who was erased is read from the tombstones, so it finds the rows of any erasure,
  * however old. It keeps everything erasure keeps: the decisions and their notes, the appeals' resolutions and their
- * notes, and every row of a user who was not erased.
+ * notes, and every row of a user who was not erased. No tombstone names the sentinel; every tombstone test leaves it
+ * out all the same, so a row the job has changed never matches again.
  *
  * <p>It ships in dry run: it only counts the rows each column would change, as the gauge {@link #DRY_RUN_CANDIDATES}
  * (tag {@code column}) and one log line, until {@code parkio.moderation.erasure-backfill.dry-run} is false. Each
  * batch is its own statement and transaction and changes only rows that still need it, so a run can stop anywhere,
- * runs on several instances do not clash, and a run after the work is done changes nothing. A changed appeal or case
- * gets a new version, so a copy loaded before cannot write the old values back. Deleted text cannot be restored.
+ * runs on several instances do not clash, and a run after the work is done changes nothing. A run stops after
+ * {@code max-batches-per-run} batches, the columns in order; the rest waits for the next run. A changed appeal or
+ * case gets a new version, so a copy loaded before cannot write the old values back. Deleted text cannot be
+ * restored.
  */
 @Component
 public class ErasureBackfillJob {
@@ -43,128 +47,149 @@ public class ErasureBackfillJob {
     public static final String DRY_RUN_CANDIDATES = "parkio.moderation.erasure_backfill.dry_run_candidates";
 
     private static final Logger log = LoggerFactory.getLogger(ErasureBackfillJob.class);
-    private static final UUID SENTINEL = AccountErasureHandler.ERASED_USER_SENTINEL;
 
     /**
-     * One column the job cleans: how it counts the rows left (a text column's count takes the sentinel, an id
-     * column's takes nothing) and how it changes one batch of them (always the sentinel, then the batch size).
+     * One column the job cleans: how it counts the rows left and how it changes one batch of them. Every statement
+     * takes {@code :sentinel}; a batch also takes {@code :batchSize}.
      */
-    private record Column(String name, String count, String batch, boolean textOfSentinelRows) {
+    private record Column(String name, String count, String batch) {
     }
 
     private static final List<Column> COLUMNS = List.of(
             new Column("user_reports.description", """
                     SELECT count(*) FROM user_reports r
                     WHERE r.description IS NOT NULL
-                      AND (r.reporter_user_id = ?
-                           OR EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = r.reporter_user_id))
+                      AND (r.reporter_user_id = :sentinel
+                           OR EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                      WHERE t.auth_user_id = r.reporter_user_id AND t.auth_user_id <> :sentinel))
                     """, """
                     UPDATE user_reports SET description = NULL
                     WHERE id IN (SELECT r.id FROM user_reports r
                                  WHERE r.description IS NOT NULL
-                                   AND (r.reporter_user_id = ?
+                                   AND (r.reporter_user_id = :sentinel
                                         OR EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                                   WHERE t.auth_user_id = r.reporter_user_id))
-                                 LIMIT ?)
+                                                   WHERE t.auth_user_id = r.reporter_user_id
+                                                     AND t.auth_user_id <> :sentinel))
+                                 LIMIT :batchSize)
                       AND description IS NOT NULL
-                    """, true),
+                    """),
             new Column("appeals.note", """
                     SELECT count(*) FROM appeals a
                     WHERE a.note IS NOT NULL
-                      AND (a.appeal_user_id = ?
-                           OR EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = a.appeal_user_id))
+                      AND (a.appeal_user_id = :sentinel
+                           OR EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                      WHERE t.auth_user_id = a.appeal_user_id AND t.auth_user_id <> :sentinel))
                     """, """
                     UPDATE appeals SET note = NULL, version = version + 1
                     WHERE id IN (SELECT a.id FROM appeals a
                                  WHERE a.note IS NOT NULL
-                                   AND (a.appeal_user_id = ?
+                                   AND (a.appeal_user_id = :sentinel
                                         OR EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                                   WHERE t.auth_user_id = a.appeal_user_id))
-                                 LIMIT ?)
+                                                   WHERE t.auth_user_id = a.appeal_user_id
+                                                     AND t.auth_user_id <> :sentinel))
+                                 LIMIT :batchSize)
                       AND note IS NOT NULL
-                    """, true),
+                    """),
             new Column("user_reports.reporter_user_id", """
                     SELECT count(*) FROM user_reports r
-                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = r.reporter_user_id)
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = r.reporter_user_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE user_reports r SET reporter_user_id = ?
+                    UPDATE user_reports r SET reporter_user_id = :sentinel
                     WHERE r.id IN (SELECT p.id FROM user_reports p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.reporter_user_id
-                                   LIMIT ?)
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = r.reporter_user_id)
-                    """, false),
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.reporter_user_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = r.reporter_user_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("appeals.appeal_user_id", """
                     SELECT count(*) FROM appeals a
-                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = a.appeal_user_id)
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = a.appeal_user_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE appeals a SET appeal_user_id = ?, version = a.version + 1
+                    UPDATE appeals a SET appeal_user_id = :sentinel, version = a.version + 1
                     WHERE a.id IN (SELECT p.id FROM appeals p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.appeal_user_id
-                                   LIMIT ?)
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = a.appeal_user_id)
-                    """, false),
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.appeal_user_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = a.appeal_user_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("appeals.resolver_moderator_id", """
                     SELECT count(*) FROM appeals a
                     WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                  WHERE t.auth_user_id = a.resolver_moderator_id)
+                                  WHERE t.auth_user_id = a.resolver_moderator_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE appeals a SET resolver_moderator_id = ?, version = a.version + 1
+                    UPDATE appeals a SET resolver_moderator_id = :sentinel, version = a.version + 1
                     WHERE a.id IN (SELECT p.id FROM appeals p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.resolver_moderator_id
-                                   LIMIT ?)
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.resolver_moderator_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
                       AND EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                  WHERE t.auth_user_id = a.resolver_moderator_id)
-                    """, false),
+                                  WHERE t.auth_user_id = a.resolver_moderator_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("moderation_decisions.moderator_id", """
                     SELECT count(*) FROM moderation_decisions d
-                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = d.moderator_id)
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = d.moderator_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE moderation_decisions d SET moderator_id = ?
+                    UPDATE moderation_decisions d SET moderator_id = :sentinel
                     WHERE d.id IN (SELECT p.id FROM moderation_decisions p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.moderator_id
-                                   LIMIT ?)
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = d.moderator_id)
-                    """, false),
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.moderator_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = d.moderator_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("moderation_cases.target_id", """
                     SELECT count(*) FROM moderation_cases c
                     WHERE c.target_type = 'USER'
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.target_id)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.target_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE moderation_cases c SET target_id = ?, version = c.version + 1
+                    UPDATE moderation_cases c SET target_id = :sentinel, version = c.version + 1
                     WHERE c.id IN (SELECT p.id FROM moderation_cases p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.target_id
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.target_id AND t.auth_user_id <> :sentinel
                                    WHERE p.target_type = 'USER'
-                                   LIMIT ?)
+                                   LIMIT :batchSize)
                       AND c.target_type = 'USER'
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.target_id)
-                    """, false),
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.target_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("moderation_cases.owner_user_id", """
                     SELECT count(*) FROM moderation_cases c
-                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.owner_user_id)
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.owner_user_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE moderation_cases c SET owner_user_id = ?, version = c.version + 1
+                    UPDATE moderation_cases c SET owner_user_id = :sentinel, version = c.version + 1
                     WHERE c.id IN (SELECT p.id FROM moderation_cases p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.owner_user_id
-                                   LIMIT ?)
-                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.owner_user_id)
-                    """, false),
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.owner_user_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.owner_user_id AND t.auth_user_id <> :sentinel)
+                    """),
             new Column("moderation_cases.assigned_moderator_id", """
                     SELECT count(*) FROM moderation_cases c
                     WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                  WHERE t.auth_user_id = c.assigned_moderator_id)
+                                  WHERE t.auth_user_id = c.assigned_moderator_id AND t.auth_user_id <> :sentinel)
                     """, """
-                    UPDATE moderation_cases c SET assigned_moderator_id = ?, version = c.version + 1
+                    UPDATE moderation_cases c SET assigned_moderator_id = :sentinel, version = c.version + 1
                     WHERE c.id IN (SELECT p.id FROM moderation_cases p
-                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.assigned_moderator_id
-                                   LIMIT ?)
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.assigned_moderator_id AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
                       AND EXISTS (SELECT 1 FROM erased_user_tombstones t
-                                  WHERE t.auth_user_id = c.assigned_moderator_id)
-                    """, false));
+                                  WHERE t.auth_user_id = c.assigned_moderator_id AND t.auth_user_id <> :sentinel)
+                    """));
 
-    private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate jdbc;
     private final boolean enabled;
     private final boolean dryRun;
     private final int batchSize;
+    private final int maxBatchesPerRun;
     private final Map<String, AtomicLong> dryRunCandidates = new LinkedHashMap<>();
 
     public ErasureBackfillJob(
@@ -172,14 +197,17 @@ public class ErasureBackfillJob {
             MeterRegistry registry,
             @Value("${parkio.moderation.erasure-backfill.enabled:true}") boolean enabled,
             @Value("${parkio.moderation.erasure-backfill.dry-run:true}") boolean dryRun,
-            @Value("${parkio.moderation.erasure-backfill.batch-size:500}") int batchSize) {
-        if (batchSize < 1) {
-            throw new IllegalArgumentException("parkio.moderation.erasure-backfill.batch-size must be at least 1");
+            @Value("${parkio.moderation.erasure-backfill.batch-size:500}") int batchSize,
+            @Value("${parkio.moderation.erasure-backfill.max-batches-per-run:50}") int maxBatchesPerRun) {
+        if (batchSize < 1 || maxBatchesPerRun < 1) {
+            throw new IllegalArgumentException(
+                    "erasure backfill batch-size and max-batches-per-run must be at least 1");
         }
-        this.jdbc = jdbc;
+        this.jdbc = new NamedParameterJdbcTemplate(jdbc);
         this.enabled = enabled;
         this.dryRun = dryRun;
         this.batchSize = batchSize;
+        this.maxBatchesPerRun = maxBatchesPerRun;
         for (Column column : COLUMNS) {
             AtomicLong candidates = new AtomicLong();
             dryRunCandidates.put(column.name(), candidates);
@@ -199,39 +227,43 @@ public class ErasureBackfillJob {
 
     /**
      * One run; returns, per column in the order they are cleaned, the rows changed, or in dry run the rows that
-     * would be. Switched off, it returns zeros.
+     * would be. Switched off, it returns zeros; a column the run did not reach before its batch cap shows 0.
      */
     public Map<String, Long> run() {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("sentinel", AccountErasureHandler.ERASED_USER_SENTINEL)
+                .addValue("batchSize", batchSize);
         Map<String, Long> result = new LinkedHashMap<>();
+        int batchesLeft = maxBatchesPerRun;
+        boolean stoppedAtCap = false;
         for (Column column : COLUMNS) {
-            long rows = !enabled ? 0 : dryRun ? count(column) : clean(column);
+            long rows = 0;
+            if (enabled && dryRun) {
+                Long counted = jdbc.queryForObject(column.count(), parameters, Long.class);
+                rows = counted == null ? 0 : counted;
+            } else if (enabled) {
+                while (true) {
+                    if (batchesLeft == 0) {
+                        stoppedAtCap = true;
+                        break;
+                    }
+                    batchesLeft--;
+                    int changed = jdbc.update(column.batch(), parameters);
+                    rows += changed;
+                    if (changed < batchSize) {
+                        break;
+                    }
+                }
+            }
             result.put(column.name(), rows);
             dryRunCandidates.get(column.name()).set(enabled && dryRun ? rows : 0);
         }
-        if (enabled) {
-            log.info(dryRun
-                            ? "erasure backfill dry run: rows of erased users that would change, per column: {}"
-                            : "erasure backfill: rows of erased users changed, per column: {}",
-                    result);
+        if (enabled && dryRun) {
+            log.info("erasure backfill dry run: rows of erased users that would change, per column: {}", result);
+        } else if (enabled) {
+            log.info("erasure backfill: rows of erased users changed, per column: {}{}", result, stoppedAtCap
+                    ? "; stopped after " + maxBatchesPerRun + " batches, the rest waits for the next run" : "");
         }
         return Collections.unmodifiableMap(result);
-    }
-
-    private long count(Column column) {
-        Long counted = column.textOfSentinelRows()
-                ? jdbc.queryForObject(column.count(), Long.class, SENTINEL)
-                : jdbc.queryForObject(column.count(), Long.class);
-        return counted == null ? 0 : counted;
-    }
-
-    private long clean(Column column) {
-        long changed = 0;
-        while (true) {
-            int batch = jdbc.update(column.batch(), SENTINEL, batchSize);
-            changed += batch;
-            if (batch < batchSize) {
-                return changed;
-            }
-        }
     }
 }

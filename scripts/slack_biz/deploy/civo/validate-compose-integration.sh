@@ -325,6 +325,7 @@ YAML_PINNED = {
         "PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED",
         "PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN",
         "PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
