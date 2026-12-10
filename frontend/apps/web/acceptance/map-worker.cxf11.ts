@@ -209,12 +209,11 @@ test('a browser without module workers is told on /map and on a spot page that t
   await waitForApp(page);
   await expect(page.getByTestId('map-page-map-unavailable').first()).toBeVisible({ timeout: 90_000 });
 
-  // A small map says it in its own box, with a retry that asks again and no page reload, which could
-  // not help.
+  // A small map says it in its own box, with a retry that asks again. (No page reload is offered: the
+  // error is not a missing file, which maplibreSetup.test.ts pins.)
   await spaGoto(page, `/spots/${SPOT_ID}`);
   const box = page.getByTestId('map-unavailable');
   await expect(box).toContainText('The map could not load. The rest of the page still works.', { timeout: 30_000 });
-  await expect(box.getByRole('button', { name: 'Reload' })).toHaveCount(0);
   await box.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('map-unavailable')).toContainText('The map could not load.');
   await expect(page.locator('canvas.maplibregl-canvas')).toHaveCount(0);

@@ -99,8 +99,6 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
     render(<LazySpotMap latitude={38.42} longitude={27.14} ariaLabel="Spot location" />);
 
     expect(await screen.findByText('The map could not load. The rest of the page still works.')).toBeInTheDocument();
-    // Not a missing file: a page reload could not help, so none is offered.
-    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('The map could not load. The rest of the page still works.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

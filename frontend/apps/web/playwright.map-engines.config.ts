@@ -36,7 +36,18 @@ export default defineConfig({
   use: { baseURL: BASE_URL, serviceWorkers: 'block', screenshot: 'on', trace: 'retain-on-failure' },
   projects: [
     { name: 'map-chromium', outputDir: 'test-results/map-engines/chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'map-firefox', outputDir: 'test-results/map-engines/firefox', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'map-firefox',
+      outputDir: 'test-results/map-engines/firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        // The GitHub runner is headless and has no GPU. Firefox keeps WebGL off on such a software
+        // renderer and then reports no WebGL 2, so MapLibre 6 makes no map (run 48664058702). This
+        // test-only preference turns software WebGL on; the scenarios and thresholds are those of
+        // the other engines.
+        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+      },
+    },
     { name: 'map-webkit', outputDir: 'test-results/map-engines/webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
