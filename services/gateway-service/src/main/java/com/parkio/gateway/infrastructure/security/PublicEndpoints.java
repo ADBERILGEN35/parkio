@@ -16,8 +16,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * The allow-list of routes that do not require a valid access token. Everything
  * else is protected and rejected without one (fail closed, ai-context/07).
  *
- * <p>Only the auth bootstrap endpoints (register/login/refresh/logout, the
- * registration-mode and CSRF-token reads), JWKS discovery, and the gateway's own
+ * <p>Only the auth bootstrap endpoints (register/login/refresh/logout, the reset-link check,
+ * the appeal session, the registration-mode and CSRF-token reads), JWKS discovery, and the gateway's own
  * health/info actuator endpoints are public.
  * Note: any other {@code /api/v1/auth/**} endpoint is protected by default.
  *
@@ -54,6 +54,10 @@ public class PublicEndpoints {
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/resend-verification")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/forgot-password")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/reset-password")),
+                // Whether a reset link can still be used, before the form asks for a new password.
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/reset-password/check")),
+                // The restricted appeal session of a suspended account (e-mail and password, like login).
+                new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/appeal-session")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/refresh-token")),
                 new Rule(HttpMethod.POST, parser.parse("/api/v1/auth/logout")),
                 new Rule(HttpMethod.GET, parser.parse("/api/v1/auth/registration-mode")),

@@ -21,7 +21,8 @@ import reactor.core.publisher.Mono;
  * allowed through; any other status, or an unknown/unprovisioned account, is rejected
  * with {@code 403}. If the status cannot be determined, the request fails closed with
  * {@code 503} (ai-context/07). The decision itself lives in {@link AccountStatusVerifier},
- * which the local waitlist admin filter reuses.
+ * which the local waitlist admin filter reuses. An appeal session requires a suspended
+ * account instead ({@link AccountStatusVerifier#verifyAppealSession}).
  */
 @Component
 public class AccountStatusGlobalFilter implements GlobalFilter, Ordered {
@@ -42,6 +43,10 @@ public class AccountStatusGlobalFilter implements GlobalFilter, Ordered {
         }
 
         String authUserId = request.getHeaders().getFirst(GatewayHeaders.USER_ID);
+        // Trusted: set by authentication from the token's audience, never from the client.
+        if (Boolean.TRUE.equals(exchange.getAttribute(GatewayHeaders.APPEAL_SESSION_ATTRIBUTE))) {
+            return statusVerifier.verifyAppealSession(exchange, authUserId, () -> chain.filter(exchange));
+        }
         return statusVerifier.verify(exchange, authUserId, () -> chain.filter(exchange));
     }
 

@@ -19,11 +19,17 @@ import reactor.core.publisher.Mono;
  * {@code 403}, and an account without a profile (not created yet, or erased) or an
  * undeterminable status is refused with {@code 503}. Resolved statuses are briefly cached
  * ({@link UserStatusCache}). {@code onActive} is only subscribed for an active account.
+ *
+ * <p>An appeal session is the inverse case ({@link #verifyAppealSession}): it exists only for a
+ * suspended account, so it passes only while the live status is {@code SUSPENDED}. Any other
+ * status, or no profile, means the session no longer applies (restored, banned, erased) and is
+ * answered {@code 401 TOKEN_REVOKED}, which sends the client back to sign-in.
  */
 @Component
 public class AccountStatusVerifier {
 
     private static final String ACTIVE = "ACTIVE";
+    private static final String SUSPENDED = "SUSPENDED";
     private static final String SETUP_RETRY_AFTER_SECONDS = "2";
 
     private final UserStatusClient statusClient;
@@ -69,6 +75,39 @@ public class AccountStatusVerifier {
                 .onErrorResume(UserStatusUnavailableException.class, ex ->
                         errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "USER_STATUS_UNAVAILABLE",
                                 "Account status could not be verified. Please try again."));
+    }
+
+    public Mono<Void> verifyAppealSession(ServerWebExchange exchange, String authUserId,
+                                          Supplier<Mono<Void>> onSuspended) {
+        if (authUserId == null || authUserId.isBlank()) {
+            return revoked(exchange);
+        }
+        Optional<String> cached = statusCache.get(authUserId);
+        if (cached.isPresent()) {
+            return decideAppealSession(exchange, cached.get(), onSuspended);
+        }
+        return statusClient.fetchStatus(authUserId)
+                .flatMap(lookup -> {
+                    if (!lookup.found()) {
+                        return revoked(exchange);
+                    }
+                    statusCache.put(authUserId, lookup.status());
+                    return decideAppealSession(exchange, lookup.status(), onSuspended);
+                })
+                .onErrorResume(UserStatusUnavailableException.class, ex ->
+                        errorWriter.write(exchange, HttpStatus.SERVICE_UNAVAILABLE, "USER_STATUS_UNAVAILABLE",
+                                "Account status could not be verified. Please try again."));
+    }
+
+    private Mono<Void> decideAppealSession(ServerWebExchange exchange, String status,
+                                           Supplier<Mono<Void>> onSuspended) {
+        return SUSPENDED.equals(status) ? onSuspended.get() : revoked(exchange);
+    }
+
+    private Mono<Void> revoked(ServerWebExchange exchange) {
+        // The same answer as a stale session epoch: the client signs in again.
+        return errorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED",
+                "Your session has been revoked. Please sign in again.");
     }
 
     private Mono<Void> decide(ServerWebExchange exchange, String status, Supplier<Mono<Void>> onActive) {

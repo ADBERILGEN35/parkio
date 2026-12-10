@@ -16,6 +16,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.context.ActiveProfiles;
+import reactor.core.publisher.Mono;
 
 /**
  * Verifies the edge route table is complete — every backend service, including the
@@ -273,6 +274,23 @@ class GatewayRoutesTest {
                 .method(HttpMethod.GET, "/api/v1/ai-validations/media/abc").build();
         assertThat(publicEndpoints.isPublic(manual)).isFalse();
         assertThat(publicEndpoints.isPublic(lookup)).isFalse();
+    }
+
+    @Test
+    void appealSessionAndResetLinkCheckArePublicPostsInTheAuthRateLimitTier() {
+        for (String path : List.of("/api/v1/auth/appeal-session", "/api/v1/auth/reset-password/check")) {
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post(path).build())).as(path).isTrue();
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.get(path).build())).as(path).isFalse();
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.post(path).build());
+            String routeId = routeLocator.getRoutes()
+                    .concatMap(route -> Mono.from(route.getPredicate().apply(exchange))
+                            .filter(Boolean::booleanValue)
+                            .map(matched -> route.getId()))
+                    .next()
+                    .block();
+            assertThat(routeId).as(path).isEqualTo("auth-service");
+        }
+        assertEffectiveRateLimit("auth-service", 5, 10);
     }
 
     @Test
