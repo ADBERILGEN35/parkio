@@ -12,6 +12,7 @@ import {
   staticImportsOutOfGroup,
   groupCodeWithOtherPages,
   unmatchedRules,
+  PAGE_MODULE,
   foldedModuleSizes,
   type BundleBudget,
 } from '../vite-plugins/bootAssets';
@@ -178,6 +179,13 @@ describe('boot assets', () => {
     expect(unmatchedRules([...build, `${repo}/apps/web/src/pages/AnalyticsPage.tsx`])).toEqual([]);
     expect(unmatchedRules(build, [/\/src\/pages\/moderation\//]).map(String)).toEqual([String(/\/src\/pages\/moderation\//)]);
     expect(PROTECTED_ON_DEMAND.length).toBeGreaterThan(0);
+  });
+
+  it('fails a build whose pages the page pattern no longer finds', () => {
+    const app = '/repo/frontend/apps/web/src';
+    const renamed = [`${app}/screens/MapScreen.tsx`, `${app}/i18n/catalogues/en.ts`];
+    expect(unmatchedRules(renamed).map(String)).toContain(String(PAGE_MODULE));
+    expect(unmatchedRules([...renamed, `${app}/pages/MapPage.tsx`]).map(String)).not.toContain(String(PAGE_MODULE));
   });
 
   it('measures the folded modules in the start-up chunks', () => {

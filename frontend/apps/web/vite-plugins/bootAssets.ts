@@ -186,7 +186,7 @@ export function staticImportsOutOfGroup(
 }
 
 /** A route page module: `<Name>Page.tsx` anywhere under `src/pages/`. */
-const PAGE_MODULE = /\/src\/pages\/(?:[\w-]+\/)*[A-Z]\w*Page\.tsx$/;
+export const PAGE_MODULE = /\/src\/pages\/(?:[\w-]+\/)*[A-Z]\w*Page\.tsx$/;
 
 export interface PageMixViolation {
   group: string;
@@ -241,9 +241,15 @@ export function protectedModulesInBoot(
  * The rules that match no module of a whole build: after a rename, a protected file would
  * otherwise drop out of the set without anyone noticing.
  */
+/**
+ * Every path rule a build check relies on: the protected on-demand code and the page pattern of the
+ * page-chunk check. A rule that matches nothing (a file or folder renamed) would turn its check off.
+ */
+export const PATH_RULES: readonly RegExp[] = [...PROTECTED_ON_DEMAND, PAGE_MODULE];
+
 export function unmatchedRules(
   moduleIds: Iterable<string>,
-  rules: readonly RegExp[] = PROTECTED_ON_DEMAND,
+  rules: readonly RegExp[] = PATH_RULES,
 ): RegExp[] {
   const paths = [...moduleIds].map(modulePath);
   return rules.filter((rule) => !paths.some((path) => rule.test(path)));
@@ -361,8 +367,9 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         const stale = unmatchedRules(buildModules);
         if (stale.length > 0) {
           this.error(
-            `protected on-demand rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
-              'A protected file was moved or renamed: update PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts.',
+            `path rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
+              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND or PAGE_MODULE in ' +
+              'vite-plugins/bootAssets.ts.',
           );
         }
         const refused = protectedModulesInBoot(folded);
