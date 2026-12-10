@@ -147,7 +147,9 @@
      * top control row: 0.5 rem from the top plus the 3.1 rem search and filter pill (MapPage), and a
      * gap. Higher, a toast covered that row for 4.5 s after sign-in and took the taps meant for it.
      */
-    --parkio-phone-toast-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+    --parkio-phone-toast-top: calc(
+      max(4.5rem, var(--parkio-offline-inset, 0px) + 0.5rem) + env(safe-area-inset-top, 0px)
+    );
   }
 
   .dark {
@@ -217,7 +219,8 @@
 
   /* Compensate for fixed DesktopNav (md+) without reserving space on mobile. */
   .pt-desktop-nav {
-    padding-top: 0;
+    /* On a phone only the offline banner's room, while it shows (OfflineBanner). */
+    padding-top: var(--parkio-offline-inset, 0px);
   }
   @media (min-width: 768px) {
     .pt-desktop-nav {

@@ -5,7 +5,7 @@ import type {
   ParkingSessionHistoryResponse,
   RoadsideSegmentNearbyParams,
 } from '@parkio/types';
-import { MY_SPOTS_MAX_LIMIT, isParkioApiError } from '@parkio/api-client';
+import { MY_SPOTS_MAX_LIMIT, ParkioApiError, isParkioApiError } from '@parkio/api-client';
 import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, type NearbyParkingFilters } from '../keys';
 
@@ -85,10 +85,31 @@ function isNotFound(error: unknown): boolean {
  * İZELMAN roadside nearby — separate inventory; cap radius at API max 5000 m. The server answers
  * 404 while roadside publication is off: that answer is final, so it is not fetched again on
  * focus, reconnect or remount (4xx answers are not retried anyway). Every pan is a new key, so the
- * answer is also remembered across keys for a while instead of asking again for each viewport.
+ * answer is also remembered across keys for a while instead of asking again for each viewport,
+ * and in the tab's session storage, so a full page load in that time does not ask again either.
  */
 const ROADSIDE_UNAVAILABLE_MS = 10 * 60_000;
+const ROADSIDE_UNAVAILABLE_KEY = 'parkio.roadsideUnavailableUntil';
 let roadsideUnavailable: { error: unknown; until: number } | null = null;
+
+/** The time stored by an earlier page of this tab, if it is still ahead and plausible. */
+function storedRoadsideUnavailableUntil(now: number): number | null {
+  try {
+    const until = Number(sessionStorage.getItem(ROADSIDE_UNAVAILABLE_KEY));
+    return until > now && until <= now + ROADSIDE_UNAVAILABLE_MS ? until : null;
+  } catch {
+    return null; // Storage blocked: ask the server as before.
+  }
+}
+
+function rememberRoadsideUnavailable(error: unknown) {
+  roadsideUnavailable = { error, until: Date.now() + ROADSIDE_UNAVAILABLE_MS };
+  try {
+    sessionStorage.setItem(ROADSIDE_UNAVAILABLE_KEY, String(roadsideUnavailable.until));
+  } catch {
+    // Storage blocked or full: this page still remembers it.
+  }
+}
 
 export function nearbyRoadsideSegmentsQueryOptions(
   sdk: ParkioSdk,
@@ -98,11 +119,23 @@ export function nearbyRoadsideSegmentsQueryOptions(
   return queryOptions({
     queryKey: parkingKeys.roadsideNearby(filters),
     queryFn: async ({ signal }) => {
-      if (roadsideUnavailable && Date.now() < roadsideUnavailable.until) throw roadsideUnavailable.error;
+      const now = Date.now();
+      if (roadsideUnavailable && now < roadsideUnavailable.until) throw roadsideUnavailable.error;
+      const storedUntil = storedRoadsideUnavailableUntil(now);
+      if (storedUntil !== null) {
+        const error = new ParkioApiError(404, {
+          code: 'NOT_FOUND',
+          message: 'Roadside parking is not published',
+          traceId: '',
+          timestamp: new Date(now).toISOString(),
+        });
+        roadsideUnavailable = { error, until: storedUntil };
+        throw error;
+      }
       try {
         return await sdk.parkingApi.getNearbyRoadsideSegments(filters, signal);
       } catch (error) {
-        if (isNotFound(error)) roadsideUnavailable = { error, until: Date.now() + ROADSIDE_UNAVAILABLE_MS };
+        if (isNotFound(error)) rememberRoadsideUnavailable(error);
         throw error;
       }
     },

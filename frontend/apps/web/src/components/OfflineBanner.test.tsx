@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderWithProviders } from '@/test/utils';
 import { OfflineBanner } from './OfflineBanner';
@@ -38,5 +38,21 @@ describe('OfflineBanner', () => {
     const notice = screen.getByRole('status');
     expect(notice).toHaveClass('pointer-events-none');
     expect(notice).toHaveClass('md:top-[var(--parkio-desktop-nav-height)]');
+  });
+
+  // Phone pages and the map's control row start below this room (styles/index.css, MapPage).
+  it('publishes the room it takes at the top while it shows, and clears it when back online', () => {
+    setOnlineState(false);
+    const { unmount } = renderWithProviders(<OfflineBanner />);
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue('--parkio-offline-inset')).toMatch(/^\d+px$/);
+
+    setOnlineState(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(root.style.getPropertyValue('--parkio-offline-inset')).toBe('');
+    unmount();
   });
 });

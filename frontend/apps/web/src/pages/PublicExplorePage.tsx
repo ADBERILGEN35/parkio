@@ -323,7 +323,8 @@ export function PublicExplorePage() {
       data-testid="public-explore-product"
     >
       {/* Product-family top chrome (AppShell DesktopNav visual language). */}
-      <header className="absolute inset-x-0 top-0 z-50 h-16 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
+      {/* On a phone the header and the map start below the offline banner's room (OfflineBanner). */}
+      <header className="absolute inset-x-0 top-[var(--parkio-offline-inset,0px)] z-50 h-16 md:top-0 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-sm px-md">
           <Link
             to="/explore"
@@ -353,7 +354,7 @@ export function PublicExplorePage() {
         </div>
       </header>
 
-      <main className="absolute inset-x-0 bottom-0 top-16 z-0 overflow-hidden">
+      <main className="absolute inset-x-0 bottom-0 top-[calc(4rem+var(--parkio-offline-inset,0px))] z-0 overflow-hidden md:top-16">
         <h1 className="sr-only">{t('explore:title')}</h1>
         {hardUnavailable ? (
           <div className="flex h-full items-center justify-center p-lg">

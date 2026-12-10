@@ -26,6 +26,7 @@ import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useSonner } from 'sonner';
 import { useAuthStore } from '@/auth/store';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { BottomSheet, COLLAPSED_PEEK, type SheetState } from '@/components/map/BottomSheet';
@@ -59,6 +60,7 @@ import {
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -157,6 +159,8 @@ function optionalNumber(value: unknown): number | undefined {
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
+/** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap. */
+const PHONE_TOAST_ROOM = 88;
 
 /**
  * "Search this area" is offered once the map settles farther from the searched centre than the
@@ -187,7 +191,8 @@ function useSheetTopInset(overlay: HTMLElement | null): number {
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(overlay);
+    // The border box: the offline banner's room is padding, which the content box does not see.
+    observer.observe(overlay, { box: 'border-box' });
     if (page) observer.observe(page);
     return () => observer.disconnect();
   }, [overlay]);
@@ -226,7 +231,7 @@ export function MapPage({
   /** Test override for VITE_SMART_PARKING_ASSISTANT_ENABLED. */
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
-  const { t } = useTranslation('map');
+  const { t, i18n } = useTranslation('map');
   const [searchParams, setSearchParams] = useSearchParams();
   const persistedMapUiState = useMemo(
     () => parseMapDiscoveryUrlState(searchParams, { municipalDiscoveryEnabled }),
@@ -308,6 +313,14 @@ export function MapPage({
       : 'label' in centerSource
         ? centerSource.label
         : t(CENTER_LABEL_KEYS[centerSource.kind]);
+  // The line about the search centre is a sentence: it starts with a capital letter, unless it
+  // starts with a place name, which keeps its own casing.
+  const centerLine = (key: 'searchingNear' | 'near') => {
+    const line = t(key, { label: centerLabel });
+    return centerSource && 'label' in centerSource
+      ? line
+      : sentenceStart(line, i18n.resolvedLanguage ?? i18n.language);
+  };
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [smartReturnBannerOpen, setSmartReturnBannerOpen] = useState(true);
 
@@ -343,6 +356,7 @@ export function MapPage({
   // The sidebar and the sheet cover every corner of the map canvas, so the map's attribution is shown in
   // them instead: in the sidebar's footer, or in the sheet's always-visible peek (Asana 1219145771874977).
   const [attributionTarget, setAttributionTarget] = useState<HTMLElement | null>(null);
+  const [tileNoticeTarget, setTileNoticeTarget] = useState<HTMLElement | null>(null);
   /** N-11: style/tile/source failures leave the canvas blank — show an alert and keep the list. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const mapUnavailableTitleId = useId();
@@ -361,6 +375,17 @@ export function MapPage({
   const lastSeenPersistedMapUiStateKeyRef = useRef(persistedMapUiStateKey);
 
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  // On a phone a toast starts below the whole top overlay (search row, centre line, "Search this
+  // area"), and the cards above the collapsed sheet make room for it while it shows.
+  const toastShown = useSonner().toasts.length > 0;
+  useLayoutEffect(() => {
+    if (isDesktop) return;
+    const root = document.documentElement;
+    root.style.setProperty('--parkio-phone-toast-top', `${sheetTopInset}px`);
+    return () => {
+      root.style.removeProperty('--parkio-phone-toast-top');
+    };
+  }, [isDesktop, sheetTopInset]);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   // One page clock (#669): ages cached municipal occupancy, ticks spot countdowns and
   // drops spots past expiresAt between the nearby queries' 30 s refetches.
@@ -1418,6 +1443,8 @@ export function MapPage({
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
+            // On a phone the tile notice joins the top overlay, which would cover it on the map.
+            tileNoticeTarget={isDesktop ? undefined : tileNoticeTarget}
             municipalFreshnessClock={municipalFreshnessClock}
             onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {
@@ -1466,7 +1493,7 @@ export function MapPage({
             {centerLabel ? (
               <p className="mt-sm flex items-center gap-xs text-label-sm font-medium text-on-surface">
                 <Icon name="location_on" className="text-[16px] leading-none text-primary" />
-                {t('searchingNear', { label: centerLabel })}
+                {centerLine('searchingNear')}
               </p>
             ) : null}
 
@@ -1574,7 +1601,12 @@ export function MapPage({
           ) : null}
         </div>
       ) : (
-        <div ref={setPhoneTopOverlay} className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm">
+        <div
+          ref={setPhoneTopOverlay}
+          data-testid="map-phone-top-overlay"
+          // The offline banner's room (OfflineBanner): the row starts below it, never under it.
+          className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm pt-[var(--parkio-offline-inset,0px)]"
+        >
           <div className="pointer-events-auto mx-auto flex max-w-[430px] flex-col gap-xs">
             <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
               {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
@@ -1644,7 +1676,7 @@ export function MapPage({
           {centerLabel ? (
             <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
               <Icon name="location_on" className="text-[14px] leading-none text-primary" />
-              <span className="truncate">{t('near', { label: centerLabel })}</span>
+              <span className="truncate">{centerLine('near')}</span>
             </p>
           ) : null}
 
@@ -1679,6 +1711,8 @@ export function MapPage({
               <ErrorMessage message={geoError} />
             </div>
           ) : null}
+
+          <div ref={setTileNoticeTarget} className="pointer-events-auto mx-auto mt-xs max-w-[430px] empty:hidden" />
 
           {mapUnavailable ? (
             <div
@@ -1846,11 +1880,16 @@ export function MapPage({
         }
 
         return (
+          // Below the top overlay (and a toast), never under it: a tall card stack scrolls instead.
           <div
-            className="pointer-events-none absolute inset-x-0 z-[1060] px-sm"
-            style={{ bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)` }}
+            data-testid="map-phone-card-stack"
+            className="pointer-events-none absolute inset-x-0 z-[1060] flex flex-col justify-end px-sm"
+            style={{
+              top: sheetTopInset + (toastShown ? PHONE_TOAST_ROOM : 0),
+              bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
+            }}
           >
-            {stack}
+            <div className="max-h-full overflow-y-auto overscroll-contain">{stack}</div>
           </div>
         );
       })()}
