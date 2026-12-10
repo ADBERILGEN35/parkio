@@ -26,6 +26,7 @@ import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useSonner } from 'sonner';
 import { useAuthStore } from '@/auth/store';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { BottomSheet, COLLAPSED_PEEK, type SheetState } from '@/components/map/BottomSheet';
@@ -158,6 +159,8 @@ function optionalNumber(value: unknown): number | undefined {
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
+/** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap. */
+const PHONE_TOAST_ROOM = 88;
 
 /**
  * "Search this area" is offered once the map settles farther from the searched centre than the
@@ -353,6 +356,7 @@ export function MapPage({
   // The sidebar and the sheet cover every corner of the map canvas, so the map's attribution is shown in
   // them instead: in the sidebar's footer, or in the sheet's always-visible peek (Asana 1219145771874977).
   const [attributionTarget, setAttributionTarget] = useState<HTMLElement | null>(null);
+  const [tileNoticeTarget, setTileNoticeTarget] = useState<HTMLElement | null>(null);
   /** N-11: style/tile/source failures leave the canvas blank — show an alert and keep the list. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const mapUnavailableTitleId = useId();
@@ -371,6 +375,17 @@ export function MapPage({
   const lastSeenPersistedMapUiStateKeyRef = useRef(persistedMapUiStateKey);
 
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  // On a phone a toast starts below the whole top overlay (search row, centre line, "Search this
+  // area"), and the cards above the collapsed sheet make room for it while it shows.
+  const toastShown = useSonner().toasts.length > 0;
+  useLayoutEffect(() => {
+    if (isDesktop) return;
+    const root = document.documentElement;
+    root.style.setProperty('--parkio-phone-toast-top', `${sheetTopInset}px`);
+    return () => {
+      root.style.removeProperty('--parkio-phone-toast-top');
+    };
+  }, [isDesktop, sheetTopInset]);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   // One page clock (#669): ages cached municipal occupancy, ticks spot countdowns and
   // drops spots past expiresAt between the nearby queries' 30 s refetches.
@@ -1428,6 +1443,8 @@ export function MapPage({
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
+            // On a phone the tile notice joins the top overlay, which would cover it on the map.
+            tileNoticeTarget={isDesktop ? undefined : tileNoticeTarget}
             municipalFreshnessClock={municipalFreshnessClock}
             onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {
@@ -1695,6 +1712,8 @@ export function MapPage({
             </div>
           ) : null}
 
+          <div ref={setTileNoticeTarget} className="pointer-events-auto mx-auto mt-xs max-w-[430px] empty:hidden" />
+
           {mapUnavailable ? (
             <div
               role="alert"
@@ -1861,11 +1880,16 @@ export function MapPage({
         }
 
         return (
+          // Below the top overlay (and a toast), never under it: a tall card stack scrolls instead.
           <div
-            className="pointer-events-none absolute inset-x-0 z-[1060] px-sm"
-            style={{ bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)` }}
+            data-testid="map-phone-card-stack"
+            className="pointer-events-none absolute inset-x-0 z-[1060] flex flex-col justify-end px-sm"
+            style={{
+              top: sheetTopInset + (toastShown ? PHONE_TOAST_ROOM : 0),
+              bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
+            }}
           >
-            {stack}
+            <div className="max-h-full overflow-y-auto overscroll-contain">{stack}</div>
           </div>
         );
       })()}
