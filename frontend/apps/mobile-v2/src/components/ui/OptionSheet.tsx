@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from './AppText';
 import { PressableScale } from './PressableScale';
@@ -19,13 +20,43 @@ export interface SheetOption<T extends string> {
 export interface OptionSheetProps<T extends string> {
   visible: boolean;
   onClose: () => void;
-  /** Called once the sheet has closed, for the next dialog: see `Sheet`'s `onDismissed`. */
+  /**
+   * Called once the sheet has gone after it was shown, however it was closed: open the next
+   * dialog here, not in `onSelect` (MPROF-21).
+   */
   onDismissed?: () => void;
   title: string;
   hint?: string;
   options: SheetOption<T>[];
   selected?: T | null;
   onSelect: (value: T) => void;
+}
+
+/**
+ * iOS does not present a modal while another one is still being dismissed: a dialog opened in the
+ * same tick as the sheet closes may never appear. The sheet fades out in about 300 ms, so on iOS
+ * `onDismissed` waits this long; Android presents the next dialog at once.
+ */
+export const IOS_SHEET_DISMISS_MS = 600;
+
+function useDismissed(visible: boolean, onDismissed: (() => void) | undefined): void {
+  const latest = useRef(onDismissed);
+  const shown = useRef(visible);
+  useEffect(() => {
+    latest.current = onDismissed;
+  });
+  useEffect(() => {
+    const hidden = shown.current && !visible;
+    shown.current = visible;
+    if (!hidden || latest.current === undefined) return undefined;
+    if (Platform.OS !== 'ios') {
+      latest.current();
+      return undefined;
+    }
+    // Shown again, or gone from the screen, before the time is up: nothing to hand on.
+    const timer = setTimeout(() => latest.current?.(), IOS_SHEET_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [visible]);
 }
 
 /** Bottom-sheet option list — the select control + verify/report choosers. */
@@ -41,9 +72,10 @@ export function OptionSheet<T extends string>({
 }: OptionSheetProps<T>) {
   const theme = useTheme();
   const { colors } = theme;
+  useDismissed(visible, onDismissed);
 
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} title={title}>
+    <Sheet visible={visible} onClose={onClose} title={title}>
       {hint ? (
         <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hint}>
           {hint}

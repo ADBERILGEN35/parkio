@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Modal, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ParkioApiError } from '@parkio/api-client';
 import type { ModerationCase } from '@parkio/types';
 import ModerationCaseScreen from '../../../../app/(main)/moderation/[id]';
+import { IOS_SHEET_DISMISS_MS } from '@/components/ui/OptionSheet';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { en, tr } from '@/i18n/translations';
 import { formatDateTime } from '@/lib/time';
@@ -91,13 +92,6 @@ function renderCase() {
   );
 }
 
-/** The `onDismiss` iOS calls once the action sheet's modal window has gone. */
-function actionSheetDismissal(): () => void {
-  const sheet = screen.UNSAFE_getAllByType(Modal).find((modal) => typeof modal.props.onDismiss === 'function');
-  if (!sheet) throw new Error('no sheet modal with onDismiss');
-  return sheet.props.onDismiss as () => void;
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
   signInAsModerator();
@@ -114,6 +108,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
   act(() => useAuthStore.getState().clearSession());
 });
@@ -123,16 +118,19 @@ afterEach(() => {
  * being dismissed, so the confirm dialog opens only once the action sheet has gone.
  */
 describe('action sheet to confirm dialog', () => {
-  it('on iOS opens the confirm dialog only after the action sheet has been dismissed', async () => {
+  it('on iOS opens the confirm dialog only after the action sheet has faded out', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     renderCase();
 
     fireEvent.press(await screen.findByLabelText('Karar'));
+    jest.useFakeTimers();
     fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
 
+    act(() => jest.advanceTimersByTime(IOS_SHEET_DISMISS_MS - 1));
     expect(screen.queryByLabelText('Tamam')).toBeNull();
-    act(() => actionSheetDismissal()());
+    act(() => jest.advanceTimersByTime(1));
     expect(screen.getByLabelText('Tamam')).toBeTruthy();
+    jest.useRealTimers();
 
     resolveModerationCase.mockResolvedValue({ ...openCase, status: 'RESOLVED', resolutionAction: 'APPROVE' });
     fireEvent.press(screen.getByLabelText('Tamam'));
@@ -154,8 +152,9 @@ describe('action sheet to confirm dialog', () => {
     renderCase();
 
     fireEvent.press(await screen.findByLabelText('Karar'));
+    jest.useFakeTimers();
     fireEvent.press(screen.getByTestId('sheet-backdrop'));
-    act(() => actionSheetDismissal()());
+    act(() => jest.advanceTimersByTime(IOS_SHEET_DISMISS_MS));
 
     expect(screen.queryByLabelText('Tamam')).toBeNull();
   });

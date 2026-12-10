@@ -332,7 +332,10 @@ export default function ModerationCaseScreen() {
 
       <OptionSheet
         visible={actionSheet}
-        onClose={() => setActionSheet(false)}
+        onClose={() => {
+          setChosenAction(null);
+          setActionSheet(false);
+        }}
         title={t('mod.case.resolution')}
         options={availableActions.map((action) => ({
           value: action,
