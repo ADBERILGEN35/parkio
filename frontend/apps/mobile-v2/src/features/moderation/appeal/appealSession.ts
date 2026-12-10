@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
 import type { AppealSessionRequest, CaseAboutMe } from '@parkio/types';
 import type { Translator } from '@/i18n/LocaleProvider';
 import { describeApiError, type FriendlyApiError } from '@/lib/apiErrors';
 import { appealApi } from '@/services/api';
+import { useAuthStore } from '@/state/authStore';
+import { detachedError } from './detachedError';
 
-/** An open appeal session. Its token lives in this state only: never stored, never the app's session. */
+/**
+ * An open appeal session. Its token lives in this state only: not in storage, not in the query
+ * client, never the app's session.
+ */
 export interface OpenAppealSession {
   readonly token: string;
   /** When the token stops working, if the server said. */
@@ -79,41 +83,85 @@ function parseInstant(value: string | null): number | null {
 
 /**
  * The suspended account's appeal session: the password opens it, and the token it gives reads the
- * decisions about the account and files an appeal, nothing else. Nothing survives the screen.
+ * decisions about the account and files an appeal, nothing else.
+ *
+ * The opening is a plain call, not a query-client mutation: a mutation would keep the address and
+ * the password (its variables, and the request inside its error) and the token (its result) in the
+ * client's cache for minutes after the screen has used them, also after a sign-out. Here the
+ * password lives only in the call, the token only in this state, and a failure only as its
+ * detached copy (status, code, trace id). The token is dropped when the app signs out or signs
+ * in, and with the screen.
  */
 export function useAppealSession() {
   const [session, setSession] = useState<OpenAppealSession | null>(null);
   const [end, setEnd] = useState<AppealSessionEnd | null>(null);
   // The address the session was opened with, so that a new session asks for the password only.
   const [email, setEmail] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<Error | null>(null);
   // Whether the token has worked once: a later INVALID_TOKEN then means it has expired.
   const used = useRef(false);
+  // The current opening: an answer to an earlier one, or one that arrives after the session was
+  // dropped, counts for nothing.
+  const generation = useRef(0);
 
-  const opener = useMutation({
-    mutationFn: (request: AppealSessionRequest) => appealApi.startAppealSession(request),
-    onSuccess: (response) => {
-      if (!response.accessToken) {
-        setEnd('unavailable');
-        return;
-      }
-      used.current = false;
-      setSession({ token: response.accessToken, expiresAt: parseInstant(response.accessTokenExpiresAt) });
-    },
-    onError: (error) => {
-      if (isParkioApiError(error) && error.status === 409 && error.code === 'ACCOUNT_NOT_SUSPENDED') {
-        setEnd('notSuspended');
-      }
-    },
-  });
-  const { mutate: openWith, reset: forgetOpening } = opener;
+  const open = useCallback((request: AppealSessionRequest) => {
+    const current = ++generation.current;
+    setEmail(request.email);
+    setEnd(null);
+    setOpenError(null);
+    setOpening(true);
+    appealApi.startAppealSession(request).then(
+      (response) => {
+        if (current !== generation.current) return;
+        setOpening(false);
+        if (!response.accessToken) {
+          setEnd('unavailable');
+          return;
+        }
+        used.current = false;
+        setSession({ token: response.accessToken, expiresAt: parseInstant(response.accessTokenExpiresAt) });
+      },
+      (error: unknown) => {
+        if (current !== generation.current) return;
+        setOpening(false);
+        if (isParkioApiError(error) && error.status === 409 && error.code === 'ACCOUNT_NOT_SUSPENDED') {
+          // Said by `end`, not as an error of the form.
+          setEnd('notSuspended');
+          return;
+        }
+        setOpenError(detachedError(error));
+      },
+    );
+  }, []);
 
-  const open = useCallback(
-    (request: AppealSessionRequest) => {
-      setEmail(request.email);
-      setEnd(null);
-      openWith(request);
+  /** Drops the session and anything on its way: after a sign-out or a sign-in. */
+  const close = useCallback(() => {
+    generation.current += 1;
+    used.current = false;
+    setSession(null);
+    setOpening(false);
+    setOpenError(null);
+    setEnd(null);
+  }, []);
+
+  // A sign-out (the epoch moves) or a new session (the generation moves) ends the appeal session.
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state, previous) => {
+        if (state.sessionEpoch !== previous.sessionEpoch || state.sessionGeneration !== previous.sessionGeneration) {
+          close();
+        }
+      }),
+    [close],
+  );
+
+  // With the screen: an answer still on its way opens nothing.
+  useEffect(
+    () => () => {
+      generation.current += 1;
     },
-    [openWith],
+    [],
   );
 
   const tokenWorked = useCallback(() => {
@@ -129,25 +177,16 @@ export function useAppealSession() {
         now: Date.now(),
       });
       if (reason === null) return false;
-      forgetOpening();
+      generation.current += 1;
       setSession(null);
+      setOpenError(null);
       setEnd(reason);
       return true;
     },
-    [session, forgetOpening],
+    [session],
   );
 
-  return {
-    session,
-    end,
-    email,
-    open,
-    opening: opener.isPending,
-    // A 409 ACCOUNT_NOT_SUSPENDED is said by `end`, not as an error of the form.
-    openError: end === 'notSuspended' ? null : opener.error,
-    tokenWorked,
-    endAfter,
-  };
+  return { session, end, email, open, opening, openError, tokenWorked, endAfter };
 }
 
 export type AppealSessionControls = ReturnType<typeof useAppealSession>;
@@ -160,7 +199,8 @@ interface DecisionsState {
 
 /**
  * The decisions about the account, read with the appeal token. Kept in this state, not in the
- * query cache: they belong to a session the app does not have, and leave with the screen.
+ * query cache: they belong to a session the app does not have, and leave with the screen. A failed
+ * read is kept only as its detached copy: the request inside the error carries the token.
  */
 export function useAppealDecisions(appealSession: OpenAppealSession, controls: AppealSessionControls) {
   const [state, setState] = useState<DecisionsState>({ loading: true });
@@ -182,7 +222,7 @@ export function useAppealDecisions(appealSession: OpenAppealSession, controls: A
       },
       (error: unknown) => {
         if (controller.signal.aborted || latest.current.endAfter(error)) return;
-        setState((previous) => ({ data: previous.data, error, loading: false }));
+        setState((previous) => ({ data: previous.data, error: detachedError(error), loading: false }));
       },
     );
     return () => controller.abort();

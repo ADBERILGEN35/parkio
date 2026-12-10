@@ -81,7 +81,8 @@ export const placesApi = createPlacesApi(apiClient);
 export const moderationApi = createModerationApi(apiClient);
 /**
  * The suspended account's appeal session (C1): its calls carry only the token they are given, so
- * they never use, refresh or end the app's own session, and the token is never stored.
+ * they never use, refresh or end the app's own session. The token is kept only in the suspended
+ * screen's state (features/moderation/appeal/appealSession), never in storage or the query client.
  */
 export const appealApi = createAppealApi(apiClient);
 export const analyticsApi = createAnalyticsApi(apiClient);

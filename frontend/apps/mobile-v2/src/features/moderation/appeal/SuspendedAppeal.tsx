@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMutation } from '@tanstack/react-query';
 import type { CreateAppealRequest } from '@parkio/types';
 import { loginSchema } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
@@ -185,6 +184,15 @@ function SessionDecisions({
   const decisions = useAppealDecisions(session, controls);
   const [submitted, setSubmitted] = useState(false);
   const [failure, setFailure] = useState<AppealFailure | null>(null);
+  const [filing, setFiling] = useState(false);
+  // False once the list is gone (the session ended or the screen closed): a late answer changes nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { colors } = theme;
 
   // The chosen decision while it can be appealed; after a final refusal it stays open to say why.
@@ -195,24 +203,32 @@ function SessionDecisions({
   const note = selected ? (drafts[selected.id] ?? '') : '';
   const shownFailure = selected && failure?.caseId === selected.id ? failure : null;
 
-  const appeal = useMutation({
-    mutationFn: (request: CreateAppealRequest) => appealApi.createAppeal(session.token, request),
-    onSuccess: (filed) => {
-      onSent(filed.caseId);
-      onSelect(null);
-      setFailure(null);
-      setSubmitted(true);
-      decisions.reload();
-    },
-    onError: (error, request) => {
-      // A session that ended is said by the form that replaces this list.
-      if (controls.endAfter(error)) return;
-      const final = isFinalAppealError(error);
-      setFailure({ caseId: request.caseId, error: describeAppealError(error, t), final });
-      // The list offered an appeal it no longer has: read it again.
-      if (final) decisions.reload();
-    },
-  });
+  // A plain call, not a query-client mutation, whose error would keep the request with the token in
+  // its headers: a failure is kept only as the words it is shown with.
+  const fileAppeal = (request: CreateAppealRequest) => {
+    setFiling(true);
+    appealApi.createAppeal(session.token, request).then(
+      (filed) => {
+        if (!mounted.current) return;
+        setFiling(false);
+        onSent(filed.caseId);
+        onSelect(null);
+        setFailure(null);
+        setSubmitted(true);
+        decisions.reload();
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setFiling(false);
+        // A session that ended is said by the form that replaces this list.
+        if (controls.endAfter(error)) return;
+        const final = isFinalAppealError(error);
+        setFailure({ caseId: request.caseId, error: describeAppealError(error, t), final });
+        // The list offered an appeal it no longer has: read it again.
+        if (final) decisions.reload();
+      },
+    );
+  };
 
   const failedRead = decisions.error ? (
     <View style={styles.readFailure} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -277,12 +293,12 @@ function SessionDecisions({
           onSelect(null);
         }}
         onSubmit={() => {
-          if (!selected || appeal.isPending) return;
+          if (!selected || filing) return;
           const trimmed = note.trim();
           setFailure(null);
-          appeal.mutate({ caseId: selected.id, ...(trimmed ? { note: trimmed } : {}) });
+          fileAppeal({ caseId: selected.id, ...(trimmed ? { note: trimmed } : {}) });
         }}
-        submitting={appeal.isPending}
+        submitting={filing}
         error={shownFailure?.error ?? null}
         closed={shownFailure?.final ?? false}
       />
