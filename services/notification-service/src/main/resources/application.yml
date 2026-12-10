@@ -221,6 +221,15 @@ parkio:
           # <= 30s, 0 < read <= 60s. A tick lasts at most about batch-size x read-timeout (100 x 5s).
           connect-timeout: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:2s}
           read-timeout: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:5s}
+          # NOTIF-05: Expo's push receipts (ExpoPushReceiptJob), read `delay` after a send, once per ticket, up to
+          # batch-size tickets per run (Expo takes at most 1000 per request), on the push delivery scheduler. A
+          # DeviceNotRegistered receipt deactivates the device token unless it was registered again after the send.
+          # Runs only with provider=expo.
+          receipts:
+            enabled: ${PARKIO_EXPO_PUSH_RECEIPTS_ENABLED:true}
+            delay: ${PARKIO_EXPO_PUSH_RECEIPTS_DELAY:15m}
+            fixed-delay-ms: ${PARKIO_EXPO_PUSH_RECEIPTS_FIXED_DELAY_MS:300000}
+            batch-size: ${PARKIO_EXPO_PUSH_RECEIPTS_BATCH_SIZE:300}
         fcm:
           # Real FCM is backlog: disabled by default; no credentials committed. These
           # are placeholders for when the real adapter is implemented.
