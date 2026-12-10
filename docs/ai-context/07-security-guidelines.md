@@ -106,9 +106,30 @@ Privilege boundaries / enforcement notes:
   verified. Store only hashed verification tokens, expire them, keep resend
   responses enumeration-safe, and never log raw verification links outside
   explicitly guarded dev/test configuration.
+- Registration is enumeration-safe (D-D1): a registered address gets the answer of a
+  new one (`201`, same shape, a random user id), and every path does one password
+  hash and sends one mail or none. The mail depends on the account: a verification
+  link for a new account, a fresh link for an unverified account whose link still
+  works, a takeover with new password and link for an unverified account whose link
+  has expired (D-D3, same id), and an "you already have an account" notice (no link)
+  for any other account; nothing for an account being erased. One registration mail
+  per address per `parkio.auth.registration.notice-cooldown` (default `PT1H`), keyed
+  by a keyed digest. `parkio.auth.registration.enumeration-safe=false` restores
+  `409 EMAIL_ALREADY_EXISTS`.
+- Invites (D-D4): an invite is checked before anything about the address, reserved
+  at registration for the account created or taken over, and spent when that account
+  verifies its address; one invite admits at most one verified account. Registering
+  an existing address leaves the invite unspent and not reserved for that account,
+  and every registration with an invite takes it from the unverified account that
+  held it, so the caller cannot tell which path ran. Accounts registered before
+  reservations (no invite recorded) verify freely.
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
-  accounts. Store only a SHA-256 hash of 256-bit random reset tokens, expire them
+  accounts. An unverified account gets a reset link too, and completing the reset
+  verifies its address (D-D3). The current password is refused as the new one
+  (`400 PASSWORD_UNCHANGED`). `POST /api/v1/auth/reset-password/check` (public, token in
+  the body) answers `204` for a usable link and `400 INVALID_RESET_TOKEN` otherwise
+  (C12). Store only a SHA-256 hash of 256-bit random reset tokens, expire them
   after 1 hour by default, consume them on use, and revoke every refresh family plus
   bump `session_epoch` after a successful reset. Do not auto-login after reset.
 
@@ -195,14 +216,17 @@ Privilege boundaries / enforcement notes:
   its last successful authentication, and only a successful authentication (login or
   change-password with the right current password, completed reset, refresh-token
   rotation) writes that marker. The current-password check of change-password (H-06) and
-  the password check of account deletion (#563) use the same counters and generic
-  response as login, so all three share one budget.
+  the password check of account deletion (#563) use the same counters as login, so all
+  three share one budget.
   The client is the gateway-resolved IP in `X-Parkio-Client-Ip` (IPv6 by /64): the
   gateway strips any client-supplied copy, and auth-service reads it only on
   gateway-authenticated requests. A successful login or change-password clears that
-  client's counter; a completed reset clears every client's counter. Wrong password,
-  unknown email and throttled responses must remain indistinguishable to avoid
-  account enumeration.
+  client's counter; a completed reset clears every client's counter. A throttled
+  password check answers `429 RATE_LIMITED` with `Retry-After` (D-D2). The throttle
+  never reveals whether an account exists (unknown addresses are counted and locked
+  the same way); a wrong password and an unknown email stay indistinguishable.
+  `parkio.auth.login.throttle.distinct-response=false` restores the answer of a wrong
+  password for a throttled attempt.
 - The two cookie-authenticated endpoints (`/api/v1/auth/refresh-token`, `/api/v1/auth/logout`)
   carry route-specific CSRF protection in addition to the Origin/Referer guard (CodeQL #7,
   2026-10-08): a browser-shaped request that presents the refresh cookie must repeat the
@@ -214,7 +238,10 @@ Privilege boundaries / enforcement notes:
 - Registration passwords must be at least 12 characters, include lowercase,
   uppercase and a digit, and reject a maintainable common-password deny-list.
 - Email verification resend is abuse-sensitive; throttle it in shared storage
-  such as Redis rather than in-memory process state.
+  such as Redis rather than in-memory process state. Like the login throttle, the
+  reset, resend and registration-mail cooldown keys hold a keyed digest of the
+  address, never the address (AUTHAPI-16); logs carry a keyed pseudonym, never the
+  address or `String.hashCode()` of it (AUTHINF-11).
 - Password reset must be enumeration-safe: store only reset-token hashes, expire
   tokens quickly (default 30 minutes), consume previous active tokens for the
   user when issuing a new one, and never log raw reset links outside explicit
