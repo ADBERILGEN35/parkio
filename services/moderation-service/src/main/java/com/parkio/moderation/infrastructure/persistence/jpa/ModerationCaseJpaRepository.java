@@ -49,4 +49,16 @@ public interface ModerationCaseJpaRepository extends JpaRepository<ModerationCas
                                                   @Param("status") ModerationStatus status,
                                                   @Param("spotRejections") List<ModerationAction> spotRejections,
                                                   Pageable page);
+
+    /**
+     * Cases about the target with {@code status} decided with one of {@code actions}, the one decided last first
+     * (then the greatest id). Served by the target index.
+     */
+    @Query("SELECT c FROM ModerationCaseEntity c WHERE c.targetType = :targetType AND c.targetId = :targetId"
+            + " AND c.status = :status AND c.resolutionAction IN :actions ORDER BY c.resolvedAt DESC, c.id DESC")
+    List<ModerationCaseEntity> findDecisionsOnTargetNewestFirst(@Param("targetType") ModerationTargetType targetType,
+                                                                @Param("targetId") UUID targetId,
+                                                                @Param("status") ModerationStatus status,
+                                                                @Param("actions") List<ModerationAction> actions,
+                                                                Pageable page);
 }
