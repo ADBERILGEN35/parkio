@@ -85,18 +85,26 @@ function failedFileUrl(error: unknown): string | null {
   return null;
 }
 
+/** How long the check of a failed file may take: the start-up waits for it. */
+export const FILE_CHECK_TIMEOUT_MS = 3_000;
+
 /**
  * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
- * replaced it; anything else (no answer, a 5xx, the file there after all) is a failed request.
+ * replaced it; anything else (no answer in time, a 5xx, the file there after all) is a failed
+ * request.
  */
 async function isFileGone(error: unknown): Promise<boolean> {
   const url = failedFileUrl(error);
   if (!url) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FILE_CHECK_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
     return response.status === 404 || response.status === 410;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -46,13 +46,15 @@ function unwrapMockedImportErrors() {
   });
 }
 
-type EnglishFile = () => Promise<'fail' | 'chunk' | 'ok'> | 'fail' | 'chunk' | 'ok';
+type Outcome = 'fail' | 'chunk' | 'ok' | 'unanswered';
+type EnglishFile = () => Promise<Outcome> | Outcome;
 
 /**
  * A new start of i18next (re-initialised), a fresh locale store and an English catalogue file whose behaviour the test decides per
  * attempt: `fail` is a failed request (offline, or online with the server not answering: the check
  * of the file gets no answer either), `chunk` the file of an old release that no longer exists (the
- * check of the file gets a 404), `ok` the real file.
+ * check of the file gets a 404), `ok` the real file, `unanswered` a failed file whose check never
+ * answers.
  */
 async function freshApp(englishFile: EnglishFile) {
   vi.resetModules();
@@ -60,11 +62,16 @@ async function freshApp(englishFile: EnglishFile) {
   vi.doMock('sonner', () => ({ toast: { error: toastError } }));
   unwrapMockedImportErrors();
   let attempts = 0;
-  let lastOutcome: 'fail' | 'chunk' | 'ok' = 'ok';
+  let lastOutcome: Outcome = 'ok';
   const fileChecks: string[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     fileChecks.push(`${init?.method} ${String(input)} ${init?.cache}`);
     if (lastOutcome === 'chunk') return new Response(null, { status: 404 });
+    if (lastOutcome === 'unanswered') {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
     throw new TypeError('Failed to fetch');
   });
   vi.doMock('../catalogues/en', async (importOriginal) => {
@@ -206,6 +213,20 @@ describe('English that cannot be loaded', () => {
     expect(options.action.label).toBe('Yenile');
     options.action.onClick();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up the check of a failed file after a few seconds and counts it as failed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const app = await freshApp(() => 'unanswered');
+
+    const started = app.initI18n('en');
+    await vi.advanceTimersByTimeAsync(3_000);
+    await started;
+
+    expect(app.fileChecks).toHaveLength(1);
+    expect(app.i18n.language).toBe('tr');
+    expect(reload).not.toHaveBeenCalled();
+    expect(app.toastError).toHaveBeenCalledWith(expect.stringMatching(TURKISH_NOTICE), { id: 'language-unavailable' });
   });
 
   it('reloads once at start-up when the file is gone, and does not reload in a loop', async () => {
