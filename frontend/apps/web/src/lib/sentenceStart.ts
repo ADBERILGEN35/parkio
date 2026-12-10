@@ -1,6 +1,6 @@
 /**
- * The text with its first letter in upper case by the rules of `language`, so a Turkish "i"
- * becomes "İ". The rest keeps its own casing.
+ * The text with its first letter in upper case by the rules of the given language, so a Turkish
+ * dotted i becomes a capital dotted I. The rest keeps its own casing.
  */
 export function sentenceStart(text: string, language: string): string {
   const [first = ''] = text;
