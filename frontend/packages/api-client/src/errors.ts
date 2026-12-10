@@ -1,5 +1,4 @@
 import axios, { type AxiosError, isAxiosError } from 'axios';
-import type { CorrelationId } from './correlation';
 import {
   CancellationError,
   NetworkError,
@@ -59,10 +58,12 @@ export function getAxiosParkioError(error: unknown) {
   const retryAfterSeconds = parseRetryAfterSeconds(
     headerValue(axiosError.response.headers, 'retry-after'),
   );
-  const correlationId = correlationIdOf(headerValue(axiosError.response.headers, 'x-correlation-id'));
   return toParkioError(
     axiosError.response.status,
-    withTraceId(errorBodyOf(axiosError.response.data), correlationId),
+    withTraceId(
+      errorBodyOf(axiosError.response.data),
+      headerValue(axiosError.response.headers, 'x-correlation-id'),
+    ),
     {
       cause: axiosError,
       ...(retryAfterSeconds === undefined ? {} : { retryAfterMs: retryAfterSeconds * 1000 }),
@@ -70,26 +71,20 @@ export function getAxiosParkioError(error: unknown) {
   );
 }
 
-/** The gateway's accepted correlation id form (`CorrelationIdWebFilter`). */
-const CORRELATION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
-
-function correlationIdOf(value: unknown): CorrelationId | undefined {
-  return typeof value === 'string' && CORRELATION_ID_PATTERN.test(value.trim())
-    ? (value.trim() as CorrelationId)
-    : undefined;
-}
-
 /**
  * A browser request may go without a correlation id: the gateway mints one, quotes it as the error
  * body's `traceId` and returns it in the `X-Correlation-Id` response header. An error body without
- * a `traceId` takes the header's, so every error screen still has an id to show.
+ * a `traceId` takes the header's (in the gateway's accepted form), so every error screen still has
+ * an id to show.
  */
-function withTraceId(body: unknown, correlationId: CorrelationId | undefined): unknown {
-  if (correlationId === undefined || !body || typeof body !== 'object' || Array.isArray(body)) {
-    return body;
-  }
-  const traceId = (body as { traceId?: unknown }).traceId;
-  return typeof traceId === 'string' && traceId.length > 0 ? body : { ...body, traceId: correlationId };
+function withTraceId(body: unknown, header: unknown): unknown {
+  return body &&
+    typeof body === 'object' &&
+    !(body as { traceId?: unknown }).traceId &&
+    typeof header === 'string' &&
+    /^[\w.:-]{1,64}$/.test(header)
+    ? { ...body, traceId: header }
+    : body;
 }
 
 /** One response header, case-insensitive, from axios headers or a plain record. */

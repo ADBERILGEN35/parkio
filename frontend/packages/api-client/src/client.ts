@@ -102,44 +102,20 @@ export function withSessionlessAuth(
   return { ...config, sessionless: { accessToken } } as AxiosRequestConfig;
 }
 
-/** Methods whose requests carry no body here: a Content-Type on them only costs a CORS preflight. */
-const BODYLESS_METHODS = new Set(['get', 'head', 'delete', 'options']);
-
-/** Request headers a browser lets through without a CORS preflight (the safelisted ones). */
-const SAFELISTED_REQUEST_HEADERS = new Set([
-  'accept',
-  'accept-language',
-  'content-language',
-  'content-type',
-]);
-const SIMPLE_CONTENT_TYPES = new Set([
-  'application/x-www-form-urlencoded',
-  'multipart/form-data',
-  'text/plain',
-]);
-
-/** Whether the code runs in a browser page (the native app has no document). */
-function runsInBrowser(): boolean {
-  return typeof document !== 'undefined';
-}
-
 /**
- * Whether a browser would send `config` as a CORS "simple" request: GET, HEAD or POST without a
- * body and with safelisted headers only. Adding `X-Correlation-Id` would make it preflighted.
+ * Whether a browser sends `config` (a bodiless GET or HEAD by now) as a CORS "simple" request:
+ * safelisted headers only (no Authorization, no custom header). `X-Correlation-Id` would make it
+ * preflighted. Always false outside a browser (the native app has no document).
  */
-function isSimpleRequest(config: InternalAxiosRequestConfig): boolean {
-  const method = (config.method ?? 'get').toLowerCase();
-  if (!['get', 'head', 'post'].includes(method)) return false;
-  if (config.data !== undefined && config.data !== null) return false;
-  for (const [name, value] of Object.entries(config.headers.toJSON() as Record<string, unknown>)) {
-    if (value === undefined || value === null || value === false) continue;
-    const header = name.toLowerCase();
-    if (!SAFELISTED_REQUEST_HEADERS.has(header)) return false;
-    if (header === 'content-type' && !SIMPLE_CONTENT_TYPES.has(String(value).split(';')[0].trim().toLowerCase())) {
-      return false;
-    }
-  }
-  return true;
+function isSimpleBrowserRead(config: InternalAxiosRequestConfig): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    /^(get|head)$/i.test(config.method ?? 'get') &&
+    config.data === undefined &&
+    Object.keys(config.headers.toJSON()).every((name) =>
+      /^(accept|accept-language|content-language)$/i.test(name),
+    )
+  );
 }
 
 let refreshHandler: RefreshHandler | null = null;
@@ -206,8 +182,6 @@ const REFRESH_EXEMPT_PATHS = new Set([
   '/auth/logout',
   // The CSRF token read is public at the gateway; a 401 from it must not wait on the refresh promise.
   '/auth/csrf',
-  // A password check like login, for an account that has no session to refresh.
-  '/auth/appeal-session',
 ]);
 
 function isRefreshExempt(url: string | undefined): boolean {
@@ -264,14 +238,15 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
       config.headers.set('Authorization', `Bearer ${token}`);
     }
 
-    if (BODYLESS_METHODS.has((config.method ?? 'get').toLowerCase()) && config.data === undefined) {
+    // A bodiless read or delete has nothing to describe; the header would only cost a preflight.
+    if (config.data === undefined && /^(get|head|delete|options)$/i.test(config.method ?? 'get')) {
       config.headers.delete('Content-Type');
     }
 
     // In a browser, a correlation header on an otherwise simple request (an anonymous read) costs
     // a CORS preflight; the gateway then mints the id and returns it in the error body and the
     // response header. The native app always sends one.
-    if (!runsInBrowser() || !isSimpleRequest(config)) {
+    if (!isSimpleBrowserRead(config)) {
       config.headers.set(CORRELATION_HEADER, createCorrelationId());
     }
 
