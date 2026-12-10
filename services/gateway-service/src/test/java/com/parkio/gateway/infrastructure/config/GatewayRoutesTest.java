@@ -298,6 +298,17 @@ class GatewayRoutesTest {
         assertEffectiveRateLimit("auth-service", 5, 10);
     }
 
+    /** The reset entries are exact paths: no other path below them is opened. */
+    @Test
+    void resetPasswordEntriesOpenNoOtherSubPath() {
+        for (String path : List.of("/api/v1/auth/reset-password/other", "/api/v1/auth/reset-password/check/extra",
+                "/api/v1/auth/reset-password/checks", "/api/v1/auth/appeal-session/extra")) {
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post(path).build())).as(path).isFalse();
+        }
+        assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post("/api/v1/auth/reset-password").build()))
+                .isTrue();
+    }
+
     /** Below the services' keep-alive timeout, so the gateway never reuses a connection they closed. */
     @Test
     void downstreamPoolDropsIdleConnectionsAfterTenSeconds() {
