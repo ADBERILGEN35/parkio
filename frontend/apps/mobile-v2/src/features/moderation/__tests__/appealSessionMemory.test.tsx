@@ -250,6 +250,27 @@ describe('appeal session: what stays in memory', () => {
     expect(controls.session).toBeNull();
   });
 
+  it('drops the appeal session when someone signs in', async () => {
+    gateway({ 'POST /auth/appeal-session': () => ({ status: 200, data: appealSession }) });
+    renderWithProviders(<Probe />);
+
+    openWithPassword();
+    await waitFor(() => expect(controls.session).not.toBeNull());
+    const { sessionEpoch } = useAuthStore.getState();
+    act(() =>
+      useAuthStore.getState().setSession({
+        id: 'user-n',
+        email: 'driver@example.test',
+        roles: ['USER'],
+        status: 'ACTIVE',
+      }),
+    );
+
+    // A sign-in moves only the session generation, not the sign-out counter.
+    expect(useAuthStore.getState().sessionEpoch).toBe(sessionEpoch);
+    expect(controls.session).toBeNull();
+  });
+
   it('opens no session with an answer that arrives after a sign-out', async () => {
     let answer!: () => void;
     gateway({
