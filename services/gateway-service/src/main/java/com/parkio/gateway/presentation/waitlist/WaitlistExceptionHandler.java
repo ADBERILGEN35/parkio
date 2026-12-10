@@ -11,6 +11,8 @@ import com.parkio.gateway.application.waitlist.WaitlistTokenException;
 import com.parkio.gateway.shared.ApiError;
 import com.parkio.gateway.shared.GatewayHeaders;
 import java.time.Clock;
+import java.time.Duration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.support.WebExchangeBindException;
@@ -88,9 +90,20 @@ public class WaitlistExceptionHandler {
     }
 
     @ExceptionHandler(WaitlistRateLimitExceededException.class)
-    public Mono<ApiError> rateLimit(ServerWebExchange exchange) {
+    public Mono<ApiError> rateLimit(WaitlistRateLimitExceededException ex, ServerWebExchange exchange) {
         exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-        return Mono.just(error(exchange, "RATE_LIMITED", "Too many waitlist submissions. Try again later."));
+        // The same answer as every other 429 of the API: the apps wait this long before retrying.
+        Duration retryAfter = ex.retryAfter();
+        if (retryAfter != null) {
+            exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER,
+                    Long.toString(Math.max(1, retryAfter.toSeconds())));
+        }
+        // Same code for both limits; only the text differs, so a confirm or unsubscribe is not told
+        // it submitted too often.
+        String message = ex.tokenAttempt()
+                ? "Too many requests. Try again later."
+                : "Too many waitlist submissions. Try again later.";
+        return Mono.just(error(exchange, "RATE_LIMITED", message));
     }
 
     @ExceptionHandler(WaitlistAdmissionsDisabledException.class)

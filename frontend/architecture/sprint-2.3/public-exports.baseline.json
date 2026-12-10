@@ -36,6 +36,11 @@
       "source": "./errors"
     },
     {
+      "name": "AppealApi",
+      "kind": "type",
+      "source": "./appeal"
+    },
+    {
       "name": "AuthApi",
       "kind": "type",
       "source": "./auth"
@@ -179,6 +184,11 @@
       "name": "ParkioSdkError",
       "kind": "value",
       "source": "./errors"
+    },
+    {
+      "name": "PasswordResetApi",
+      "kind": "type",
+      "source": "./password-reset"
     },
     {
       "name": "PlacesApi",
@@ -411,6 +421,11 @@
       "source": "./client"
     },
     {
+      "name": "createAppealApi",
+      "kind": "value",
+      "source": "./appeal"
+    },
+    {
       "name": "createAuthApi",
       "kind": "value",
       "source": "./auth"
@@ -454,6 +469,11 @@
       "name": "createParkingApi",
       "kind": "value",
       "source": "./parking"
+    },
+    {
+      "name": "createPasswordResetApi",
+      "kind": "value",
+      "source": "./password-reset"
     },
     {
       "name": "createPlacesApi",

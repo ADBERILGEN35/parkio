@@ -145,7 +145,7 @@ function renderScreen(ui: React.ReactElement) {
   );
 }
 
-const CONTENT_ACTIONS = ['Sorun yok — kapat', 'Paylaşımı reddet', 'Riskli işaretle'];
+const CONTENT_ACTIONS = ['Sorun yok — kapat', 'Paylaşımı reddet'];
 const ACCOUNT_ACTIONS = ['Güven puanı düşür', 'Puan düş', 'Kullanıcıyı askıya al', 'Hesabı geri aç'];
 
 /** #678: the resolve options follow moderation-service's rules for the caller's role. */
@@ -161,18 +161,18 @@ describe('moderation resolve actions by role', () => {
     act(() => useAuthStore.getState().clearSession());
   });
 
-  it('never lists MARK_FILLED, and lists the account actions for admins only', () => {
-    expect(moderationActionsFor(['MODERATOR'])).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
+  it('never lists the retired MARK_FILLED or MARK_RISKY, and lists the account actions for admins only', () => {
+    expect(moderationActionsFor(['MODERATOR'])).toEqual(['APPROVE', 'REJECT']);
     expect(moderationActionsFor(['ADMIN'])).toEqual([
       'APPROVE',
       'REJECT',
-      'MARK_RISKY',
       'REDUCE_TRUST',
       'DEDUCT_POINTS',
       'SUSPEND_USER',
       'RESTORE_USER',
     ]);
     expect(moderationActionsFor(['SUPER_ADMIN'])).not.toContain('MARK_FILLED');
+    expect(moderationActionsFor(['SUPER_ADMIN'])).not.toContain('MARK_RISKY');
     expect(moderationActionsFor(['SUPER_ADMIN'])).toEqual(moderationActionsFor(['ADMIN']));
   });
 
@@ -227,7 +227,7 @@ describe('moderation resolve actions by role', () => {
     for (const label of CONTENT_ACTIONS) {
       expect(screen.getByLabelText(label)).toBeTruthy();
     }
-    for (const label of [...ACCOUNT_ACTIONS, 'Dolu işaretle']) {
+    for (const label of [...ACCOUNT_ACTIONS, 'Riskli işaretle', 'Dolu işaretle']) {
       expect(screen.queryByLabelText(label)).toBeNull();
     }
   });

@@ -40,6 +40,11 @@
           httpclient:
             connect-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT:2000}
             response-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT:30s}
+            # A pooled connection idle longer than this is closed by the gateway first, before a
+            # service's Tomcat closes it on its side (keep-alive timeout 20 s or more): a request
+            # never goes out on a connection the service has just dropped.
+            pool:
+              max-idle-time: ${PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME:10s}
           # Downstream URIs are externalized; defaults target local dev ports. In a
           # container/orchestrated environment these resolve to service DNS names.
           #
@@ -300,6 +305,10 @@ parkio:
       # Expected aud claim â€” must match auth-service's PARKIO_JWT_AUDIENCE. The default
       # is for local/dev; set it explicitly in production. Blank fails closed at startup.
       audience: ${PARKIO_JWT_AUDIENCE:parkio-api}
+      # Audience of the restricted appeal session auth-service gives a suspended account. Such a
+      # token reaches only GET /api/v1/moderation/cases/me and POST /api/v1/moderation/appeals, only
+      # while the account is SUSPENDED, and carries no roles. Empty = off (the token is refused 401).
+      appeal-audience: ${PARKIO_JWT_APPEAL_AUDIENCE:parkio-appeal}
       # Tolerance (seconds) for exp/nbf checks to absorb clock drift between services.
       clock-skew-seconds: ${PARKIO_JWT_CLOCK_SKEW_SECONDS:30}
       jwks-uri: ${PARKIO_AUTH_JWKS_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
@@ -420,6 +429,11 @@ parkio:
     email-rate-limit:
       max-attempts: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:3}
       window: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:PT1H}
+    # Confirm and unsubscribe per client address, apart from submissions. Generous: many people
+    # can share one address, and unsubscribing must keep working. Passes when Redis is down.
+    token-rate-limit:
+      max-attempts: ${PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX:120}
+      window: PT1H
     email:
       provider: ${PARKIO_WAITLIST_EMAIL_PROVIDER:logging}
       allow-logging-provider: ${PARKIO_WAITLIST_ALLOW_LOGGING_PROVIDER:true}

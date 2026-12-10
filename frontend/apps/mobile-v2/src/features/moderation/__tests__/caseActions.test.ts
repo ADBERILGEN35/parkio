@@ -2,9 +2,9 @@ import { caseActionsFor } from '../caseActions';
 
 /** The pairs moderation-service accepts; any other pair is refused with INVALID_CASE_STATE. */
 describe('caseActionsFor', () => {
-  it('gives a spot case the content decisions only', () => {
-    expect(caseActionsFor(['MODERATOR'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
-    expect(caseActionsFor(['ADMIN'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
+  it('gives a spot case the content decisions only, without the retired MARK_RISKY', () => {
+    expect(caseActionsFor(['MODERATOR'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT']);
+    expect(caseActionsFor(['ADMIN'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT']);
   });
 
   it('gives a photo case the dismissal only', () => {

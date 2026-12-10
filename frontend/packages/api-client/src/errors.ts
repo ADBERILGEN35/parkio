@@ -58,10 +58,33 @@ export function getAxiosParkioError(error: unknown) {
   const retryAfterSeconds = parseRetryAfterSeconds(
     headerValue(axiosError.response.headers, 'retry-after'),
   );
-  return toParkioError(axiosError.response.status, errorBodyOf(axiosError.response.data), {
-    cause: axiosError,
-    ...(retryAfterSeconds === undefined ? {} : { retryAfterMs: retryAfterSeconds * 1000 }),
-  });
+  return toParkioError(
+    axiosError.response.status,
+    withTraceId(
+      errorBodyOf(axiosError.response.data),
+      headerValue(axiosError.response.headers, 'x-correlation-id'),
+    ),
+    {
+      cause: axiosError,
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterMs: retryAfterSeconds * 1000 }),
+    },
+  );
+}
+
+/**
+ * A browser request may go without a correlation id: the gateway mints one, quotes it as the error
+ * body's `traceId` and returns it in the `X-Correlation-Id` response header. An error body without
+ * a `traceId` takes the header's (in the gateway's accepted form), so every error screen still has
+ * an id to show.
+ */
+function withTraceId(body: unknown, header: unknown): unknown {
+  return body &&
+    typeof body === 'object' &&
+    !(body as { traceId?: unknown }).traceId &&
+    typeof header === 'string' &&
+    /^[\w.:-]{1,64}$/.test(header)
+    ? { ...body, traceId: header }
+    : body;
 }
 
 /** One response header, case-insensitive, from axios headers or a plain record. */

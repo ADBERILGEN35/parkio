@@ -111,6 +111,16 @@ confidence and moves the spot to `SUSPICIOUS`, but does not reject the spot or
 penalize its owner. `REJECTED` and the associated penalty require an
 authoritative moderator action.
 
+Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
+owner pays the documented penalty when a **human moderator rejects, through a case, a spot
+that was published** (visible to other users at some point), whatever opened the case (a
+report, a community signal or the automatic check); parking-service reports `wasPublished`
+on the applied rejection and gamification charges only then;
+moderation-service names the owner from its own `spot_owners` copy and stores it on the
+case either way (the owner may appeal the decision). A spot rejected before it was ever
+published, an automatic rejection, a rejection in the pre-publication review queue, an
+expiry, a "filled" outcome and a failed review cost nothing.
+
 ## Scoring
 
 All scoring lives in **`gamification-service`**. Other services emit events; they
@@ -158,6 +168,19 @@ Penalized/suspended users are excluded from public ranking.
   suspension, ban. Repeated violations escalate.
 - Moderation actions emit events consumed by `gamification`, `user`, and
   `notification` services.
+- Appeals (owner decisions D-A3 to D-A6, 2026-12-10): a decision is appealable by the
+  person it costs: a suspension, points deduction or trust reduction on a case about the
+  account (admin-panel suspensions included, recorded as cases), or a moderator's rejection
+  of a spot by the spot's recorded owner (stored `MARK_RISKY` decisions count as
+  rejections). One appeal per decision, within `parkio.moderation.appeal.window` (default
+  30 days) from the decision. An accepted appeal gives back, once, what the decision cost
+  (`ModerationDecisionReversed`: points and trust actually taken, trust capped at 100) and
+  lifts a suspension only while it is still the account's current one; the spot is not
+  restored.
+- `MARK_RISKY` is retired like `MARK_FILLED`: refused for new decisions; stored decisions
+  still load, are listed and stay appealable.
+- A report case about a spot that ended while published (expired, filled, claimed) stays
+  open and decidable, and shows that the spot has ended (D-B6).
 
 ### Spot review deadline
 

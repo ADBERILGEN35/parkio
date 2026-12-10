@@ -1,5 +1,6 @@
 package com.parkio.moderation.presentation.dto;
 
+import com.parkio.moderation.application.port.SpotEndingRepository.SpotEnding;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationReason;
@@ -28,11 +29,23 @@ public record CaseResponse(
          * Set only for an {@code EXPIRED} case (#814): parking-service's reason for ending the spot's
          * review before a decision, e.g. {@code STALE_BEFORE_PUBLICATION}.
          */
-        String expiryReason) {
+        String expiryReason,
+        /**
+         * For a case about a spot that ended in parking-service while it was published: when
+         * it ended. The case stays open and decidable. Null otherwise.
+         */
+        Instant spotEndedAt,
+        /** How that spot ended: {@code EXPIRED}, {@code FILLED}, {@code CLAIMED}, or parking-service's expiry reason. */
+        String spotEndReason) {
 
     public static CaseResponse from(ModerationCase c) {
+        return from(c, null);
+    }
+
+    public static CaseResponse from(ModerationCase c, SpotEnding spotEnding) {
         return new CaseResponse(c.id(), c.targetType(), c.targetId(), c.reason(), c.severity(), c.status(),
                 c.assignedModeratorId(), c.reportCount(), c.resolutionAction(), c.resolutionNote(),
-                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason());
+                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason(),
+                spotEnding == null ? null : spotEnding.endedAt(), spotEnding == null ? null : spotEnding.reason());
     }
 }

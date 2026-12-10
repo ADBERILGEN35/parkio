@@ -117,6 +117,21 @@ class SessionEpochCacheTest {
         assertThat(cache.get(USER_ID, 7L).getAsLong()).isEqualTo(7L);
     }
 
+    /** Users who stopped calling do not stay in the map until the gateway restarts. */
+    @Test
+    void expiredEntriesOfOtherUsersAreSweptOncePerTtl() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-06-09T00:00:00Z"));
+        SessionEpochCache cache = new SessionEpochCache(clock, properties(Duration.ofSeconds(30)));
+        cache.put("gone-1", 1L, 1L);
+        cache.put("gone-2", 1L, 1L);
+
+        clock.advance(Duration.ofSeconds(31));
+        cache.put(USER_ID, 4L, 4L);
+
+        assertThat(cache.size()).isEqualTo(1);
+        assertThat(cache.get(USER_ID, 4L).getAsLong()).isEqualTo(4L);
+    }
+
     private static SessionEpochProperties properties(Duration ttl) {
         SessionEpochProperties properties = new SessionEpochProperties();
         properties.setCacheTtl(ttl);

@@ -83,19 +83,6 @@ public class WaitlistApplicationService {
         String emailHash = hasher.hash(email);
         String ipHash = hasher.hash(command.clientIp() == null ? "unknown" : command.clientIp());
         String userAgentHash = userAgent == null ? null : hasher.hash(userAgent);
-        // During hash rotation an existing row may still use the previous secret's digest.
-        // Look that up before insert so we never create a second row for the same email.
-        Optional<WaitlistInterest> existing = findByAnyEmailHash(email);
-        if (existing.isPresent()) {
-            String storedEmailHash = existing.get().emailHash();
-            return rateLimiter.check(ipHash, emailHash)
-                    .then(Mono.fromCallable(() -> {
-                                maybeResendPending(storedEmailHash, email);
-                                return true;
-                            })
-                            .subscribeOn(Schedulers.boundedElastic()))
-                    .then();
-        }
         String verificationToken = newToken();
         String withdrawToken = newToken();
         // verification_sent_at stays null until outbound delivery succeeds so failed
@@ -127,8 +114,18 @@ public class WaitlistApplicationService {
                 ipHash,
                 userAgentHash,
                 now);
+        // The limit first, and every database call off the event loop: a slow or unreachable
+        // database must not stall the threads that serve the whole API, and a flood that is over
+        // the limit must not reach the database at all.
         return rateLimiter.check(ipHash, emailHash)
                 .then(Mono.fromCallable(() -> {
+                            // During hash rotation an existing row may still use the previous secret's
+                            // digest. Look that up before insert so we never create a second row.
+                            Optional<WaitlistInterest> existing = findByAnyEmailHash(email);
+                            if (existing.isPresent()) {
+                                maybeResendPending(existing.get().emailHash(), email);
+                                return true;
+                            }
                             boolean inserted = repository.insertPendingIfAbsent(interest);
                             if (inserted) {
                                 deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, 0L, 0);
@@ -187,6 +184,29 @@ public class WaitlistApplicationService {
             throw new WaitlistConsentTimestampException("WAITLIST_CONSENT_TIMESTAMP_INVALID");
         }
         return clientConsentAt;
+    }
+
+    /**
+     * {@link #confirm(String)} behind a per-client limit. The token itself is the guard (a random
+     * 256-bit value), so the limit only keeps one client from spending the database: when the
+     * limiter cannot be reached the confirmation goes ahead.
+     */
+    public Mono<Void> confirm(String rawToken, String clientIp) {
+        return tokenAttempt(clientIp).then(confirm(rawToken));
+    }
+
+    /** {@link #withdraw(String)} behind the same per-client limit as {@link #confirm(String, String)}. */
+    public Mono<Void> withdraw(String rawToken, String clientIp) {
+        return tokenAttempt(clientIp).then(withdraw(rawToken));
+    }
+
+    private Mono<Void> tokenAttempt(String clientIp) {
+        String ipHash = hasher.hash(clientIp == null ? "unknown" : clientIp);
+        return rateLimiter.checkTokenAttempt(ipHash)
+                .onErrorResume(ex -> !(ex instanceof WaitlistRateLimitExceededException), ex -> {
+                    log.warn("Waitlist token limit could not be checked; the request goes ahead");
+                    return Mono.empty();
+                });
     }
 
     public Mono<Void> confirm(String rawToken) {
@@ -262,9 +282,10 @@ public class WaitlistApplicationService {
         String email = normalizeEmail(emailRaw);
         String emailHash = hasher.hash(email);
         String ipHash = hasher.hash(clientIp == null ? "unknown" : clientIp);
-        String storedEmailHash = findByAnyEmailHash(email).map(WaitlistInterest::emailHash).orElse(emailHash);
         return rateLimiter.check(ipHash, emailHash)
                 .then(Mono.fromCallable(() -> {
+                            String storedEmailHash =
+                                    findByAnyEmailHash(email).map(WaitlistInterest::emailHash).orElse(emailHash);
                             resendPendingWithoutRevealingIt(storedEmailHash, email);
                             return true;
                         })
@@ -374,7 +395,10 @@ public class WaitlistApplicationService {
         }
         WaitlistInterest row = existing.get();
         Instant now = clock.instant();
-        if (row.resendCount() >= properties.getMaxResends()) {
+        // The resend budget limits mails while a link is still usable. Once the last link has
+        // expired the address must be able to get a new one, or it could never join again.
+        boolean linkExpired = row.verificationExpiresAt() != null && !row.verificationExpiresAt().isAfter(now);
+        if (!linkExpired && row.resendCount() >= properties.getMaxResends()) {
             return;
         }
         Instant lastActivity = laterInstant(row.verificationSentAt(), row.verificationClaimedAt());
@@ -404,7 +428,8 @@ public class WaitlistApplicationService {
                     row.locale(),
                     emailHash,
                     claimed.getAsLong(),
-                    nextResendCount);
+                    nextResendCount,
+                    row);
         }
     }
 
@@ -416,12 +441,34 @@ public class WaitlistApplicationService {
             String emailHash,
             long claimVersion,
             int resendCountAfterSuccess) {
+        deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, claimVersion,
+                resendCountAfterSuccess, null);
+    }
+
+    /**
+     * {@code previous} is the row as it was before a resend rotated its tokens. When the new mail
+     * cannot be delivered its links are restored, so the link the person already has keeps working.
+     */
+    private void deliverConfirmation(
+            String email,
+            String verificationToken,
+            String withdrawToken,
+            String locale,
+            String emailHash,
+            long claimVersion,
+            int resendCountAfterSuccess,
+            WaitlistInterest previous) {
         try {
             emailSender.sendConfirmation(email, verificationToken, withdrawToken, locale);
         } catch (RuntimeException ex) {
             log.warn("Waitlist confirmation delivery failed after durable write; emailHash={}", emailHash);
             try {
-                if (!repository.releaseFailedVerificationClaim(emailHash, claimVersion)) {
+                boolean released = previous == null
+                        ? repository.releaseFailedVerificationClaim(emailHash, claimVersion)
+                        : repository.restoreFailedVerificationClaim(emailHash, claimVersion,
+                                previous.verificationTokenHash(), previous.withdrawTokenHash(),
+                                previous.verificationExpiresAt());
+                if (!released) {
                     log.warn(
                             "Waitlist confirmation delivery failed but claim was superseded; emailHash={}",
                             emailHash);

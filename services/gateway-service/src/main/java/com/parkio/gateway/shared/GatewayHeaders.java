@@ -49,6 +49,13 @@ public final class GatewayHeaders {
      */
     public static final String TOKEN_SESSION_EPOCH_ATTRIBUTE = PlatformHeaders.TOKEN_SESSION_EPOCH_ATTRIBUTE;
 
+    /**
+     * Exchange attribute set to {@link Boolean#TRUE} by authentication when the request carries
+     * an appeal session (the restricted token of a suspended account). The account-status check
+     * then requires SUSPENDED instead of ACTIVE. Gateway-only, never a header.
+     */
+    public static final String APPEAL_SESSION_ATTRIBUTE = "parkio.gateway.appealSession";
+
     /** Confirmed waitlist export: the row limit the export applied. */
     public static final String EXPORT_ROW_LIMIT = "X-Parkio-Export-Row-Limit";
     /** Confirmed waitlist export: how many rows matched the filter when the export started. */

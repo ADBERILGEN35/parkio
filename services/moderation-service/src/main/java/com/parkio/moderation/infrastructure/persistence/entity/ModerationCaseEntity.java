@@ -32,7 +32,8 @@ public class ModerationCaseEntity {
     @Column(name = "target_id", nullable = false)
     private UUID targetId;
 
-    @Column(name = "owner_user_id", updatable = false)
+    // Written once more when a moderator's rejection names the spot's owner (ModerationCase.recordOwner).
+    @Column(name = "owner_user_id")
     private UUID ownerUserId;
 
     @Enumerated(EnumType.STRING)
