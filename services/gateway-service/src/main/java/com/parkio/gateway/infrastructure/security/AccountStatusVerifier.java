@@ -88,9 +88,14 @@ public class AccountStatusVerifier {
         if (authUserId == null || authUserId.isBlank()) {
             return revoked(exchange);
         }
+        // Only a cached SUSPENDED is trusted here. Any other cached status is asked again: a person
+        // suspended while signed in has ACTIVE cached from a moment ago and must reach the appeal at
+        // once, not after the cache entry expires. The fresh answer replaces the entry. A restored
+        // account whose SUSPENDED is still cached keeps the two appeal routes until the entry
+        // expires (at most the cache TTL), the same lag as every other status change.
         Optional<String> cached = statusCache.get(authUserId);
-        if (cached.isPresent()) {
-            return decideAppealSession(exchange, cached.get(), onSuspended);
+        if (cached.isPresent() && SUSPENDED.equals(cached.get())) {
+            return onSuspended.get();
         }
         return sharedLookup(authUserId)
                 .flatMap(lookup -> {
