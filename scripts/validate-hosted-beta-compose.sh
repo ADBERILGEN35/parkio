@@ -75,42 +75,10 @@ fi
 echo "OK: config/script file encodings are UTF-8"
 
 # The edge serves the gateway on the API host and on the web host's /api/ route with one snippet, so
-# the body caps, the actuator block and the forwarded-header rules cannot differ between the two.
-# caddy_block START prints the lines of the top-level block that starts with the line START.
-caddy_block() {
-  tr -d '\r' < docker/caddy/Caddyfile | awk -v start="$1" '$0 == start { inside = 1 } inside { print } inside && /^}$/ { exit }'
-}
-caddy_errors=0
-snippet="$(caddy_block '(parkio_gateway_api) {')"
-for required in 'max_size {$PARKIO_MAX_UPLOAD_SIZE:25MB}' 'max_size {$PARKIO_MAX_JSON_BODY_SIZE:1MB}' \
-  '@blocked_actuator path /actuator/info' 'reverse_proxy gateway-service:8080 {' 'header_up X-Parkio-Edge-Relay 1' \
-  'header_up -Forwarded' 'header_up -X-Forwarded-Prefix' 'header_up -X-Forwarded-Port' 'header_up -X-Forwarded-Ssl' \
-  'encode zstd gzip'; do
-  if ! grep -qF -- "$required" <<<"$snippet"; then
-    echo "ERROR: docker/caddy/Caddyfile: the parkio_gateway_api snippet lacks '$required'" >&2
-    caddy_errors=$((caddy_errors + 1))
-  fi
-done
-# The API host is exactly the import, so nothing host-specific can be added to one of the two routes.
-if [ "$(caddy_block '{$PARKIO_DOMAIN} {')" != $'{$PARKIO_DOMAIN} {\n\timport parkio_gateway_api\n}' ]; then
-  echo "ERROR: docker/caddy/Caddyfile: the API host must be exactly 'import parkio_gateway_api'" >&2
-  caddy_errors=$((caddy_errors + 1))
-fi
-# Forwarded-header and edge-marker rules, and the proxy to the gateway, live in the snippet only.
-outside="$(tr -d '\r' < docker/caddy/Caddyfile | awk '/^\(parkio_gateway_api\) \{$/ { skip = 1 } !skip { print } skip && /^}$/ { skip = 0 }')"
-if grep -vE '^[[:space:]]*#' <<<"$outside" | grep -qE 'header_up|gateway-service'; then
-  echo "ERROR: docker/caddy/Caddyfile: header_up or gateway-service outside the parkio_gateway_api snippet" >&2
-  caddy_errors=$((caddy_errors + 1))
-fi
-if ! caddy_block '{$PARKIO_WEB_DOMAIN} {' | grep -A1 -xF $'\thandle /api/* {' | grep -qxF $'\t\timport parkio_gateway_api'; then
-  echo "ERROR: docker/caddy/Caddyfile: the web host's /api/* route does not import parkio_gateway_api" >&2
-  caddy_errors=$((caddy_errors + 1))
-fi
-if caddy_block '{$PARKIO_WEB_DOMAIN} {' | grep -q 'gateway-service'; then
-  echo "ERROR: docker/caddy/Caddyfile: the web host proxies to the gateway outside the shared snippet" >&2
-  caddy_errors=$((caddy_errors + 1))
-fi
-[ "$caddy_errors" -eq 0 ] || exit 3
+# the body caps, the headers, the actuator block and the forwarded-header rules cannot differ.
+# shellcheck source=lib/caddy-gateway-snippet.sh
+. "$ROOT/scripts/lib/caddy-gateway-snippet.sh"
+caddy_gateway_snippet_check docker/caddy/Caddyfile || exit 3
 echo "OK: the API host and the web host's /api/ route share the gateway rules"
 
 echo "=== validate-hosted-beta-compose ==="
