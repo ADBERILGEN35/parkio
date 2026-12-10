@@ -125,8 +125,7 @@ describe('mobile-v2 native ownership', () => {
 
   it('fails when defaultConfig names a signing config', () => {
     const tmp = copyTree('android/app/build.gradle', (text) =>
-      text.replace('defaultConfig {', 'defaultConfig {
-        signingConfig signingConfigs.debug'),
+      text.replace('defaultConfig {', 'defaultConfig {\n        signingConfig signingConfigs.debug'),
     );
     const result = runOwnership({ PARKIO_NATIVE_APP_ROOT: tmp });
     expect(result.status).not.toBe(0);
@@ -137,14 +136,7 @@ describe('mobile-v2 native ownership', () => {
     const tmp = copyTree('android/app/build.gradle', (text) =>
       text.replace(
         'buildTypes {',
-        'flavorDimensions "tier"
-    productFlavors {
-        store {
-            dimension "tier"
-            signingConfig signingConfigs.debug
-        }
-    }
-    buildTypes {',
+        'flavorDimensions "tier"\n    productFlavors {\n        store {\n            dimension "tier"\n            signingConfig signingConfigs.debug\n        }\n    }\n    buildTypes {',
       ),
     );
     const result = runOwnership({ PARKIO_NATIVE_APP_ROOT: tmp });
