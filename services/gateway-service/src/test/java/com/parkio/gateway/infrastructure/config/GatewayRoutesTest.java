@@ -3,10 +3,12 @@ package com.parkio.gateway.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.gateway.infrastructure.security.PublicEndpoints;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.config.HttpClientProperties;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -41,6 +43,9 @@ class GatewayRoutesTest {
 
     @Autowired
     private RedisRateLimiter redisRateLimiter;
+
+    @Autowired
+    private HttpClientProperties httpClientProperties;
 
     @Test
     void analyticsAndAiValidationRoutesAreRegistered() {
@@ -291,6 +296,12 @@ class GatewayRoutesTest {
             assertThat(routeId).as(path).isEqualTo("auth-service");
         }
         assertEffectiveRateLimit("auth-service", 5, 10);
+    }
+
+    /** Below the services' keep-alive timeout, so the gateway never reuses a connection they closed. */
+    @Test
+    void downstreamPoolDropsIdleConnectionsAfterTenSeconds() {
+        assertThat(httpClientProperties.getPool().getMaxIdleTime()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

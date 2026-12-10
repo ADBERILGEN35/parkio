@@ -40,6 +40,11 @@
           httpclient:
             connect-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT:2000}
             response-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT:30s}
+            # A pooled connection idle longer than this is closed by the gateway first, before a
+            # service's Tomcat closes it on its side (keep-alive timeout 20 s or more): a request
+            # never goes out on a connection the service has just dropped.
+            pool:
+              max-idle-time: ${PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME:10s}
           # Downstream URIs are externalized; defaults target local dev ports. In a
           # container/orchestrated environment these resolve to service DNS names.
           #
