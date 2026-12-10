@@ -1370,6 +1370,108 @@ describe('ModerationPage people and outcomes (E2E-WD-15, -26, -27)', () => {
   });
 });
 
+// moderation-service refuses to move a case another moderator holds unless the request says so.
+describe('ModerationPage taking over a case', () => {
+  /** The query string of every assignment request, in order. */
+  function useAssignHandlers(held: ModerationCase | null, answer?: () => Response) {
+    const assigns: string[] = [];
+    let current: ModerationCase = held ?? openCase;
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(current)),
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/assign`, ({ request }) => {
+        assigns.push(new URL(request.url).search);
+        if (answer) {
+          // Someone else got there first: the case now shows that moderator.
+          current = { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID };
+          return answer();
+        }
+        current = { ...current, status: 'IN_REVIEW', assignedModeratorId: SIGNED_IN_USER_ID };
+        return HttpResponse.json(current);
+      }),
+    );
+    return assigns;
+  }
+
+  const heldByOther: ModerationCase = { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID };
+
+  it('assigns an unassigned case at once, without taking anything over', async () => {
+    const assigns = useAssignHandlers(null);
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    await waitFor(() => expect(assigns).toEqual(['']));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks before taking a case another moderator holds, and takes it over once confirmed', async () => {
+    const assigns = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['MODERATOR']);
+    const user = userEvent.setup();
+
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Take over this case?' });
+    expect(dialog).toHaveTextContent(
+      'This case is assigned to another moderator (0b8f6c3a…). If you take it over, it is assigned to you.',
+    );
+    expect(assigns).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Take over' }));
+
+    await waitFor(() => expect(assigns).toEqual(['?takeOver=true']));
+    expect(await within(detail).findByText('you')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sends nothing when the take-over is cancelled', async () => {
+    const assigns = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['ADMIN']);
+    const user = userEvent.setup();
+
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(assigns).toEqual([]);
+  });
+
+  it('asks in Turkish whether to take over a case another moderator holds', async () => {
+    await withLocale('tr');
+    useAssignHandlers(heldByOther);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.click(await screen.findByRole('button', { name: 'Bana ata' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Vaka devralınsın mı?' });
+    expect(dialog).toHaveTextContent(
+      'Bu vaka başka bir moderatöre atanmış (0b8f6c3a…). Devralırsanız vaka size atanır.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Devral' })).toBeInTheDocument();
+  });
+
+  it('says that the case was just assigned to another moderator, and shows it as it is now', async () => {
+    useAssignHandlers(null, () =>
+      HttpResponse.json(apiErrorBody('CASE_ASSIGNED', 'The case was just assigned to another moderator.'), {
+        status: 409,
+      }),
+    );
+    const detail = await openFirstCase(['ADMIN']);
+
+    await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    expect(
+      await within(detail).findByText(
+        'This case was just assigned to another moderator. It now shows as it is; try again if you still want it.',
+      ),
+    ).toBeInTheDocument();
+    expect(await within(detail).findByRole('link', { name: 'Open account 0b8f6c3a…' })).toBeInTheDocument();
+  });
+});
+
 describe('ModerationPage round 3 (small photos, Turkish form messages, retries)', () => {
   it('asks for the small copy for the queue thumbnail and the original only when opened', async () => {
     useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);

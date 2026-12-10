@@ -65,6 +65,9 @@
     "assigning": "Assigning…",
     "assignSuccess": "Case assigned to you.",
     "assignError": "Could not assign case.",
+    "takeOverTitle": "Take over this case?",
+    "takeOverDescription": "This case is assigned to another moderator ({{who}}). If you take it over, it is assigned to you.",
+    "takeOver": "Take over",
     "resolveWithAction": "Resolve with action",
     "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
@@ -105,6 +108,7 @@
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
     "caseAlreadyClosed": "This case is already closed.",
+    "caseAssigned": "This case was just assigned to another moderator. It now shows as it is; try again if you still want it.",
     "adminRequired": "This action needs the admin role."
   },
   "status": {

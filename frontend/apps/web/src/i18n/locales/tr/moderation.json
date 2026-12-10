@@ -65,6 +65,9 @@
     "assigning": "Atanıyor…",
     "assignSuccess": "Vaka size atandı.",
     "assignError": "Vaka atanamadı.",
+    "takeOverTitle": "Vaka devralınsın mı?",
+    "takeOverDescription": "Bu vaka başka bir moderatöre atanmış ({{who}}). Devralırsanız vaka size atanır.",
+    "takeOver": "Devral",
     "resolveWithAction": "Eylemle çöz",
     "resolveHint": "ONAYLA vakayı işlem yapmadan kapatır (bildirilen yer olduğu gibi kalır); diğer eylemler vakayı onaylar.",
     "selectAction": "Bir eylem seçin…",
@@ -105,6 +108,7 @@
     "notFound": "Bulunamadı — kaldırılmış olabilir.",
     "appealAlreadyResolved": "Bu itiraz zaten çözüldü.",
     "caseAlreadyClosed": "Bu vaka zaten kapatıldı.",
+    "caseAssigned": "Bu vaka az önce başka bir moderatöre atandı. Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız yeniden deneyin.",
     "adminRequired": "Bu işlem için yönetici rolü gerekir."
   },
   "status": {

@@ -54,13 +54,14 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
-import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
+import { DECISION_NOTE_MAX_LENGTH, accountText, caseActionsFor } from './ModerationPage.actions';
 import {
   AccountRef,
   CaseReportsSection,
   ReportsWithoutCaseCard,
   type OwnCase,
 } from './ModerationPage.reports';
+import { AdminConfirmDialog } from './admin/AdminConfirmDialog';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -845,24 +846,31 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) }),
     ]);
 
-  // The case closed meanwhile (its spot's review ended, #814): show it as it is now. A refusal
-  // because the spot is the caller's own closes the form.
-  const refreshIfExpired = (error: unknown) => {
-    if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') void invalidateCases();
+  // The case closed meanwhile (its spot's review ended, #814) or another moderator took it a
+  // moment earlier: show it as it is now. A refusal because the spot is the caller's own closes
+  // the form.
+  const refreshAfterRefusal = (error: unknown) => {
+    if (isParkioApiError(error) && (error.code === 'CASE_EXPIRED' || error.code === 'CASE_ASSIGNED')) {
+      void invalidateCases();
+    }
     if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnCase('spot');
     if (isParkioApiError(error) && error.code === 'OWN_CASE_DECISION') noteOwnCase('account');
   };
 
+  // A case another moderator holds moves only when the moderator confirms taking it over;
+  // moderation-service refuses it otherwise (CASE_ASSIGNED).
+  const [takeOverOpen, setTakeOverOpen] = useState(false);
   const assignMutation = useMutation({
-    mutationFn: () => moderationApi.assignModerationCase(caseId),
+    mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
       showSuccess(t('detail.assignSuccess'));
       void invalidateCases();
     },
     onError: (error) => {
       showError(t('detail.assignError'));
-      refreshIfExpired(error);
+      refreshAfterRefusal(error);
     },
+    onSettled: () => setTakeOverOpen(false),
   });
 
   const {
@@ -889,7 +897,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     },
     onError: (error) => {
       showError(t('detail.resolveError'));
-      refreshIfExpired(error);
+      refreshAfterRefusal(error);
     },
   });
 
@@ -926,6 +934,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const assignedToMe =
     moderationCase.assignedModeratorId !== null &&
     moderationCase.assignedModeratorId === signedInUserId;
+  const heldByOther = moderationCase.assignedModeratorId !== null && !assignedToMe;
   const selectedAction = watch('action');
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
@@ -1043,7 +1052,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
               {assignedToMe ? null : (
                 <Button
                   variant="secondary"
-                  onClick={() => assignMutation.mutate()}
+                  onClick={() => (heldByOther ? setTakeOverOpen(true) : assignMutation.mutate(false))}
                   disabled={pending || ownSpot}
                   aria-describedby={resolveDescribedBy}
                 >
@@ -1057,6 +1066,18 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   mapper={(error) => mapModerationError(t, error)}
                 />
               ) : null}
+              <AdminConfirmDialog
+                open={takeOverOpen && heldByOther}
+                title={t('detail.takeOverTitle')}
+                description={t('detail.takeOverDescription', {
+                  who: accountText(t, moderationCase.assignedModeratorId ?? ''),
+                })}
+                confirmLabel={t('detail.takeOver')}
+                reasonRequired={false}
+                busy={assignMutation.isPending}
+                onCancel={() => setTakeOverOpen(false)}
+                onConfirm={() => assignMutation.mutate(true)}
+              />
             </div>
 
             <form onSubmit={onResolve}>
@@ -1413,5 +1434,7 @@ function mapModerationError(
   }
   if (error.code === 'INVALID_APPEAL_STATE') return t('errors.appealAlreadyResolved');
   if (error.code === 'INVALID_CASE_STATE') return t('errors.caseAlreadyClosed');
+  // Only an assignment that lost a race gets here: a known holder is asked about first.
+  if (error.code === 'CASE_ASSIGNED') return t('errors.caseAssigned');
   return null;
 }
