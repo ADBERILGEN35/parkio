@@ -124,6 +124,29 @@ describe('localizeNotification', () => {
     expect(copy.body).toMatch(/yeniden paylaşabilirsiniz/);
   });
 
+  it('says that a published share is live, and what it earned once the reward has joined', async () => {
+    const published = { messageKey: 'spotPublished', parkingSpotId: '0b8f6c3a-0000-0000-0000-000000000001' };
+    expect(localizeNotification(stored('SYSTEM', published))).toEqual({
+      title: 'Your shared spot is live',
+      body: 'The parking spot you shared was published.',
+    });
+    expect(
+      localizeNotification(stored('SYSTEM', { ...published, points: '5', totalPoints: '45' })),
+    ).toEqual({
+      title: 'Your shared spot is live',
+      body: 'The parking spot you shared was published. Points earned: 5.',
+    });
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('SYSTEM', published))).toEqual({
+      title: 'Paylaşımınız yayında',
+      body: 'Paylaştığınız park yeri yayınlandı.',
+    });
+    expect(localizeNotification(stored('SYSTEM', { ...published, points: '5' })).body).toBe(
+      'Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.',
+    );
+  });
+
   it('re-renders a rejected share with who decided and the reason', () => {
     const copy = localizeNotification(
       stored('SYSTEM', {

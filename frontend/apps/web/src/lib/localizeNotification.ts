@@ -147,6 +147,15 @@ function localizeSystem(
       };
     case 'spotRejected':
       return localizeSpotRejected(meta, t);
+    case 'spotPublished':
+      // The share's reward joins the notice a moment after the publication, so the points can be absent.
+      return {
+        title: t('parking:notifications.content.system.spotPublished.title'),
+        body: t(
+          `parking:notifications.content.system.spotPublished.${meta.points ? 'bodyEarned' : 'body'}`,
+          { points: meta.points },
+        ),
+      };
     case 'spotReviewFailed':
     case 'parkingSessionReminder1':
     case 'parkingSessionReminder2':
@@ -186,6 +195,7 @@ function localizeSpotRejected(
 
 /** System rows about a decision on the user's own share or account (their type stays SYSTEM). */
 const MODERATION_SYSTEM_KEYS = new Set([
+  'spotPublished',
   'spotRejected',
   'spotReviewFailed',
   'moderationCaseResolved',
