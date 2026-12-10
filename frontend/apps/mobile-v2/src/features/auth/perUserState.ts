@@ -6,12 +6,16 @@ import { useAssistantDestinationStore } from '@/features/smart-parking-assistant
 import { forgetAuthEmail } from '@/features/auth/knownEmail';
 import { forgetVerificationResends } from '@/features/auth/verificationResend';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
+import { resetProductAnalyticsIdentity } from '@/services/productAnalytics';
+import { dismissDeliveredNotifications } from '@/services/pushNotifications';
 
 /**
  * Local state one account leaves on the device, which the next account on a shared phone must
  * never see (#685): the share draft (photo, location, text), recent searches, the assistant's
  * destination, the Smart Return prompt marker, the share flow's open sheet and session, and the
- * address the auth forms remember (with its resend wait).
+ * address the auth forms remember (with its resend wait). Also the notifications delivered to the
+ * tray, and the analytics consent: it belongs to the person who gave it, so the next one is asked
+ * again before anything is collected.
  *
  * Device preferences are not per user and stay: locale, appearance, onboarding and the
  * municipal map filters. The pending registration profile is already matched by email.
@@ -32,7 +36,18 @@ export async function clearPerUserState(): Promise<void> {
     clearRecentSearches(),
     removeJson(SMART_RETURN_PROMPT_SHOWN_KEY),
     removeJson(OWNER_KEY),
+    bestEffort(() => dismissDeliveredNotifications()),
+    bestEffort(() => resetProductAnalyticsIdentity()),
   ]);
+}
+
+/** A step whose failure (an unavailable native module, say) never stops the rest of the clean-up. */
+async function bestEffort(step: () => Promise<void>): Promise<void> {
+  try {
+    await step();
+  } catch {
+    // Nothing else depends on it.
+  }
 }
 
 /**

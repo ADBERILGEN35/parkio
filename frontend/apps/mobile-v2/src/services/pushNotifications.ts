@@ -118,9 +118,33 @@ function forgetRegistration(): void {
   stopSessionWatch = null;
 }
 
-/** Show notifications while foregrounded (banner, no sound). */
+/**
+ * Removes this app's delivered notifications from the tray and the lock screen, so the next
+ * person using the phone cannot read the previous user's notices. Fails soft.
+ */
+export async function dismissDeliveredNotifications(): Promise<void> {
+  if (!Notifications) return;
+  try {
+    await Notifications.dismissAllNotificationsAsync();
+  } catch {
+    // Not available in this runtime: nothing was delivered here.
+  }
+}
+
+let stopTrayWatch: (() => void) | null = null;
+
+/**
+ * Show notifications while foregrounded (banner, no sound), and clear the tray whenever a
+ * session ends: a sign-out, or a session the server ended (expired, revoked elsewhere).
+ */
 export function configureForegroundHandling(): void {
   if (!Notifications) return;
+  // Every session-clearing path goes through clearSession(), which bumps sessionEpoch.
+  stopTrayWatch ??= useAuthStore.subscribe((state, previous) => {
+    if (state.sessionEpoch !== previous.sessionEpoch && state.status === 'anonymous') {
+      void dismissDeliveredNotifications();
+    }
+  });
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
