@@ -42,6 +42,27 @@ rollout.
    No coverage is lost: every excluded script runs in Mobile CI, where mobile-v2
    is blocking.
 
+## Android release build
+
+Decided 2026-12-10 (owner decisions D-G1 to D-G3); details in
+`frontend/apps/mobile-v2/NATIVE-BUILD.md`.
+
+1. **Signing.** A release build is signed with the upload key named by
+   `PARKIO_RELEASE_STORE_FILE`, `PARKIO_RELEASE_STORE_PASSWORD`,
+   `PARKIO_RELEASE_KEY_ALIAS` and `PARKIO_RELEASE_KEY_PASSWORD` (Gradle property or
+   environment; the keystore never enters the repository) and stops when one is
+   missing. The public debug key never signs a distributable build. The store track
+   uses Play App Signing. A debug-signed release variant exists only for local
+   verification (`-Pparkio.allowDebugSignedRelease=true`, application id
+   `dev.parkio.mobilev2.localverify`) and is never distributed.
+2. **Artefact.** The store artefact is the AAB (`:app:bundleRelease`). Release builds
+   package `armeabi-v7a` and `arm64-v8a` only. R8 and resource shrinking are
+   prepared and off; they are switched on after a signed-in smoke run of a shrunk build
+   (scope in `NATIVE-BUILD.md`).
+3. **Verified app links.** Prepared, off until the owner supplies the app signing
+   certificate fingerprint and the Apple team id: then the web image is built with
+   them and the mobile build gets `-Pparkio.appLinkHost=<web host>`.
+
 ## Feature flags per environment
 
 Both apps bake their feature flags at build time: web from `VITE_*` build arguments, mobile from

@@ -17,3 +17,9 @@ app/src/main/java/inline/
 
 # Bundle artifacts
 *.jsbundle
+
+# Release signing material stays outside the repository (only the public debug key is tracked)
+*.jks
+*.keystore
+!app/debug.keystore
+keystore.properties

@@ -32,18 +32,30 @@ export class PostHogSendError extends Error {
   readonly status?: number;
   /** Parsed Retry-After delay in ms when kind is http_429 (if header present). */
   readonly retryAfterMs?: number;
+  /** Events of the same `send` call that the vendor accepted before this failure. */
+  readonly deliveredCount: number;
+  /**
+   * Events of the same `send` call thrown away because their slice was too large to send. The
+   * first `deliveredCount + droppedCount` events are settled (whole earlier slices, in order):
+   * the caller counts the dropped ones and re-queues only the rest, so nothing is sent twice.
+   */
+  readonly droppedCount: number;
 
   constructor(
     kind: PostHogSendFailureKind,
     message: string,
     status?: number,
     retryAfterMs?: number,
+    deliveredCount = 0,
+    droppedCount = 0,
   ) {
     super(message);
     this.name = 'PostHogSendError';
     this.kind = kind;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.deliveredCount = deliveredCount;
+    this.droppedCount = droppedCount;
   }
 }
 
@@ -69,7 +81,7 @@ export function isPostHogProjectApiKey(apiKey: string): boolean {
   return /^phc_[A-Za-z0-9]+$/.test(apiKey.trim());
 }
 
-function createEventUuid(): string {
+export function createEventUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
@@ -141,8 +153,12 @@ export class PostHogHttpTransport implements AnalyticsTransport {
   async send(events: CapturedAnalyticsEvent[]): Promise<void> {
     if (this.disposed || events.length === 0) return;
     const endpoint = `${this.host}/batch/`;
+    /** Events of slices too large to send: dropped, while the later slices still go out. */
+    let oversized = 0;
 
     for (let i = 0; i < events.length; i += this.batchSize) {
+      // A reset or sign-out disposes the transport: the rest of the batch stays unsent.
+      if (this.disposed) return;
       const slice = events.slice(i, i + this.batchSize);
       const body = {
         api_key: this.apiKey,
@@ -160,7 +176,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
             event: event.name,
             // Top-level distinct_id wins per PostHog docs.
             distinct_id: distinctId,
-            uuid: createEventUuid(),
+            // Kept on the event, so a resend carries the same uuid and the vendor can dedupe it.
+            uuid: (event.uuid ??= createEventUuid()),
             timestamp: new Date(event.occurredAtMs).toISOString(),
             properties: {
               ...(event.params ?? {}),
@@ -178,8 +195,10 @@ export class PostHogHttpTransport implements AnalyticsTransport {
       };
 
       const serialized = JSON.stringify(body);
-      if (serialized.length > this.maxBodyBytes) {
-        throw new PostHogSendError('payload', 'posthog_batch_too_large');
+      // The limit is in bytes: one character can take up to four in UTF-8.
+      if (new TextEncoder().encode(serialized).length > this.maxBodyBytes) {
+        oversized += slice.length;
+        continue;
       }
 
       const controller = new AbortController();
@@ -201,26 +220,47 @@ export class PostHogHttpTransport implements AnalyticsTransport {
               'posthog_http_429',
               429,
               retryAfterMs,
+              i - oversized,
+              oversized,
             );
           }
           const kind: PostHogSendFailureKind =
             response.status >= 500 ? 'http_5xx' : 'http_4xx';
           // Permanent client errors (auth/payload rejection): caller drops.
           // Ambiguous after network/timeout: caller requeues (possible duplicate).
-          throw new PostHogSendError(kind, `posthog_http_${response.status}`, response.status);
+          throw new PostHogSendError(
+            kind,
+            `posthog_http_${response.status}`,
+            response.status,
+            undefined,
+            i - oversized,
+            oversized,
+          );
         }
         // Note: PostHog may return 200 even when individual events lack distinct_id
         // and are silently dropped. We always send distinct_id to avoid that hole.
       } catch (error) {
         if (error instanceof PostHogSendError) throw error;
         if (error instanceof Error && error.name === 'AbortError') {
-          throw new PostHogSendError('timeout', 'posthog_timeout');
+          throw new PostHogSendError('timeout', 'posthog_timeout', undefined, undefined, i - oversized, oversized);
         }
-        // Delivery may already have been accepted server-side — requeue can duplicate.
-        throw new PostHogSendError('network', 'posthog_batch_failed');
+        // Delivery may already have been accepted server-side — requeue can duplicate (the uuid
+        // stays the same, so the vendor can drop the copy).
+        throw new PostHogSendError('network', 'posthog_batch_failed', undefined, undefined, i - oversized, oversized);
       } finally {
         clearTimeout(timer);
       }
+    }
+    if (oversized > 0) {
+      // Every slice that fit was delivered; the oversized ones are reported as dropped.
+      throw new PostHogSendError(
+        'payload',
+        'posthog_batch_too_large',
+        undefined,
+        undefined,
+        events.length - oversized,
+        oversized,
+      );
     }
   }
 }

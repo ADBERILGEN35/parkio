@@ -20,6 +20,7 @@ import {
 } from '@parkio/product-analytics';
 import {
   SPA_TELEMETRY_EVENT_NAMES,
+  type AnalyticsScreenName,
   type SpaTelemetryEventName,
   type SpaTelemetryParams,
 } from '@parkio/types';
@@ -235,6 +236,11 @@ export function trackProductEvent(
 
 export function trackScreenViewed(route: string): void {
   ensureClient().trackScreenViewed(route);
+}
+
+/** The normalised screen name analytics uses for the screen shown now. */
+export function currentAnalyticsScreenName(): AnalyticsScreenName | null {
+  return ensureClient().getCurrentScreenName();
 }
 
 export function noteAnalyticsInteraction(): void {

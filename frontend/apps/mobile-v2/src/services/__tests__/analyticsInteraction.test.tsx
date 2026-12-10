@@ -1,0 +1,95 @@
+/**
+ * Active time per screen counts only up to a minute after the last interaction. The root layout
+ * reports every touch, so a screen used for longer (panning the map, scrolling a list) is not cut
+ * off at 60 seconds.
+ */
+
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { useAuthStore } from '@/state/authStore';
+import { useOnboardingStore } from '@/state/onboardingStore';
+import RootLayout from '../../../app/_layout';
+
+// jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
+const mockNoteInteraction = jest.fn();
+
+jest.mock('expo-router', () => {
+  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  function Stack() {
+    return <Text>map screen</Text>;
+  }
+  Stack.Screen = function Screen() {
+    return null;
+  };
+  const router = { push: jest.fn() };
+  return { Stack, useRouter: () => router, usePathname: () => '/map', useSegments: () => [] };
+});
+jest.mock('react-native-gesture-handler', () => ({}));
+jest.mock('@expo-google-fonts/inter', () => ({
+  useFonts: () => [true],
+  Inter_400Regular: 1,
+  Inter_500Medium: 1,
+  Inter_600SemiBold: 1,
+  Inter_700Bold: 1,
+}));
+jest.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: async () => true,
+  hideAsync: async () => true,
+}));
+jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+jest.mock('@/services/api', () => ({}));
+jest.mock('@/services/auth', () => ({ bootstrapSession: async () => undefined }));
+jest.mock('@/features/auth/useSessionRestoreRetry', () => ({ useSessionRestoreRetry: () => undefined }));
+jest.mock('@/features/notifications/unreadNotifications', () => ({ useAppIconUnreadBadge: () => undefined }));
+jest.mock('@/components/feedback/FloatingOfflinePill', () => ({ FloatingOfflinePill: () => null }));
+jest.mock('@/services/pushNotifications', () => ({
+  addNotificationTapListener: () => () => undefined,
+  configureForegroundHandling: () => undefined,
+  guardNotificationRoute: (route: string) => route,
+  loadHandledNotificationTaps: async () => undefined,
+  registerForPushNotifications: async () => null,
+}));
+jest.mock('@/services/productAnalytics', () => ({
+  initProductAnalytics: async () => undefined,
+  setAnalyticsFocused: () => undefined,
+  setAnalyticsForeground: () => undefined,
+  trackScreenViewed: () => undefined,
+  noteAnalyticsInteraction: () => mockNoteInteraction(),
+}));
+jest.mock('@/providers/AppProviders', () => {
+  const { SafeAreaProvider } =
+    jest.requireActual<typeof import('react-native-safe-area-context')>('react-native-safe-area-context');
+  const { LocaleProvider } = jest.requireActual<typeof import('@/i18n/LocaleProvider')>('@/i18n/LocaleProvider');
+  const { ThemeProvider } = jest.requireActual<typeof import('@/theme/ThemeProvider')>('@/theme/ThemeProvider');
+  return {
+    AppProviders: ({ children }: { children: React.ReactNode }) => (
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 393, height: 852 },
+          insets: { top: 47, left: 0, right: 0, bottom: 34 },
+        }}
+      >
+        <ThemeProvider>
+          <LocaleProvider>{children}</LocaleProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    ),
+  };
+});
+
+describe('touches reported to product analytics', () => {
+  beforeEach(() => {
+    mockNoteInteraction.mockClear();
+    useAuthStore.setState({ status: 'anonymous', user: null });
+    useOnboardingStore.setState({ hydrated: true, hydrate: async () => undefined } as never);
+  });
+
+  it('reports a touch anywhere in a screen as an interaction', async () => {
+    render(<RootLayout />);
+    const content = await screen.findByText('map screen');
+
+    fireEvent(content, 'touchStart', { nativeEvent: { touches: [] } });
+    fireEvent(content, 'touchStart', { nativeEvent: { touches: [] } });
+
+    expect(mockNoteInteraction).toHaveBeenCalledTimes(2);
+  });
+});

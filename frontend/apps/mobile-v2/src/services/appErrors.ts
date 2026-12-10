@@ -1,9 +1,12 @@
+import type { AnalyticsErrorSource } from '@parkio/types';
+import { reportClientError } from './clientErrorReport';
 import { readJson, removeJson, writeJson } from './jsonStore';
 
 /**
- * App-wide error recording. The app has no crash-reporting service and the analytics contract has
- * no error event, so errors are kept on the device (the last {@link LOG_LIMIT}, without stack or
- * payload) and logged. A reporting service or an analytics event can read from here later.
+ * App-wide error recording. Errors are kept on the device (the last {@link LOG_LIMIT}, without
+ * stack or payload) and logged, and reported as a `client_error` product event without the
+ * message (clientErrorReport.ts), which leaves the phone only with analytics consent and the
+ * analytics vendor switched on.
  */
 export type AppErrorSource = 'render' | 'global' | 'rejection';
 
@@ -14,6 +17,12 @@ export interface AppErrorRecord {
   name: string;
   message: string;
 }
+
+const REPORTED_SOURCE: Record<AppErrorSource, AnalyticsErrorSource> = {
+  render: 'boundary',
+  global: 'global_handler',
+  rejection: 'unhandled_rejection',
+};
 
 const LOG_KEY = 'app-error-log';
 const LOG_LIMIT = 20;
@@ -77,6 +86,7 @@ export function recordAppError(
 ): Promise<void> {
   const record: AppErrorRecord = { at: new Date().toISOString(), source, fatal, ...describe(error) };
   console.warn(`[app] ${source} error`, record.name, record.message);
+  reportClientError(error, REPORTED_SOURCE[source], fatal);
   writes = writes
     .then(async () => {
       const stored = await readJson<unknown>(LOG_KEY);
