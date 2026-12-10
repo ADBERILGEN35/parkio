@@ -119,7 +119,7 @@ export function AdminUserDetailPage() {
       <PageShell title={t('users.detail.title')}>
         <div className="flex flex-col items-start gap-md" data-testid="admin-user-invalid-id">
           <EmptyState
-            icon="link_off"
+            icon="search_off"
             title={t('users.detail.invalidIdTitle')}
             description={t('users.detail.invalidIdDescription')}
           />
