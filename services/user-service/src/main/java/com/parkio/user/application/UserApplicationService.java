@@ -180,9 +180,11 @@ public class UserApplicationService {
      * Runs in the surrounding transaction so the profile and the inbox record commit
      * together. Invoked by the Kafka consumer in {@code infrastructure.messaging}.
      *
-     * <p>The name typed at registration is not in the event (the clients send it afterwards), so the
-     * profile starts with a neutral name in the registration language: never one taken from the e-mail
-     * address, which other signed-in users can read on the public profile.
+     * <p>The profile takes the name typed at registration when the event carries one that is valid by the
+     * profile's own name rule. Otherwise (an older auth-service, or a name the rule refuses) it starts with a
+     * neutral name in the registration language: never one taken from the e-mail address, which other
+     * signed-in users can read on the public profile. A bad name never fails the event. A redelivered event
+     * finds the profile and changes nothing, so a name the user changed later stays.
      */
     public void handleUserRegistered(UserRegisteredEvent event) {
         if (!claimEvent(event.eventId(), UserRegisteredEvent.TYPE)) {
@@ -193,7 +195,9 @@ public class UserApplicationService {
         }
         if (!profiles.existsByAuthUserId(event.userId())) {
             PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
-            String displayName = defaultDisplayName(event.userId(), locale);
+            String displayName = UserProfile.isValidDisplayName(event.displayName())
+                    ? event.displayName().trim()
+                    : defaultDisplayName(event.userId(), locale);
             createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
         }
     }

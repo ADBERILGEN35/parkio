@@ -63,6 +63,22 @@ class UserRegisteredKafkaConsumerTest {
         assertThat(captor.getValue().locale()).isNull();
     }
 
+    @Test
+    void readsTheOptionalRegistrationName() throws Exception {
+        ConsumerRecord<String, String> plain =
+                record(UUID.randomUUID(), UUID.randomUUID(), "rider@parkio.example", "UserRegistered", "tr");
+        ObjectNode envelope = (ObjectNode) objectMapper.readTree(plain.value());
+        ((ObjectNode) envelope.get("payload")).put("displayName", "Synthetic Rider");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(plain.topic(), 0, 0L, plain.key(),
+                objectMapper.writeValueAsString(envelope));
+
+        consumer.onMessage(record, "UserRegistered", ack);
+
+        ArgumentCaptor<UserRegisteredEvent> captor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        verify(userService).handleUserRegistered(captor.capture());
+        assertThat(captor.getValue().displayName()).isEqualTo("Synthetic Rider");
+    }
+
     /** The mapper here fails on unknown properties by default: the payload record must tolerate them itself. */
     @Test
     void ignoresPayloadFieldsItDoesNotKnow() throws Exception {

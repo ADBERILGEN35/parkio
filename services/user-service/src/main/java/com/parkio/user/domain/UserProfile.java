@@ -60,7 +60,7 @@ public final class UserProfile {
                 authUserId,
                 normalize(email),
                 displayName,
-                phoneNumber,
+                phoneNumber == null ? null : ContactFormat.acceptPhoneNumber(phoneNumber, null),
                 city,
                 UserStatus.ACTIVE,
                 null,
@@ -68,14 +68,18 @@ public final class UserProfile {
                 null);
     }
 
-    /** Applies a partial profile update; {@code null} fields are left unchanged. */
+    /**
+     * Applies a partial profile update; {@code null} fields are left unchanged. A phone number follows
+     * {@link ContactFormat}: one equal to the stored value stays as it is, a changed one is normalised or refused.
+     */
     public void update(String displayName, String phoneNumber, String city) {
-        if (displayName != null) {
-            this.displayName = requireValidDisplayName(displayName);
-        }
-        if (phoneNumber != null) {
-            this.phoneNumber = normalize(phoneNumber);
-        }
+        // Check every field before changing any, so a refused update leaves the profile as it was.
+        String newDisplayName = displayName == null ? this.displayName : requireValidDisplayName(displayName);
+        String newPhoneNumber = phoneNumber == null
+                ? this.phoneNumber
+                : ContactFormat.acceptPhoneNumber(phoneNumber, this.phoneNumber);
+        this.displayName = newDisplayName;
+        this.phoneNumber = newPhoneNumber;
         if (city != null) {
             this.city = normalize(city);
         }
@@ -117,11 +121,20 @@ public final class UserProfile {
     private static String requireValidDisplayName(String displayName) {
         Objects.requireNonNull(displayName, "displayName");
         String trimmed = displayName.trim();
-        if (trimmed.length() < DISPLAY_NAME_MIN || trimmed.length() > DISPLAY_NAME_MAX) {
+        if (!isValidDisplayName(trimmed)) {
             throw new IllegalArgumentException(
                     "displayName must be between " + DISPLAY_NAME_MIN + " and " + DISPLAY_NAME_MAX + " characters");
         }
         return trimmed;
+    }
+
+    /** Whether {@code displayName}, once trimmed, is a name a profile keeps. */
+    public static boolean isValidDisplayName(String displayName) {
+        if (displayName == null) {
+            return false;
+        }
+        int length = displayName.trim().length();
+        return length >= DISPLAY_NAME_MIN && length <= DISPLAY_NAME_MAX;
     }
 
     private static String normalize(String value) {

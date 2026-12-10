@@ -3,15 +3,17 @@ package com.parkio.user.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.user.application.UserApplicationService;
+import com.parkio.user.application.command.UpdateProfileCommand;
 import com.parkio.user.application.command.UpsertVehicleCommand;
+import com.parkio.user.domain.UserProfile;
 import com.parkio.user.domain.UserVehicleProfile;
 import java.time.Clock;
 import java.time.Instant;
@@ -28,7 +30,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** The plate limit applies to the value that is stored: trimmed and upper-cased. */
+/**
+ * The phone and plate rule over HTTP: a value the rule refuses is the validation error installed clients already
+ * read (400 {@code VALIDATION_FAILED} with a field error naming the field); an accepted one comes back normalised.
+ * The service is mocked and answers through the real domain, which applies the rule.
+ */
 @WebMvcTest(controllers = UserController.class)
 class VehicleRequestWebMvcTest {
 
@@ -51,38 +57,69 @@ class VehicleRequestWebMvcTest {
     @Value("${parkio.gateway.internal-secret}")
     String gatewaySecret;
 
-    @Test
-    void aPlateThatGrowsPastTheLimitWhenUpperCasedIsAFieldError() throws Exception {
-        String plate = "\\u00df".repeat(16);
-
-        mvc.perform(put("/api/v1/users/me/vehicle")
-                        .header("X-Gateway-Auth", gatewaySecret)
-                        .header("X-User-Id", USER_ID.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"vehicleType\":\"SEDAN\",\"plate\":\"" + plate + "\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("plate"));
-        verify(userService, never()).upsertMyVehicle(any(), any());
-    }
-
-    @Test
-    void spacesAroundAFullLengthPlateDoNotCount() throws Exception {
+    private void vehiclesThroughTheDomain() {
         when(userService.upsertMyVehicle(eq(USER_ID), any())).thenAnswer(invocation -> {
             UpsertVehicleCommand command = invocation.getArgument(1);
             return UserVehicleProfile.create(UUID.randomUUID(), command.vehicleType(), command.plate());
         });
+    }
+
+    @Test
+    void aPlateWithMarkupIsAFieldErrorNamingThePlate() throws Exception {
+        vehiclesThroughTheDomain();
 
         mvc.perform(put("/api/v1/users/me/vehicle")
                         .header("X-Gateway-Auth", gatewaySecret)
                         .header("X-User-Id", USER_ID.toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"vehicleType\":\"SEDAN\",\"plate\":\"  34abc12345678901  \"}"))
+                        .content("{\"vehicleType\":\"SEDAN\",\"plate\":\"<b>35A1</b>\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("plate"));
+    }
+
+    @Test
+    void aPlateIsStoredWithoutSeparatorsAndUpperCased() throws Exception {
+        vehiclesThroughTheDomain();
+
+        mvc.perform(put("/api/v1/users/me/vehicle")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", USER_ID.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehicleType\":\"SEDAN\",\"plate\":\"  34 abc-123  \"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.plate").value("34ABC12345678901"));
+                .andExpect(jsonPath("$.plate").value("34ABC123"));
 
         ArgumentCaptor<UpsertVehicleCommand> command = ArgumentCaptor.forClass(UpsertVehicleCommand.class);
         verify(userService).upsertMyVehicle(eq(USER_ID), command.capture());
-        assertThat(command.getValue().plate()).isEqualTo("34ABC12345678901");
+        assertThat(command.getValue().plate()).isEqualTo("  34 abc-123  ");
+    }
+
+    @Test
+    void aMalformedPhoneNumberIsAFieldErrorNamingThePhoneNumber() throws Exception {
+        UserProfile stored = UserProfile.create(USER_ID, null, "Synthetic Driver", null, null,
+                Instant.parse("2026-12-01T10:00:00Z"));
+        when(userService.updateMyProfile(eq(USER_ID), any())).thenAnswer(invocation -> {
+            UpdateProfileCommand command = invocation.getArgument(1);
+            stored.update(command.displayName(), command.phoneNumber(), command.city());
+            return stored;
+        });
+
+        mvc.perform(patch("/api/v1/users/me")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", USER_ID.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"telefon yok\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("phoneNumber"));
+
+        mvc.perform(patch("/api/v1/users/me")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", USER_ID.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"0 (532) 111-22-33\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phoneNumber").value("05321112233"));
     }
 }
