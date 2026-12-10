@@ -103,6 +103,7 @@
     "reviewPreviewAlt": "Park yeri önizlemesi",
     "selectOption": "— seçin —",
     "retryHint": "Fotoğrafınız başarıyla yüklendi. Ayrıntıları düzeltip yeniden gönderin — park yeri fotoğrafı yeniden yüklemeden oluşturulur.",
+    "retryHintKept": "Fotoğrafınız başarıyla yüklendi ve saklanıyor. Yeniden gönderdiğinizde park yeri, fotoğraf yeniden yüklenmeden oluşturulur.",
     "uploadingPhoto": "Fotoğraf yükleniyor…",
     "creatingSpot": "Park yeri oluşturuluyor…",
     "createErrorRetry": "Park yeri oluşturulamadı. Lütfen ayrıntıları kontrol edip yeniden deneyin.",

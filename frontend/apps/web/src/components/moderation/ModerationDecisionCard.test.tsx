@@ -88,7 +88,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByText(/AI decision/i)).not.toBeInTheDocument();
   });
 
-  it('falls back safely for unknown codes', () => {
+  it('shows staff an unknown code and the server text', () => {
     renderWithProviders(
       <ModerationDecisionCard
         rejection={{
@@ -100,9 +100,39 @@ describe('ModerationDecisionCard', () => {
           policyVersion: null,
         }}
       />,
+      { authRoles: ['MODERATOR'] },
     );
 
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent('Compat fallback');
+    expect(screen.getByText('FUTURE_UNKNOWN_CODE')).toBeInTheDocument();
+  });
+
+  it('gives the owner the neutral sentence for an unknown code and never a raw code', () => {
+    renderWithProviders(
+      <ModerationDecisionCard
+        rejection={{
+          code: 'FUTURE_UNKNOWN_CODE',
+          message: 'Compat fallback',
+          source: 'AI_POLICY',
+          rejectedAt: '2026-07-29T12:00:00Z',
+          rejectedBy: null,
+          policyVersion: null,
+        }}
+      />,
+      { authRoles: ['USER'] },
+    );
+
+    expect(screen.getByTestId('spot-rejection-message')).not.toHaveTextContent('Compat fallback');
+    expect(screen.queryByText('FUTURE_UNKNOWN_CODE')).not.toBeInTheDocument();
+  });
+
+  it('does not show the owner the code of a moderator rejection', () => {
+    renderWithProviders(<ModerationDecisionCard rejection={MODERATOR} status="REJECTED" />, {
+      authRoles: ['USER'],
+    });
+
+    expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(/rejected by a moderator/i);
+    expect(screen.queryByText('MANUAL_MODERATOR_REJECTION')).not.toBeInTheDocument();
   });
 
   it('keeps technical details collapsed until toggled', async () => {

@@ -211,6 +211,30 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(rows[0]?.status).toBe('READ'));
   });
 
+  it('finds a rejected share under Moderation and labels it so', async () => {
+    const rejected: AppNotification = {
+      id: 'spot-rejected',
+      type: 'SYSTEM',
+      channel: 'IN_APP',
+      title: 'Paylaşımınız reddedildi',
+      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
+      metadata: { messageKey: 'spotRejected', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION' },
+      status: 'SENT',
+      createdAt: '2026-06-11T09:00:00Z',
+      readAt: null,
+    };
+    useNotificationHandlers([...makeNotifications(), rejected]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Your shared spot was rejected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Moderation/ }));
+
+    const row = screen.getByText('Your shared spot was rejected').closest('li')!;
+    expect(within(row).getByText('Moderation')).toBeInTheDocument();
+    expect(screen.queryByText('Welcome to Parkio')).not.toBeInTheDocument();
+  });
+
   it('opens the map from a parking session reminder', async () => {
     useNotificationHandlers([
       {

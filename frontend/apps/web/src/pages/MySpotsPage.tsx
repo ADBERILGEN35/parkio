@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
+import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
 
 export function MySpotsPage() {
   const { t } = useTranslation('parking');
@@ -55,7 +56,30 @@ function MySpotItem({ spot }: { spot: Spot }) {
   // A list item, so the surrounding <ul> keeps its list semantics (WCAG 1.3.1, CL-F30).
   return (
     <li>
-      <SpotResultCard spot={spot} compact showOwnerMetrics />
+      <SpotResultCard spot={spot} compact showOwnerMetrics note={<UnpublishedNote spot={spot} />} />
     </li>
+  );
+}
+
+/**
+ * Why a spot was not published, in one line, by the spot page's rules: a code with a catalogue
+ * sentence gets it, any other code the neutral sentence. Without the decision in the list, a link
+ * to the spot page that shows it.
+ */
+function UnpublishedNote({ spot }: { spot: Spot }) {
+  const { t } = useTranslation('parking');
+  const code = spot.rejection?.code;
+  const text =
+    spot.status === 'REVIEW_FAILED'
+      ? t('spotDetail.reviewFailedBody')
+      : spot.status !== 'REJECTED' || !spot.rejection
+        ? null
+        : t(isKnownRejectionCode(code) ? `rejection.codes.${code}` : 'rejection.codes.UNKNOWN');
+  if (text) return <p className="m-0 mt-xs text-body-md text-on-surface-variant">{text}</p>;
+  if (spot.status !== 'REJECTED') return null;
+  return (
+    <Link to={`/spots/${spot.id}`} className="mt-xs inline-block text-label-md font-semibold text-primary">
+      {t('mySpots.seeReason')}
+    </Link>
   );
 }

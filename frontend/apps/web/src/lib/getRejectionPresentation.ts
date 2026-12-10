@@ -35,6 +35,11 @@ const KNOWN_CODES = new Set([
   'OTHER',
 ]);
 
+/** A code with its own sentence in the catalogue; any other code reads as the neutral sentence to an owner. */
+export function isKnownRejectionCode(code: string | null | undefined): boolean {
+  return code != null && KNOWN_CODES.has(code);
+}
+
 export interface RejectionPresentationInput {
   status?: string | null;
   code?: string | null;

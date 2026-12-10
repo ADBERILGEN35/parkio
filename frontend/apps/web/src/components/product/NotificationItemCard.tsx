@@ -3,7 +3,7 @@ import { Button, Icon, SoftBadge, cn, type BadgeTone } from '@parkio/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { enumLabel, formatInstant, formatRelativeAgo } from '@/lib/format';
-import { localizeNotification } from '@/lib/localizeNotification';
+import { isModerationNotification, localizeNotification } from '@/lib/localizeNotification';
 
 export const NOTIFICATION_TYPE_VISUALS: Record<NotificationType, { icon: string; tone: BadgeTone }> = {
   NEARBY_PARKING: { icon: 'local_parking', tone: 'primary' },
@@ -30,7 +30,10 @@ export function NotificationItemCard({ notification, action, error }: Notificati
   const unread = isUnreadNotification(notification);
   const visual = typeVisual(notification.type);
   const { title, body } = localizeNotification(notification);
-  const typeLabel = enumLabel(notification.type, t, ['notificationType']);
+  // The label names the filter that finds the row.
+  const typeLabel = isModerationNotification(notification)
+    ? t('notifications.filters.moderation')
+    : enumLabel(notification.type, t, ['notificationType']);
 
   return (
     <li
