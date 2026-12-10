@@ -5,6 +5,7 @@ import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
+import type { ParkioLocale } from '@/i18n/translations';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
@@ -147,6 +148,16 @@ export async function dismissDeliveredNotifications(): Promise<void> {
 }
 
 /**
+ * Android channel of every push that asks for no action now (D-P23, C29): importance LOW, so no
+ * sound and no pop-up, still in the notification list. Urgent pushes (Smart Return, parking-session
+ * reminders) stay on `default`. The server names the channel of each push.
+ */
+export const QUIET_CHANNEL_ID = 'quiet';
+const QUIET_CHANNEL_NAMES: Record<ParkioLocale, string> = { tr: 'Parkio (sessiz)', en: 'Parkio (silent)' };
+/** Where LocaleProvider keeps the app's language choice; Turkish when there is none. */
+const LOCALE_STORE_KEY = 'locale';
+
+/**
  * Show notifications while foregrounded (banner, no sound). The tray is cleared when a session
  * ends by watchAccountLeaves() in features/auth/perUserState.
  */
@@ -165,6 +176,14 @@ export function configureForegroundHandling(): void {
       name: 'Parkio',
       importance: Notifications.AndroidImportance.DEFAULT,
     });
+    // Named in the app's language at start; a language changed later shows at the next start.
+    const notifications = Notifications;
+    void readJson<ParkioLocale>(LOCALE_STORE_KEY).then((locale) =>
+      notifications.setNotificationChannelAsync(QUIET_CHANNEL_ID, {
+        name: QUIET_CHANNEL_NAMES[locale === 'en' ? 'en' : 'tr'],
+        importance: notifications.AndroidImportance.LOW,
+      }),
+    );
   }
 }
 
