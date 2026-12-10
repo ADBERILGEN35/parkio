@@ -104,8 +104,9 @@
       .startup-notice a {
         display: inline-flex;
         /* With large text on a small screen the label wraps: the link grows with it, with room above
-           and below, and the notice's column does not squeeze it to its minimum height. */
-        flex-shrink: 0;
+           and below, and the notice's column does not squeeze it to its minimum height. The shorthand,
+           because Tailwind reads this page for class names and the longhand property is one of them. */
+        flex: none;
         box-sizing: border-box;
         min-height: 44px;
         align-items: center;
