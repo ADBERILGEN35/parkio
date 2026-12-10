@@ -7,8 +7,8 @@ type OutputChunk = Rollup.OutputChunk;
 /**
  * MapLibre 6 is three files: the map (`maplibre-gl.mjs`), its worker (`maplibre-gl-worker.mjs`)
  * and the code both of them import (`maplibre-gl-shared.mjs`, about 137 kB compressed). The map
- * starts the worker as a module worker, so with MapLibre's own package, and on Vite's dev server,
- * the browser fetches the shared file once and both sides use it.
+ * starts the worker as a module worker, so with MapLibre's own package the browser fetches the
+ * shared file once and both sides use it.
  *
  * Vite's `?worker&url` bundles a worker on its own for a production build. The output then held
  * the shared code twice, in the map library's chunk and again in a self-contained worker file, and
@@ -124,7 +124,9 @@ export function mapWorkerPlugin(): Plugin {
     apply: 'build',
     enforce: 'pre',
     buildStart() {
-      workerModule = undefined;
+      // The emitted file belongs to one build. The resolved worker file is kept: in a watch run
+      // Rollup answers the import of an unchanged file from its cache, without `resolveId`, and
+      // still loads the module.
       workerReference = undefined;
     },
     async resolveId(source, importer, options) {

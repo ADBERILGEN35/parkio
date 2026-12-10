@@ -9,6 +9,7 @@ import {
   isMapLibraryModule,
   isMapSharedModule,
   isMapWorkerModule,
+  mapWorkerPlugin,
   mapWorkerProblems,
   selfContainedMapWorkers,
 } from '../vite-plugins/mapWorker';
@@ -32,6 +33,27 @@ function asset(fileName: string) {
 
 function bundleOf(...items: (Rollup.OutputChunk | Rollup.OutputAsset)[]) {
   return Object.fromEntries(items.map((item) => [item.fileName, item])) as Rollup.OutputBundle;
+}
+
+/** The plugin's hooks, called as Rollup calls them, with the part of its context that they use. */
+function workerPluginRun() {
+  const plugin = mapWorkerPlugin();
+  const emitted: Rollup.EmittedFile[] = [];
+  const context = {
+    resolve: async (source: string) => ({ id: `${DIST}/${source.split('/').pop()}` }),
+    emitFile: (file: Rollup.EmittedFile) => `file${emitted.push(file)}`,
+    error: (message: string): never => {
+      throw new Error(message);
+    },
+  };
+  const call = (hook: unknown, ...args: unknown[]) =>
+    (hook as (this: typeof context, ...args: unknown[]) => unknown).apply(context, args);
+  return {
+    emitted,
+    buildStart: () => call(plugin.buildStart),
+    resolveId: (source: string) => call(plugin.resolveId, source, '/repo/frontend/apps/web/src/setup.ts', {}),
+    load: (id: string) => call(plugin.load, id),
+  };
 }
 
 const workerFile = 'assets/maplibre-gl-worker-1.js';
@@ -75,8 +97,26 @@ describe("the map's worker in the production build", () => {
     expect(staticImports(source('maplibre-gl-worker.mjs'))).toEqual(['./maplibre-gl-shared.mjs']);
     expect(staticImports(source('maplibre-gl-shared.mjs'))).toEqual([]);
     // A module worker for every address that does not end in .cjs, so for the build's .js file too.
-    expect(library).toContain('new Worker(e,{type:`module`})');
-    expect(library).toContain('endsWith(`.cjs`)');
+    // Patterns, since the package is minified: a release may rename the variable or change the quotes.
+    expect(library).toMatch(/new Worker\(\s*[\w$]+\s*,\s*\{\s*type\s*:\s*(["'`])module\1\s*\}\s*\)/);
+    expect(library).toMatch(/\.endsWith\(\s*(["'`])\.cjs\1\s*\)/);
+  });
+
+  it('answers the import in every build of a watch run', async () => {
+    const run = workerPluginRun();
+    run.buildStart();
+    expect(await run.resolveId('./other.ts?worker&url')).toBeNull();
+    expect(run.load(`${DIST}/maplibre-gl.mjs`)).toBeNull();
+    const id = (await run.resolveId(MAP_WORKER_IMPORT)) as string;
+    expect(id).toEqual(expect.any(String));
+    expect(run.load(id)).toBe('export default import.meta.ROLLUP_FILE_URL_file1;');
+
+    // The next build: Rollup answers the import of the unchanged file from its cache, so the plugin
+    // is not asked to resolve it again, and the module is loaded again.
+    run.buildStart();
+    expect(run.load(id)).toBe('export default import.meta.ROLLUP_FILE_URL_file2;');
+    const workerEntry = { type: 'chunk', id: WORKER, name: 'maplibre-gl-worker', preserveSignature: 'strict' };
+    expect(run.emitted).toEqual([workerEntry, workerEntry]);
   });
 
   it('accepts a worker file that holds the worker and imports a file with the shared code alone', () => {

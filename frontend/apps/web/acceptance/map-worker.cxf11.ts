@@ -70,7 +70,7 @@ function mapWorkers(page: Page) {
     .filter((url) => /maplibre-gl-worker/.test(url));
 }
 
-test("the map's worker fetches vector tiles and lays them out without a tile error", async ({ page }) => {
+test("the map's worker fetches the tiles of a vector source and reports no tile error", async ({ page }) => {
   await installMockApi(page, 'en');
   const tiles = await serveProbeMap(page, 200);
   await page.goto('/explore');
@@ -79,7 +79,8 @@ test("the map's worker fetches vector tiles and lays them out without a tile err
   // Only the worker asks for vector tiles; a worker that did not start asks for none.
   await expect.poll(() => tiles.answered, { timeout: 90_000 }).toBeGreaterThanOrEqual(3);
   expect(mapWorkers(page)).not.toHaveLength(0);
-  // Three tiles the worker could not lay out would raise the tile notice.
+  // Three tiles that failed in the worker would raise the tile notice. A worker that takes the
+  // tiles and never answers is not told apart here: nothing in the page says that a tile was drawn.
   await page.waitForLoadState('networkidle');
   await expect(page.getByTestId('map-tile-degraded-notice')).toHaveCount(0);
   await expect(page.getByTestId('public-explore-map-unavailable')).toHaveCount(0);
