@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
@@ -893,6 +894,27 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].caseReason").value("SPAM_BEHAVIOR"))
                 .andExpect(jsonPath("$[0].caseResolutionAction").value("DEDUCT_POINTS"))
                 .andExpect(jsonPath("$[0].caseResolvedAt").exists());
+    }
+
+    /**
+     * D-P7: staff never read the note of an appellant who was erased. Erasure deletes it now; an erasure from
+     * before that rule left it stored under the sentinel, and it stays hidden.
+     */
+    @Test
+    void staffDoNotReadTheNoteOfAnErasedAppellant() throws Exception {
+        Instant now = CLOCK.instant();
+        Appeal byErased = Appeal.create(AccountErasureHandler.ERASED_USER_SENTINEL, UUID.randomUUID(),
+                "words of an erased user", now);
+        Appeal byUser = Appeal.create(UUID.randomUUID(), UUID.randomUUID(), "unfair", now);
+        when(service.listAppeals(null, null, null)).thenReturn(List.of(byErased, byUser));
+
+        mockMvc.perform(get("/api/v1/moderation/appeals")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].appealUserId").value(AccountErasureHandler.ERASED_USER_SENTINEL.toString()))
+                .andExpect(jsonPath("$[0].note").value(nullValue()))
+                .andExpect(jsonPath("$[1].note").value("unfair"));
     }
 
     /** The restricted appeal session forwards a user id and no roles: the two appeal routes work with that. */
