@@ -49,20 +49,26 @@ public class RedisWaitlistRateLimiter implements WaitlistRateLimiter {
                 .then(checkKey("waitlist:email:" + emailHash, properties.getEmailRateLimit()));
     }
 
-    /** Same per-client limit as submissions, in a bucket of its own. */
+    /** A per-client limit of its own ({@code token-rate-limit}), far above the submission limit. */
     @Override
     public Mono<Void> checkTokenAttempt(String ipHash) {
-        return checkKey("waitlist:token-ip:" + ipHash, properties.getIpRateLimit());
+        return checkKey("waitlist:token-ip:" + ipHash, properties.getTokenRateLimit(), true);
     }
 
     private Mono<Void> checkKey(String key, WaitlistProperties.RateLimit limit) {
+        return checkKey(key, limit, false);
+    }
+
+    private Mono<Void> checkKey(String key, WaitlistProperties.RateLimit limit, boolean tokenAttempt) {
         return redis.execute(COUNT_IN_WINDOW, List.of(key), List.of(
                         String.valueOf(limit.getWindow().toMillis()), String.valueOf(limit.getMaxAttempts())))
                 .next()
                 // Without a count the attempt cannot be weighed: refuse it rather than let it through.
                 .switchIfEmpty(Mono.error(new IllegalStateException("waitlist rate limit script returned no count")))
                 .flatMap(result -> result < 0
-                        ? Mono.error(new WaitlistRateLimitExceededException(retryAfter(-result - 1)))
+                        ? Mono.error(tokenAttempt
+                                ? WaitlistRateLimitExceededException.forTokenAttempt(retryAfter(-result - 1))
+                                : new WaitlistRateLimitExceededException(retryAfter(-result - 1)))
                         : Mono.empty());
     }
 

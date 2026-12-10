@@ -429,6 +429,11 @@ parkio:
     email-rate-limit:
       max-attempts: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:3}
       window: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:PT1H}
+    # Confirm and unsubscribe per client address, apart from submissions. Generous: many people
+    # can share one address, and unsubscribing must keep working. Passes when Redis is down.
+    token-rate-limit:
+      max-attempts: ${PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX:120}
+      window: PT1H
     email:
       provider: ${PARKIO_WAITLIST_EMAIL_PROVIDER:logging}
       allow-logging-provider: ${PARKIO_WAITLIST_ALLOW_LOGGING_PROVIDER:true}

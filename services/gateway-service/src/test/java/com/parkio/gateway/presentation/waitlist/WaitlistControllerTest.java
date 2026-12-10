@@ -308,16 +308,21 @@ class WaitlistControllerTest {
 
     @Test
     void confirmOverItsLimitIsRefusedWithRetryAfter() {
-        when(rateLimiter.checkTokenAttempt(anyString()))
-                .thenReturn(Mono.error(new WaitlistRateLimitExceededException(java.time.Duration.ofSeconds(42))));
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.error(
+                WaitlistRateLimitExceededException.forTokenAttempt(java.time.Duration.ofSeconds(42))));
 
-        webTestClient.post()
-                .uri("/api/v1/waitlist/confirm")
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue("{\"token\":\"not-a-real-token\"}")
-                .exchange()
-                .expectStatus().isEqualTo(429)
-                .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "42");
+        for (String path : java.util.List.of("/api/v1/waitlist/confirm", "/api/v1/waitlist/withdraw")) {
+            webTestClient.post()
+                    .uri(path)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue("{\"token\":\"not-a-real-token\"}")
+                    .exchange()
+                    .expectStatus().isEqualTo(429)
+                    .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "42")
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("RATE_LIMITED")
+                    .jsonPath("$.message").isEqualTo("Too many requests. Try again later.");
+        }
     }
 
     @Test

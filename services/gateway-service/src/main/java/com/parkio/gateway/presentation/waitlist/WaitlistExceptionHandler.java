@@ -98,7 +98,12 @@ public class WaitlistExceptionHandler {
             exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER,
                     Long.toString(Math.max(1, retryAfter.toSeconds())));
         }
-        return Mono.just(error(exchange, "RATE_LIMITED", "Too many waitlist submissions. Try again later."));
+        // Same code for both limits; only the text differs, so a confirm or unsubscribe is not told
+        // it submitted too often.
+        String message = ex.tokenAttempt()
+                ? "Too many requests. Try again later."
+                : "Too many waitlist submissions. Try again later.";
+        return Mono.just(error(exchange, "RATE_LIMITED", message));
     }
 
     @ExceptionHandler(WaitlistAdmissionsDisabledException.class)
