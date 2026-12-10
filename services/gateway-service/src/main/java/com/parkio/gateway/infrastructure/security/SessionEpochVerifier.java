@@ -58,8 +58,18 @@ public class SessionEpochVerifier {
             return decide(exchange, tokenEpoch, cached.getAsLong(), onValid);
         }
 
-        long generation = epochCache.generation(userId);
-        return sharedLookup(userId, generation, tokenEpoch)
+        long readGeneration = epochCache.generation(userId);
+        Mono<Long> lookup = sharedLookup(userId, readGeneration, tokenEpoch);
+        long joinedGeneration = epochCache.generation(userId);
+        if (joinedGeneration != readGeneration) {
+            // Evicted between the read and the join: the joined lookup may have read the epoch from
+            // before the change, so this request asks under the new generation instead. Lookups of
+            // the old generation can no longer be joined at all.
+            inFlight.remove(lookupKey(userId, readGeneration, tokenEpoch));
+            lookup = sharedLookup(userId, joinedGeneration, tokenEpoch);
+        }
+        long generation = joinedGeneration;
+        return lookup
                 .flatMap(fetchedEpoch -> {
                     // Not the fetched value itself: a lookup that started later may have stored
                     // a newer epoch already, and then this answer is out of date.
@@ -72,8 +82,7 @@ public class SessionEpochVerifier {
     }
 
     private Mono<Long> sharedLookup(String userId, long generation, long tokenEpoch) {
-        String key = userId + '#' + generation + '#' + tokenEpoch;
-        return inFlight.computeIfAbsent(key, k -> {
+        return inFlight.computeIfAbsent(lookupKey(userId, generation, tokenEpoch), k -> {
             AtomicReference<Mono<Long>> self = new AtomicReference<>();
             Mono<Long> lookup = epochClient.fetchCurrentEpoch(userId)
                     .switchIfEmpty(Mono.error(new SessionEpochUnavailableException("session epoch lookup was empty")))
@@ -83,6 +92,10 @@ public class SessionEpochVerifier {
             self.set(lookup);
             return lookup;
         });
+    }
+
+    private static String lookupKey(String userId, long generation, long tokenEpoch) {
+        return userId + '#' + generation + '#' + tokenEpoch;
     }
 
     private Mono<Void> decide(ServerWebExchange exchange, long tokenEpoch, long currentEpoch,
