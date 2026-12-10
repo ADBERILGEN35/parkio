@@ -126,10 +126,15 @@ Privilege boundaries / enforcement notes:
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
   accounts. An unverified account gets a reset link too, and completing the reset
-  verifies its address (D-D3). The current password is refused as the new one
-  (`400 PASSWORD_UNCHANGED`). `POST /api/v1/auth/reset-password/check` (public, token in
-  the body) answers `204` for a usable link and `400 INVALID_RESET_TOKEN` otherwise
-  (C12). Store only a SHA-256 hash of 256-bit random reset tokens, expire them
+  verifies its address (D-D3), unless a later registration took its invite. The current
+  password is refused as the new one (`400 PASSWORD_UNCHANGED`) at most
+  `parkio.security.password-reset.max-unchanged-answers` (3) times per link; the last
+  such answer uses the link up (D-P22), so a link cannot test guesses of the current
+  password without limit. `POST /api/v1/auth/reset-password/check` (public, token in
+  the body) answers `204` for a link the reset would accept and `400 INVALID_RESET_TOKEN`
+  otherwise (C12, C21: one shared test). Expired reset links and never-used invitations
+  are cleaned up 30 days after expiry by jobs that start in dry run (D-P21); an
+  invitation that admitted an account is kept. Store only a SHA-256 hash of 256-bit random reset tokens, expire them
   after 1 hour by default, consume them on use, and revoke every refresh family plus
   bump `session_epoch` after a successful reset. Do not auto-login after reset.
 
