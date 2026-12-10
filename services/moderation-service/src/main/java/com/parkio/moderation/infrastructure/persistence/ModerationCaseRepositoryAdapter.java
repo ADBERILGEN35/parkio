@@ -7,6 +7,7 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.infrastructure.persistence.jpa.ModerationCaseJpaRepository;
 import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersistenceMapper;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +43,14 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     @Override
     public Optional<ModerationCase> findById(UUID id) {
         return jpa.findById(id).map(ModerationPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<ModerationCase> findAllById(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return jpa.findAllById(ids).stream().map(ModerationPersistenceMapper::toDomain).toList();
     }
 
     @Override

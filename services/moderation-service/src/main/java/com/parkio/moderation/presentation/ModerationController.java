@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -204,7 +205,16 @@ public class ModerationController {
             @PathVariable("caseId") UUID caseId,
             @RequestParam(value = "takeOver", required = false, defaultValue = "false") boolean takeOver) {
         UUID moderatorId = requireModerator(userId, roles);
-        return staffView(moderationService.assignCase(caseId, moderatorId, hasSuperAdminRole(roles), takeOver));
+        ModerationCase assigned;
+        try {
+            assigned = moderationService.assignCase(caseId, moderatorId, hasSuperAdminRole(roles), takeOver);
+        } catch (OptimisticLockingFailureException concurrentAssign) {
+            // Two moderators took the case at the same moment and the other one won: answer as for a
+            // case already held, so the caller can confirm a take-over.
+            throw new ModerationException(ModerationErrorCode.CASE_ASSIGNED,
+                    "The case was just assigned to another moderator.");
+        }
+        return staffView(assigned);
     }
 
     @Operation(summary = "Resolve moderation case (moderator)")

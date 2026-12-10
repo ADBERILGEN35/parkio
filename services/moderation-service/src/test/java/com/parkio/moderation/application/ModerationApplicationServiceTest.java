@@ -2160,7 +2160,10 @@ class ModerationApplicationServiceTest {
         service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.SUSPEND_USER, "x",
                 true));
 
-        assertThat(caseAbout(service.getCasesAboutUser(user), caseId).appealable()).isFalse();
+        CaseAboutUser closed = caseAbout(service.getCasesAboutUser(user), caseId);
+        assertThat(closed.appealable()).isFalse();
+        // No date suggests an open window.
+        assertThat(closed.appealDeadline()).isNull();
         assertThatThrownBy(() -> service.createAppeal(user, caseId, "now"))
                 .isInstanceOf(ModerationException.class)
                 .extracting(e -> ((ModerationException) e).errorCode())
@@ -2217,6 +2220,9 @@ class ModerationApplicationServiceTest {
         assertThat(reversed.targetId()).isEqualTo(spot);
         assertThat(reversed.resolutionAction()).isEqualTo("REJECT");
         assertThat(reversed.occurredAt()).isEqualTo(NOW);
+        assertThat(reversed.caseReason()).isEqualTo(cases.byId.get(caseId).reason().name());
+        assertThat(reversed.caseResolvedAt()).isEqualTo(cases.byId.get(caseId).resolvedAt()).isNotNull();
+        assertThat(reversed.aggregateId()).isEqualTo(caseId);
         assertThat(reversed.eventId()).isEqualTo(ModerationDecisionReversedEvent.of(appeal,
                 cases.byId.get(caseId), NOW).eventId());
 
@@ -2339,6 +2345,13 @@ class ModerationApplicationServiceTest {
                 UUID.randomUUID(), UUID.randomUUID(), NOW, null));
         service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), new UUID(0, 0),
                 UUID.randomUUID(), UUID.randomUUID(), NOW, "ADMIN_PANEL"));
+        // An all-zero admin id is no decider: the case is recorded without a decision row.
+        UUID undecided = UUID.randomUUID();
+        service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), undecided, UUID.randomUUID(),
+                new UUID(0, 0), NOW, "ADMIN_PANEL"));
+        assertThat(cases.byId).containsKey(undecided);
+        assertThat(decisions.saved).hasSize(1);
+        cases.byId.remove(undecided);
         UUID erased = UUID.randomUUID();
         erasedUsers.add(erased);
         service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), erased,
@@ -2427,6 +2440,11 @@ class ModerationApplicationServiceTest {
         @Override
         public Optional<ModerationCase> findById(UUID id) {
             return Optional.ofNullable(byId.get(id));
+        }
+
+        @Override
+        public List<ModerationCase> findAllById(java.util.Collection<UUID> ids) {
+            return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
         }
 
         @Override

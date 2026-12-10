@@ -609,9 +609,8 @@ public class ModerationApplicationService {
     /** The cases the appeals are about, by case id, so staff decide an appeal with the decision in view. */
     @Transactional(readOnly = true)
     public Map<UUID, ModerationCase> casesOfAppeals(Collection<Appeal> listed) {
-        return listed.stream().map(Appeal::caseId).distinct()
-                .map(cases::findById)
-                .flatMap(Optional::stream)
+        List<UUID> ids = listed.stream().map(Appeal::caseId).distinct().toList();
+        return cases.findAllById(ids).stream()
                 .collect(Collectors.toMap(ModerationCase::id, Function.identity()));
     }
 
@@ -645,7 +644,7 @@ public class ModerationApplicationService {
             return;
         }
         if (event.caseId() == null || event.userId() == null || event.occurredAt() == null
-                || (event.caseId().getMostSignificantBits() == 0 && event.caseId().getLeastSignificantBits() == 0)) {
+                || isAllZero(event.caseId())) {
             log.warn("Admin-panel UserSuspended without a case id, user or time is ignored eventId={}",
                     event.eventId());
             return;
@@ -662,12 +661,17 @@ public class ModerationApplicationService {
         }
         ModerationCase recorded = cases.save(ModerationCase.recordAdminSuspension(event.caseId(), event.userId(),
                 ADMIN_PANEL_SUSPENSION_REASON, event.occurredAt()));
-        if (event.moderatorId() != null) {
+        // An all-zero moderator id means auth-service did not say who decided: record no decider.
+        if (event.moderatorId() != null && !isAllZero(event.moderatorId())) {
             decisions.save(ModerationDecision.record(recorded.id(), event.moderatorId(), ModerationAction.SUSPEND_USER,
                     null, event.occurredAt()));
         }
         violations.save(UserViolation.record(event.userId(), recorded.id(), recorded.reason(), recorded.severity(),
                 ModerationAction.SUSPEND_USER, event.occurredAt()));
+    }
+
+    private static boolean isAllZero(UUID id) {
+        return id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0;
     }
 
     /**

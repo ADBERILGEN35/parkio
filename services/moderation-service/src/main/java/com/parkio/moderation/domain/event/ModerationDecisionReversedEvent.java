@@ -10,7 +10,8 @@ import java.util.UUID;
  * Emitted once when an admin accepts an appeal: the decision of the case is reversed, and the
  * services that applied what it cost give that back (gamification refunds the points and trust the
  * decision took). {@code userId} is the appellant, the person the decision cost; {@code targetId}
- * is the spot for a spot case. The spot itself is not restored. A suspension is lifted through
+ * is the spot for a spot case; {@code caseReason} and {@code caseResolvedAt} say which decision it
+ * was, so a consumer can give back a cost it has no record of. The spot itself is not restored. A suspension is lifted through
  * {@code UserRestored}, which is emitted beside this event. The event id is derived from the appeal,
  * so the appeal can produce no second reversal.
  */
@@ -22,7 +23,9 @@ public record ModerationDecisionReversedEvent(
         String targetType,
         UUID targetId,
         String resolutionAction,
-        Instant occurredAt) implements ModerationEvent {
+        Instant occurredAt,
+        String caseReason,
+        Instant caseResolvedAt) implements ModerationEvent {
 
     public static final String TYPE = "ModerationDecisionReversed";
     public static final String AGGREGATE_TYPE = "ModerationCase";
@@ -31,7 +34,8 @@ public record ModerationDecisionReversedEvent(
         UUID eventId = UUID.nameUUIDFromBytes(
                 ("parkio:moderation-decision-reversed:" + appeal.id()).getBytes(StandardCharsets.UTF_8));
         return new ModerationDecisionReversedEvent(eventId, appeal.id(), reversed.id(), appeal.appealUserId(),
-                reversed.targetType().name(), reversed.targetId(), reversed.resolutionAction().name(), occurredAt);
+                reversed.targetType().name(), reversed.targetId(), reversed.resolutionAction().name(), occurredAt,
+                reversed.reason().name(), reversed.resolvedAt());
     }
 
     @Override
@@ -39,7 +43,10 @@ public record ModerationDecisionReversedEvent(
         return AGGREGATE_TYPE;
     }
 
-    /** Keyed by the case, like every other event about the case's decision. */
+    /**
+     * The Kafka key: the case, as for the case's lifecycle events, so the reversal shares their
+     * partition.
+     */
     @Override
     public UUID aggregateId() {
         return caseId;

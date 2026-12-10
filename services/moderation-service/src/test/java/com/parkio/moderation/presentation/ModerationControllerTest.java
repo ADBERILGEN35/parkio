@@ -761,6 +761,19 @@ class ModerationControllerTest {
     }
 
     @Test
+    void anAssignThatLosesOnTheCaseVersionIsAnsweredAsAnAssignedCase() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        when(service.assignCase(any(), any(), anyBoolean(), anyBoolean())).thenThrow(
+                new org.springframework.orm.ObjectOptimisticLockingFailureException("ModerationCaseEntity", caseId));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASE_ASSIGNED"));
+    }
+
+    @Test
     void staffSeeOnTheCaseThatItsSpotEnded() throws Exception {
         UUID spot = UUID.randomUUID();
         Instant now = CLOCK.instant();

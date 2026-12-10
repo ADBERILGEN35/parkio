@@ -242,9 +242,15 @@ public final class ModerationCase {
         return targetsUser(userId) || (userId != null && userId.equals(appellant()));
     }
 
-    /** Until when the decision can be appealed: {@code window} after it was made; null when nobody can. */
+    /**
+     * Until when the decision can be appealed: {@code window} after it was made; null when nobody
+     * can, and null when the window is zero or negative (appeals closed), so no client shows a date.
+     */
     public Instant appealDeadline(Duration window) {
-        return appellant() == null ? null : resolvedAt.plus(window);
+        if (appellant() == null || window.isZero() || window.isNegative()) {
+            return null;
+        }
+        return resolvedAt.plus(window);
     }
 
     /**
