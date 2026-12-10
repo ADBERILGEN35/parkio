@@ -43,7 +43,7 @@ for (const [name, path, place] of [
     await expect(alert).toContainText(NOTICE_EN);
     const reload = alert.getByRole('link', { name: 'Yeniden yükle / Reload' });
     await expect(reload).toBeInViewport();
-    // As the screen shows it: one line of text, the slash between spaces.
+    // As the screen shows it: one run of text, the slash between spaces.
     expect(await reload.innerText()).toBe('Yeniden yükle / Reload');
     await snap(page, testInfo, '1-notice');
 
@@ -52,6 +52,27 @@ for (const [name, path, place] of [
     await reload.click();
     expect(new URL((await asked).url()).pathname).toBe(path);
     await expect(notice).toBeHidden();
+  });
+
+  test(`${name} keeps the reload label inside its link with large text on a small screen`, async ({ page }) => {
+    // Text at 200 % on a phone 360 pixels wide: the page is laid out 180 by 320, and the label wraps.
+    await page.setViewportSize({ width: 180, height: 320 });
+    await refuseScripts(page);
+    await page.goto(path);
+    await page.locator(place).evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+
+    const reload = page.getByRole('alert').getByRole('link', { name: 'Yeniden yükle / Reload' });
+    await reload.scrollIntoViewIfNeeded();
+    await expect(reload).toBeInViewport();
+    const [link, label] = await reload.evaluate((element) =>
+      [element, element.firstElementChild as Element].map((box) => {
+        const { top, bottom } = box.getBoundingClientRect();
+        return { top, bottom };
+      }),
+    );
+    // The link grows with its label: on the app page the notice's column must not squeeze it.
+    expect(label.top).toBeGreaterThanOrEqual(link.top);
+    expect(label.bottom).toBeLessThanOrEqual(link.bottom);
   });
 }
 

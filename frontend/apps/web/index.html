@@ -103,9 +103,13 @@
       }
       .startup-notice a {
         display: inline-flex;
+        /* With large text on a small screen the label wraps: the link grows with it, with room above
+           and below, and the notice's column does not squeeze it to its minimum height. */
+        flex-shrink: 0;
+        box-sizing: border-box;
         min-height: 44px;
         align-items: center;
-        padding: 0 24px;
+        padding: 8px 24px;
         border-radius: 9999px;
         background: #0050cb;
         color: #fff;
