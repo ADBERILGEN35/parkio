@@ -164,7 +164,7 @@ class PasswordByteLengthHttpTest {
     void changeRejectsANewPasswordOverSeventyTwoBytes() throws Exception {
         String email = verifiedUser();
         AuthUser user = authUsers.findByEmail(email).orElseThrow();
-        String accessToken = jwtService.issue(user).token();
+        String accessToken = jwtService.issue(user, null).token();
 
         MockHttpServletResponse response = post("/api/v1/auth/change-password", accessToken,
                 Map.of("currentPassword", "StrongerPass123", "newPassword", ASCII_73_BYTES));

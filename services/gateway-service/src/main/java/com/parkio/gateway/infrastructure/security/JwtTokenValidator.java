@@ -34,6 +34,7 @@ public class JwtTokenValidator {
     private static final String CLAIM_ROLES = "roles";
     private static final String CLAIM_STATUS = "status";
     private static final String CLAIM_SESSION_EPOCH = "session_epoch";
+    private static final String CLAIM_SESSION_ID = "sid";
     private static final String CLAIM_SCOPE = "scope";
     private static final String APPEAL_SCOPE = "appeal";
 
@@ -100,7 +101,10 @@ public class JwtTokenValidator {
         Object epochClaim = claims.get(CLAIM_SESSION_EPOCH);
         Long sessionEpoch = epochClaim instanceof Number number ? number.longValue() : null;
         List<String> grantedRoles = appealSession || roles == null ? List.of() : List.copyOf(roles);
-        return new AuthenticatedUser(userId, email, grantedRoles, status, sessionEpoch, appealSession);
+        // Optional: tokens issued before the claim existed, and appeal sessions, name no session.
+        Object sessionClaim = claims.get(CLAIM_SESSION_ID);
+        String sessionId = sessionClaim instanceof String value && !value.isBlank() ? value : null;
+        return new AuthenticatedUser(userId, email, grantedRoles, status, sessionEpoch, appealSession, sessionId);
     }
 
     /** Decides the token class from its audience; any other audience is refused. */

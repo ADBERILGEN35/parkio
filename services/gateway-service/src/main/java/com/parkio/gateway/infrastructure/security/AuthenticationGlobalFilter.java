@@ -59,6 +59,7 @@ public class AuthenticationGlobalFilter implements GlobalFilter, Ordered {
             headers.remove(GatewayHeaders.USER_ID);
             headers.remove(GatewayHeaders.USER_EMAIL);
             headers.remove(GatewayHeaders.USER_ROLES);
+            headers.remove(GatewayHeaders.SESSION_ID);
         });
 
         if (publicEndpoints.isPublic(request)) {
@@ -97,6 +98,9 @@ public class AuthenticationGlobalFilter implements GlobalFilter, Ordered {
             builder.header(GatewayHeaders.USER_EMAIL, user.email());
         }
         builder.header(GatewayHeaders.USER_ROLES, String.join(",", user.roles()));
+        if (user.sessionId() != null) {
+            builder.header(GatewayHeaders.SESSION_ID, user.sessionId());
+        }
         // Stash the token's session epoch for the downstream revocation check.
         // An exchange attribute (not a header) keeps it gateway-only; mutated
         // exchanges share the attribute map, so the later filter still sees it.

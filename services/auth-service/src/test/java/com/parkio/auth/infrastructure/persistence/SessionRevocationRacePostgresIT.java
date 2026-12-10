@@ -122,7 +122,7 @@ class SessionRevocationRacePostgresIT {
     void aLoginPastItsPasswordCheckDoesNotSurviveAModerationSuspension() throws Exception {
         AuthUser user = seed(RoleName.USER);
         assertRefusedLoginLeavesNoSession(user, () -> auth.handleUserSuspended(new UserSuspendedEvent(
-                UUID.randomUUID(), UUID.randomUUID(), user.id(), UUID.randomUUID(), Instant.now())));
+                UUID.randomUUID(), UUID.randomUUID(), user.id(), UUID.randomUUID(), Instant.now(), null)));
     }
 
     @Test
@@ -262,7 +262,7 @@ class SessionRevocationRacePostgresIT {
         doAnswer(invocation -> {
             gate.pass();
             return invocation.callRealMethod();
-        }).when(accessTokenIssuer).issue(any());
+        }).when(accessTokenIssuer).issue(any(), any());
         return gate;
     }
 
