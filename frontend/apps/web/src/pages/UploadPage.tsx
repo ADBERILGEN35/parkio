@@ -134,10 +134,28 @@ const LEGAL_STATUS_META: Record<
  * existing media and refuse only a photo that was rejected) and a multi-scan JPEG too large to
  * check. The wizard re-encodes photos, so the second one is rare.
  */
-const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set(['DUPLICATE_MEDIA', 'PROGRESSIVE_IMAGE_TOO_LARGE']);
+const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'DUPLICATE_MEDIA',
+  'PROGRESSIVE_IMAGE_TOO_LARGE',
+  // Parking-service: the reused media is already the photo of one of this account's spots.
+  'MEDIA_ALREADY_USED',
+]);
 
 function needsAnotherPhoto(error: unknown): boolean {
   return isParkioApiError(error) && PHOTO_REFUSAL_CODES.has(error.code);
+}
+
+/**
+ * Only a refusal of what was entered (or a failure nothing explains) sends the user to the
+ * details; the page's own sentence already covers a refused photo, a wait or an outage.
+ */
+function detailsAtFault(error: unknown): boolean {
+  if (!isParkioApiError(error)) return !isStalledUpload(error);
+  return (
+    (error.status === 400 || error.status === 422) &&
+    !needsAnotherPhoto(error) &&
+    mapUploadError(error) === null
+  );
 }
 
 /** The photo upload ran out of time or lost the connection: nothing says the server refused it. */
@@ -518,10 +536,8 @@ export function UploadPage() {
         return;
       }
       setSubmitError(error);
-      // The page already names this failure and its wait: a generic toast would contradict it.
-      const explained =
-        isStalledUpload(error) || (isParkioApiError(error) && mapUploadError(error) !== null);
-      if (!explained) showError(t('upload.createErrorRetry'));
+      // One message per failure: the page names it, the toast only adds "check the details".
+      if (detailsAtFault(error)) showError(t('upload.createErrorRetry'));
     } finally {
       setPhase('idle');
     }
@@ -891,7 +907,7 @@ export function UploadPage() {
                     {t('upload.chooseAnotherPhoto')}
                   </Button>
                 ) : null}
-                {uploadedMedia ? (
+                {uploadedMedia && !needsAnotherPhoto(submitError) ? (
                   <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant">
                     <Icon name="cloud_done" className="text-[18px] leading-none text-secondary" />
                     {t('upload.retryHint')}

@@ -433,6 +433,55 @@ describe('UploadPage', () => {
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
   });
 
+  it('leads back to the photo step when the photo is already the photo of one of my spots', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(
+      new ParkioApiError(409, apiErrorBody('MEDIA_ALREADY_USED', 'Media already used')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    // The details are not the problem: no toast or hint sends the user to fix them.
+    expect(showError).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Your photo was uploaded successfully/)).not.toBeInTheDocument();
+  });
+
+  it('adds no check-the-details toast to an outage the page already names', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(
+      new ParkioApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Service unavailable')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();
+  });
+
+  it('points at the details when the server refuses what was entered', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(
+      new ParkioApiError(400, apiErrorBody('VALIDATION_ERROR', 'Validation failed')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
+  });
+
   it('names the daily upload limit and when the next upload is possible', async () => {
     vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
       new ParkioApiError(429, apiErrorBody('MEDIA_QUOTA_EXCEEDED', 'Daily upload limit reached'), {
