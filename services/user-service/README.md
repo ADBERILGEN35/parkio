@@ -28,9 +28,13 @@ This service follows clean architecture. Source lives under
 - `GET /api/v1/users/{userId}/public-profile` resolves `{userId}` as the
   `authUserId`, and the response `userId` echoes that same `authUserId`.
 - **`user_profiles.id` is internal** to user-service (its database primary key). It
-  is never accepted as input. `GET /api/v1/users/me` still returns it as `id`
-  because the published client contract requires that field; clients must not use it
-  to reference a user (use `authUserId`).
+  is never accepted as input and never in a public profile. In the API it appears in one
+  place: `GET /api/v1/users/me` returns it as `id`,
+  because installed web and mobile builds validate that answer with a schema that
+  requires the field. No client reads it and clients must not use it to reference a user
+  (use `authUserId`). It can be removed once the shared schema no longer requires it and
+  the builds that do are no longer in use (after the next mobile release has been
+  adopted); `ProfileResponseContractTest` pins it until then.
 
 ## Internal endpoints (service-to-service only)
 
