@@ -104,7 +104,7 @@ export const tr = {
   'trust.LOW_TRUST': 'Düşük güven',
   'trust.MEDIUM_TRUST': 'Orta güven',
   'trust.HIGH_TRUST': 'Yüksek güven',
-  'trust.ring': 'Güven puanı {score} / 100',
+  'trust.ring': 'Güven puanı, 100 üzerinden {score}',
 
   // ── Violation flags ──────────────────────────────────────────────────────
   'violation.NO_PARKING_SIGN': 'Park yasağı levhası',
@@ -280,7 +280,8 @@ export const tr = {
   'auth.suspended.title': 'Hesabınız askıya alındı',
   'auth.suspended.body': 'Hesabınız askıya alındığı için Parkio şu anda kullanılamıyor.',
   'auth.suspended.signOut': 'Çıkış yap',
-  'auth.suspended.contact': 'Uygulama içinden itiraz edemezseniz hesap e-postanızla şu adrese yazın:',
+  'auth.suspended.contact':
+    'Uygulama içinden itiraz edemezseniz hesabınıza kayıtlı e-posta adresinden şu adrese yazın:',
   'auth.suspended.appeal.title': 'Karar ve itiraz',
   'auth.suspended.appeal.prompt': 'Hakkınızdaki kararı görmek ve ona itiraz etmek için şifrenizi girin.',
   'auth.suspended.appeal.open': 'Kararı göster',
@@ -854,7 +855,8 @@ export const tr = {
   'smartReturn.leadValue': '{m} dk önce',
   // D-H1: the stored preferred radius is this distance and nothing else; no level caps it.
   'smartReturn.distance': 'Akıllı Dönüş arama mesafesi',
-  'smartReturn.distanceHint': 'Dönüş saatinize yakın, evinizin bu mesafe içindeki boş park yerlerini ararız.',
+  'smartReturn.distanceHint':
+    'Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.',
   'smartReturn.distance.loadError': 'Arama mesafeniz yüklenemedi.',
   'smartReturn.privacy':
     'Hareket geçmişiniz kaydedilmez. Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',

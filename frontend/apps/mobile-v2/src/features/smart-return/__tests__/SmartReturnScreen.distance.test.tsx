@@ -106,6 +106,10 @@ describe('Smart Return search distance', () => {
     renderWithProviders(<SmartReturnScreen />);
 
     expect(await screen.findByText('Akıllı Dönüş arama mesafesi')).toBeTruthy();
+    // The distance is around the home, not the home's own spots.
+    expect(
+      screen.getByText('Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.'),
+    ).toBeTruthy();
     await waitFor(() => expect(distanceChips()).toHaveLength(6));
     expect(distanceChips().map((chip) => chip.props.accessibilityLabel)).toEqual([
       '300 m',

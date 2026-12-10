@@ -137,7 +137,7 @@ describe('suspended screen: decision and appeal', () => {
     expect(tr['auth.suspended.body']).toBe('Hesabınız askıya alındığı için Parkio şu anda kullanılamıyor.');
     expect(en['auth.suspended.body']).toBe('Your account has been suspended, so Parkio is unavailable right now.');
     expect(tr['auth.suspended.contact']).toBe(
-      'Uygulama içinden itiraz edemezseniz hesap e-postanızla şu adrese yazın:',
+      'Uygulama içinden itiraz edemezseniz hesabınıza kayıtlı e-posta adresinden şu adrese yazın:',
     );
     expect(en['auth.suspended.contact']).toBe('If you cannot appeal in the app, write from your account email to:');
   });

@@ -34,7 +34,7 @@ describe('screen-reader labels', () => {
       </ToastProvider>,
     );
 
-    expect(await screen.findByLabelText('Güven puanı 90 / 100')).toBeTruthy();
+    expect(await screen.findByLabelText('Güven puanı, 100 üzerinden 90')).toBeTruthy();
     expect(screen.getByLabelText('Seviye 1')).toBeTruthy();
     expect(screen.getByLabelText('10 puan')).toBeTruthy();
     expect(screen.getByLabelText('Dil, Türkçe')).toBeTruthy();
@@ -60,7 +60,7 @@ describe('screen-reader labels', () => {
       </>,
     );
 
-    expect(screen.getByLabelText('Güven puanı 72 / 100')).toBeTruthy();
+    expect(screen.getByLabelText('Güven puanı, 100 üzerinden 72')).toBeTruthy();
     const bar = screen.getByLabelText('Seviye ilerlemesi');
     expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 40 });
     expect(en['trust.ring']).toBe('Trust score {score} of 100');
