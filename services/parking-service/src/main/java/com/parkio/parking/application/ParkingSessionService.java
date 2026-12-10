@@ -102,12 +102,16 @@ public class ParkingSessionService {
      * Starts the COMMUNITY record of a claim on {@code spotId}, as {@link #startSession} starts any other
      * record. Cancelling it before {@code undoableUntil} may re-open the spot, unless the user already
      * took back a claim on this spot once; then, as for a null {@code undoableUntil}, it cannot.
+     *
+     * @param claimedAt the instant of the claim, which its {@code ParkingSpotClaimed} carries: the record
+     *                  starts at it, so taking the claim back names exactly that instant
      */
     public ParkingSession startCommunityClaimSession(UUID userId,
                                                      UUID spotId,
                                                      double latitude,
                                                      double longitude,
-                                                     Instant undoableUntil) {
+                                                     Instant undoableUntil,
+                                                     Instant claimedAt) {
         UUID ownerId = Objects.requireNonNull(userId, "userId");
         if (!ownerFence.admitWrite(ownerId)) {
             throw new ParkingException(
@@ -121,7 +125,7 @@ public class ParkingSessionService {
         Instant until = undoableUntil != null && !sessions.existsUndoneCommunityClaim(spotId, ownerId)
                 ? undoableUntil
                 : null;
-        Instant now = clock.instant();
+        Instant now = Objects.requireNonNull(claimedAt, "claimedAt");
         ParkingSession saved = sessions.save(
                 ParkingSession.startCommunityClaim(ownerId, spotId, latitude, longitude, until, now));
         outbox.append(ParkingSessionStartedEvent.of(saved, now));

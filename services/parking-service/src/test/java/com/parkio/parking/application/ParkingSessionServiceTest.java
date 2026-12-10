@@ -26,6 +26,7 @@ import com.parkio.parking.infrastructure.metrics.ParkingSessionLifecycleMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -95,6 +96,23 @@ class ParkingSessionServiceTest {
                     assertThat(started.aggregateType()).isEqualTo(ParkingEvent.SESSION_AGGREGATE_TYPE);
                     assertThat(started.eventType()).isEqualTo(ParkingSessionStartedEvent.TYPE);
                 });
+    }
+
+    @Test
+    void aClaimRecordStartsAtTheClaimsInstantNotAtALaterClockRead() {
+        UUID userId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        Instant claimedAt = NOW.minusMillis(7);
+
+        ParkingSession record = service.startCommunityClaimSession(
+                userId, spotId, 41.0, 29.0, NOW.plus(Duration.ofMinutes(5)), claimedAt);
+
+        assertThat(record.getStartedAt()).isEqualTo(claimedAt);
+        assertThat(record.getCommunitySpotId()).isEqualTo(spotId);
+        assertThat(record.getClaimUndoUntil()).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
+        assertThat(outbox.events).singleElement()
+                .isInstanceOfSatisfying(ParkingSessionStartedEvent.class,
+                        event -> assertThat(event.startedAt()).isEqualTo(claimedAt));
     }
 
     @Test

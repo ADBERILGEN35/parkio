@@ -168,7 +168,7 @@ class ParkingApplicationServiceTest {
      * spot, cancel at the clock's instant.
      */
     private void stubClaimRecords() {
-        when(parkingSessions.startCommunityClaimSession(any(), any(), anyDouble(), anyDouble(), any()))
+        when(parkingSessions.startCommunityClaimSession(any(), any(), anyDouble(), anyDouble(), any(), any()))
                 .thenAnswer(invocation -> {
                     UUID user = invocation.getArgument(0);
                     UUID spotId = invocation.getArgument(1);
@@ -177,7 +177,7 @@ class ParkingApplicationServiceTest {
                             && spotId.equals(s.getCommunitySpotId()) && s.getClaimUndoneAt() != null);
                     ParkingSession session = ParkingSession.startCommunityClaim(user, spotId,
                             invocation.getArgument(2), invocation.getArgument(3),
-                            undoneBefore ? null : until, clock.instant());
+                            undoneBefore ? null : until, invocation.getArgument(5));
                     claimRecords.put(session.getId(), session);
                     return session;
                 });
@@ -767,7 +767,8 @@ class ParkingApplicationServiceTest {
                 eq(spot.id()),
                 eq(spot.latitude()),
                 eq(spot.longitude()),
-                eq(NOW.plus(5, ChronoUnit.MINUTES)));
+                eq(NOW.plus(5, ChronoUnit.MINUTES)),
+                eq(NOW));
     }
 
     @Test
@@ -835,7 +836,7 @@ class ParkingApplicationServiceTest {
         int eventsBefore = outbox.events.size();
         doThrow(new ParkingException(ParkingErrorCode.ACTIVE_PARKING_SESSION_EXISTS))
                 .when(parkingSessions)
-                .startCommunityClaimSession(eq(claimer), eq(spot.id()), anyDouble(), anyDouble(), any());
+                .startCommunityClaimSession(eq(claimer), eq(spot.id()), anyDouble(), anyDouble(), any(), any());
 
         assertThatThrownBy(() -> service.claimSpot(spot.id(), claimer))
                 .isInstanceOf(ParkingException.class)
@@ -2112,6 +2113,24 @@ class ParkingApplicationServiceTest {
         assertSpotDetailNotFound(wrongSize.id(), UUID.randomUUID());
     }
 
+    /** One size or invalid report only lowers confidence: the spot keeps its status and shows no warning. */
+    @Test
+    void oneSizeOrInvalidReportShowsNoWarning() {
+        ParkingSpot wrongSize = createPublishedSpot(UUID.randomUUID());
+        ParkingSpot invalid = createPublishedSpot(UUID.randomUUID());
+
+        service.verifySpot(wrongSize.id(), UUID.randomUUID(), VerificationResult.WRONG_VEHICLE_SIZE);
+        service.verifySpot(invalid.id(), UUID.randomUUID(), VerificationResult.INVALID);
+
+        for (ParkingSpot spot : List.of(wrongSize, invalid)) {
+            SpotView view = service.viewSpot(spot.id(), UUID.randomUUID(), false);
+            assertThat(view.spot().status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+            assertThat(view.communityWarning()).isNull();
+        }
+        assertThat(searchAround()).extracting(ParkingSpot::id)
+                .containsExactlyInAnyOrder(wrongSize.id(), invalid.id());
+    }
+
     @Test
     void twoNegativeReportsOfDifferentKindsHideTheSpotFromOthers() {
         UUID owner = UUID.randomUUID();
@@ -2230,6 +2249,44 @@ class ParkingApplicationServiceTest {
         assertThat(service.viewSpot(spot.id(), claimer, false).claimUndoableUntil()).isNull();
     }
 
+    @Test
+    void theClaimerSeesTheTakenSpotsPhoto() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        service.claimSpotWithRecord(spot.id(), claimer);
+
+        assertThat(service.getSpotMediaAccessUrl(spot.id(), claimer).mediaId()).isEqualTo(spot.mediaId());
+        assertMediaAccessNotFound(spot.id(), UUID.randomUUID());
+    }
+
+    @Test
+    void aDriverWhoTookTheirClaimBackSeesTheSpotAnotherDriverTookLikeAnyoneElse() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView undone = service.claimSpotWithRecord(spot.id(), first);
+        service.cancelParkingSession(first, undone.parkingSessionId());
+        SpotView taken = service.claimSpotWithRecord(spot.id(), second);
+
+        assertSpotDetailNotFound(spot.id(), first);
+        assertMediaAccessNotFound(spot.id(), first);
+        assertThat(service.viewSpot(spot.id(), second, false).parkingSessionId()).isEqualTo(taken.parkingSessionId());
+        assertThat(service.getSpotMediaAccessUrl(spot.id(), second).mediaId()).isEqualTo(spot.mediaId());
+    }
+
+    @Test
+    void aClaimerWhoCancelledTheRecordWithoutTakingTheClaimBackNoLongerGetsTheClaimersView() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        clock.set(claim.claimUndoableUntil());
+        service.cancelParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+        assertSpotDetailNotFound(spot.id(), claimer);
+        assertMediaAccessNotFound(spot.id(), claimer);
+    }
+
     // --- Undo a mistaken claim -------------------------------------------
 
     @Test
@@ -2265,6 +2322,25 @@ class ParkingApplicationServiceTest {
         assertThat(searchAround()).extracting(ParkingSpot::id).containsExactly(spot.id());
         // An undo writes no outcome trigger of its own.
         assertThat(outcomeTriggers.enqueued).hasSize(triggersBefore);
+    }
+
+    @Test
+    void theUndoNamesTheClaimEventsInstantEvenWhenTheClockMovesBetweenReads() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        clock.moveOnEachRead(Duration.ofMillis(3));
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+
+        service.cancelParkingSession(claimer, claim.parkingSessionId());
+
+        ParkingSpotClaimedEvent claimed = outbox.events.stream()
+                .filter(e -> e instanceof ParkingSpotClaimedEvent).map(e -> (ParkingSpotClaimedEvent) e)
+                .findFirst().orElseThrow();
+        ParkingSpotClaimUndoneEvent undone = outbox.events.stream()
+                .filter(e -> e instanceof ParkingSpotClaimUndoneEvent).map(e -> (ParkingSpotClaimUndoneEvent) e)
+                .findFirst().orElseThrow();
+        assertThat(undone.claimedAt()).isEqualTo(claimed.occurredAt());
+        assertThat(claimRecords.get(claim.parkingSessionId()).getStartedAt()).isEqualTo(claimed.occurredAt());
     }
 
     @Test
@@ -2429,6 +2505,21 @@ class ParkingApplicationServiceTest {
 
         assertThat(service.endOpenSpotsOfSuspendedOwner(owner, suspendedAt)).isZero();
         assertThat(spots.byId.get(sharedAfterRestore.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+    }
+
+    @Test
+    void aSuspensionWithAnUnknownTimeEndsTheOwnersOpenSpots() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot first = createPublishedSpot(owner);
+        ParkingSpot second = createPublishedSpot(owner);
+
+        // A re-emitted old suspension carries the epoch; a missing time arrives as null.
+        assertThat(service.endOpenSpotsOfSuspendedOwner(owner, Instant.EPOCH)).isEqualTo(2);
+        ParkingSpot third = createPublishedSpot(owner);
+        assertThat(service.endOpenSpotsOfSuspendedOwner(owner, null)).isEqualTo(1);
+
+        assertThat(List.of(first, second, third)).allSatisfy(spot ->
+                assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.EXPIRED));
     }
 
     @Test
@@ -2910,6 +3001,8 @@ class ParkingApplicationServiceTest {
     /** Test clock whose instant can be advanced. */
     private static final class MutableClock extends Clock {
         private Instant instant;
+        /** How far each read moves the clock on; zero keeps it still. */
+        private Duration stepPerRead = Duration.ZERO;
 
         MutableClock(Instant instant) {
             this.instant = instant;
@@ -2919,9 +3012,15 @@ class ParkingApplicationServiceTest {
             this.instant = instant;
         }
 
+        void moveOnEachRead(Duration step) {
+            this.stepPerRead = step;
+        }
+
         @Override
         public Instant instant() {
-            return instant;
+            Instant read = instant;
+            instant = instant.plus(stepPerRead);
+            return read;
         }
 
         @Override

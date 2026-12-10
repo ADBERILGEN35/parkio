@@ -1127,7 +1127,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   `UserSuspended` only: ends the owner's open spots created no later than `occurredAt`, a
   published one as `EXPIRED` and a pending one as `REVIEW_FAILED`, both with reason
   `OWNER_SUSPENDED` in the status history and the event; a claim on one of the owner's spots that
-  could still be taken back stays final. `UserRestored` brings nothing back. Setting
+  could still be taken back stays final. An `occurredAt` that is absent or the epoch (time unknown, as in
+  auth's re-emission of old suspensions) counts as the moment of consumption, so it ends every open
+  spot of the owner. `UserRestored` brings nothing back. Setting
   `parkio.parking.suspension.end-open-spots`, default `true`).
 - **Ordering:** consumers apply a status event only when
   `occurredAt >= ` the last applied status event's `occurredAt`

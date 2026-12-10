@@ -12,6 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.parkio.parking.application.ParkingSessionService;
+import com.parkio.parking.application.port.ParkingSpotRepository;
+import com.parkio.parking.domain.LegalStatus;
+import com.parkio.parking.domain.ParkingContext;
+import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.ParkingSpotStatus;
+import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.ParkingSession;
 import com.parkio.parking.domain.ParkingSource;
 import com.parkio.parking.presentation.dto.StartParkingSessionRequest;
@@ -20,6 +26,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +64,9 @@ class ParkingSessionControllerTest {
 
     @Autowired
     private ParkingSessionService sessions;
+
+    @Autowired
+    private ParkingSpotRepository spots;
 
     @BeforeEach
     void clearState() {
@@ -583,6 +593,64 @@ class ParkingSessionControllerTest {
         } else {
             sessions.cancelSession(userId, session.getId());
         }
+    }
+
+    /**
+     * The cancel answer says what happened to a claimed spot: re-opened inside the undo window, taken for
+     * good when no undo is left (this user already took a claim on it back), and nothing for a record no
+     * claim started.
+     */
+    @Test
+    void cancelAnswerSaysWhetherTheClaimedSpotReopened() throws Exception {
+        UUID claimer = UUID.randomUUID();
+        UUID spotId = activeCommunitySpot();
+
+        String firstClaim = claim(claimer, spotId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FILLED"))
+                .andExpect(jsonPath("$.claimUndoableUntil").value("2026-07-21T09:05:00Z"))
+                .andReturn().getResponse().getContentAsString();
+        String firstRecord = JsonPath.read(firstClaim, "$.parkingSessionId");
+        transition(claimer, firstRecord, "cancel", UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.spotId").value(spotId.toString()))
+                .andExpect(jsonPath("$.claimUndoableUntil").value(nullValue()))
+                .andExpect(jsonPath("$.claimUndoResult").value("SPOT_REOPENED"));
+
+        String secondClaim = claim(claimer, spotId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimUndoableUntil").value(nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        transition(claimer, JsonPath.read(secondClaim, "$.parkingSessionId"), "cancel", UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimUndoResult").value("SPOT_STAYS_TAKEN"));
+
+        UUID driver = UUID.randomUUID();
+        String own = JsonPath.read(start(driver, UUID.randomUUID().toString(), requestWithFee("2.00"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        transition(driver, own, "cancel", UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spotId").value(nullValue()))
+                .andExpect(jsonPath("$.claimUndoResult").value(nullValue()));
+    }
+
+    /** A published community spot of another owner, listed until 09:10 on the test clock. */
+    private UUID activeCommunitySpot() {
+        Instant now = Instant.parse("2026-07-21T09:00:00Z");
+        ParkingSpot spot = spots.save(new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                41.0082, 28.9784, null, null, false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING,
+                LegalStatus.LEGAL, Set.of(), ParkingSpotStatus.ACTIVE, 1.0, 0, 0,
+                now.plusSeconds(600), now, now, null, now, now.plusSeconds(86_400), 0, now, null, null));
+        jdbc.update("INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)"
+                + " VALUES (?, ?, 'PENDING_VALIDATION', 'ACTIVE', 'AI_PASSED', ?)",
+                UUID.randomUUID(), spot.id(), java.sql.Timestamp.from(now.minusSeconds(1)));
+        return spot.id();
+    }
+
+    private ResultActions claim(UUID userId, UUID spotId) throws Exception {
+        return mockMvc.perform(authenticated(post("/api/v1/parking/spots/{spotId}/claim", spotId), userId)
+                .header("Idempotency-Key", UUID.randomUUID().toString()));
     }
 
     private ResultActions start(UUID userId, String key, String body) throws Exception {

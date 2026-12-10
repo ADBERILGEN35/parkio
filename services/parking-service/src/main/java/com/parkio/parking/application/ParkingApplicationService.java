@@ -23,6 +23,7 @@ import com.parkio.parking.application.result.SpotReviewQueueItem;
 import com.parkio.parking.application.result.SpotView;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingSession;
+import com.parkio.parking.domain.ParkingSessionStatus;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotRejection;
 import com.parkio.parking.domain.ParkingSpotSearchLog;
@@ -342,12 +343,18 @@ public class ParkingApplicationService {
         return new SpotView(spot, spot.communityWarning(clock.instant(), rules.singleReportHides()), null, null);
     }
 
-    /** The caller's record of their claim on a spot that is taken; empty for anyone who did not claim it. */
+    /**
+     * The caller's record of the claim that filled a taken spot; empty for anyone else. A cancelled record
+     * (taken back, or given up) is no longer that claim's: once someone else takes the spot, a driver who
+     * claimed and undid sees what any other driver sees. A spot stays taken by the claim that filled it,
+     * so the caller's newest record, if it was not cancelled, is that claim's.
+     */
     private Optional<ParkingSession> claimOf(ParkingSpot spot, UUID userId) {
         if (userId == null || spot.status() != ParkingSpotStatus.FILLED) {
             return Optional.empty();
         }
-        return parkingSessions.findCommunityClaim(spot.id(), userId);
+        return parkingSessions.findCommunityClaim(spot.id(), userId)
+                .filter(record -> record.getStatus() != ParkingSessionStatus.CANCELLED);
     }
 
     /**
@@ -540,7 +547,8 @@ public class ParkingApplicationService {
                 spot.id(),
                 spot.latitude(),
                 spot.longitude(),
-                undoableUntil);
+                undoableUntil,
+                now);
         log.info("Community claim prepared spotId={} sessionId={} parkingSource={}",
                 spot.id(), session.getId(), session.getParkingSource());
         ParkingSpot saved = spots.save(spot);
@@ -813,7 +821,8 @@ public class ParkingApplicationService {
      * <p>Only spots created no later than {@code suspendedAt} end: a suspended account cannot share, so a
      * newer spot means the account was restored since, and this suspension arrived late.
      *
-     * @param suspendedAt when the suspension was decided; null means now
+     * @param suspendedAt when the suspension was decided; null or the epoch (the producer's value when the
+     *                    time is unknown, as in a re-emitted old suspension) means now
      * @return the number of spots ended
      */
     public int endOpenSpotsOfSuspendedOwner(UUID ownerUserId, Instant suspendedAt) {
@@ -821,7 +830,7 @@ public class ParkingApplicationService {
             return 0;
         }
         Instant now = clock.instant();
-        Instant createdBy = suspendedAt == null ? now : suspendedAt;
+        Instant createdBy = suspendedAt == null || Instant.EPOCH.equals(suspendedAt) ? now : suspendedAt;
         int ended = 0;
         for (ParkingSpot spot : spots.lockOpenOrRecentlyFilledByOwner(ownerUserId, now.minus(rules.claimUndoWindow()))) {
             if (spot.createdAt().isAfter(createdBy)) {
