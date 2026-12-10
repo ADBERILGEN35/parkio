@@ -19,7 +19,8 @@ public sealed interface ModerationEvent permits
         UserSuspendedEvent,
         UserRestoredEvent,
         AppealCreatedEvent,
-        AppealResolvedEvent {
+        AppealResolvedEvent,
+        ModerationDecisionReversedEvent {
 
     UUID eventId();
 

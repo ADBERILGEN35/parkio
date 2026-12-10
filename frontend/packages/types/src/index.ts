@@ -34,6 +34,7 @@ export * from './spa-telemetry';
 export * from './recommendation';
 export * from './admin';
 export * from './waitlist';
+export * from './support';
 
 export const PRIVILEGED_ROLES = ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as const;
 

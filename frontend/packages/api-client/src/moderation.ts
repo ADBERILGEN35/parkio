@@ -66,9 +66,18 @@ export function createModerationApi(client: AxiosInstance) {
       return client.get<ModerationCase>(`/moderation/cases/${caseId}`).then((r) => r.data);
     },
 
-    /** Assigns the case to the calling moderator; 409 INVALID_CASE_STATE if terminal. */
-    assignModerationCase(caseId: string): Promise<ModerationCase> {
-      return client.post<ModerationCase>(`/moderation/cases/${caseId}/assign`).then((r) => r.data);
+    /**
+     * Assigns the case to the calling moderator; 409 INVALID_CASE_STATE if terminal, 409
+     * CASE_ASSIGNED when another moderator holds it, unless `takeOver` is true (ask first).
+     */
+    assignModerationCase(caseId: string, options?: { takeOver?: boolean }): Promise<ModerationCase> {
+      return client
+        .post<ModerationCase>(
+          `/moderation/cases/${caseId}/assign`,
+          undefined,
+          options?.takeOver === true ? { params: { takeOver: true } } : undefined,
+        )
+        .then((r) => r.data);
     },
 
     /**

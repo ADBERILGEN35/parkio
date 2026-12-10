@@ -10,8 +10,9 @@ import java.util.UUID;
  * parking, notification) can react — gamification uses {@code action}+{@code reason}
  * to apply the admin REDUCE_TRUST / DEDUCT_POINTS penalties. {@code reason} is an
  * additive field (event-contracts.md rule 2); older consumers ignore it.
- * {@code appealable} (additive, #667) says whether the target user can appeal the decision,
- * by {@link ModerationCase#isAppealableBy}; notification-service names the case only then.
+ * {@code appealable} (additive, #667) says whether the person the decision costs can appeal it,
+ * by {@link ModerationCase#isAppealableBy}: the account's user, or the owner of a rejected spot.
+ * notification-service names the case, for an account case, only then.
  */
 public record ModerationCaseResolvedEvent(
         UUID eventId,
@@ -27,11 +28,12 @@ public record ModerationCaseResolvedEvent(
     public static final String TYPE = "ModerationCaseResolved";
     public static final String AGGREGATE_TYPE = "ModerationCase";
 
-    public static ModerationCaseResolvedEvent of(ModerationCase moderationCase, UUID moderatorId, Instant occurredAt) {
+    public static ModerationCaseResolvedEvent of(ModerationCase moderationCase, UUID moderatorId, Instant occurredAt,
+                                                 boolean appealable) {
         return new ModerationCaseResolvedEvent(UUID.randomUUID(), moderationCase.id(),
                 moderationCase.targetType().name(), moderationCase.targetId(),
                 moderationCase.resolutionAction().name(), moderationCase.reason().name(),
-                moderatorId, occurredAt, moderationCase.isAppealableBy(moderationCase.targetId()));
+                moderatorId, occurredAt, appealable);
     }
 
     @Override

@@ -487,6 +487,10 @@ services:
       # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
       # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
+      # Appeal window and reversal switch; same defaults as application.yml. Images
+      # before this release read neither key.
+      PARKIO_MODERATION_APPEAL_WINDOW: ${PARKIO_MODERATION_APPEAL_WINDOW:-P30D}
+      PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:-true}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]

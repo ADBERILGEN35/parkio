@@ -3,6 +3,7 @@ import {
   AUTH_ROLE_NAMES,
   AUTH_USER_STATUSES,
   SUPPORTED_LOCALES,
+  type AppealSessionRequest,
   type AuthResponse,
   type ChangePasswordRequest,
   type ForgotPasswordRequest,
@@ -12,10 +13,12 @@ import {
   type RefreshTokenRequest,
   type RegisterRequest,
   type ResendVerificationRequest,
+  type ResetPasswordCheckRequest,
   type ResetPasswordRequest,
   type User,
   type VerifyEmailRequest,
 } from '@parkio/types';
+import { isValidDisplayName } from '../user';
 import { instantSchema, uuidSchema } from './primitives';
 
 const localeSchema = z.enum(SUPPORTED_LOCALES);
@@ -34,8 +37,16 @@ export const registerRequestSchema = z
     password: z.string().min(12).max(100),
     locale: localeSchema.nullable().optional(),
     inviteToken: z.string().min(1).max(512).nullable().optional(),
+    displayName: z.string().refine(isValidDisplayName).nullable().optional(),
   })
   .strict() satisfies z.ZodType<RegisterRequest>;
+
+export const appealSessionRequestSchema = z
+  .object({
+    email: nonBlankStringSchema,
+    password: nonBlankStringSchema,
+  })
+  .strict() satisfies z.ZodType<AppealSessionRequest>;
 
 export const verifyEmailRequestSchema = z
   .object({ token: nonBlankStringSchema })
@@ -61,6 +72,10 @@ export const resetPasswordRequestSchema = z
     newPassword: nonBlankStringSchema,
   })
   .strict() satisfies z.ZodType<ResetPasswordRequest>;
+
+export const resetPasswordCheckRequestSchema = z
+  .object({ token: nonBlankStringSchema })
+  .strict() satisfies z.ZodType<ResetPasswordCheckRequest>;
 
 export const changePasswordRequestSchema = z
   .object({

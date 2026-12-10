@@ -8,6 +8,7 @@ import com.parkio.moderation.domain.event.AppealCreatedEvent;
 import com.parkio.moderation.domain.event.AppealResolvedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseOpenedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseResolvedEvent;
+import com.parkio.moderation.domain.event.ModerationDecisionReversedEvent;
 import com.parkio.moderation.domain.event.ParkingSpotApprovedByModeratorEvent;
 import com.parkio.moderation.domain.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.moderation.domain.event.UserRestoredEvent;
@@ -76,7 +77,8 @@ public class ModerationOutboxRelay {
             AppealCreatedEvent.TYPE, AppealResolvedEvent.TYPE);
     private static final Set<String> ACTION_TYPES = Set.of(
             UserSuspendedEvent.TYPE, UserRestoredEvent.TYPE,
-            ParkingSpotApprovedByModeratorEvent.TYPE, ParkingSpotRejectedByModeratorEvent.TYPE);
+            ParkingSpotApprovedByModeratorEvent.TYPE, ParkingSpotRejectedByModeratorEvent.TYPE,
+            ModerationDecisionReversedEvent.TYPE);
 
     private final OutboxEventJpaRepository outbox;
     private final KafkaTemplate<String, Object> kafkaTemplate;
