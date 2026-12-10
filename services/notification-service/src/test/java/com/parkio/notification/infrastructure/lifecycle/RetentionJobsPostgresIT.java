@@ -98,14 +98,36 @@ class RetentionJobsPostgresIT {
     /** A notice naming a case is the user's way to its decision and appeal: it outlives a shorter retention. */
     @Test
     void aNoticeThatNamesACaseStaysWhileItsAppealMayBeOpen() {
-        UUID caseNotice = notice(daysAgo(25), "{\"messageKey\":\"accountSuspended\",\"caseId\":\"" + UUID.randomUUID() + "\"}");
-        notice(daysAgo(25), "{\"messageKey\":\"spotPublished\"}");
-        notice(daysAgo(35), "{\"messageKey\":\"moderationPenalty\",\"caseId\":\"" + UUID.randomUUID() + "\"}");
+        UUID caseNotice = notice(daysAgo(50), "{\"messageKey\":\"accountSuspended\",\"caseId\":\"" + UUID.randomUUID() + "\"}");
+        notice(daysAgo(50), "{\"messageKey\":\"spotPublished\"}");
+        notice(daysAgo(70), "{\"messageKey\":\"moderationPenalty\",\"caseId\":\"" + UUID.randomUUID() + "\"}");
 
-        assertThat(notificationJob(true, true, Duration.ofDays(20), 500).runIfEnabled()).isEqualTo(2);
-        assertThat(notificationJob(true, false, Duration.ofDays(20), 500).runIfEnabled()).isEqualTo(2);
+        assertThat(notificationJob(true, true, Duration.ofDays(40), 500, Duration.ofDays(60)).runIfEnabled())
+                .isEqualTo(2);
+        assertThat(notificationJob(true, false, Duration.ofDays(40), 500, Duration.ofDays(60)).runIfEnabled())
+                .isEqualTo(2);
 
         assertThat(jdbc.queryForList("SELECT id FROM notifications", UUID.class)).containsExactly(caseNotice);
+    }
+
+    /**
+     * D-B8: a replayed event of a decision finds the decision's notice by its id and adds nothing, also after its
+     * inbox row went (30 days). The topics give an event back for up to 37 days (30 days and a 7-day segment roll),
+     * so a notice younger than 38 days is never removed: a shorter retention removes nothing and reports as a dry
+     * run would, and the notice a replay could still look for stays.
+     */
+    @Test
+    void aRetentionShorterThanTheRedeliveryWindowRemovesNothing() {
+        UUID old = notice(daysAgo(100), "{\"messageKey\":\"spotRejected\"}");
+        notice(daysAgo(37), "{\"messageKey\":\"spotRejected\"}");
+
+        assertThat(notificationJob(true, false, Duration.ofDays(30), 500).runIfEnabled())
+                .as("counted as a dry run").isEqualTo(2);
+        assertThat(meters.get(NotificationRetentionJob.GAUGE).gauge().value()).isEqualTo(2.0);
+        assertThat(rows("notifications")).isEqualTo(2);
+
+        assertThat(notificationJob(true, false, Duration.ofDays(38), 500).runIfEnabled()).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT id FROM notifications", UUID.class)).doesNotContain(old).hasSize(1);
     }
 
     @Test
@@ -146,8 +168,13 @@ class RetentionJobsPostgresIT {
     }
 
     private NotificationRetentionJob notificationJob(boolean enabled, boolean dryRun, Duration retention, int batch) {
+        return notificationJob(enabled, dryRun, retention, batch, Duration.ofDays(30));
+    }
+
+    private NotificationRetentionJob notificationJob(boolean enabled, boolean dryRun, Duration retention, int batch,
+                                                     Duration appealWindow) {
         return new NotificationRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
-                Clock.fixed(NOW, ZoneOffset.UTC), meters, enabled, dryRun, retention, batch, 2, Duration.ofDays(30));
+                Clock.fixed(NOW, ZoneOffset.UTC), meters, enabled, dryRun, retention, batch, 2, appealWindow);
     }
 
     private DeliveryAttemptRetentionJob attemptJob(boolean enabled, boolean dryRun, Duration retention, int batch) {

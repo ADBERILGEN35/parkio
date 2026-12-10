@@ -57,13 +57,23 @@ abstract class BatchedRetentionJob {
         return dryRunCandidates.get();
     }
 
-    /** One run: nothing when switched off; in dry run a count; otherwise up to {@code maxBatchesPerRun} batches. */
+    /**
+     * One run: nothing when switched off; in dry run a count; otherwise up to {@code maxBatchesPerRun} batches. A
+     * retention below the job's {@link #retentionFloor()} removes nothing: the run logs an error and counts as in
+     * dry run.
+     */
     public long runIfEnabled() {
         if (!settings.enabled()) {
             return 0;
         }
         Instant now = clock.instant();
-        if (settings.dryRun()) {
+        Duration floor = retentionFloor();
+        boolean belowFloor = settings.retention().compareTo(floor) < 0;
+        if (belowFloor) {
+            log.error("{} retention {} is below its floor {}: removing nothing in this run", rows,
+                    settings.retention(), floor);
+        }
+        if (settings.dryRun() || belowFloor) {
             long candidates = countCandidates(now);
             dryRunCandidates.set(candidates);
             log.info("{} retention dry run: {} {} older than {} would be removed", rows, candidates, rows,
@@ -81,6 +91,11 @@ abstract class BatchedRetentionJob {
         }
         log.info("{} retention removed {} {} older than {}", rows, removed, rows, settings.retention());
         return removed;
+    }
+
+    /** The shortest retention that removes anything; none by default. */
+    protected Duration retentionFloor() {
+        return Duration.ZERO;
     }
 
     /** The rows a run with dry run off would start removing at {@code now}. */

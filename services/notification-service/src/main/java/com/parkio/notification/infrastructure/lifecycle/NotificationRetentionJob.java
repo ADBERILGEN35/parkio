@@ -20,12 +20,22 @@ import org.springframework.transaction.PlatformTransactionManager;
  * names a moderation case ({@code caseId}, the clients' way to that decision and its appeal) is kept, whatever the
  * retention, while its appeal may still be open: until {@code appeal-window} after it was created, which reads
  * moderation-service's {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both. Dry run by default
- * (gauge {@code parkio_notification_notification_retention_dry_run_candidates}).
+ * (gauge {@code parkio_notification_notification_retention_dry_run_candidates}). A retention below
+ * {@link #REDELIVERY_FLOOR} removes nothing.
  */
 @Component
 public class NotificationRetentionJob extends BatchedRetentionJob {
 
     static final String GAUGE = "parkio.notification.notification_retention.dry_run_candidates";
+
+    /**
+     * One notice per decision (D-B8) also holds for a replayed event: the event finds the notice by its derived id
+     * and adds nothing, once its inbox row is gone too (30 days). The topics the events come on keep them for 30
+     * days, and up to a 7-day segment roll longer, so a consumer offset reset can bring back an event up to 37 days
+     * old. A notice younger than that must stay, or the replay would notify again. Below this floor a run removes
+     * nothing and reports as in dry run, as analytics-service's purge of its raw events does.
+     */
+    static final Duration REDELIVERY_FLOOR = Duration.ofDays(38);
 
     /**
      * Older than the retention, and, when the notice names a case, older than the appeal window too. The metadata
@@ -54,6 +64,11 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
         }
         this.jdbc = jdbc;
         this.appealWindow = appealWindow;
+    }
+
+    @Override
+    protected Duration retentionFloor() {
+        return REDELIVERY_FLOOR;
     }
 
     /** The appeal window a notice naming a case is kept for, at least. */

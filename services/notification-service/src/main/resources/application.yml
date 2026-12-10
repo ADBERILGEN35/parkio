@@ -169,7 +169,9 @@ parkio:
     notification-retention:
       enabled: ${PARKIO_NOTIFICATION_RETENTION_ENABLED:true}
       dry-run: ${PARKIO_NOTIFICATION_RETENTION_DRY_RUN:true}
-      # Notifications go this long after they were created, with their delivery attempts.
+      # Notifications go this long after they were created, with their delivery attempts. Below P38D nothing goes:
+      # the run logs an error and counts as in dry run, because an event the topics give back (up to 37 days old)
+      # must still find its notice, or it would notify again (D-B8).
       retention: ${PARKIO_NOTIFICATION_RETENTION:P90D}
       batch-size: ${PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE:500}
       # A notice naming a moderation case stays at least this long, while its appeal may be open: moderation-service's
