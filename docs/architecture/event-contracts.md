@@ -666,26 +666,27 @@ how `notification-service` consumes it.
 - **Erasure:** the owner fence runs before anything is written. An owner erased after the event
   was written, or the erasure sentinel as owner, gets nothing: no notification, no push attempt,
   no per-spot key.
-- **Notice:** one in-app notification (plus one push attempt per active device token, as for
-  every notification) of type `SYSTEM`, metadata `messageKey=spotRejected`, `source` (`AI` or
-  `MODERATOR`), `reasonCode`, `parkingSpotId`, `deeplink=/my-spots`. The title and body are
-  rendered in the owner's language and differ by `source`. A `reasonCode` the service does not
-  know is stored as `OTHER`. No penalty and no other side effect.
-- **One notice per rejected spot:** the same decision can also arrive as moderation-service's
-  `ParkingSpotRejectedByModerator` (when it names the owner) or as a legacy `ParkingSpotRejected`.
-  Each of the three handlers claims the inbox key `nameUUIDFromBytes("SpotRejectionNotice|" +
-  parkingSpotId)` (event type `SpotRejectionNotice`) in the transaction that creates the notice,
-  and creates none when the key is already claimed. `REJECTED` is terminal, so one notice per
-  spot is one per rejection. The notice's id is derived from the spot as well
-  (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`).
-- **Order:** for a case rejection that names the owner the order is deterministic, not a race:
-  moderation-service emits `ParkingSpotRejectedByModerator` first, parking-service consumes and
-  applies it, and only then writes `ParkingSpotRejectionApplied`. So the moderator's notice
-  (`WARNING`, `spotRejectedByModerator`) always exists first. When `ParkingSpotRejectionApplied`
-  finds the key claimed, it rewrites that notice in place into its own shape (type, title, body,
-  metadata, `deeplink=/my-spots`), keeping the row's id, read state and creation time, with no
-  second push; if the row no longer exists it does nothing. In the other order (the applied
-  notice first) the moderator and legacy handlers add nothing.
+- **Notice:** the owner's one notice of the rejection (D-B8; see "Decision notices:
+  notification-service consumer"), with one push attempt per active device token, as for every
+  notification. Metadata: `source` (`AI` or `MODERATOR`), `reasonCode`, `parkingSpotId`,
+  `deeplink=/my-spots`, and `appliedAfterEnd=true` when the event says so (C5). Without a charge
+  it is a `SYSTEM` notice, `messageKey=spotRejected`; once the points or trust the rejection cost
+  join it, a `WARNING`, `messageKey=spotRejectedPenalty`, that names them. A rejection that cost
+  nothing names nothing (C17). The title and body are rendered in the owner's language and differ
+  by `source`. A `reasonCode` the service does not know is stored as `OTHER`.
+- **One notice per rejection:** the notice's id is derived from this event's `eventId`
+  (`nameUUIDFromBytes("DecisionNotice|notification|" + eventId)`), which gamification-service
+  names as the `relatedEventId` of the owner's penalty. moderation-service's
+  `ParkingSpotRejectedByModerator` tells nothing itself. This event and the legacy
+  `ParkingSpotRejected` still claim the per-spot inbox key `nameUUIDFromBytes("SpotRejectionNotice|"
+  + parkingSpotId)` (event type `SpotRejectionNotice`), so the legacy event adds nothing after it.
+  When the owner already has a notice an earlier image wrote under the per-spot id
+  (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`), this event rewrites
+  that notice in place (same row, read state and creation time, no second push) instead of adding
+  a second one.
+- **Order:** the applied rejection and the penalty's `PointsDeducted` and `TrustScoreUpdated`
+  arrive on different topics in either order. Whichever comes first creates the notice; the
+  others join it in place under a row lock.
 - **Key lifetime:** the key lives as long as inbox rows
   (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
   retention removes it: 90 days after it was created by default, never less than 38 days (a
@@ -701,6 +702,41 @@ how `notification-service` consumes it.
   than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
   listener's error handler retries the record twice and then publishes it to
   `parkio.dlt.notification` and moves on, so the partition is not blocked.
+
+## Decision notices: notification-service consumer (D-B8)
+
+One decision, one notice (owner decision D-B8, 2026-12-10). The events of a decision reach
+`notification-service` on several topics and in any order; each one either creates the
+decision's notice or joins it. The notice's id is derived from the decision's id
+(`nameUUIDFromBytes("DecisionNotice|notification|" + decisionId)`). The first event creates the
+notice, with one push attempt per active device token; every later one rewrites it in place under
+a row lock (same row, read state and creation time, no second push), adding only what it does not
+say yet, so a redelivery or a replay changes nothing (how long a notice stays: "Key lifetime"
+under "ParkingSpotRejectionApplied: notification-service consumer"). The owner fence runs first:
+an erased user gets nothing. A level change (`UserLevelChanged`, `LEVEL_UP`) is never folded into
+a decision's notice: it stays a notification of its own on every path. Points and trust changes
+that belong to no decision are notices of their own, as before.
+
+| Decision | Decision id | Events that create or join the notice | Notice |
+|---|---|---|---|
+| Spot rejection | `ParkingSpotRejectionApplied.eventId` (an older parking image: the per-spot id) | the applied rejection; the owner's `PointsDeducted` (`PENALTY_ILLEGAL_RISK`) and `TrustScoreUpdated` (`TRUST_SPOT_REJECTED_OWNER`, a loss) naming it | `spotRejected` (`SYSTEM`); with a charge `spotRejectedPenalty` (`WARNING`) |
+| Decision on an account | `ModerationCaseResolved.eventId` (USER case; `APPROVE` tells nothing) | the decision; the user's `PointsDeducted` (`PENALTY_FAKE`, `PENALTY_SPAM`) and `TrustScoreUpdated` (`TRUST_MODERATION_PENALTY`, a loss) naming it | `accountSuspended`, `accountRestored`, `moderationPenalty` with a charge, else `moderationCaseResolved`; `caseId` when `appealable = true` |
+| Appeal | `nameUUIDFromBytes("parkio:moderation-decision-reversed:" + appealId)`, the `eventId` of `ModerationDecisionReversed` | `AppealResolved` (accepted or rejected); `ModerationDecisionReversed` (a reversed suspension adds "account restored"); `PointsEarned` with `refund = true` and a `TrustScoreUpdated` with `refund = true` that raises the score, naming it | `appealAccepted` once something was given back, else `appealResolved` (`SYSTEM`) |
+| Undone claim | `ParkingSpotClaimUndone.eventId` | the undo (to the spot owner); the owner's `TrustScoreUpdated` (`TRUST_SPOT_CLAIMED_OWNER`, `refund = true`) naming it; the owner's `PointsDeducted` (`PARKING_CLAIMED`, `refund = true`) joins only a notice that exists | `spotClaimUndone` (`SYSTEM`); the claimer gets nothing |
+
+- **Silent events of a decision:** moderation-service's `ParkingSpotRejectedByModerator`, its
+  `UserSuspended` and `UserRestored` that carry a case (the decision or the appeal tells them),
+  auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
+  with `refund = true` that name no decision. The admin panel's suspension and restoration
+  (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
+- **Known limit:** when gamification-service handles `ParkingSpotRejectionApplied` before
+  `ParkingSpotRejectedByModerator`, it names the latter's `eventId` as the penalty's
+  `relatedEventId`, so the penalty arrives as a notice of its own beside the rejection's. A
+  gamification-service change (keep the applied rejection's `eventId`) closes it.
+- **Rollback:** an older notification image treats these events as before (a notice per event)
+  and ignores `ModerationDecisionReversed` and `ParkingSpotClaimUndone`; a `refund = true` points
+  or trust event is then told as an ordinary change. Deploy notification-service before
+  gamification-service, as the release order above says.
 
 ## ParkingSpotReviewFailedEvent
 
@@ -1301,7 +1337,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   Switched off by `parkio.moderation.appeal.reversal-enabled=false` (default `true`).
 - **Consumers:** `gamification-service` (gives back, once per case, the points and trust the
   decision actually took). A `SUSPEND_USER` reversal needs no consumer action: the accepted appeal
-  also emits `UserRestored` with the case id.
+  also emits `UserRestored` with the case id. `notification-service` (`ModerationActionsKafkaConsumer`,
+  group `parkio.notification`): joins the appeal's notice (see "Decision notices:
+  notification-service consumer").
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|

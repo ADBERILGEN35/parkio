@@ -41,15 +41,15 @@ device tokens (another user's id is treated as `404`).
 | `PATCH /api/v1/notifications/me/read-all` | `{"markedRead": n}`: mark every unread notification of the caller READ, all of them; idempotent |
 | `POST /api/v1/notifications/device-token` | Register/re-activate a device token |
 | `DELETE /api/v1/notifications/device-token/{tokenId}` | Deactivate a device token |
-| `GET /api/v1/notifications/me/preferences` | Channel preferences (defaults if unset); `pushEnabled` is the notifications switch as user-service last reported it |
-| `PATCH /api/v1/notifications/me/preferences` | Update the email/in-app channel preferences; `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`) |
+| `GET /api/v1/notifications/me/preferences` | Channel preferences; `pushEnabled` is the notifications switch as user-service last reported it; `emailEnabled` is always `false` (Parkio sends no e-mail) and `inAppEnabled` always `true` (the list is never off) |
+| `PATCH /api/v1/notifications/me/preferences` | Nothing is settable: `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`); `emailEnabled` and `inAppEnabled` are accepted for installed clients and change nothing (NOTIF-12, D-H6) |
 
 The **unread count** is what the apps' badges show. A notification is unread while its status is
 anything but `READ` (`PENDING`, `SENT` or `FAILED`), the rule of `isUnreadNotification` in
 `@parkio/types`, and the count covers all of the caller's notifications, so it is right past the 50
 that `GET /me` returns. Marking a notification read lowers it by one. It reads
 `idx_notifications_user_status (user_id, status)` (V19) alone, an index-only scan of the caller's
-entries, since notifications are kept with no retention.
+entries. Notifications are removed 90 days after they were created (see "Retention").
 
 **Mark all read** is one `UPDATE` of the caller's unread rows, found through the same index: each
 becomes `READ` with the read time, and its `version` goes up by one, as a single mark-read would do.
@@ -62,6 +62,17 @@ is refused as stale rather than writing over it. The mark-read endpoint then rea
 more, in a new transaction: it finds the row `READ`, writes nothing and answers `200` with the read
 notification. So the client sees it read, not an error. The same holds when two mark-reads of one
 notification race.
+
+A token must look like an Expo push token (`ExponentPushToken[...]` or `ExpoPushToken[...]`) or like a
+raw device token (32 to 512 characters of `A-Z a-z 0-9 _ : . -`: the FCM and APNs tokens that installed
+apps register, N9); anything else is refused with the existing `400 VALIDATION_FAILED`, the field
+`token` named (NOTIF-09, D-P8).
+
+A registration records the sign-in session it came from, the `X-Parkio-Session-Id` header, in
+`device_tokens.session_id` (V20, C23): the gateway sets it from the access token's `sid`. A repeated
+registration of the token replaces it, one without the header keeps it, and a value that is not a UUID
+is ignored, never refused. `UserSessionsRevoked` (see "Event handling") deactivates the tokens of the
+sessions that ended.
 
 Device tokens are **unique per (user, token)** and are **deactivated, not deleted**;
 re-registering a deactivated token reactivates it. A push token is **active for at most
@@ -91,17 +102,34 @@ Upstream events (see `docs/architecture/event-contracts.md`) are consumed
 **idempotently** via `inbox_events` (dedup by `eventId`). Inbound DTOs are **local
 copies** of the producers' payloads (contracts are duplicated, never shared):
 
-- `UserLevelChanged` → `LEVEL_UP` in-app notification
+- `UserLevelChanged` → `LEVEL_UP` in-app notification, always a notification of its own
+  (never folded into a decision's notice)
 - `PointsEarned` → `POINT_EARNED` in-app notification; the upload reward of a published
   share (`PARKING_UPLOAD`, related to its `ParkingSpotActivated`) joins that share's
-  publication notice instead
-- `PointsDeducted` → `WARNING` in-app notification
-- `ParkingSpotRejectionApplied` (parking-service) → `SYSTEM` notification `spotRejected`
-  for the spot owner, with `source`, `reasonCode` (unknown → `OTHER`) and a link to
-  `/my-spots`. The legacy `ParkingSpotRejected` (`WARNING`) and moderation's
-  `ParkingSpotRejectedByModerator` (`WARNING`, owner known) tell the owner about the same
-  rejection; a per-spot inbox key lets only the first of the three create a notification,
-  and `ParkingSpotRejectionApplied` rewrites an earlier moderator or legacy notice in place
+  publication notice instead; points an accepted appeal gives back (`refund = true`) join
+  the appeal's notice
+- `PointsDeducted` → `WARNING` in-app notification, except a moderator's penalty, which joins
+  the notice of its decision, and a claim's reward taken back (`refund = true`), which joins
+  the owner's notice of the undo
+- `TrustScoreUpdated` → `trustIncreased` / `trustChanged`, except a moderator's penalty and
+  trust given back, which join the notice of their decision as the points do
+- **One notice per decision (D-B8).** A spot rejection (`ParkingSpotRejectionApplied`), a
+  decision on an account (`ModerationCaseResolved`), an appeal (`AppealResolved` and
+  `ModerationDecisionReversed`) and an undone claim (`ParkingSpotClaimUndone`, to the spot
+  owner only) each give the user one notice. The points and trust the decision costs or gives
+  back, which gamification-service names the decision's event for, join that notice in place,
+  whichever event comes first: same row, same read state, one push. The notice's id is derived
+  from the decision's event id, so a redelivery adds nothing. New message keys:
+  `spotRejectedPenalty`, `moderationPenalty`, `appealAccepted`, `spotClaimUndone`. A
+  rejection that cost nothing names nothing (C17); one that reached a share after it had
+  ended says so (`appliedAfterEnd`, C5). moderation-service's `ParkingSpotRejectedByModerator`,
+  `ModerationCaseResolved` with `APPROVE`, and its own `UserSuspended` / `UserRestored` of a
+  case tell nothing themselves; the admin panel's suspension and restoration, which belong to
+  no decision, are still told. A notice an earlier image wrote under the per-spot id is
+  rewritten in place instead of adding a second. See
+  `docs/architecture/event-contracts.md`, "Decision notices: notification-service consumer".
+- `UserSessionsRevoked` (auth-service, `parkio.auth.user`, C23) → no notification; the device
+  tokens of the sessions that ended are deactivated, once per event
 - `ParkingSpotActivated` (parking-service) → `SYSTEM` notification `spotPublished` for the
   spot owner, with a link to `/spots/{parkingSpotId}`. The upload reward's `PointsEarned`
   names the activation, so its points are written into the same notification in place: one
@@ -184,7 +212,8 @@ working while user-service is down or restarting:
 
 **One writer.** This service's own preference API no longer sets push, so it cannot disagree
 with the switch. `PATCH /me/preferences` refuses `pushEnabled` with
-`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`; `emailEnabled` and `inAppEnabled` still update.
+`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`. `emailEnabled` and `inAppEnabled` are accepted and change
+nothing: the answer always says `false` and `true` (NOTIF-12, D-H6).
 
 **Backfill.** user-service's migration `V22__backfill_notifications_switch_off.sql` queued
 one off event for each user who had already turned the switch off (erased users excepted).
@@ -211,7 +240,7 @@ recorded. Once a switch event has created the row, `push_enabled` (the switch) d
 - **Off:** no push, even with active tokens.
 - **On, with no active token:** one `SKIPPED` attempt is recorded, for auditability.
 
-The preferences API reports the all-channels-enabled defaults for users without a row.
+The preferences API reports push on for users without a row.
 
 Delivery attempts store only a `device_token_id` reference, a provider message id and
 a sanitised failure reason — **never** the raw token value (ai-context/07).
@@ -351,14 +380,73 @@ exception is a slow DNS lookup: when the read timeout ends the send before the c
 attempt has failed, it is `PROVIDER_OUTCOME_UNKNOWN` (see the Expo bounds above).
 `DeviceNotRegistered` is terminal and deactivates the token. Credential/configuration
 failures (HTTP 401/403, `InvalidCredentials`, `UNAUTHORIZED`, `MismatchSenderId`)
-are terminal `PROVIDER_CONFIGURATION_ERROR` and preserve the token.
+are terminal `PROVIDER_CONFIGURATION_ERROR` and preserve the token. `MessageTooBig` is terminal
+`MESSAGE_TOO_BIG` (the same payload is as big at every retry); any other ticket error is
+`PROVIDER_REJECTED` and keeps the backoff, since it is mostly `MessageRateExceeded`, which Expo
+asks senders to retry with backoff (NOTIF-12).
 
-Receipt lookup is a **separate API contract** (IDs mapped to receipt objects), not
-implemented by this sender. Credential errors in receipts concern provider setup,
-not token validity. Receipt collection, retention and operator reconciliation of
-unknown outcomes require a separate design; no receipt polling or automatic
-unknown-outcome replay is implied here. See the
+**How urgently (NOTIF-11).** A push the user acts on now goes out with `priority: high` (Android
+delivers it while the phone dozes), `sound: default` (it rings on iOS) and a `ttl` after which Expo
+drops it instead of delivering it late: "spots near home" (`SMART_RETURN_AVAILABLE`) 15 minutes, the
+Smart Return morning prompt 3 hours (its window), the parking-session reminders
+(`parkingSessionReminder1/2`) 1 hour. Every other push keeps Expo's defaults as before: normal
+priority on Android, no sound, the provider's lifetime, so none of them rings at night while quiet
+hours are not decided (no user time zone is known here). Each push is still one request: the worker
+claims, sends and records one attempt per transaction (#641, #651, #659), and a 100-message request
+that times out would leave 100 outcomes unknown instead of one. At most `batch-size` per
+`fixed-delay` (100 per 30 s) is far below Expo's limit of 600 notifications a second.
+
+**Receipts (NOTIF-05).** A ticket only says Expo accepted the push. `ExpoPushReceiptJob` asks
+`/push/getReceipts` for the tickets of `SENT` attempts from `delay` (15 minutes) to 24 hours old, up
+to `batch-size` per run, every `fixed-delay-ms`, on the push delivery scheduler, holding the rows
+(`FOR UPDATE SKIP LOCKED`) while it asks. A `DeviceNotRegistered` receipt (the app was uninstalled)
+deactivates the attempt's device token, unless the token was registered again after the send, and
+records `DEVICE_NOT_REGISTERED` on the attempt; another error records `RECEIPT_ERROR`; each attempt is
+read once (`receipt_checked_at`, V21). A receipt not ready yet is asked for at the next run; a failed
+request leaves the batch for the next run. A wrongly deactivated token comes back with the app's next
+registration. It runs only with the Expo sender: the owner turns it on with push itself, by setting
+`PARKIO_PUSH_DELIVERY_ENABLED=true`, `PARKIO_PUSH_DELIVERY_PROVIDER=expo` and `PARKIO_EXPO_ACCESS_TOKEN`
+in the production env file. `parkio.notification.push.receipt.device_not_registered.count` counts the
+tokens it deactivated. See the
 [Expo send/ticket/receipt contract](https://docs.expo.dev/push-notifications/sending-notifications/).
+
+| Property | Env var | Default | Meaning |
+|----------|---------|---------|---------|
+| `parkio.notification.delivery.push.expo.receipts.enabled` | `PARKIO_EXPO_PUSH_RECEIPTS_ENABLED` | `true` | Read receipts (only with provider `expo`) |
+| `parkio.notification.delivery.push.expo.receipts.delay` | `PARKIO_EXPO_PUSH_RECEIPTS_DELAY` | `15m` | Age of a ticket before its receipt is asked for; below 24 hours |
+| `parkio.notification.delivery.push.expo.receipts.fixed-delay-ms` | `PARKIO_EXPO_PUSH_RECEIPTS_FIXED_DELAY_MS` | `300000` | Pause between runs |
+| `parkio.notification.delivery.push.expo.receipts.batch-size` | `PARKIO_EXPO_PUSH_RECEIPTS_BATCH_SIZE` | `300` | Tickets per run and request; 1 to 1000 |
+
+### Retention (D-P1, NOTIF-07)
+
+Two jobs remove what is no longer needed, every `parkio.lifecycle.retention.fixed-delay-ms` (an
+hour), each in batches of its own transaction, oldest first, at most 20 batches a run:
+`NotificationRetentionJob` removes notifications 90 days after they were created, with their
+delivery attempts; `DeliveryAttemptRetentionJob` removes finished delivery attempts (all but
+`PENDING`) 30 days after they were created. A notification whose metadata names a moderation case
+(`caseId`) is kept while that case may still be appealed (`PARKIO_MODERATION_APPEAL_WINDOW`, the
+variable moderation-service reads, so one switch moves both). Both ship **in dry run**: a run counts
+what it would remove, sets the gauge
+`parkio.notification.{notification_retention,delivery_attempt_retention}.dry_run_candidates` and
+logs one line. After reading the numbers, the owner sets each `..._DRY_RUN` to `false`. A run that
+stops halfway leaves the rest for the next run; a repeated run finds nothing more. A notification
+retention below 38 days removes nothing (the run logs an error and counts as in dry run): the
+topics give an event back for up to 37 days, and a replayed event must still find its notice, or it
+would notify again (D-B8; see "Key lifetime" in `docs/architecture/event-contracts.md`). V21 adds the
+age indexes the jobs read. The Compose overlay maps the settings with the same defaults, and
+`scripts/slack_biz/deploy/civo/validate-compose-integration.sh` checks that they stay equal.
+
+| Env var | Default | Meaning |
+|---------|---------|---------|
+| `PARKIO_NOTIFICATION_RETENTION_ENABLED` | `true` | Run the notification job |
+| `PARKIO_NOTIFICATION_RETENTION_DRY_RUN` | `true` | Count and log only |
+| `PARKIO_NOTIFICATION_RETENTION` | `P90D` | Age of a removed notification (a duration in days; below `P38D` nothing is removed) |
+| `PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE` | `500` | Notifications per batch |
+| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED` | `true` | Run the attempts job |
+| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN` | `true` | Count and log only |
+| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION` | `P30D` | Age of a removed finished attempt |
+| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE` | `500` | Attempts per batch |
+| `PARKIO_MODERATION_APPEAL_WINDOW` | `P30D` | How long a notice naming a case is kept at least |
 
 ### Required env vars for a real FCM provider (later)
 
@@ -373,8 +461,8 @@ never commit them):
 
 ## Backlog (not yet implemented)
 
-- **EMAIL delivery** (SMTP / provider): no attempts are created for the EMAIL channel
-  yet; preferences expose `emailEnabled` but it is unused at send time.
+- **EMAIL delivery** (SMTP / provider): no attempts are created for the EMAIL channel;
+  the preferences answer `emailEnabled: false`.
 - Real **Firebase/APNS** direct push (the `fcm-disabled` placeholder marks the seam; mobile uses Expo Push today).
 - Outbox relay for `NotificationCreatedEvent`; upstream Kafka consumers are
   implemented for parking, moderation and gamification events.
