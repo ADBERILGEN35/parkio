@@ -3,6 +3,8 @@ package com.parkio.user.infrastructure.lifecycle;
 import com.parkio.user.application.SavedPlaceApplicationService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.lang.reflect.Method;
+import java.sql.SQLException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +15,8 @@ import org.springframework.stereotype.Component;
 /**
  * Idempotent Smart Return HOME → SavedPlace(HOME) backfill (WP-SPA-03).
  * Controlled by {@code parkio.spa.saved-places.migration-enabled}. A failed batch stops the run without failing
- * the start; it is logged with its exception and counted in {@code parkio.user.saved_places_home_migration.failed_batches}.
+ * the start; it is counted in {@code parkio.user.saved_places_home_migration.failed_batches} and logged without the
+ * driver's message or detail (see {@link #safeFailure}).
  */
 @Component
 public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
@@ -55,7 +58,8 @@ public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
                 // For example a profile erased while its batch ran. The backfill is idempotent: the next start
                 // continues it, and the service starts now instead of failing on a one-off task.
                 failedBatches.increment();
-                log.warn("saved-places home migration stopped after {} rows; the next start continues", total, ex);
+                log.warn("saved-places home migration stopped at batch {} (batch size {}) after {} rows; the next"
+                        + " start continues", loops + 1, batchSize, total, safeFailure(ex));
                 return;
             }
             total += migrated;
@@ -65,5 +69,46 @@ public class SavedPlacesHomeMigrationRunner implements ApplicationRunner {
             }
         }
         log.info("saved-places home migration finished totalMigrated={}", total);
+    }
+
+    /**
+     * What an operator needs from a failed batch, and nothing from the row: PostgreSQL's message and detail can
+     * hold the failing row ("Failing row contains (...)"), a home location among it, so neither the original
+     * exception nor its causes are logged. The result carries the exception class, the SQL state and the
+     * constraint name, with the original stack trace.
+     */
+    static RuntimeException safeFailure(RuntimeException ex) {
+        String sqlState = null;
+        String constraint = null;
+        for (Throwable t = ex; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof SQLException sql && sqlState == null) {
+                sqlState = sql.getSQLState();
+            }
+            if (constraint == null) {
+                constraint = constraintName(t);
+            }
+        }
+        RuntimeException safe = new IllegalStateException("batch failed: " + ex.getClass().getName()
+                + " sqlState=" + sqlState + " constraint=" + constraint);
+        safe.setStackTrace(ex.getStackTrace());
+        return safe;
+    }
+
+    /** The constraint name PostgreSQL reports (driver type not on the compile path), or null. */
+    private static String constraintName(Throwable t) {
+        try {
+            Method serverMessage = t.getClass().getMethod("getServerErrorMessage");
+            serverMessage.setAccessible(true);
+            Object message = serverMessage.invoke(t);
+            if (message == null) {
+                return null;
+            }
+            Method getConstraint = message.getClass().getMethod("getConstraint");
+            getConstraint.setAccessible(true);
+            Object name = getConstraint.invoke(message);
+            return name == null ? null : name.toString();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 }
