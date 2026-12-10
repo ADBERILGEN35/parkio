@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LazySpotMap } from './lazyMaps';
 
-const maps = vi.hoisted(() => ({ loadFails: false, drawFails: false, cssFails: false }));
+const maps = vi.hoisted(() => ({ loadFails: false, drawFails: false, cssFails: false, unnamedFails: false }));
 
 const MAP_CSS = 'http://localhost:3000/assets/maplibre-gl-test.css';
 
@@ -27,6 +27,7 @@ vi.mock('./SpotMap', () => ({
 
 vi.mock('./MapPicker', () => ({
   get MapPicker() {
+    if (maps.unnamedFails) throw new TypeError('Importing a module script failed.');
     if (maps.loadFails) throw chunkError();
     if (maps.cssFails) throw new Error(`Unable to preload CSS for ${MAP_CSS}`);
     return () => <div role="region" aria-label="Picker" />;
@@ -37,6 +38,7 @@ afterEach(() => {
   maps.loadFails = false;
   maps.drawFails = false;
   maps.cssFails = false;
+  maps.unnamedFails = false;
   document.head.querySelectorAll('link').forEach((link) => link.remove());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -185,5 +187,21 @@ describe('a map whose files failed', () => {
     await user.click(retry);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('offers the reload next to the retry when the browser names no file (WebKit)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const check = vi.spyOn(globalThis, 'fetch');
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    maps.unnamedFails = true;
+    const { LazyMapPicker } = await freshLazyMaps();
+    render(<LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
+
+    expect(await screen.findByText(/Reloading the page loses the photo and details entered here/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(check).not.toHaveBeenCalled();
   });
 });

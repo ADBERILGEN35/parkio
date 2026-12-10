@@ -46,13 +46,16 @@ class MapErrorBoundary extends Component<BoundaryProps, { failed: boolean; error
   }
 }
 
-/** Whether the map's file is gone from the server (a deploy since the page loaded). */
+/**
+ * Whether the map's file is gone from the server (a deploy since the page loaded), or may be:
+ * WebKit's import error names no file to ask about.
+ */
 function useFileGone(error: unknown) {
   const [gone, setGone] = useState(false);
   useEffect(() => {
     let current = true;
     if (navigator.onLine !== false && isChunkLoadError(error)) {
-      void failedFileState(error).then((state) => current && setGone(state === 'gone'));
+      void failedFileState(error).then((state) => current && setGone(state !== 'failed'));
     }
     return () => {
       current = false;
