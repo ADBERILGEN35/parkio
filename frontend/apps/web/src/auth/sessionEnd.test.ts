@@ -64,7 +64,7 @@ beforeEach(() => {
   authStore = createAuthStore();
   authApi = {
     csrf: vi.fn(async () => 'csrf-test-value'),
-    logout: vi.fn(async () => undefined),
+    logout: vi.fn(async () => ({ revoked: true })),
     refresh: vi.fn(async () => authResponse()),
   };
   crossTab = new FakeCrossTabSync();
