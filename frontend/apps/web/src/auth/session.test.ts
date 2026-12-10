@@ -68,15 +68,16 @@ function errorBody(code: string) {
 class FakeCrossTabSync implements CrossTabSessionSync {
   readonly broadcastSessionDestruction = vi.fn();
   readonly dispose = vi.fn();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(userId: string | null) => void>();
 
-  subscribe(listener: () => void) {
+  subscribe(listener: (userId: string | null) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  emitRemoteDestruction() {
-    this.listeners.forEach((listener) => listener());
+  /** `userId` is the account the message names; null for none, as an older build sends. */
+  emitRemoteDestruction(userId: string | null = null) {
+    this.listeners.forEach((listener) => listener(userId));
   }
 }
 
@@ -648,6 +649,68 @@ describe('a cold-start restore that fails transiently', () => {
 
     await expectNoMoreAttempts();
     expect(authApi.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+// WAUTH-08: a tab signed in as another account on this browser keeps its session when this
+// account's session ends elsewhere.
+describe('a session that ends in another tab', () => {
+  it("tells the other tabs whose session ended, on the user's own sign-out", async () => {
+    authStore.getState().setSession('access', user);
+
+    await authSession.logout();
+
+    expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledExactlyOnceWith(user.id);
+  });
+
+  it('tells the other tabs whose session the server ended', async () => {
+    authStore.getState().setSession('access', user);
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')),
+    );
+
+    await authSession.refreshThroughSdk();
+
+    expect(crossTab.broadcastSessionDestruction).toHaveBeenCalledExactlyOnceWith(user.id);
+  });
+
+  it("keeps this tab's session when another account's session ends", () => {
+    authStore.getState().setSession('access', user);
+
+    crossTab.emitRemoteDestruction(replacementUser.id);
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'authenticated',
+      accessToken: 'access',
+      sessionEndedElsewhere: false,
+    });
+  });
+
+  it.each([
+    ["this tab's account", user.id],
+    ['an account the message does not name, as an older build sends', null],
+  ])('ends the session when the message names %s', (_label, endedUserId) => {
+    authStore.getState().setSession('access', user);
+
+    crossTab.emitRemoteDestruction(endedUserId);
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'anonymous',
+      accessToken: null,
+      sessionEndedElsewhere: true,
+    });
+    expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+  });
+
+  it('settles a page load that is still restoring, whoever signed out', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(
+      new ServerError(503, errorBody('SERVICE_UNAVAILABLE')),
+    );
+    await authSession.bootstrap('protected');
+
+    crossTab.emitRemoteDestruction(replacementUser.id);
+
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', restorePending: false });
   });
 });
 

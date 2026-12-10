@@ -42,15 +42,16 @@ function errorBody(code: string) {
 class FakeCrossTabSync implements CrossTabSessionSync {
   readonly broadcastSessionDestruction = vi.fn();
   readonly dispose = vi.fn();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(userId: string | null) => void>();
 
-  subscribe(listener: () => void) {
+  subscribe(listener: (userId: string | null) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  emitRemoteDestruction() {
-    this.listeners.forEach((listener) => listener());
+  /** `userId` is the account the message names; null for none, as an older build sends. */
+  emitRemoteDestruction(userId: string | null = null) {
+    this.listeners.forEach((listener) => listener(userId));
   }
 }
 

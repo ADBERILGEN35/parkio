@@ -300,16 +300,26 @@ export function createAuthSession({
     broadcast: boolean,
     options?: Parameters<AuthState['clearSession']>[0],
   ): boolean => {
+    // Read before the session goes: the other tabs learn whose session ended (WAUTH-08).
+    const endedUserId = authStore.getState().user?.id ?? null;
     const cleared = authStore.getState().clearSession(options);
     const currentEpoch = authStore.getState().sessionEpoch;
     if (broadcast && (cleared || lastBroadcastEpoch !== currentEpoch)) {
-      crossTabSync.broadcastSessionDestruction();
+      crossTabSync.broadcastSessionDestruction(endedUserId);
       lastBroadcastEpoch = currentEpoch;
     }
     return cleared;
   };
 
-  const unsubscribeRemoteSessionDestruction = crossTabSync.subscribe(() => {
+  const unsubscribeRemoteSessionDestruction = crossTabSync.subscribe((endedUserId) => {
+    // WAUTH-08: another account's session ended in another tab, one that was signed in as someone
+    // else on this browser. This tab's session is not that one, so it stays; its own next renewal
+    // still finds out whether the browser's cookie holds it. A message that names no account (an
+    // older build's) ends the session, as before.
+    const heldUserId = authStore.getState().user?.id;
+    if (typeof endedUserId === 'string' && heldUserId !== undefined && heldUserId !== endedUserId) {
+      return;
+    }
     // Remote invalidation is terminal locally but is never echoed to other tabs.
     teardown(false, { endedElsewhere: true });
   });
