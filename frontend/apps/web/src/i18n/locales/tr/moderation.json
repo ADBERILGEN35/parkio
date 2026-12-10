@@ -87,7 +87,7 @@
     "confirmAction": {
       "SUSPEND_USER": {
         "title": "Kullanıcı askıya alınsın mı?",
-        "description": "Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz, yalnızca bu kararı okuyup itiraz edebilir."
+        "description": "Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz."
       },
       "RESTORE_USER": {
         "title": "Kullanıcının askısı kaldırılsın mı?",
@@ -126,7 +126,7 @@
     "decidedAt": "Karar verildi {{when}}",
     "ifAccepted": "Kabul edilirse:",
     "givesBack": {
-      "SUSPEND_USER": "Hesabın askısı kaldırılır; hesap bu arada daha yeni bir kararla yeniden askıya alındıysa o askı sürer.",
+      "SUSPEND_USER": "Bu kararın getirdiği askı kaldırılır.",
       "DEDUCT_POINTS": "Bu kararla düşülen puan geri verilir.",
       "REDUCE_TRUST": "Bu kararla düşürülen güven puanı geri verilir; güven puanı 100'ü geçmez.",
       "spotRejection": "Bu ret yüzünden yerin sahibinden puan ve güven puanı düşüldüyse bunlar geri verilir (hiç yayınlanmamış bir yerin reddi hiçbir şey düşürmez). Park yeri geri gelmez.",

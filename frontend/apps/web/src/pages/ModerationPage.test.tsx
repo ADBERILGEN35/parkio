@@ -1505,9 +1505,7 @@ describe('ModerationPage confirming account decisions', () => {
     await user.click(screen.getByRole('button', { name: 'Resolve case' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Suspend this user?' });
-    expect(dialog).toHaveTextContent(
-      'The account is suspended: the user can no longer use the app, only read this decision and appeal it.',
-    );
+    expect(dialog).toHaveTextContent('The account is suspended: the user can no longer use the app.');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -1565,9 +1563,7 @@ describe('ModerationPage confirming account decisions', () => {
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Kullanıcı askıya alınsın mı?' });
-    expect(dialog).toHaveTextContent(
-      'Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz, yalnızca bu kararı okuyup itiraz edebilir.',
-    );
+    expect(dialog).toHaveTextContent('Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz.');
     expect(within(dialog).getByRole('button', { name: 'Kullanıcıyı askıya al' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'İptal' })).toBeInTheDocument();
   });
@@ -1667,7 +1663,7 @@ describe('ModerationPage appeal decisions', () => {
       'SUSPEND_USER',
       'USER',
       'Appealed decision: Suspend user (case opened for: Spam)',
-      'The suspension is lifted; if a newer decision suspended the account again, that suspension stays.',
+      'The suspension from this decision is lifted.',
     ],
     [
       'REDUCE_TRUST',
@@ -1708,9 +1704,7 @@ describe('ModerationPage appeal decisions', () => {
     expect(
       await screen.findByText('Appealed decision: Suspend user (case opened for: Abuse or harassment)'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('The suspension is lifted; if a newer decision suspended the account again, that suspension stays.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('The suspension from this decision is lifted.')).toBeInTheDocument();
     expect(calls.caseReads).toBeGreaterThan(0);
   });
 
@@ -1743,6 +1737,15 @@ describe('ModerationPage appeal decisions', () => {
     const dialog = await screen.findByRole('dialog', { name: 'İtiraz kabul edilsin mi?' });
     expect(dialog).toHaveTextContent('Bu kararla düşülen puan geri verilir.');
     expect(within(dialog).getByRole('button', { name: 'İtirazı kabul et' })).toBeInTheDocument();
+  });
+
+  // Only what every server lifts: whether a newer suspension stays depends on auth-service.
+  it('says in Turkish that accepting lifts the suspension from the decision', async () => {
+    await withLocale('tr');
+    useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: 'SUSPEND_USER' }]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Bu kararın getirdiği askı kaldırılır.')).toBeInTheDocument();
   });
 });
 

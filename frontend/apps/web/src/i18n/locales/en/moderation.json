@@ -87,7 +87,7 @@
     "confirmAction": {
       "SUSPEND_USER": {
         "title": "Suspend this user?",
-        "description": "The account is suspended: the user can no longer use the app, only read this decision and appeal it."
+        "description": "The account is suspended: the user can no longer use the app."
       },
       "RESTORE_USER": {
         "title": "Lift this user’s suspension?",
@@ -126,7 +126,7 @@
     "decidedAt": "Decided {{when}}",
     "ifAccepted": "If accepted:",
     "givesBack": {
-      "SUSPEND_USER": "The suspension is lifted; if a newer decision suspended the account again, that suspension stays.",
+      "SUSPEND_USER": "The suspension from this decision is lifted.",
       "DEDUCT_POINTS": "The points this decision took are given back.",
       "REDUCE_TRUST": "The trust score this decision took is given back; a trust score never goes above 100.",
       "spotRejection": "Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.",
