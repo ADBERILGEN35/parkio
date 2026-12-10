@@ -14,6 +14,10 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * Build first, with the API base `http://localhost:4183/api/v1` and a synthetic map key:
  * MAP_ENGINES_DIST names the output folder (default `dist`).
+ *
+ * `pnpm e2e:map-engines` runs each engine on its own, with a report of its own: the report guard
+ * takes one project per report. Each engine has its own output folder, since a run clears the
+ * folders of the projects it runs.
  */
 const PORT = 4183;
 const BASE_URL = `http://localhost:${PORT}`;
@@ -29,12 +33,11 @@ export default defineConfig({
   reporter: 'list',
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  outputDir: 'test-results/map-engines',
   use: { baseURL: BASE_URL, serviceWorkers: 'block', screenshot: 'on', trace: 'retain-on-failure' },
   projects: [
-    { name: 'map-chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'map-firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'map-webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'map-chromium', outputDir: 'test-results/map-engines/chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'map-firefox', outputDir: 'test-results/map-engines/firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'map-webkit', outputDir: 'test-results/map-engines/webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
     command: `pnpm exec vite preview --port ${PORT} --strictPort --outDir ${DIST}`,

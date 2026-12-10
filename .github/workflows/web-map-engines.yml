@@ -7,17 +7,18 @@
 # `vite preview` and runs frontend/apps/web/acceptance/map-worker.cxf11.ts in each engine
 # (frontend/apps/web/playwright.map-engines.config.ts): tiles that only the worker asks for, the
 # tile notice for refused tiles, the colour of the fixture layer that the worker prepared on the map
-# canvas, and the "could not load" states of a browser without module workers. The report guard
-# fails on skipped, flaky or missing tests in any of the three engines. The report, the screenshots
-# and the traces of failures are uploaded, and the last step prints each engine's version and
-# results.
+# canvas, and the "could not load" states of a browser without module workers. Each engine runs on
+# its own with a report of its own, and the report guard then fails on skipped, flaky or missing
+# tests in any of the three. The reports, the screenshots and the traces of failures are uploaded,
+# and the last step prints each engine's version and results.
 #
 # Every API call and every fixture tile is answered with page.route, and the page refuses every
 # other host. The build's API base is the preview server and its map key is synthetic; the runner
 # also points the real API and map hosts at a closed local port, so a request cannot leave it.
 #
 # Evidence, not a merge gate: it runs only on pull requests that touch the map, its worker, the web
-# build, these scenarios or this workflow; it is not a required check, and the CI gate leaves it out
+# build, the pages and code these scenarios read, the scenarios themselves or this workflow; it is not
+# a required check, and the CI gate leaves it out
 # (.github/ci-gate-policy.json). There is no workflow_dispatch: a dispatch needs the file on master.
 
 name: Web map engines
@@ -28,11 +29,18 @@ on:
       - "frontend/apps/web/src/components/map/**"
       - "frontend/apps/web/vite-plugins/**"
       - "frontend/apps/web/vite.config.ts"
+      - "frontend/apps/web/index.html"
+      - "frontend/apps/web/explore/index.html"
       - "frontend/apps/web/package.json"
       - "frontend/pnpm-lock.yaml"
+      - "frontend/apps/web/src/pages/MapPage.tsx"
+      - "frontend/apps/web/src/pages/PublicExplorePage.tsx"
+      - "frontend/apps/web/src/lib/chunkReload.ts"
       - "frontend/apps/web/acceptance/map-worker.cxf11.ts"
       - "frontend/apps/web/acceptance/support.ts"
+      - "frontend/apps/web/scripts/assert-playwright-report.mjs"
       - "frontend/apps/web/playwright.map-engines.config.ts"
+      - "docker/web-hosted-beta.release-bake.env"
       - ".github/workflows/web-map-engines.yml"
 
 permissions:
@@ -109,31 +117,33 @@ jobs:
           name: web-map-engines-attempt-${{ github.run_attempt }}
           path: |
             frontend/apps/web/test-results/map-engines/
-            frontend/apps/web/test-results/map-engines-report.json
+            frontend/apps/web/test-results/map-engines-*-report.json
             frontend/apps/web/test-results/cxf11/
           retention-days: 30
           if-no-files-found: warn
 
-      # Each engine's version and what it drew, read from the report, for the evidence.
+      # Each engine's version and what it drew, read from the reports, for the evidence.
       - name: Engine summary
         if: ${{ !cancelled() }}
         working-directory: frontend/apps/web
         run: |
           node -e '
             const fs = require("node:fs");
-            const file = "test-results/map-engines-report.json";
-            if (!fs.existsSync(file)) { console.log("no report"); process.exit(0); }
-            const report = JSON.parse(fs.readFileSync(file, "utf8"));
-            const walk = (suite) => {
-              for (const spec of suite.specs ?? []) {
-                for (const test of spec.tests) {
-                  const result = test.results.at(-1) ?? {};
-                  const notes = [...(test.annotations ?? []), ...(result.annotations ?? [])];
-                  const said = notes.map((note) => note.type + ": " + note.description).join(" | ");
-                  console.log([test.projectName, result.status, spec.title, said].filter(Boolean).join(" | "));
+            for (const engine of ["chromium", "firefox", "webkit"]) {
+              const file = "test-results/map-engines-" + engine + "-report.json";
+              if (!fs.existsSync(file)) { console.log(engine + " | no report"); continue; }
+              const report = JSON.parse(fs.readFileSync(file, "utf8"));
+              const walk = (suite) => {
+                for (const spec of suite.specs ?? []) {
+                  for (const test of spec.tests) {
+                    const result = test.results.at(-1) ?? {};
+                    const notes = [...(test.annotations ?? []), ...(result.annotations ?? [])];
+                    const said = [...new Set(notes.map((note) => note.type + ": " + note.description))].join(" | ");
+                    console.log([test.projectName, result.status, spec.title, said].filter(Boolean).join(" | "));
+                  }
                 }
-              }
-              for (const child of suite.suites ?? []) walk(child);
-            };
-            report.suites.forEach(walk);
+                for (const child of suite.suites ?? []) walk(child);
+              };
+              report.suites.forEach(walk);
+            }
           '

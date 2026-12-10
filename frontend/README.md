@@ -93,10 +93,13 @@ by its Safari version).
 - The map's worker is a module worker that imports the code it shares with the map library
   (`apps/web/vite-plugins/mapWorker.ts`): Chromium 80, Safari 15, Firefox 114.
 
-Below that floor the rest of the app keeps working, and a map says that it could not load instead
-of staying empty: each map first asks whether the browser can start its worker
-(`canStartMapWorker` in `apps/web/src/components/map/maplibreSetup.ts`). The Map and Explore pages
-keep their lists; a spot's map and the location picker show their own box with a retry.
+Browsers below that floor are not supported, and only one case is checked: a browser that cannot
+start a module worker, such as Firefox 92 to 113. MapLibre would leave its map empty there without
+a word, so each map first asks whether the browser can start its worker (`canStartMapWorker` in
+`apps/web/src/components/map/maplibreSetup.ts`). Such a browser is told that the map could not load:
+the Map and Explore pages keep their lists and the locate button, and a spot's map and the location
+picker show their own box with a retry. Older Chromium and Safari versions, without WebGL 2 or
+`Object.hasOwn`, are not checked.
 
 The built map is checked in Chromium, Firefox and WebKit by
 `.github/workflows/web-map-engines.yml` (`pnpm --filter @parkio/web e2e:map-engines` after a

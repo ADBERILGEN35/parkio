@@ -153,7 +153,8 @@ test('the map draws the vector tiles that its worker prepared', async ({ page, b
   // Every probe tile is one square of the fill: drawn tiles cover the map with it.
   await expect.poll(() => probeFillShare(page), { timeout: 30_000 }).toBeGreaterThan(0.3);
   testInfo.annotations.push({ type: 'probe fill share', description: (await probeFillShare(page)).toFixed(3) });
-  await snap(page, testInfo, 'drawn');
+  // One file per engine: the engine run writes all three into the same folder.
+  await snap(page, testInfo, `drawn-${testInfo.project.name}`);
 });
 
 /**
@@ -190,6 +191,9 @@ for (const [behaviour, withoutModuleWorkers] of Object.entries(WITHOUT_MODULE_WO
 
     await expect(page.getByTestId('public-explore-map-unavailable')).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText(EXPLORE_FACILITY.displayName).first()).toBeVisible();
+    // Locate still moves the list to the visitor; zooming a map that is not there is not offered.
+    await expect(page.getByTestId('map-floating-locate')).toBeVisible();
+    await expect(page.getByTestId('map-floating-zoom-in')).toHaveCount(0);
     await expect(page.locator('canvas.maplibregl-canvas')).toHaveCount(0);
     expect(tiles.answered).toBe(0);
   });

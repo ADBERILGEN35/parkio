@@ -48,7 +48,7 @@ const withoutModuleWorkers = {
   },
 };
 
-function nearbyMap(onStyleUnavailable: () => void) {
+function nearbyMap(onStyleUnavailable: () => void, onLocate: () => void = () => {}) {
   return (
     <NearbySpotsMap
       center={{ lat: 41, lng: 29 }}
@@ -56,6 +56,8 @@ function nearbyMap(onStyleUnavailable: () => void) {
       onPickCenter={() => undefined}
       ariaLabel="Interactive parking discovery map"
       onStyleUnavailable={onStyleUnavailable}
+      showFloatingControls
+      onLocate={onLocate}
     />
   );
 }
@@ -78,6 +80,17 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
     expect(trackProductEvent).toHaveBeenCalledWith('map_init_failed', { mapErrorCode: 'load_failed' });
     expect(screen.queryByTestId('map')).toBeNull();
     expect(screen.getByTestId('nearby-map-without-worker')).toBeInTheDocument();
+  });
+
+  it('keeps the locate button, without zoom, since it moves the lists to the user', async () => {
+    vi.stubGlobal('Worker', OldWorker);
+    const onLocate = vi.fn();
+    renderWithProviders(nearbyMap(() => {}, onLocate));
+
+    await userEvent.setup().click(screen.getByTestId('map-floating-locate'));
+    expect(onLocate).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('map-floating-zoom-in')).toBeNull();
+    expect(screen.queryByTestId('map-floating-zoom-out')).toBeNull();
   });
 
   it("gets the small map's box with its retry, which shows the box again", async () => {
@@ -118,5 +131,7 @@ describe('a browser with module workers', () => {
     expect(trackProductEvent).not.toHaveBeenCalled();
     expect(screen.queryByTestId('nearby-map-without-worker')).toBeNull();
     expect(screen.queryByTestId('map-unavailable')).toBeNull();
+    // The full rail, inside the map.
+    expect(screen.getByTestId('map-floating-zoom-in')).toBeInTheDocument();
   });
 });

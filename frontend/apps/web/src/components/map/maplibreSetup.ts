@@ -30,7 +30,10 @@ let answer: { asked: typeof Worker | undefined; startable: boolean } | undefined
  */
 export function canStartMapWorker(): boolean {
   const WorkerClass: typeof Worker | undefined = globalThis.Worker;
-  if (answer?.asked !== WorkerClass) answer = { asked: WorkerClass, startable: startsModuleWorker(WorkerClass) };
+  // `!answer` first: with no `Worker` at all, `asked` and `WorkerClass` are both undefined.
+  if (!answer || answer.asked !== WorkerClass) {
+    answer = { asked: WorkerClass, startable: startsModuleWorker(WorkerClass) };
+  }
   return answer.startable;
 }
 

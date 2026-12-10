@@ -98,9 +98,14 @@ describe("whether the browser can start the map's worker (D-F3a)", () => {
     expect(asked.addresses).toEqual([]);
   });
 
-  it('says no where the browser has no Worker at all', () => {
+  it('says no where the browser has no Worker at all, also as the first question of a page', async () => {
     vi.stubGlobal('Worker', undefined);
+    // A fresh module: no answer is kept from an earlier test.
+    vi.resetModules();
+    const fresh = await import('./maplibreSetup');
 
+    expect(fresh.canStartMapWorker()).toBe(false);
+    expect(() => fresh.assertMapWorker()).toThrow(fresh.MapWorkerUnavailableError);
     expect(canStartMapWorker()).toBe(false);
   });
 

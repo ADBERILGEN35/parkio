@@ -309,8 +309,8 @@ export function NearbySpotsMap({
   const selectionId = useId();
   const tileNoticeId = useId();
   // A browser that cannot start the map's worker (D-F3a) would show an empty map without a word. No
-  // MapLibre map is made there: the page says that the map could not load, as for a style that failed,
-  // and keeps its lists.
+  // MapLibre map is made there: the page is told as for a style that failed, says that the map could
+  // not load and keeps its lists. The locate button stays (see the return below).
   const workerMissing = !canStartMapWorker();
   useEffect(() => {
     if (!workerMissing || styleFailureReportedRef.current) return;
@@ -443,10 +443,21 @@ export function NearbySpotsMap({
     </div>
   );
 
-  // The map's place stays, empty: the page's own notice says why (see `workerMissing`).
+  // The map's place stays, empty: the page's own notice says why (see `workerMissing`). Locate stays
+  // too, without zoom: on Explore it is the only way to move the lists to the user, as it is when a
+  // style failed and the controls stay over the empty map.
   if (workerMissing) {
     return (
-      <div data-testid="nearby-map-without-worker" className="relative h-full w-full" style={{ height, width: '100%' }} />
+      <div data-testid="nearby-map-without-worker" className="relative h-full w-full" style={{ height, width: '100%' }}>
+        {showFloatingControls && onLocate ? (
+          <MapFloatingControls
+            onLocate={onLocate}
+            locating={locating}
+            sidebarOpen={floatingControlsSidebarOpen}
+            zoom={false}
+          />
+        ) : null}
+      </div>
     );
   }
 
