@@ -7,6 +7,7 @@ import SessionRestoreScreen from '../../../../app/session-restore';
 // jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
 const mockSignOut = jest.fn();
 const mockUnregisterForNotificationsAsync = jest.fn();
+const mockSetAutoServerRegistrationEnabledAsync = jest.fn();
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -20,6 +21,7 @@ jest.mock('@/services/auth', () => ({
 
 jest.mock('expo-notifications', () => ({
   unregisterForNotificationsAsync: (...args: unknown[]) => mockUnregisterForNotificationsAsync(...args),
+  setAutoServerRegistrationEnabledAsync: (...args: unknown[]) => mockSetAutoServerRegistrationEnabledAsync(...args),
 }));
 
 /**
@@ -36,6 +38,8 @@ describe('sign-out while the session waits to be restored', () => {
     });
     mockUnregisterForNotificationsAsync.mockReset();
     mockUnregisterForNotificationsAsync.mockResolvedValue(undefined);
+    mockSetAutoServerRegistrationEnabledAsync.mockReset();
+    mockSetAutoServerRegistrationEnabledAsync.mockResolvedValue(undefined);
     useAuthStore.setState({ status: 'restorePending', user: null });
   });
 
@@ -46,6 +50,7 @@ describe('sign-out while the session waits to be restored', () => {
       fireEvent.press(screen.getByRole('button', { name: tr['auth.restorePending.signOut'] }));
     });
 
+    expect(mockSetAutoServerRegistrationEnabledAsync).toHaveBeenCalledWith(false);
     expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(mockSignOut).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('redirect')).toHaveTextContent('/');

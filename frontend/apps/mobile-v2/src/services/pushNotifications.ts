@@ -492,6 +492,10 @@ function attemptDeviceRelease(): Promise<void> {
   const generation = releaseGeneration;
   const attempt: Promise<void> = (async () => {
     try {
+      // First: while expo-notifications' automatic server registration is on (getExpoPushTokenAsync
+      // turns it on), it registers the device again at the next start and points the Expo token at
+      // it, which would undo the release. The next sign-in's registration turns it on again.
+      await notifications.setAutoServerRegistrationEnabledAsync(false);
       await notifications.unregisterForNotificationsAsync();
       if (generation === releaseGeneration) endPendingRelease();
     } catch (error) {
