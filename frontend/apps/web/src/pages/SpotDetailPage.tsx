@@ -52,6 +52,7 @@ import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
+import { formatDistance } from '@/lib/spotDiscovery';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -83,7 +84,9 @@ export function SpotDetailPage() {
   const { t } = useTranslation('parking');
   const { spotId } = useParams<{ spotId: string }>();
   // Back to the same map search the user came from; a copied link has none and opens the map plainly.
-  const backToMap = { pathname: '/map', search: readMapLinkState(useLocation().state).mapSearch };
+  // The result card hands over its distance too (VWB-01); a copied link has none and shows none.
+  const { mapSearch, distanceMeters } = readMapLinkState(useLocation().state);
+  const backToMap = { pathname: '/map', search: mapSearch };
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
   // Whose spot it is needs only the id: ask together with the detail, not after it.
@@ -146,7 +149,7 @@ export function SpotDetailPage() {
           {/* Mobile order-2: summary + actions between hero and details; desktop sticky right rail */}
           <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
             <div className="flex flex-col gap-lg lg:sticky lg:top-20">
-              <TrustStatusPanel spot={spotQuery.data} now={now} />
+              <TrustStatusPanel spot={spotQuery.data} now={now} distanceMeters={distanceMeters} />
               <PremiumActionCard spot={spotQuery.data} />
             </div>
           </aside>
@@ -213,7 +216,15 @@ function PremiumSection({
 }
 
 /** Sticky trust/status panel — only fields present on the spot response. */
-function TrustStatusPanel({ spot, now }: { spot: PublicSpot; now: number }) {
+function TrustStatusPanel({
+  spot,
+  now,
+  distanceMeters,
+}: {
+  spot: PublicSpot;
+  now: number;
+  distanceMeters: number | null;
+}) {
   const { t } = useTranslation('parking');
   const freshness = getTrustFreshnessVisual(spot.updatedAt);
   const metrics = readOptionalMetrics(spot);
@@ -247,6 +258,16 @@ function TrustStatusPanel({ spot, now }: { spot: PublicSpot; now: number }) {
         <SoftBadge tone={LEGAL_STATUS_TONES[spot.legalStatus]}>
           {enumLabel(spot.legalStatus, t, ['legalStatus'])}
         </SoftBadge>
+        {distanceMeters != null ? (
+          <span
+            className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs text-label-sm font-semibold text-secondary"
+            data-testid="spot-distance"
+          >
+            <Icon name="near_me" className="text-[14px] leading-none" />
+            <span className="sr-only">{`${t('spotDetail.distance')} `}</span>
+            {formatDistance(distanceMeters)}
+          </span>
+        ) : null}
       </div>
 
       {/* The page's title; a long link or code in the address wraps instead of widening the page. */}

@@ -82,6 +82,7 @@
     }
   },
   "spotDetail": {
+    "distance": "Distance",
     "backToMap": "Back to map",
     "notFound": "Spot not found",
     "overview": "Overview",

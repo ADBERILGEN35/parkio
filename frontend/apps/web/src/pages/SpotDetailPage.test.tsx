@@ -145,6 +145,25 @@ describe('SpotDetailPage', () => {
     );
   });
 
+  it('shows the distance the result card handed over, and none when opened directly (VWB-01)', async () => {
+    useSpotHandlers();
+    const view = renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['USER'],
+        initialEntries: [{ pathname: `/spots/${SPOT_ID}`, state: { mapSearch: '?lat=41.01', distanceMeters: 191 } }],
+      },
+    );
+    expect(await screen.findByTestId('spot-distance')).toHaveTextContent('Distance 191 m');
+    view.unmount();
+
+    renderSpotDetail();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('spot-distance')).not.toBeInTheDocument();
+  });
+
   it('links back to the plain map when opened from a copied link', async () => {
     useSpotHandlers();
     renderSpotDetail();
