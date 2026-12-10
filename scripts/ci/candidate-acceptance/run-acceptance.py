@@ -3,9 +3,10 @@
 
 Reused from the U03/U04 release package (22/22 on 2026-09-28). Exercises unpublished
 auth-service and gateway-service images together on the stack in docker-compose.yml next to
-this file: privileged-token revocation within the configured epoch-cache bound (fixture PT3S),
-fail-closed epoch lookups, direct-ingress protection and single-session revocation. Synthetic
-accounts and isolated databases only. Not a production test.
+this file: privileged-token revocation (at once after a change the gateway relays, within the
+configured epoch-cache bound, fixture PT3S, after one it does not), fail-closed epoch lookups,
+direct-ingress protection and single-session revocation. Synthetic accounts and isolated
+databases only. Not a production test.
 
 The workflow starts and stops the stack; this runner only talks to it. Results go to
 $CANDIDATE_ACCEPTANCE_OUT/acceptance-image-results.json (default: next to this file).
@@ -317,13 +318,13 @@ def main() -> int:
     ok, detail = expect_admin(admin_token, 200)
     record("admin-token-valid-after-grant", ok, detail)
 
+    # The gateway relays this role change and the revoke-all below, and drops the target's cached
+    # epoch with the answer (SessionEpochChangeGlobalFilter), so the token is refused at its next
+    # request. The cache bound is still what limits a change the gateway does not relay: the
+    # bootstrap above goes to auth-service directly.
     change_role(super_token, admin_id, "ADMIN", "REVOKE")
-    ok_within, d_within = expect_admin(admin_token, 200)
-    record(
-        "role-removal-within-configured-cache-ttl-still-accepted",
-        ok_within,
-        {**d_within, "cache_ttl": "PT3S"},
-    )
+    ok_at_once, d_at_once = expect_admin(admin_token, 401, "TOKEN_REVOKED")
+    record("role-removal-relayed-token-revoked-at-once", ok_at_once, d_at_once)
     wait_cache()
     ok_after, d_after = expect_admin(admin_token, 401, "TOKEN_REVOKED")
     record("role-removal-beyond-cache-ttl-token-revoked", ok_after, d_after)
@@ -335,8 +336,8 @@ def main() -> int:
     ok, detail = expect_admin(revoke_token, 200)
     record("revoke-all-subject-admin-ready", ok, detail)
     revoke_all(super_token, revoke_id)
-    ok_w, d_w = expect_admin(revoke_token, 200)
-    record("revoke-all-within-cache-ttl-still-accepted", ok_w, d_w)
+    ok_at_once, d_at_once = expect_admin(revoke_token, 401, "TOKEN_REVOKED")
+    record("revoke-all-relayed-token-revoked-at-once", ok_at_once, d_at_once)
     wait_cache()
     ok_a, d_a = expect_admin(revoke_token, 401, "TOKEN_REVOKED")
     record("revoke-all-beyond-cache-ttl-token-revoked", ok_a, d_a)
