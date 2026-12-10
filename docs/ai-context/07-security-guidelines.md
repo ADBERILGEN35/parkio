@@ -27,9 +27,9 @@ content; only admins touch user accounts.
 - **USER** — own resources only (own profile, spots, reports, appeals, analytics).
 - **MODERATOR** — review content: view non-public spots/media, read AI findings and
   create manual AI validations, work the moderation queue (list/assign cases), and
-  resolve cases with **content** outcomes (`APPROVE`, `REJECT`, `MARK_RISKY`). May read
-  the appeal queue. **Cannot** suspend/restore accounts, adjust trust/points, resolve
-  appeals, manage roles, or view platform analytics.
+  resolve cases with **content** outcomes (`APPROVE`, `REJECT`; the retired `MARK_RISKY` is
+  refused for new decisions). May read the appeal queue. **Cannot** suspend/restore
+  accounts, adjust trust/points, resolve appeals, manage roles, or view platform analytics.
 - **ADMIN** — everything a moderator can do, plus account-level / destructive actions:
   resolve cases with sanctions/overrides (`SUSPEND_USER`, `RESTORE_USER`,
   `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (accepting one gives back what the
@@ -41,7 +41,7 @@ content; only admins touch user accounts.
 | View non-public spot / others' media | ❌ | ✅ | ✅ |
 | Read AI findings / create manual validation | ❌ | ✅ | ✅ |
 | Moderation queue: list / assign cases | ❌ | ✅ | ✅ |
-| Resolve case — content (`APPROVE`/`REJECT`/`MARK_RISKY`) | ❌ | ✅ | ✅ |
+| Resolve case — content (`APPROVE`/`REJECT`; retired `MARK_RISKY` refused) | ❌ | ✅ | ✅ |
 | Resolve case — account sanction/override (`SUSPEND`/`RESTORE`/`REDUCE_TRUST`/`DEDUCT_POINTS`) | ❌ | ❌ | ✅ |
 | Resolve appeals (reverse sanctions) | ❌ | ❌ | ✅ |
 | Suspend / restore accounts | ❌ | ❌ | ✅ |

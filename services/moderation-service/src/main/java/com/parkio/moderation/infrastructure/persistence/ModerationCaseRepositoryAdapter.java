@@ -67,7 +67,7 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
 
     @Override
     public List<ModerationCase> findRecent(int page, int size) {
-        return jpa.findAllStatusesFirst(ACTIVE_STATUSES, PageRequest.of(page, size)).stream()
+        return jpa.findAllActiveFirst(PageRequest.of(page, size)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }

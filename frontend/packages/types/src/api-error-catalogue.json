@@ -479,6 +479,10 @@
     "tr": "Bu yer artık doğrulanamaz.",
     "en": "This spot can no longer be verified."
   },
+  "SPOT_REPORT_WINDOW_CLOSED": {
+    "tr": "Bu yer çok önce sona erdi; artık bildirilemez.",
+    "en": "This spot ended too long ago to be reported."
+  },
   "TOKEN_REVOKED": {
     "tr": "Oturumunuz sonlandırıldı. Lütfen tekrar giriş yapın.",
     "en": "Your session was ended. Please sign in again."

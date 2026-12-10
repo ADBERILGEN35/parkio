@@ -30,5 +30,12 @@ public enum ModerationErrorCode {
     /** parking-service does not know the spot a review decision names. */
     SPOT_NOT_FOUND,
     /** Another moderator holds the case; assigning it needs an explicit take-over. */
-    CASE_ASSIGNED
+    CASE_ASSIGNED,
+    /**
+     * The user already filed as many reports as the report window allows (owner decision D-P6); answered with
+     * {@code Retry-After}, see {@link ModerationRateLimitedException}.
+     */
+    RATE_LIMITED,
+    /** The reported spot ended longer ago than an ended spot can still be reported (owner decision D-P6). */
+    SPOT_REPORT_WINDOW_CLOSED
 }

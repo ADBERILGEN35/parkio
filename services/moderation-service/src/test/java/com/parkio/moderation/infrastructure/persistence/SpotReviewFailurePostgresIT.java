@@ -4,21 +4,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
+import com.parkio.moderation.domain.ModerationDecision;
+import com.parkio.moderation.domain.ModerationReason;
+import com.parkio.moderation.domain.ModerationSeverity;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.infrastructure.lifecycle.SpotReviewFailureExpiryJob;
+import com.parkio.moderation.presentation.ModerationController;
+import com.parkio.moderation.presentation.dto.AppealResponse;
+import com.parkio.moderation.presentation.dto.CaseResponse;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +39,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -88,10 +99,19 @@ class SpotReviewFailurePostgresIT {
     private SpotReviewFailureRepository spotReviewFailures;
 
     @Autowired
+    private ModerationDecisionRepository decisions;
+
+    @Autowired
     private SpotReviewFailureExpiryJob expiryJob;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private ModerationController controller;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void aSpotKeepsItsFirstReviewFailure() {
@@ -102,6 +122,68 @@ class SpotReviewFailurePostgresIT {
 
         assertThat(spotReviewFailures.hasFailed(spot)).isTrue();
         assertThat(spotReviewFailures.hasFailed(UUID.randomUUID())).isFalse();
+    }
+
+    /**
+     * The staff case view reads both from the stored records: who decided each case, and an approval
+     * that reached parking-service after the spot's publishable deadline (the spot's review then failed
+     * with STALE_BEFORE_PUBLICATION). A rejection of such a spot is not an approval that came too late.
+     */
+    @Test
+    void theStaffViewReadsWhoDecidedAndAnApprovalThatCameTooLate() {
+        UUID approver = UUID.randomUUID();
+        UUID rejecter = UUID.randomUUID();
+        ModerationCase lateApproval = cases.save(decidedSpotCase(ModerationStatus.REJECTED, ModerationAction.APPROVE));
+        ModerationCase rejection = cases.save(decidedSpotCase(ModerationStatus.RESOLVED, ModerationAction.REJECT));
+        ModerationCase approval = cases.save(decidedSpotCase(ModerationStatus.REJECTED, ModerationAction.APPROVE));
+        decisions.save(ModerationDecision.record(lateApproval.id(), approver, ModerationAction.APPROVE, null, NOW));
+        decisions.save(ModerationDecision.record(rejection.id(), rejecter, ModerationAction.REJECT, null, NOW));
+        for (ModerationCase failed : List.of(lateApproval, rejection)) {
+            inTransaction(() -> spotReviewFailures.record(failed.targetId(), "STALE_BEFORE_PUBLICATION", NOW, NOW));
+        }
+        List<ModerationCase> listed = List.of(lateApproval, rejection, approval);
+
+        assertThat(spotReviewFailures.findReasons(List.of(lateApproval.targetId(), approval.targetId())))
+                .containsOnly(Map.entry(lateApproval.targetId(), "STALE_BEFORE_PUBLICATION"));
+        assertThat(service.lateApprovalsOf(listed)).containsExactly(lateApproval.id());
+        // The third case has no stored decision (as if the record were missing): it shows no decider.
+        assertThat(service.decidersOf(listed))
+                .containsOnly(Map.entry(lateApproval.id(), approver), Map.entry(rejection.id(), rejecter));
+    }
+
+    /**
+     * Owner decision D-P7 for staff erased before their ids were replaced on erasure: the id stayed on the
+     * decision, the assignment and the appeal resolution, and every staff answer shows it as the sentinel.
+     */
+    @Test
+    void aStaffMemberErasedBeforeTheirIdsWereReplacedIsAnsweredAsTheSentinel() {
+        UUID erasedStaff = UUID.randomUUID();
+        UUID keptStaff = UUID.randomUUID();
+        String viewer = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, ?)", erasedStaff,
+                Timestamp.from(NOW));
+        ModerationCase byErased = cases.save(decidedUserCase(erasedStaff));
+        ModerationCase byKept = cases.save(decidedUserCase(keptStaff));
+        decisions.save(ModerationDecision.record(byErased.id(), erasedStaff, ModerationAction.DEDUCT_POINTS, null,
+                NOW));
+        decisions.save(ModerationDecision.record(byKept.id(), keptStaff, ModerationAction.DEDUCT_POINTS, null, NOW));
+        UUID appealId = UUID.randomUUID();
+        jdbc.update("INSERT INTO appeals (id, appeal_user_id, case_id, status, resolver_moderator_id, created_at, "
+                + "resolved_at) VALUES (?, ?, ?, 'REJECTED', ?, ?, ?)", appealId, byErased.targetId(), byErased.id(),
+                erasedStaff, Timestamp.from(NOW), Timestamp.from(NOW));
+
+        CaseResponse erased = controller.getCase(viewer, "MODERATOR", byErased.id());
+        CaseResponse kept = controller.getCase(viewer, "MODERATOR", byKept.id());
+        AppealResponse appeal = controller.listAppeals(viewer, "ADMIN", null, null, null).stream()
+                .filter(a -> a.id().equals(appealId))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(erased.resolvedBy()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(erased.assignedModeratorId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(appeal.resolverModeratorId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(kept.resolvedBy()).isEqualTo(keptStaff);
+        assertThat(kept.assignedModeratorId()).isEqualTo(keptStaff);
     }
 
     @Test
@@ -227,6 +309,18 @@ class SpotReviewFailurePostgresIT {
     private static AiValidationCompletedEvent legalRiskWarning(UUID media, UUID spot) {
         return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
                 "WARNING", 70, 55, 80, 70, List.of("FIRE_HYDRANT"), NOW);
+    }
+
+    private static ModerationCase decidedSpotCase(ModerationStatus status, ModerationAction action) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), null,
+                ModerationReason.AI_UNCERTAIN, ModerationSeverity.LOW, status, null, 0, action, null, NOW, NOW, NOW,
+                null);
+    }
+
+    private static ModerationCase decidedUserCase(UUID staff) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(), null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.RESOLVED, staff, 1,
+                ModerationAction.DEDUCT_POINTS, "repeated abuse", NOW, NOW, NOW, null);
     }
 
     private void inTransaction(Runnable work) {

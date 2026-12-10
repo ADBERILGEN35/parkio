@@ -11,8 +11,10 @@ import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -246,6 +248,60 @@ class ConcurrentReportsPostgresIT {
 
     private double unchecked(String failure) {
         return meters.counter("parkio.moderation.report.unchecked", "failure", failure).count();
+    }
+
+    /**
+     * Owner decision D-P6: the limit of 30 reports in 24 hours holds when one user's reports arrive at once. The
+     * second waits for the reporter's lock, then counts the first and is refused with the time until the oldest
+     * report in the window leaves it.
+     */
+    @Test
+    void oneUsersReportsAtOnceStopAtTheLimit() throws Exception {
+        UUID reporter = UUID.randomUUID();
+        Instant now = Instant.now();
+        for (int minutes = 1; minutes < 30; minutes++) {
+            insertReport(reporter, now.minus(Duration.ofMinutes(minutes)));
+        }
+        // Older than the window: it does not count.
+        insertReport(reporter, now.minus(Duration.ofHours(25)));
+        CountDownLatch thirtiethFiled = new CountDownLatch(1);
+        CountDownLatch releaseThirtieth = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<UserReport> thirtieth = pool.submit(() -> new TransactionTemplate(transactionManager).execute(tx -> {
+                UserReport report = service.createReport(new CreateReportCommand(reporter,
+                        ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.OLD_PHOTO, null));
+                thirtiethFiled.countDown();
+                await(releaseThirtieth);
+                return report;
+            }));
+            assertThat(thirtiethFiled.await(30, SECONDS)).isTrue();
+            Future<UserReport> thirtyFirst = pool.submit(() -> service.createReport(new CreateReportCommand(reporter,
+                    ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), ModerationReason.OLD_PHOTO, null)));
+
+            assertThatThrownBy(() -> thirtyFirst.get(1, SECONDS)).isInstanceOf(TimeoutException.class);
+            releaseThirtieth.countDown();
+
+            assertThat(thirtieth.get(30, SECONDS)).isNotNull();
+            assertThatThrownBy(() -> thirtyFirst.get(30, SECONDS))
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOfSatisfying(ModerationRateLimitedException.class, limited -> assertThat(
+                            limited.retryAfter()).isBetween(Duration.ofHours(23), Duration.ofMinutes(24 * 60 - 28)));
+        } finally {
+            releaseThirtieth.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reports WHERE reporter_user_id = ?",
+                Long.class, reporter)).isEqualTo(31L);
+    }
+
+    private void insertReport(UUID reporter, Instant createdAt) {
+        jdbc.update("""
+                INSERT INTO user_reports (id, reporter_user_id, target_type, target_id, reason, created_at)
+                VALUES (?, ?, 'PARKING_SPOT', ?, 'OLD_PHOTO', ?)
+                """, UUID.randomUUID(), reporter, UUID.randomUUID(), Timestamp.from(createdAt));
     }
 
     private static void await(CountDownLatch latch) {
