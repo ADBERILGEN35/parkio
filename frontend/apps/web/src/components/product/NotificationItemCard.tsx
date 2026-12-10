@@ -15,6 +15,23 @@ export const NOTIFICATION_TYPE_VISUALS: Record<NotificationType, { icon: string;
   SMART_RETURN_AVAILABLE: { icon: 'home_pin', tone: 'success' },
 };
 
+/** System rows about a decision on the user's own share or account (their type stays SYSTEM). */
+const MODERATION_SYSTEM_KEYS = new Set([
+  'spotRejected',
+  'spotReviewFailed',
+  'moderationCaseResolved',
+  'appealResolved',
+  'accountRestored',
+]);
+
+/** Rows the "Moderation" filter finds; each of them is labelled "Moderation" too. */
+export function isModerationNotification(notification: AppNotification): boolean {
+  return (
+    notification.type === 'WARNING' ||
+    (notification.type === 'SYSTEM' && MODERATION_SYSTEM_KEYS.has(notification.metadata?.messageKey ?? ''))
+  );
+}
+
 function typeVisual(type: NotificationType) {
   return NOTIFICATION_TYPE_VISUALS[type] ?? { icon: 'notifications', tone: 'neutral' as BadgeTone };
 }
@@ -30,7 +47,10 @@ export function NotificationItemCard({ notification, action, error }: Notificati
   const unread = isUnreadNotification(notification);
   const visual = typeVisual(notification.type);
   const { title, body } = localizeNotification(notification);
-  const typeLabel = enumLabel(notification.type, t, ['notificationType']);
+  // The label names the filter that finds the row.
+  const typeLabel = isModerationNotification(notification)
+    ? t('notifications.filters.moderation')
+    : enumLabel(notification.type, t, ['notificationType']);
 
   return (
     <li
