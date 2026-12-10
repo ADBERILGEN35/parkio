@@ -270,12 +270,25 @@ services:
       PARKIO_EMAIL_FROM: ${PARKIO_EMAIL_FROM:-}
       PARKIO_EMAIL_REPLY_TO: ${PARKIO_EMAIL_REPLY_TO:-}
       # Operational bounds, defaults equal to application.yml (validate-compose-integration.sh checks
-      # it). The pool size is not mapped: the invite-production template sets 4 for a managed database,
-      # which would replace the 8 of application.yml on a host built from it.
+      # it). AUTHINF-08: the pool size reads its own variable, not SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE,
+      # which the invite-production template sets to 4 for a managed database; the 8 of application.yml stays
+      # in force on a host built from it (the managed-db overlay still sets its own value).
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${PARKIO_AUTH_DATASOURCE_MAXIMUM_POOL_SIZE:-8}
       SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:-2000}
       SPRING_DATA_REDIS_TIMEOUT: ${SPRING_DATA_REDIS_TIMEOUT:-2s}
       PARKIO_RESEND_CONNECT_TIMEOUT: ${PARKIO_RESEND_CONNECT_TIMEOUT:-2s}
       PARKIO_RESEND_READ_TIMEOUT: ${PARKIO_RESEND_READ_TIMEOUT:-5s}
+      # Sign-in and registration rules (D-D1, D-D2), same defaults as application.yml. false restores the
+      # earlier answer: a throttled password check like a wrong password; 409 for a registered address.
+      PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE: ${PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE:-true}
+      PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:-true}
+      PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:-PT1H}
+      # AUTHAPI-14 / AUTHINF-05: used or expired reset links and expired invites are deleted this long after
+      # they stopped working (an invite reserved for an unverified account is kept). Same defaults.
+      PARKIO_PASSWORD_RESET_TOKEN_RETENTION_ENABLED: ${PARKIO_PASSWORD_RESET_TOKEN_RETENTION_ENABLED:-true}
+      PARKIO_PASSWORD_RESET_TOKEN_RETENTION: ${PARKIO_PASSWORD_RESET_TOKEN_RETENTION:-P30D}
+      PARKIO_REGISTRATION_INVITE_RETENTION_ENABLED: ${PARKIO_REGISTRATION_INVITE_RETENTION_ENABLED:-true}
+      PARKIO_REGISTRATION_INVITE_RETENTION: ${PARKIO_REGISTRATION_INVITE_RETENTION:-P30D}
       # Local/dev only: logging sender prints verification/reset tokens when true.
       # Hosted/production must keep these false (see docker/.env.hosted-beta.example).
       PARKIO_EMAIL_VERIFICATION_LOG_TOKEN: ${PARKIO_EMAIL_VERIFICATION_LOG_TOKEN:-false}

@@ -209,6 +209,8 @@ AUTH_ALLOWED = {
     # CL-F15 v3: login-throttle keyed-hashing secret (required, no default) and its rotation predecessor.
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY",
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS",
+    # AUTHINF-06: production requires a live e-mail provider; pinned to "true" below.
+    "PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER",
 }
 # Settings a service reads from its application.yml that the production Compose set now passes. A
 # Compose `${VAR:-default}` overrides the YAML default, so each key leaves the drift comparison and the
@@ -246,6 +248,17 @@ YAML_PINNED = {
         "PARKIO_JWT_REFRESH_REUSE_GRACE",
         "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
         "PARKIO_REFRESH_TOKEN_RETENTION",
+        # AUTHINF-08: the connection pool, at application.yml's 8.
+        "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE",
+        # D-D1, D-D2: registration and throttle answers.
+        "PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE",
+        "PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE",
+        "PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN",
+        # AUTHAPI-14 / AUTHINF-05: reset-link and invite retention.
+        "PARKIO_PASSWORD_RESET_TOKEN_RETENTION_ENABLED",
+        "PARKIO_PASSWORD_RESET_TOKEN_RETENTION",
+        "PARKIO_REGISTRATION_INVITE_RETENTION_ENABLED",
+        "PARKIO_REGISTRATION_INVITE_RETENTION",
     ),
     # media-service's image safety limits.
     "media-service": (
@@ -463,6 +476,8 @@ check("gateway full-name-required mapped", genv.get("PARKIO_WAITLIST_FULL_NAME_R
 check("gateway export row cap mapped", genv.get("PARKIO_WAITLIST_EXPORT_MAX_ROWS") == "50000")
 check("gateway consent text version required by example/default", genv.get("PARKIO_WAITLIST_CONSENT_REQUIRED") == "true")
 check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATION_MODE") == "closed")
+check("auth requires a live e-mail provider in production (AUTHINF-06)",
+      aenv.get("PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER") == "true")
 for svc_name, keys in sorted(YAML_PINNED.items()):
     senv = dis["services"].get(svc_name, {}).get("environment", {})
     drift = []
