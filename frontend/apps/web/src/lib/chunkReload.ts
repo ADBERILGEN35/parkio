@@ -101,9 +101,15 @@ function requestStylesheet(href: string): Promise<void> {
   if (asking) return asking;
   const request = new Promise<void>((resolve, reject) => {
     const failed = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${href}"]`);
+    // The tag name in upper case, which an HTML document reads as lower case: the icon font's scan
+    // of the source (scripts/icon-font/subset.ts) takes every quoted icon name for one it draws.
     const link = failed
       ? (failed.cloneNode() as HTMLLinkElement)
-      : Object.assign(document.createElement('link'), { rel: 'stylesheet', crossOrigin: '', href });
+      : Object.assign(document.createElement('LINK') as HTMLLinkElement, {
+          rel: 'stylesheet',
+          crossOrigin: '',
+          href,
+        });
     link.onload = () => {
       failedStylesheets.delete(href);
       resolve();
@@ -125,8 +131,8 @@ function requestStylesheet(href: string): Promise<void> {
  * with an error worded as Vite's for a stylesheet (Vite's `vite:preloadError` event does not
  * fire), so the caller handles it as it handles the first failure. A stylesheet that fails in this
  * import is remembered for the next one. A first request that is still under way when the import
- * runs is not waited for, by Vite or here: if it fails after the module has arrived, that map is
- * drawn without its stylesheet.
+ * runs is not waited for, by Vite or here: if it then fails, that map is drawn without its
+ * stylesheet.
  */
 export function withFailedStylesheets<T>(load: () => Promise<T>): () => Promise<T> {
   return async () => {
