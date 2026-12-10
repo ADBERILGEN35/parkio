@@ -65,8 +65,11 @@ function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unk
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
 
-/** Allowed in a phone number besides digits: the plus sign, spaces, dots, dashes and parentheses. */
-const PHONE_PATTERN = /^\+?[\d\s().-]*\d[\d\s().-]*$/;
+/**
+ * C22: a name with a control character (Unicode Cc) anywhere, as typed, is refused: never trimmed
+ * into an accepted name. A pasted tab survives a text input, which drops only line breaks.
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u;
 
 export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
@@ -103,6 +106,7 @@ export function RegisterPage() {
     register,
     handleSubmit,
     setError,
+    getValues,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterProfileFormValues>({
@@ -110,7 +114,6 @@ export function RegisterPage() {
     defaultValues: {
       displayName: '',
       email: '',
-      phoneNumber: '',
       ...draft,
       password: '',
       confirmPassword: '',
@@ -159,12 +162,16 @@ export function RegisterPage() {
     }
   }, [registrationMode, registrationModeConfirmed]);
 
+  const displayNameInvalid = () =>
+    t('validation:field.invalid', { label: t('auth:register.displayName') });
+
   const onSubmit = handleSubmit(async (values) => {
-    const phone = values.phoneNumber?.trim();
-    if (phone && !PHONE_PATTERN.test(phone)) {
-      setError('phoneNumber', { message: t('auth:register.phoneInvalid') });
+    // The schema sees the trimmed name; this check sees the name as typed.
+    if (CONTROL_CHARACTER.test(getValues('displayName') ?? '')) {
+      setError('displayName', { message: displayNameInvalid() }, { shouldFocus: true });
       return;
     }
+    const displayName = values.displayName.trim();
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_signup_attempted');
@@ -172,6 +179,8 @@ export function RegisterPage() {
       const registered = await authApi.register({
         email: values.email,
         password: values.password,
+        // D-D5: the profile starts with this name, in whichever browser the account first signs in.
+        displayName,
         locale: registrationLocale(linkLocale, i18n.language),
         inviteToken: inviteToken ?? undefined,
       });
@@ -180,19 +189,12 @@ export function RegisterPage() {
       if (typeof registeredId !== 'string' || !registeredId) {
         throw new UnreadableRegistrationAnswer();
       }
-      // Bind the deferred profile fields to the account the backend just created.
-      setPendingProfile(
-        {
-          displayName: values.displayName.trim(),
-          phoneNumber: values.phoneNumber?.trim() || undefined,
-        },
-        registeredId,
-      );
+      // For an auth-service that ignores the name: bind it to the account the backend just created.
+      setPendingProfile({ displayName }, registeredId);
       storeInvite(null);
       keepRegisterDraft(authStore, entryKey, {
         displayName: values.displayName,
         email: values.email,
-        phoneNumber: values.phoneNumber,
       });
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));
@@ -218,6 +220,8 @@ export function RegisterPage() {
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {
           setError(fe.field, { message: fe.message });
+        } else if (fe.field === 'displayName') {
+          setError('displayName', { message: displayNameInvalid() });
         }
       });
     }
@@ -313,16 +317,6 @@ export function RegisterPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <div className="flex flex-col gap-xs">
-          <Input
-            label={t('auth:register.phone')}
-            type="tel"
-            autoComplete="tel"
-            error={errors.phoneNumber?.message}
-            {...register('phoneNumber')}
-          />
-          <p className="m-0 text-label-sm text-on-surface-variant">{t('auth:register.phoneHint')}</p>
-        </div>
         <Input
           label={t('auth:register.password')}
           type="password"

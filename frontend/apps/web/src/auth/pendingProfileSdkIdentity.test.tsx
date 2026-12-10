@@ -27,7 +27,7 @@ const ACCOUNT_B: User = {
   status: 'ACTIVE',
   roles: ['USER'],
 };
-const A_FIELDS = { displayName: 'Registrant A', phoneNumber: '5551234567' };
+const A_FIELDS = { displayName: 'Registrant A' };
 
 interface Attempt {
   authorization: string | null;

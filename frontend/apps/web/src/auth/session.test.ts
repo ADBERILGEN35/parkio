@@ -204,7 +204,7 @@ describe('deterministic authentication bootstrap', () => {
 
   it('discards pending profile data owned by another account when restoring a session', async () => {
     // e.g. another tab signed in as a different account; this tab restores that cookie session.
-    setPendingProfile({ displayName: 'New Driver', phoneNumber: '5551234567' }, replacementUser.id);
+    setPendingProfile({ displayName: 'New Driver' }, replacementUser.id);
 
     await expect(authSession.bootstrap('protected')).resolves.toBe('authenticated');
 
