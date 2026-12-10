@@ -44,11 +44,11 @@ app_link_drift() {
   [ "$(sed "s/format('\([A-Z0-9_]*\)=.*/\1/" <<<"$expected_release")" = "$candidate_names" ] || drift="$drift candidate-web-build-args.sh"
   for wf in candidate-images.yml web-candidate-evidence.yml; do
     for pair in 'PARKIO_ANDROID_CERT_SHA256: ${{ vars.WEB_ANDROID_CERT_SHA256 }}' 'PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}'; do
-      tr -d '\r' < "$dir/.github/workflows/$wf" | grep -vE '^[[:space:]]*#' | grep -qF -- "$pair" || drift="$drift $wf"
+      tr -d '\r' < "$dir/.github/workflows/$wf" | grep -vE '^[[:space:]]*#' | grep -F -- "$pair" >/dev/null || drift="$drift $wf"
     done
   done
   for name in PARKIO_ANDROID_CERT_SHA256 PARKIO_APPLE_TEAM_ID; do
-    grep -vE '^[[:space:]]*#' "$dir/scripts/web-candidate-evidence.sh" | grep -qF "args+=(\"$name=\$$name\")" \
+    grep -vE '^[[:space:]]*#' "$dir/scripts/web-candidate-evidence.sh" | grep -F "args+=(\"$name=\$$name\")" >/dev/null \
       || drift="$drift web-candidate-evidence.sh"
   done
   printf '%s' "$drift"
@@ -63,7 +63,7 @@ for f in .github/workflows/release.yml .github/workflows/candidate-images.yml .g
 sed -i 's/^\( *\)PARKIO_APPLE_TEAM_ID: \${{ vars.WEB_APPLE_TEAM_ID }}/\1# PARKIO_APPLE_TEAM_ID: ${{ vars.WEB_APPLE_TEAM_ID }}/' \
   "$TMP/mut/.github/workflows/candidate-images.yml"
 if grep -q '# PARKIO_APPLE_TEAM_ID: ' "$TMP/mut/.github/workflows/candidate-images.yml" \
-  && [[ "$(app_link_drift "$TMP/mut")" == *candidate-images.yml* ]]; then
+  && [ "$(app_link_drift "$TMP/mut")" = " candidate-images.yml" ]; then
   ok "a commented-out app link env pair is reported as drift"
 else
   ko "a commented-out app link env pair is reported as drift"

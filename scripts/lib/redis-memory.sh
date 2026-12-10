@@ -117,7 +117,7 @@ EOF
       RM_MESSAGE="the rendered redis command names a maxmemory policy other than noeviction"
       return 1 ;;
   esac
-  rrc_limit=$(printf '%s' "$rrc_json" | grep -o '"mem_limit": *"[^"]*"' | head -n 1 | sed 's/.*: *"\(.*\)"/\1/')
+  rrc_limit=$(printf '%s' "$rrc_json" | grep -o '"mem_limit": *"[^"]*"' | sed -n 1p | sed 's/.*: *"\(.*\)"/\1/')
   rrc_limit_bytes=
   if [ -n "$rrc_limit" ]; then
     if ! rrc_limit_bytes=$(docker_memory_bytes "$rrc_limit"); then
