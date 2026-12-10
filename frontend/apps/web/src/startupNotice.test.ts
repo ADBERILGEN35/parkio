@@ -82,6 +82,11 @@ describe('static start-up notice', () => {
     // The label of the reload button of the app's own start-up failure message.
     const reload = notice.querySelector('a')!;
     expect(text(reload)).toBe('Yeniden yükle / Reload');
+    // The link is a flex box, so the label is its one child: the words and the slash between spaces
+    // stay one line of text.
+    expect(reload.children).toHaveLength(1);
+    expect(text(reload.querySelector('[lang="tr"]'))).toBe('Yeniden yükle');
+    expect(text(reload.querySelector('[lang="en"]'))).toBe('Reload');
     // An empty address is the address of the page itself.
     expect(reload.getAttribute('href')).toBe('');
   });

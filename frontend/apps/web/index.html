@@ -128,8 +128,9 @@
         Parkio has not started yet. On a slow connection, wait a little longer; if it does not start, reload the
         page.
       </p>
-      <!-- An empty address is this page's own: the link works without any script. -->
-      <a href=""><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></a>
+      <!-- An empty address is this page's own: the link works without any script. The link is a flex box,
+      so its label is one box: the slash keeps its spaces and the words wrap as text. -->
+      <a href=""><span><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></span></a>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

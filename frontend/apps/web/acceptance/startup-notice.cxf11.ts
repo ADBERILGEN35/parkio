@@ -43,6 +43,8 @@ for (const [name, path, place] of [
     await expect(alert).toContainText(NOTICE_EN);
     const reload = alert.getByRole('link', { name: 'Yeniden yükle / Reload' });
     await expect(reload).toBeInViewport();
+    // As the screen shows it: one line of text, the slash between spaces.
+    expect(await reload.innerText()).toBe('Yeniden yükle / Reload');
     await snap(page, testInfo, '1-notice');
 
     // The reload asks for the page again and needs no script for it.
