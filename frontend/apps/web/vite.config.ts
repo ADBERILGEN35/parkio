@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { isMapSharedModule, isMapWorkerModule, mapWorkerPlugin } from './vite-plugins/mapWorker';
 import { productionBuildsPlugin } from './vite-plugins/productionBuilds';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
@@ -16,6 +17,7 @@ export default defineConfig({
   plugins: [
     react(),
     productionBuildsPlugin(),
+    mapWorkerPlugin(),
     serviceWorkerVersionPlugin(),
     staffOnDemandPlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
@@ -61,6 +63,15 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('vite/preload-helper')) {
             return 'vite-preload';
+          }
+          // The map's worker is a file of its own, and the code it shares with the map library is
+          // a chunk both import. In the library's chunk that code would bring the whole library
+          // into the worker (vite-plugins/mapWorker.ts).
+          if (isMapWorkerModule(id)) {
+            return undefined;
+          }
+          if (isMapSharedModule(id)) {
+            return 'maplibre-shared';
           }
           if (id.includes('node_modules/maplibre-gl') || id.includes('node_modules/react-map-gl')) {
             return 'maplibre';
