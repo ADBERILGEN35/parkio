@@ -1,5 +1,8 @@
 package com.parkio.analytics.infrastructure.lifecycle;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -8,9 +11,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -18,10 +23,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Deletes published outbox rows and processed inbox rows past their retention. Each run deletes
- * in batches until a table has no expired rows left or its time budget is spent, so a backlog
+ * Deletes published outbox rows, processed inbox rows and raw analytics events past their retention.
+ * Each run deletes in batches until a table has no expired rows left or its time budget is spent, so a backlog
  * drains within a few runs instead of one batch per run. The deletes run on a thread of their own:
  * the scheduler has one thread, shared with the outbox relay, which must keep publishing meanwhile.
+ *
+ * <p>Raw analytics events are kept from the time they were stored, longer than any redelivery the
+ * consumed topics allow, because their unique source event id is what still refuses a replayed event
+ * once its inbox row is gone. Their purge starts in dry run: it only counts what it would delete, logs
+ * the number and exposes it as a gauge, until dry run is switched off.
  */
 @Component
 @EnableScheduling
@@ -43,6 +53,16 @@ public class RetentionCleanupJob implements DisposableBean {
                 ORDER BY processed_at LIMIT ?
             )
             """;
+    private static final String ANALYTICS_EVENTS_DELETE = """
+            DELETE FROM analytics_events WHERE id IN (
+                SELECT id FROM analytics_events
+                WHERE created_at < ?
+                ORDER BY created_at LIMIT ?
+            )
+            """;
+    private static final String ANALYTICS_EVENTS_COUNT =
+            "SELECT count(*) FROM analytics_events WHERE created_at < ?";
+    static final String DRY_RUN_CANDIDATES_GAUGE = "parkio.analytics.events.retention.dry.run.candidates";
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -52,6 +72,10 @@ public class RetentionCleanupJob implements DisposableBean {
     private final Duration inboxRetention;
     private final int batchSize;
     private final Duration maxRunPerTable;
+    private final boolean analyticsEventsEnabled;
+    private final boolean analyticsEventsDryRun;
+    private final Duration analyticsEventsRetention;
+    private final AtomicLong dryRunCandidates = new AtomicLong();
     private static final long SHUTDOWN_WAIT_SECONDS = 5;
 
     private final AtomicBoolean running = new AtomicBoolean();
@@ -61,6 +85,15 @@ public class RetentionCleanupJob implements DisposableBean {
         return thread;
     });
 
+    /** Outbox and inbox only; the raw analytics events are left alone. */
+    public RetentionCleanupJob(JdbcTemplate jdbc, Clock clock, boolean outboxEnabled, boolean inboxEnabled,
+                               Duration outboxRetention, Duration inboxRetention, int batchSize,
+                               Duration maxRunPerTable) {
+        this(jdbc, clock, outboxEnabled, inboxEnabled, outboxRetention, inboxRetention, batchSize, maxRunPerTable,
+                false, true, Duration.ofDays(45), new SimpleMeterRegistry());
+    }
+
+    @Autowired
     public RetentionCleanupJob(
             JdbcTemplate jdbc, Clock clock,
             @Value("${parkio.lifecycle.retention.outbox-enabled:true}") boolean outboxEnabled,
@@ -68,7 +101,11 @@ public class RetentionCleanupJob implements DisposableBean {
             @Value("${parkio.lifecycle.retention.outbox-retention:P7D}") Duration outboxRetention,
             @Value("${parkio.lifecycle.retention.inbox-retention:P30D}") Duration inboxRetention,
             @Value("${parkio.lifecycle.retention.batch-size:1000}") int batchSize,
-            @Value("${parkio.lifecycle.retention.max-run-per-table:PT2M}") Duration maxRunPerTable) {
+            @Value("${parkio.lifecycle.retention.max-run-per-table:PT2M}") Duration maxRunPerTable,
+            @Value("${parkio.lifecycle.retention.analytics-events-enabled:true}") boolean analyticsEventsEnabled,
+            @Value("${parkio.lifecycle.retention.analytics-events-dry-run:true}") boolean analyticsEventsDryRun,
+            @Value("${parkio.lifecycle.retention.analytics-events-retention:P45D}") Duration analyticsEventsRetention,
+            MeterRegistry registry) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.outboxEnabled = outboxEnabled;
@@ -77,6 +114,12 @@ public class RetentionCleanupJob implements DisposableBean {
         this.inboxRetention = inboxRetention;
         this.batchSize = batchSize;
         this.maxRunPerTable = maxRunPerTable;
+        this.analyticsEventsEnabled = analyticsEventsEnabled;
+        this.analyticsEventsDryRun = analyticsEventsDryRun;
+        this.analyticsEventsRetention = analyticsEventsRetention;
+        Gauge.builder(DRY_RUN_CANDIDATES_GAUGE, dryRunCandidates, AtomicLong::get)
+                .description("Raw analytics events the retention job would delete, counted while it runs in dry run")
+                .register(registry);
     }
 
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
@@ -131,6 +174,9 @@ public class RetentionCleanupJob implements DisposableBean {
         if (!Thread.currentThread().isInterrupted()) {
             cleanupInbox();
         }
+        if (!Thread.currentThread().isInterrupted()) {
+            cleanupAnalyticsEvents();
+        }
     }
 
     private boolean stopping() {
@@ -145,6 +191,33 @@ public class RetentionCleanupJob implements DisposableBean {
     public int cleanupInbox() {
         if (!inboxEnabled) return 0;
         return drain(INBOX_DELETE, clock.instant().minus(inboxRetention));
+    }
+
+    /**
+     * Deletes raw analytics events stored before the retention cutoff, or in dry run only counts them.
+     * Returns the number deleted (always 0 in dry run).
+     */
+    public int cleanupAnalyticsEvents() {
+        if (!analyticsEventsEnabled) {
+            dryRunCandidates.set(0);
+            return 0;
+        }
+        Instant cutoff = clock.instant().minus(analyticsEventsRetention);
+        if (analyticsEventsDryRun) {
+            Long candidates = jdbc.queryForObject(ANALYTICS_EVENTS_COUNT, Long.class, Timestamp.from(cutoff));
+            long count = candidates == null ? 0 : candidates;
+            dryRunCandidates.set(count);
+            log.info("Analytics events retention dry run: {} rows stored before {} would be deleted", count, cutoff);
+            return 0;
+        }
+        dryRunCandidates.set(0);
+        int deleted = drain(ANALYTICS_EVENTS_DELETE, cutoff);
+        log.info("Analytics events retention: deleted {} rows stored before {}", deleted, cutoff);
+        return deleted;
+    }
+
+    long dryRunCandidates() {
+        return dryRunCandidates.get();
     }
 
     /** Each batch is its own statement, so locks are short and finished batches stay deleted. */

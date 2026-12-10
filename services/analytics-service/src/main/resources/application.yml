@@ -146,6 +146,13 @@ parkio:
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
       # Each run deletes batches until no expired row is left or this budget per table is spent.
       max-run-per-table: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:PT2M}
+      # Raw analytics_events rows are kept this long after they were stored (ISO-8601), longer than the
+      # 30-day topics plus a segment roll (37 days), so the unique source event id still refuses a replay
+      # once its inbox row is gone. The purge starts in dry run: it counts and logs what it would delete
+      # (gauge parkio_analytics_events_retention_dry_run_candidates) and deletes nothing.
+      analytics-events-enabled: ${PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED:true}
+      analytics-events-dry-run: ${PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN:true}
+      analytics-events-retention: ${PARKIO_ANALYTICS_EVENTS_RETENTION:P45D}
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}

@@ -272,6 +272,12 @@ YAML_PINNED = {
         "PARKIO_SPA_FAVOURITES_ENABLED",
         "PARKIO_SPA_RECENTS_ENABLED",
     ),
+    # ANA-05 / D-E3: raw analytics events retention, in dry run by default.
+    "analytics-service": (
+        "PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED",
+        "PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN",
+        "PARKIO_ANALYTICS_EVENTS_RETENTION",
+    ),
 }
 
 

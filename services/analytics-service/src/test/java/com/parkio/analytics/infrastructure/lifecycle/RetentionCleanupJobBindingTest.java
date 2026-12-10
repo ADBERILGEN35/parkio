@@ -118,7 +118,70 @@ class RetentionCleanupJobBindingTest {
         assertThat(batches.get()).isEqualTo(1);
     }
 
+    // --- raw analytics events -------------------------------------------------------------
+
+    private RetentionCleanupJob analyticsEventsJob(JdbcTemplate jdbc, boolean enabled, boolean dryRun,
+                                                   io.micrometer.core.instrument.MeterRegistry registry) {
+        return new RetentionCleanupJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), false, false,
+                Duration.ofDays(7), Duration.ofDays(30), 1000, Duration.ofMinutes(2),
+                enabled, dryRun, Duration.ofDays(45), registry);
+    }
+
+    @Test
+    void theDryRunCountsAndLogsWhatItWouldDeleteAndDeletesNothing() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate();
+        jdbc.countAnswer = 4321L;
+        var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, true, true, registry);
+
+        job.cleanup();
+
+        assertThat(jdbc.invocations).isEmpty();
+        assertThat(jdbc.queries).singleElement().satisfies(query -> {
+            assertThat(query.sql()).contains("FROM analytics_events", "created_at < ?");
+            assertThat(query.arguments()).containsExactly(Timestamp.from(NOW.minus(Duration.ofDays(45))));
+        });
+        assertThat(registry.get(RetentionCleanupJob.DRY_RUN_CANDIDATES_GAUGE).gauge().value()).isEqualTo(4321.0);
+    }
+
+    @Test
+    void withoutDryRunTheOldRowsAreDeletedInBatchesOrderedByTheirStorageTime() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(1000, 1000, 7);
+        var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, true, false, registry);
+
+        assertThat(job.cleanupAnalyticsEvents()).isEqualTo(2007);
+        assertThat(jdbc.invocations).hasSize(3).allSatisfy(call -> {
+            assertThat(call.sql()).contains("DELETE FROM analytics_events", "created_at < ?",
+                    "ORDER BY created_at LIMIT ?");
+            assertThat(call.arguments()).containsExactly(Timestamp.from(NOW.minus(Duration.ofDays(45))), 1000);
+        });
+        assertThat(jdbc.queries).isEmpty();
+        assertThat(registry.get(RetentionCleanupJob.DRY_RUN_CANDIDATES_GAUGE).gauge().value()).isZero();
+    }
+
+    @Test
+    void aDisabledAnalyticsEventsRetentionNeitherCountsNorDeletes() {
+        CapturingJdbcTemplate jdbc = new CapturingJdbcTemplate(1000);
+        RetentionCleanupJob job = analyticsEventsJob(jdbc, false, false,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+
+        job.cleanup();
+
+        assertThat(jdbc.invocations).isEmpty();
+        assertThat(jdbc.queries).isEmpty();
+    }
+
     private static final class CapturingJdbcTemplate extends JdbcTemplate {
+        private final List<Invocation> queries = new ArrayList<>();
+        private Long countAnswer = 0L;
+
+        @Override
+        public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+            queries.add(new Invocation(sql, args));
+            return requiredType.cast(countAnswer);
+        }
+
         private final List<Invocation> invocations = new ArrayList<>();
         private final int[] deletedPerCall;
 
