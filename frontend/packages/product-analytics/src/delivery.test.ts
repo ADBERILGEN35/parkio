@@ -197,6 +197,41 @@ describe('PostHogHttpTransport delivery report', () => {
     });
     await expect(limited.send([wide])).rejects.toMatchObject({ kind: 'payload' });
   });
+
+  it('still sends the later slices that fit after one that is too large', async () => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 200 }));
+    const transport = new PostHogHttpTransport({
+      apiKey: 'phc_testOnlyKey123',
+      host: 'https://eu.i.posthog.com',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      batchSize: 1,
+      maxBodyBytes: 2_000,
+    });
+    const huge = event(1, { screenName: 'x'.repeat(5_000) } as never);
+
+    const failure = await transport.send([huge, event(2), event(3)]).catch((error) => error);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(failure).toMatchObject({ kind: 'payload', deliveredCount: 3 });
+  });
+
+  it('sends no further slice once it is disposed', async () => {
+    let transport: PostHogHttpTransport | null = null;
+    const fetchImpl = vi.fn(async () => {
+      transport?.dispose();
+      return new Response('', { status: 200 });
+    });
+    transport = new PostHogHttpTransport({
+      apiKey: 'phc_testOnlyKey123',
+      host: 'https://eu.i.posthog.com',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      batchSize: 1,
+    });
+
+    await transport.send([event(1), event(2), event(3)]);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('analytics consent belongs to the signed-in person', () => {

@@ -164,8 +164,12 @@ export class PostHogHttpTransport implements AnalyticsTransport {
   async send(events: CapturedAnalyticsEvent[]): Promise<void> {
     if (this.disposed || events.length === 0) return;
     const endpoint = `${this.host}/batch/`;
+    /** Events of slices too large to send: dropped, while the later slices still go out. */
+    let oversized = 0;
 
     for (let i = 0; i < events.length; i += this.batchSize) {
+      // A reset or sign-out disposes the transport: the rest of the batch stays unsent.
+      if (this.disposed) return;
       const slice = events.slice(i, i + this.batchSize);
       const body = {
         api_key: this.apiKey,
@@ -203,7 +207,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
 
       const serialized = JSON.stringify(body);
       if (utf8ByteLength(serialized) > this.maxBodyBytes) {
-        throw new PostHogSendError('payload', 'posthog_batch_too_large', undefined, undefined, i);
+        oversized += slice.length;
+        continue;
       }
 
       const controller = new AbortController();
@@ -253,6 +258,16 @@ export class PostHogHttpTransport implements AnalyticsTransport {
       } finally {
         clearTimeout(timer);
       }
+    }
+    if (oversized > 0) {
+      // Every slice that fit was delivered; the caller drops the rest (a permanent error).
+      throw new PostHogSendError(
+        'payload',
+        'posthog_batch_too_large',
+        undefined,
+        undefined,
+        events.length,
+      );
     }
   }
 }
