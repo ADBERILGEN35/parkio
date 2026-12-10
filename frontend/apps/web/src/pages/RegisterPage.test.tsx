@@ -6,6 +6,7 @@ import { TimeoutError } from '@parkio/api-client';
 import type { User } from '@parkio/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import type { WebAppRuntime } from '@/app/runtime';
 import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
@@ -336,7 +337,29 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  // #674: the shared catalogue's message for the code, never the backend's English text.
+  // D-D1: the server takes every registration alike, so nothing the page says depends on the address.
+  it('says the same neutral thing after any registration the server takes', async () => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    try {
+      server.use(
+        http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse, { status: 201 })),
+      );
+
+      await fillAndSubmit();
+
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(
+        screen.getByText(/If the address already has an account, the email says how to sign in instead\./),
+      ).toBeInTheDocument();
+      expect(success).toHaveBeenCalledExactlyOnceWith('Check your email to finish registering.');
+      expect(screen.queryByText(/Account created|We sent a verification link/)).not.toBeInTheDocument();
+    } finally {
+      success.mockRestore();
+    }
+  });
+
+  // #674: the shared catalogue's message for the code, never the backend's English text. An
+  // auth-service older than D-D1 still answers a registered address this way.
   it('shows the catalogue message for the error code with traceId on failure', async () => {
     server.use(
       http.post(`${API_BASE}/auth/register`, () =>
