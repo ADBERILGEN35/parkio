@@ -46,11 +46,17 @@ export function focusTarget(target: HTMLElement) {
   const previousTabIndex = target.getAttribute('tabindex');
   if (!hadTabIndex) target.setAttribute('tabindex', '-1');
   target.classList.add('parkio-route-focus');
-  target.classList.toggle('parkio-route-focus-quiet', beforeFirstInput());
+  const quiet = beforeFirstInput();
+  target.classList.toggle('parkio-route-focus-quiet', quiet);
+  // The first key press shows the ring where the focus already is: a keyboard user who starts on
+  // an element that keeps the focus (a scrollable <main>) sees it before a Tab moves on.
+  const showRing = () => target.classList.remove('parkio-route-focus-quiet');
+  if (quiet) document.addEventListener('keydown', showRing, { capture: true, once: true });
   target.focus({ preventScroll: true });
   target.addEventListener(
     'blur',
     () => {
+      document.removeEventListener('keydown', showRing, { capture: true });
       target.classList.remove('parkio-route-focus', 'parkio-route-focus-quiet');
       if (hadTabIndex) return;
       if (previousTabIndex === null) target.removeAttribute('tabindex');

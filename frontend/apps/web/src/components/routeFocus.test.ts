@@ -205,6 +205,16 @@ describe('focus ring of the route target', () => {
     expect(heading).toHaveClass('parkio-route-focus', 'parkio-route-focus-quiet');
   });
 
+  it('shows the ring at the first key press when the focus stays where the page load put it', () => {
+    withActivation(false);
+    const heading = showPage('Spots');
+    focusRouteTarget();
+    heading.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(heading);
+    expect(heading).toHaveClass('parkio-route-focus');
+    expect(heading).not.toHaveClass('parkio-route-focus-quiet');
+  });
+
   it('keeps the ring after an in-app navigation that a click or key press started', () => {
     withActivation(true);
     const heading = showPage('Spots');
