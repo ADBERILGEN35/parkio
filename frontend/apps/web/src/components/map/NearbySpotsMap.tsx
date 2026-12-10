@@ -111,8 +111,10 @@ export interface NearbySpotsMapProps {
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
    * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
    * argument is the width of the visible map in metres, which says how far a pan is at this zoom.
+   * The third says whether the user moved the map; a move the page asked for (a new `center`, a
+   * selected place) is not the user's.
    */
-  onViewCenterChange?: (center: LatLng, viewWidthMeters: number) => void;
+  onViewCenterChange?: (center: LatLng, viewWidthMeters: number, byUser: boolean) => void;
 }
 
 type PixelOffset = [number, number];
@@ -522,6 +524,8 @@ export function NearbySpotsMap({
           onViewCenterChange?.(
             { lat, lng },
             haversineMeters({ lat, lng: bounds.getWest() }, { lat, lng: bounds.getEast() }),
+            // A drag, a wheel, a key or a pinch comes with the browser event that moved the map.
+            Boolean(event.originalEvent),
           );
         }}
         style={{ height: '100%', width: '100%' }}

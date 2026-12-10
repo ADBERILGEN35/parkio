@@ -969,21 +969,30 @@ export function MapPage({
   const settledViewRef = useRef<LatLng | null>(null);
   const [viewMovedAway, setViewMovedAway] = useState(false);
   const areaKey = `${areaAnchor.lat},${areaAnchor.lng},${recenterRequest}`;
+  const areaKeyRef = useRef(areaKey);
+  areaKeyRef.current = areaKey;
   const [seenAreaKey, setSeenAreaKey] = useState(areaKey);
   if (seenAreaKey !== areaKey) {
     // The page is moving the map to a new search centre: nothing to offer until it settles again.
     setSeenAreaKey(areaKey);
     setViewMovedAway(false);
   }
+  // The search centre the map has reached: it settled near it, or the user moved the map, since
+  // the centre was set. Until then a settle the page caused is the map on its way there, such as
+  // the fallback centre where it starts before a location fix (WMAP-26), not a move away from it.
+  const reachedAreaKeyRef = useRef<string | null>(null);
   const handleViewCenterChange = useCallback(
-    (next: LatLng, viewWidthMeters: number) => {
+    (next: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(next);
       settledViewRef.current = next;
       const threshold = Math.max(
         SEARCH_AREA_MIN_DISTANCE_METERS,
         SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
       );
-      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > threshold);
+      const away = haversineMeters(next, areaAnchorRef.current) > threshold;
+      if (byUser || !away) reachedAreaKeyRef.current = areaKeyRef.current;
+      else if (reachedAreaKeyRef.current !== areaKeyRef.current) return;
+      setViewMovedAway(away);
     },
     [onViewCenterChange],
   );

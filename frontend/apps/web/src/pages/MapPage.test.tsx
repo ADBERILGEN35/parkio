@@ -85,7 +85,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
-    onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number) => void;
+    onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
     return (
@@ -109,23 +109,36 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: 39.9208, lng: 32.8541 }, stubView.widthMeters, true)}
       >
         stub-pan-to-ankara
       </button>
       {/* A settled view about 110 m north of the centre the page gave the map. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.001, lng: center.lng }, stubView.widthMeters, true)}
       >
         stub-nudge-map
       </button>
       {/* A settled view about 2 km north of that centre. */}
       <button
         type="button"
-        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters)}
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters, true)}
       >
         stub-pan-2km
+      </button>
+      {/* The map settling, not moved by the user, about 2 km north of that centre and at it. */}
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat + 0.018, lng: center.lng }, stubView.widthMeters, false)}
+      >
+        stub-settle-2km-away
+      </button>
+      <button
+        type="button"
+        onClick={() => onViewCenterChange?.({ lat: center.lat, lng: center.lng }, stubView.widthMeters, false)}
+      >
+        stub-settle-at-center
       </button>
       {spots[0] ? (
         <button type="button" onClick={() => onSelectSpot?.(spots[0].id)}>
@@ -3160,6 +3173,34 @@ describe('MapPage searches where the user points the map', () => {
     // Panning back next to the searched centre takes the offer away again.
     await user.click(screen.getByRole('button', { name: 'stub-nudge-map' }));
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer "Search this area" while the map is still on its way to a new search centre', async () => {
+    // WMAP-26: after sign-in the map settles once where it started, the fallback centre, before it
+    // reaches the located one. The page moved it; the user did not.
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // Once the map has reached the centre, a move away that the page makes counts: a result far off
+    // that the list shows on the map.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
+  it('offers "Search this area" for a move of the user before the map has reached the search centre', async () => {
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-pan-2km' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
   });
 
   it('brings a result into view each time "show on map" is pressed in the list', async () => {
