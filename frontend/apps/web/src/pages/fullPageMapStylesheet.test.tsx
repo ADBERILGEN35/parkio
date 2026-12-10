@@ -92,8 +92,13 @@ describe('a full-page map after a map stylesheet failed', () => {
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: originalGeolocation });
+    // The failures are kept for the page's life, and the pages' imports share them. Whatever a case
+    // left failed or unanswered is answered now, so a failing case does not hold up the next one.
+    const answered = withFailedStylesheets(() => Promise.resolve())();
+    document.head.querySelectorAll('link').forEach((link) => fireEvent.load(link));
+    await answered;
     document.head.querySelectorAll('link').forEach((link) => link.remove());
   });
 

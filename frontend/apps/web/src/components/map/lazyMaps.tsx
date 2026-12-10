@@ -96,7 +96,8 @@ type LazyMap<P extends object> = {
 };
 
 function lazyMap<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): LazyMap<P> {
-  // The map is not drawn while a stylesheet it needs is missing: a retry asks for it again.
+  // A map stylesheet that failed in an earlier import is asked for again before this map loads,
+  // and on each retry: Vite asks for it once per page.
   const withStylesheets = withFailedStylesheets(load);
   return { load: withStylesheets, Module: lazy(withStylesheets) };
 }

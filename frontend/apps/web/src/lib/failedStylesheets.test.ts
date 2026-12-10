@@ -105,23 +105,62 @@ describe('withFailedStylesheets', () => {
     await expect(page).resolves.toBe('full-page map');
   });
 
+  it('fails both imports that wait for the same request when it fails', async () => {
+    const { withFailedStylesheets } = await freshChunkReload();
+    leaveFailedLink();
+    await expect(withFailedStylesheets(() => Promise.reject(stylesheetError()))()).rejects.toThrow();
+
+    const smallMap = vi.fn().mockResolvedValue('small map');
+    const fullPageMap = vi.fn().mockResolvedValue('full-page map');
+    const retry = withFailedStylesheets(smallMap)();
+    const page = withFailedStylesheets(fullPageMap)();
+    await settle();
+    expect(stylesheets()).toHaveLength(1);
+
+    fireEvent.error(stylesheets()[0]);
+    await expect(retry).rejects.toThrow(`Unable to preload CSS for ${MAP_CSS}`);
+    await expect(page).rejects.toThrow(`Unable to preload CSS for ${MAP_CSS}`);
+    expect(smallMap).not.toHaveBeenCalled();
+    expect(fullPageMap).not.toHaveBeenCalled();
+  });
+
   it('remembers only a failure that names a stylesheet', async () => {
     const { withFailedStylesheets } = await freshChunkReload();
-    const scriptError = new TypeError('Failed to fetch dynamically imported module: /assets/SpotMap.js');
-    await expect(withFailedStylesheets(() => Promise.reject(scriptError))()).rejects.toBe(scriptError);
+    // What Vite leaves in the page for the script: a module preload, not a stylesheet to ask for.
+    const script = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: '/assets/SpotMap.js' });
+    document.head.append(script);
     await expect(withFailedStylesheets(() => Promise.reject(new Error('WebGL context lost')))()).rejects.toThrow(
       'WebGL context lost',
     );
+    const scriptError = new TypeError('Failed to fetch dynamically imported module: /assets/SpotMap.js');
+    await expect(withFailedStylesheets(() => Promise.reject(scriptError))()).rejects.toBe(scriptError);
 
+    // The next import runs at once and adds nothing to the page.
     const load = vi.fn().mockResolvedValue('map');
-    await expect(withFailedStylesheets(load)()).resolves.toBe('map');
-    expect(document.head.querySelectorAll('link')).toHaveLength(0);
+    const result = withFailedStylesheets(load)();
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect([...document.head.querySelectorAll('link')]).toEqual([script]);
+    await expect(result).resolves.toBe('map');
   });
 
-  it('goes on when the failed link is no longer in the page', async () => {
+  it('asks again with a new link when the failed one is no longer in the page', async () => {
     const { withFailedStylesheets } = await freshChunkReload();
     await expect(withFailedStylesheets(() => Promise.reject(stylesheetError()))()).rejects.toThrow();
 
-    await expect(withFailedStylesheets(() => Promise.resolve('map'))()).resolves.toBe('map');
+    const load = vi.fn().mockResolvedValue('map');
+    const result = withFailedStylesheets(load)();
+    await settle();
+    const [request] = stylesheets();
+    expect(request).toBeDefined();
+    // As Vite asks for a stylesheet.
+    expect(request.getAttribute('crossorigin')).toBe('');
+    expect(load).not.toHaveBeenCalled();
+
+    fireEvent.load(request);
+    await expect(result).resolves.toBe('map');
+    // Answered: the next import asks for nothing.
+    await expect(withFailedStylesheets(load)()).resolves.toBe('map');
+    expect(stylesheets()).toEqual([request]);
   });
 });
