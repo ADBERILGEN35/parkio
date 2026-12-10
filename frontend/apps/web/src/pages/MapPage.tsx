@@ -978,9 +978,12 @@ export function MapPage({
     setViewMovedAway(false);
   }
   // The search centre the map has reached: it settled near it, or the user moved the map, since
-  // the centre was set. Until then a settle the page caused is the map on its way there, such as
-  // the fallback centre where it starts before a location fix (WMAP-26), not a move away from it.
+  // the centre was set, or it stood there already (coordinates typed into the search options, which
+  // the map follows before they are searched). Until then a settle the page caused is the map on its
+  // way there, such as the fallback centre where it starts before a location fix (WMAP-26), not a
+  // move away from it.
   const reachedAreaKeyRef = useRef<string | null>(null);
+  const lastSettleRef = useRef<{ center: LatLng; threshold: number } | null>(null);
   const handleViewCenterChange = useCallback(
     (next: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(next);
@@ -989,8 +992,16 @@ export function MapPage({
         SEARCH_AREA_MIN_DISTANCE_METERS,
         SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
       );
-      const away = haversineMeters(next, areaAnchorRef.current) > threshold;
-      if (byUser || !away) reachedAreaKeyRef.current = areaKeyRef.current;
+      const anchor = areaAnchorRef.current;
+      const away = haversineMeters(next, anchor) > threshold;
+      // The view before this one, near the centre by the stricter of the two views' measures: the
+      // map stood at the centre, and this settle is a move from there.
+      const before = lastSettleRef.current;
+      lastSettleRef.current = { center: next, threshold };
+      const stoodThere =
+        before !== null &&
+        haversineMeters(before.center, anchor) <= Math.min(before.threshold, threshold);
+      if (byUser || !away || stoodThere) reachedAreaKeyRef.current = areaKeyRef.current;
       else if (reachedAreaKeyRef.current !== areaKeyRef.current) return;
       setViewMovedAway(away);
     },
