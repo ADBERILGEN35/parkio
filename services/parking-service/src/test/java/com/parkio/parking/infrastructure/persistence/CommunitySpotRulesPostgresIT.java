@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.parking.application.SpotRuleSettings;
 import com.parkio.parking.application.port.ParkingSessionRepository;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.ParkingSpotStatusHistoryRepository;
@@ -12,6 +13,7 @@ import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.ParkingSpotStatusHistory;
 import com.parkio.parking.domain.VehicleType;
+import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
@@ -24,6 +26,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -58,6 +63,8 @@ class CommunitySpotRulesPostgresIT {
     @Autowired ParkingSpotStatusHistoryRepository history;
     @Autowired EntityManager entityManager;
     @Autowired JdbcClient jdbc;
+    @Autowired ParkingSpotJpaRepository spotJpa;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -82,8 +89,12 @@ class CommunitySpotRulesPostgresIT {
         jdbc.sql("DELETE FROM parking_spots").update();
     }
 
-    @Test
-    void nearbySearchAndCountMatchTheDomainVisibilityRule() {
+    /** Both positions of the kill switch: one report listed (default) or hidden (the old visibility rule). */
+    @ParameterizedTest(name = "single-report-hides={0}")
+    @ValueSource(booleans = {false, true})
+    void nearbySearchAndCountMatchTheDomainVisibilityRule(boolean singleReportHides) {
+        ParkingSpotRepositoryAdapter search = new ParkingSpotRepositoryAdapter(spotJpa, jdbcTemplate,
+                new SpotRuleSettings(singleReportHides, Duration.ofMinutes(5), true, true));
         Instant now = Instant.now();
         List<ParkingSpot> all = new ArrayList<>();
         double offset = 0;
@@ -105,15 +116,22 @@ class CommunitySpotRulesPostgresIT {
         entityManager.clear();
 
         Instant check = Instant.now();
-        List<UUID> expected = all.stream().filter(s -> s.isVisibleForSearch(check, false)).map(ParkingSpot::id).toList();
-        List<UUID> found = spots.findNearby(LAT, LNG, 5_000, 1_000).stream().map(ParkingSpot::id).toList();
+        List<UUID> expected = all.stream()
+                .filter(s -> s.isVisibleForSearch(check, singleReportHides)).map(ParkingSpot::id).toList();
+        List<UUID> found = search.findNearby(LAT, LNG, 5_000, 1_000).stream().map(ParkingSpot::id).toList();
 
         assertThat(found).containsExactlyInAnyOrderElementsOf(expected);
-        assertThat(spots.countNearbyVisible(LAT, LNG, 5_000)).isEqualTo(expected.size());
-        // One negative signal: listed SUSPICIOUS spots exist; two: none of them is listed.
-        assertThat(all).filteredOn(s -> expected.contains(s.id()))
-                .anyMatch(s -> s.status() == ParkingSpotStatus.SUSPICIOUS)
-                .noneMatch(s -> s.status() == ParkingSpotStatus.SUSPICIOUS && s.negativeReportCount() != 1);
+        assertThat(search.countNearbyVisible(LAT, LNG, 5_000)).isEqualTo(expected.size());
+        List<ParkingSpot> listed = all.stream().filter(s -> expected.contains(s.id())).toList();
+        if (singleReportHides) {
+            // The old visibility rule: no SUSPICIOUS spot is listed.
+            assertThat(listed).noneMatch(s -> s.status() == ParkingSpotStatus.SUSPICIOUS);
+        } else {
+            // One negative signal: listed SUSPICIOUS spots exist; two: none of them is listed.
+            assertThat(listed)
+                    .anyMatch(s -> s.status() == ParkingSpotStatus.SUSPICIOUS)
+                    .noneMatch(s -> s.status() == ParkingSpotStatus.SUSPICIOUS && s.negativeReportCount() != 1);
+        }
     }
 
     @Test
