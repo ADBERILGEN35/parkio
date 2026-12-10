@@ -6,9 +6,10 @@
 # image as a workflow artifact, and accepts them in this run on disposable stacks:
 #   - the full Compose stack (docker-compose.images.yml tags) with the runtime-validation checks:
 #     every container runs the candidate image id, healthchecks, readiness, gateway/ingress 401/400;
-#   - the U03 auth+gateway artifact acceptance (privileged-token revocation within the configured
-#     epoch-cache bound, fail-closed epoch lookups, direct-ingress protection, single-session
-#     revocation; scripts/ci/candidate-acceptance, 22 checks);
+#   - the U03 auth+gateway artifact acceptance (privileged-token revocation at once after a change
+#     the gateway relays, the configured epoch-cache bound after one it does not, fail-closed epoch
+#     lookups, direct-ingress protection, single-session revocation;
+#     scripts/ci/candidate-acceptance, 22 checks);
 #   - the web suites (a11y-web, cxf11-acceptance) against the candidate web image.
 # Nothing is pushed or published here. Publication is a separate, owner-approved dispatch of
 # candidate-publish.yml, which pushes the artifacts of a given run after checking their identities
