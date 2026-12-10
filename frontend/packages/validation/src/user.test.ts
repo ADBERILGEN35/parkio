@@ -4,6 +4,7 @@ import {
   SMART_RETURN_FORM_MESSAGES_EN,
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
+  canonicalPlate,
   isAcceptableFieldValue,
   isValidDisplayName,
   isValidPhoneNumber,
@@ -100,7 +101,7 @@ describe('vehicleUpsertSchema', () => {
   });
 });
 
-describe('normalizePlate', () => {
+describe('normalizePlate (the stored form before the phone and plate rule, kept for existing screens)', () => {
   const realToLocaleUpperCase = String.prototype.toLocaleUpperCase;
 
   it('upper-cases the dotless and the dotted i to "I" under a Turkish default locale', () => {
@@ -109,15 +110,48 @@ describe('normalizePlate', () => {
       return realToLocaleUpperCase.call(this, 'tr-TR');
     };
     try {
-      expect(normalizePlate('34 ıi 123')).toBe('34II123');
+      expect(normalizePlate('34 ıi 123')).toBe('34 II 123');
       expect(normalizePlate('izmir')).toBe('IZMIR');
     } finally {
       String.prototype.toLocaleUpperCase = realToLocaleUpperCase;
     }
   });
 
+  it('maps the sharp s to "SS" and trims surrounding spaces', () => {
+    expect(normalizePlate('  straße 1 ')).toBe('STRASSE 1');
+  });
+
+  it('keeps a leading or trailing no-break space, as Java trim does, and counts it', () => {
+    const nbsp = String.fromCharCode(0xa0);
+    expect(normalizePlate(`${nbsp}34 ab 12 `)).toBe(`${nbsp}34 AB 12`);
+    expect(normalizePlate(` 34 ab 12${nbsp}`)).toBe(`34 AB 12${nbsp}`);
+    expect(normalizePlate(`${nbsp}${'P'.repeat(16)}`)).toHaveLength(17);
+    expect(normalizePlate('\t 34 ab 12 \n')).toBe('34 AB 12');
+  });
+
   it('keeps an empty plate empty', () => {
     expect(normalizePlate('   ')).toBe('');
+  });
+});
+
+describe('canonicalPlate', () => {
+  const realToLocaleUpperCase = String.prototype.toLocaleUpperCase;
+
+  it('upper-cases the dotless and the dotted i to "I" under a Turkish default locale', () => {
+    // Simulates a device whose language is Turkish: a locale-sensitive rule would give "İ".
+    String.prototype.toLocaleUpperCase = function toTurkishUpperCase(this: string) {
+      return realToLocaleUpperCase.call(this, 'tr-TR');
+    };
+    try {
+      expect(canonicalPlate('34 ıi 123')).toBe('34II123');
+      expect(canonicalPlate('izmir')).toBe('IZMIR');
+    } finally {
+      String.prototype.toLocaleUpperCase = realToLocaleUpperCase;
+    }
+  });
+
+  it('keeps an empty plate empty', () => {
+    expect(canonicalPlate('   ')).toBe('');
   });
 });
 
@@ -147,6 +181,11 @@ describe('phone and plate rule', () => {
     ['\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', '\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', false],
     ['telefon yok', 'telefonyok', false],
     ['<b>05321112233</b>', '<b>05321112233</b>', false],
+    // Every White_Space character goes; a control or format character that is not one stays.
+    ['05321112233 ', '05321112233', true],
+    ['05321112233', '05321112233', false],
+    ['0532​1112233', '0532​1112233', false],
+    ['05321112233', '05321112233', false],
   ];
 
   const plates: ReadonlyArray<readonly [string, string, boolean]> = [
@@ -169,6 +208,10 @@ describe('phone and plate rule', () => {
     ['34_AB', '34_AB', false],
     ['', '', true],
     ['  ', '', true],
+    ['34ab12 ', '34AB12', true],
+    ['34AB12', '34AB12', false],
+    ['34​AB12', '34​AB12', false],
+    ['­34AB12', '­34AB12', false],
   ];
 
   it.each(phones)('phone %j normalises to %j (valid: %s)', (input, normalized, valid) => {
@@ -178,7 +221,7 @@ describe('phone and plate rule', () => {
   });
 
   it.each(plates)('plate %j normalises to %j (valid: %s)', (input, normalized, valid) => {
-    expect(normalizePlate(input)).toBe(normalized);
+    expect(canonicalPlate(input)).toBe(normalized);
     expect(isValidPlate(input)).toBe(valid);
     expect(normalized === '' || PLATE_PATTERN.test(normalized)).toBe(valid);
   });
@@ -190,6 +233,15 @@ describe('phone and plate rule', () => {
     expect(isAcceptableFieldValue('<b>35A1</b>', '<b>35A1</b>', isValidPlate)).toBe(true);
     expect(isAcceptableFieldValue('<i>35A1</i>', null, isValidPlate)).toBe(false);
     expect(isAcceptableFieldValue('', null, isValidPlate)).toBe(true);
+  });
+
+  it('compares with the stored value after removing leading and trailing whitespace only', () => {
+    expect(isAcceptableFieldValue('telefon yok', `${nbsp}telefon yok${ideographicSpace}`, isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue(' telefon yok', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    // Inner whitespace and other characters count: these differ from the stored value.
+    expect(isAcceptableFieldValue('telefon  yok', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('telefon yok', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('<b>35a1</b>', '<b>35A1</b>', isValidPlate)).toBe(false);
   });
 });
 

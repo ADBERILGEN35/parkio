@@ -47,11 +47,28 @@ export const preferencesUpdateSchema = z.object({
 /** Mirrors user-service `UserVehicleProfile.PLATE_MAX_LENGTH`, counted on the stored form. */
 export const PLATE_MAX_LENGTH = 16;
 
+/**
+ * The form user-service stores a plate in: trimmed, then upper-cased with the locale-independent
+ * Unicode mapping (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become "I" whatever the
+ * device language is, and "ß" becomes "SS". Use it to show the saved value after a save.
+ */
+export function normalizePlate(plate: string): string {
+  // Java String#trim removes only U+0000 to U+0020, so a no-break space stays, as on the server.
+  // String#toUpperCase is locale-independent by specification, unlike toLocaleUpperCase.
+  let start = 0;
+  let end = plate.length;
+  while (start < end && plate.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && plate.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return plate.slice(start, end).toUpperCase();
+}
+
 /*
  * One phone and plate rule for user-service, web and mobile. "Whitespace" is the Unicode
  * White_Space property (`\p{White_Space}` here, `\p{IsWhite_Space}` in Java), so a no-break or an
- * ideographic space is removed too. A phone number takes ASCII digits only; a plate takes any
- * Unicode letter or decimal digit, so foreign plates pass and markup does not.
+ * ideographic space is removed too, wherever it stands (there is no separate trim step). Nothing
+ * else is removed: a control or format character stays and makes the value invalid. A phone
+ * number takes ASCII digits only; a plate takes any Unicode letter or decimal digit, so foreign
+ * plates pass and markup does not.
  */
 const PHONE_SEPARATORS = /[\p{White_Space}\-.()]/gu;
 const PLATE_SEPARATORS = /[\p{White_Space}\-.]/gu;
@@ -81,33 +98,40 @@ export function isValidPhoneNumber(phone: string): boolean {
 }
 
 /**
- * The form a plate is sent and stored in: upper-cased with the locale-independent Unicode mapping
- * (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become "I" whatever the device language
- * is and "ß" becomes "SS", then every whitespace character, `-` and `.` removed. An empty result
- * means "no plate" (send null).
+ * The form a plate is sent and stored in under the phone and plate rule: upper-cased with the
+ * locale-independent Unicode mapping (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become
+ * "I" whatever the device language is and "ß" becomes "SS", then every whitespace character, `-`
+ * and `.` removed. An empty result means "no plate" (send null). ({@link normalizePlate} keeps the
+ * older trim and upper-case form for the screens that still use it.)
  */
-export function normalizePlate(plate: string): string {
+export function canonicalPlate(plate: string): string {
   // String#toUpperCase is locale-independent by specification, unlike toLocaleUpperCase.
   return plate.toUpperCase().replace(PLATE_SEPARATORS, '');
 }
 
-/** Whether `plate` is empty ("no plate") or a plate once normalised. */
+/** Whether `plate` is empty ("no plate") or a plate once in its {@link canonicalPlate} form. */
 export function isValidPlate(plate: string): boolean {
-  const normalized = normalizePlate(plate);
-  return normalized === '' || PLATE_PATTERN.test(normalized);
+  const canonical = canonicalPlate(plate);
+  return canonical === '' || PLATE_PATTERN.test(canonical);
 }
 
+const EDGE_WHITE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+
 /**
- * Whether a phone or plate field may be saved: a value the user did not change (equal to the
- * stored one once trimmed) is accepted as it is, so a value stored before the rule never blocks
- * saving other fields; a changed one must pass `isValid` (`isValidPhoneNumber`, `isValidPlate`).
+ * Whether a phone or plate field may be saved: a value equal to the stored one (both compared with
+ * leading and trailing whitespace removed) is accepted as it is, so a value stored before the rule
+ * never blocks saving other fields; any other value must pass `isValid` (`isValidPhoneNumber`,
+ * `isValidPlate`). Send an unchanged value as stored, not as typed.
  */
 export function isAcceptableFieldValue(
   submitted: string,
   stored: string | null | undefined,
   isValid: (value: string) => boolean,
 ): boolean {
-  return submitted.trim() === (stored ?? '').trim() || isValid(submitted);
+  return (
+    submitted.replace(EDGE_WHITE_SPACE, '') === (stored ?? '').replace(EDGE_WHITE_SPACE, '') ||
+    isValid(submitted)
+  );
 }
 
 /** Vehicle upsert form. Empty vehicle type / plate clear the stored value (PUT replaces). */
