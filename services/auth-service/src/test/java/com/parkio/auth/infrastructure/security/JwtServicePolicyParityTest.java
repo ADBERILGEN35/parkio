@@ -61,7 +61,7 @@ class JwtServicePolicyParityTest {
 
     @Test
     void jwtB_currentIssuedTokenAcceptedByAuthVerifier() {
-        String token = jwtService.issue(user()).token();
+        String token = jwtService.issue(user(), null).token();
         AuthPrincipal principal = jwtService.parse(token);
         assertThat(principal.email()).isEqualTo("rider@parkio.test");
     }
@@ -193,7 +193,7 @@ class JwtServicePolicyParityTest {
 
     @Test
     void issuedTokenContainsCanonicalAudienceAndRs256() throws Exception {
-        String token = jwtService.issue(user()).token();
+        String token = jwtService.issue(user(), null).token();
         var header = MAPPER.readTree(Base64.getUrlDecoder().decode(token.split("\\.")[0]));
         var claims = MAPPER.readTree(Base64.getUrlDecoder().decode(token.split("\\.")[1]));
         assertThat(header.path("alg").asText()).isEqualTo("RS256");

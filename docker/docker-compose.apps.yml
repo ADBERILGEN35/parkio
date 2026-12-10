@@ -288,6 +288,8 @@ services:
       PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE: ${PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE:-true}
       PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:-true}
       PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:-PT1H}
+      # C1: lifetime of a suspended account's appeal session, same default as application.yml.
+      PARKIO_AUTH_APPEAL_SESSION_TTL: ${PARKIO_AUTH_APPEAL_SESSION_TTL:-PT15M}
       # D-P21 (AUTHAPI-14 / AUTHINF-05): clean-up of expired reset links and never-used invitations, dry run by
       # default (only a count is logged and exported). Same defaults as application.yml.
       PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED: ${PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED:-true}

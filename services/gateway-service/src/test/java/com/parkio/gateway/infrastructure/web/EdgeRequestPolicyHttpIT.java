@@ -273,7 +273,7 @@ class EdgeRequestPolicyHttpIT {
                 "synthetic-hash", AuthUserStatus.ACTIVE, null, true, now,
                 null, null, null, EmailLocale.TR, 0,
                 Set.of(new Role(UUID.randomUUID(), RoleName.USER)), now, null);
-        return ISSUER.issue(user).token();
+        return ISSUER.issue(user, null).token();
     }
 
     private static void handle(HttpExchange exchange) throws IOException {

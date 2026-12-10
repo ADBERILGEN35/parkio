@@ -9,6 +9,7 @@ import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.infrastructure.config.KafkaTopicsConfig;
 import com.parkio.auth.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.OutboxEventJpaRepository;
@@ -52,8 +53,10 @@ import org.springframework.transaction.annotation.Transactional;
  * transaction does not commit, the row is re-sent and the consumer deduplicates by
  * {@code eventId}. Rows are never deleted.
  *
- * <p>Auth-specific by design (only {@code UserRegistered} → {@code parkio.auth.user}),
- * but written in a reusable style. Disable with {@code parkio.kafka.relay.enabled=false}.
+ * <p>Auth-specific by design ({@code UserRegistered} and {@code UserSessionsRevoked} → {@code parkio.auth.user},
+ * {@code UserSuspended}/{@code UserRestored} → {@code parkio.moderation.action}, erasure events →
+ * {@code parkio.privacy.erasure}), but written in a reusable style. Disable with
+ * {@code parkio.kafka.relay.enabled=false}.
  */
 @Component
 @ConditionalOnProperty(name = "parkio.kafka.relay.enabled", havingValue = "true", matchIfMissing = true)
@@ -279,6 +282,9 @@ public class AuthOutboxRelay {
     /** Maps the stored event type to its Kafka topic. */
     static String topicFor(String eventType) {
         if (UserRegisteredEvent.TYPE.equals(eventType)) {
+            return KafkaTopicsConfig.AUTH_USER;
+        }
+        if (UserSessionsRevokedEvent.TYPE.equals(eventType)) {
             return KafkaTopicsConfig.AUTH_USER;
         }
         if (UserSuspendedEvent.TYPE.equals(eventType) || UserRestoredEvent.TYPE.equals(eventType)) {

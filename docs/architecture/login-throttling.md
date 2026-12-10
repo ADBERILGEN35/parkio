@@ -46,7 +46,9 @@ Counters live in Redis under **keyed digests** of the e-mail and the client: HMA
 other secret (`LoginThrottleKeys`; no raw e-mail or address in the key space, and no offline reversal
 of a Redis copy into account-to-address associations). Every key is prefixed with the id of the secret
 that produced its digests (`auth:login:v3:{kid}:…`). The rules are in `LoginThrottlePolicy` and
-`ThrottledLoginFailureTracker`; the Redis primitives in `RedisLoginThrottleStore`.
+`ThrottledLoginFailureTracker`; the Redis primitives in `RedisLoginThrottleStore`. The suspended
+account's appeal session (`POST /api/v1/auth/appeal-session`) checks the password like sign-in: same
+counters, order, dummy hash and answers, so neither endpoint gives an attacker extra attempts.
 
 **Secret rotation** (every 180 days, or at once on suspicion of compromise): put the new secret in
 `PARKIO_LOGIN_THROTTLE_HMAC_KEY` and the old one in `PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS`, restart

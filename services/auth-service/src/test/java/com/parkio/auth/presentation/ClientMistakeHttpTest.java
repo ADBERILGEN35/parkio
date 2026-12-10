@@ -106,6 +106,6 @@ class ClientMistakeHttpTest {
                 AuthUserStatus.ACTIVE, null, Set.of(new Role(UUID.randomUUID(), role)), Instant.now(), null);
         return request
                 .header("X-Gateway-Auth", GATEWAY_SECRET)
-                .header("Authorization", "Bearer " + jwtService.issue(user).token());
+                .header("Authorization", "Bearer " + jwtService.issue(user, null).token());
     }
 }
