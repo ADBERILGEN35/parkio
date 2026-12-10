@@ -1849,6 +1849,21 @@ class NotificationApplicationServiceTest {
                     .containsEntry("deeplink", "/spots/" + spotId);
         }
 
+        /** The rule a refund gives back names the decision it belongs to, whichever way the score moved. */
+        @Test
+        void aClaimsTrustGivenBackIsNeverReadAsAnAppeal() {
+            UUID owner = UUID.randomUUID();
+            UUID spotId = UUID.randomUUID();
+            ParkingSpotClaimUndoneEvent undone = claimUndone(spotId, owner, UUID.randomUUID());
+            service.handleParkingSpotClaimUndone(undone);
+
+            service.handleTrustScoreUpdated(trust(owner, 60, 60, "TRUST_SPOT_CLAIMED_OWNER", undone.eventId(),
+                    true));
+
+            assertThat(onlyNoticeOf(owner).metadata()).containsEntry("messageKey", "spotClaimUndone")
+                    .doesNotContainKey("outcome");
+        }
+
         @Test
         void anUndoneClaimOfAnErasedOwnerTellsNobody() {
             UUID erased = UUID.randomUUID();

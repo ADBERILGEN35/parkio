@@ -269,10 +269,12 @@ public class NotificationApplicationService {
                 "previousScore", Integer.toString(event.previousScore()),
                 "newScore", Integer.toString(event.newScore()));
         if (event.isRefund()) {
-            if (related != null && increased) {
-                noticeDecision(related, event.userId(), DecisionNotice.APPEAL, change, true);
-            } else if (related != null && TrustScoreUpdatedEvent.REASON_SPOT_CLAIMED_OWNER.equals(event.reason())) {
+            // The rule given back names the decision first: a claim's gain goes back with its undo, a penalty's
+            // loss with its accepted appeal.
+            if (related != null && TrustScoreUpdatedEvent.REASON_SPOT_CLAIMED_OWNER.equals(event.reason())) {
                 noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, change, true);
+            } else if (related != null && increased) {
+                noticeDecision(related, event.userId(), DecisionNotice.APPEAL, change, true);
             }
             return;
         }
