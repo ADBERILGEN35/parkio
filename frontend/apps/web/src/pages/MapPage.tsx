@@ -643,6 +643,20 @@ export function MapPage({
     );
   }, [selectedMunicipalFacility, searchCenter]);
 
+  // A selected place's card is the last of the phone card stack, with its actions at its foot.
+  // While a place is selected, a stack taller than its room scrolls from its end, so those actions
+  // stay in view while the room above the sheet or the cards change (WMAP-27); the head of the first
+  // card is what scrolls away then. A newly selected place, or the stack shown again under a
+  // collapsed sheet, starts at that end even after the user scrolled up. Without a selected place
+  // the stack scrolls from its head, as it did before.
+  const phoneCardScrollerRef = useRef<HTMLDivElement>(null);
+  const selectedCardKey = selectedMunicipalFacility?.id ?? selectedSpot?.id ?? null;
+  useLayoutEffect(() => {
+    const scroller = phoneCardScrollerRef.current;
+    // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
+    if (scroller && selectedCardKey !== null) scroller.scrollTop = scroller.scrollHeight;
+  }, [selectedCardKey, sheetState, isDesktop]);
+
   const selectSpot = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       setSelectedId(id);
@@ -1915,7 +1929,19 @@ export function MapPage({
               bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
             }}
           >
-            <div className="max-h-full overflow-y-auto overscroll-contain">{stack}</div>
+            {/* While a place is selected the stack scrolls from its end (WMAP-27): a reversed column of
+                one child, so only where scrolling starts changes, never the order of the cards or of
+                the focus. The stack must stay its only child. */}
+            <div
+              ref={phoneCardScrollerRef}
+              className={
+                selectedCardKey === null
+                  ? 'max-h-full overflow-y-auto overscroll-contain'
+                  : 'flex max-h-full flex-col-reverse overflow-y-auto overscroll-contain'
+              }
+            >
+              {stack}
+            </div>
           </div>
         );
       })()}
