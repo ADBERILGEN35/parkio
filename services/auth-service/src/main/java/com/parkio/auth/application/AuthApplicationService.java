@@ -40,6 +40,7 @@ import com.parkio.auth.domain.RefreshTokenRevocationReason;
 import com.parkio.auth.domain.Role;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
+import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
@@ -218,14 +219,16 @@ public class AuthApplicationService {
 
     /**
      * D-D1: every registration answers 201 in the same shape, whether or not the address has an account, and
-     * every path does the same work: one password hash, one transaction, and one mail or none. Which mail goes
-     * out depends on the account, never on the caller:
+     * every path does the same work: one password hash, one password comparison (D-D3 amendment (d)), one
+     * transaction, and one mail or none. Which mail goes out depends on the account, never on the caller:
      *
      * <ul>
      *   <li>a new address: the account is created and its verification link is sent;</li>
-     *   <li>an unverified account whose link has expired (D-D3): the registration takes it over, with the new
-     *       password, language and link, and keeps its id;</li>
-     *   <li>an unverified account whose link still works: a fresh link replaces it, nothing else changes;</li>
+     *   <li>an unverified account, registered again with its own password (D-D3 amendment (a)): with an expired
+     *       link the registration takes it over (new link, same id); with a live link a fresh link replaces it.
+     *       Either way the language and the typed name come from this registration;</li>
+     *   <li>an unverified account, registered again with another password (D-D3 amendment (b)): the account keeps
+     *       no password and gets a "choose a password" mail with a reset link; nobody's password is kept;</li>
      *   <li>any other account: its owner gets a notice that someone registered with the address
      *       ({@link AccountExistsNoticeSender}), in the account's language;</li>
      *   <li>an account being erased: nothing.</li>
@@ -251,6 +254,7 @@ public class AuthApplicationService {
         passwordPolicy.validate(command.rawPassword());
         registrationGate.assertRegistrationAllowed(email, command.inviteToken());
         String passwordHash = passwordHasher.hash(command.rawPassword());
+        String samePasswordHash = comparedPasswordHash(email, command.rawPassword());
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant verificationExpiresAt = now.plus(emailVerificationTtl);
@@ -258,7 +262,8 @@ public class AuthApplicationService {
                 refreshTokenHasher.hash(rawVerificationToken), verificationExpiresAt, now);
         Registration registration;
         try {
-            registration = transactions.execute(status -> registerInTransaction(email, command, passwordHash, link));
+            registration = transactions.execute(
+                    status -> registerInTransaction(email, command, passwordHash, samePasswordHash, link));
             if (registration.path() == RegistrationPath.INVITE_USED) {
                 // S3: committed first, so the invite stays spent.
                 throw new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID);
@@ -281,7 +286,27 @@ public class AuthApplicationService {
         return new RegisterResult(answered, verificationExpiresAt);
     }
 
-    private enum RegistrationPath { CREATED, TAKEN_OVER, FRESH_LINK, NOTICE, NOTHING, INVITE_USED }
+    private enum RegistrationPath { CREATED, TAKEN_OVER, FRESH_LINK, CLEARED, NOTICE, NOTHING, INVITE_USED }
+
+    /**
+     * D-D3 amendment (d): the one BCrypt comparison of a registration, made before the write transaction so no
+     * connection waits on it. An unverified account with a password is compared with the typed password; every
+     * other path (a new address, a verified account, an account without a password) compares with the fixed
+     * dummy hash, so each path costs the same. Returns the hash that matched, or null. The write transaction
+     * treats the registration as "the same password" only while the account still has that very hash.
+     */
+    private String comparedPasswordHash(String email, String rawPassword) {
+        AuthUser existing = transactions.execute(status -> authUsers.findByEmail(email).orElse(null));
+        if (existing != null && awaitsFirstVerification(existing) && existing.hasUsablePassword()) {
+            return passwordHasher.matches(rawPassword, existing.passwordHash()) ? existing.passwordHash() : null;
+        }
+        passwordHasher.compareWithoutAccount(rawPassword);
+        return null;
+    }
+
+    private static boolean awaitsFirstVerification(AuthUser user) {
+        return user.status() == AuthUserStatus.PENDING_VERIFICATION && !user.emailVerified();
+    }
 
     private record Registration(RegistrationPath path, AuthUser account, Role userRole, boolean mayMail) {
     }
@@ -306,7 +331,7 @@ public class AuthApplicationService {
     }
 
     private Registration registerInTransaction(String email, RegisterCommand command, String passwordHash,
-                                               PendingLink link) {
+                                               String samePasswordHash, PendingLink link) {
         Instant now = link.sentAt();
         // INVITE mode: the invite is checked before the address (CL-F14.1) and taken from its earlier holder.
         Optional<RegistrationInviteRepository.HeldInvite> invite =
@@ -332,16 +357,23 @@ public class AuthApplicationService {
                     saved.id(), saved.email(), saved.preferredLocale(), now, command.displayName()));
             return new Registration(RegistrationPath.CREATED, saved, userRole, mayMail);
         }
-        boolean pending = existing.status() == AuthUserStatus.PENDING_VERIFICATION && !existing.emailVerified();
+        boolean pending = awaitsFirstVerification(existing);
+        // D-D3 amendment (a): the same person again, only while the account still has the hash that matched.
+        boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
+        UUID inviteId = invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null);
+        if (pending && !samePassword && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now))) {
+            return clearUnprovenRegistration(existing, command, inviteId, link, userRole, mayMail);
+        }
         if (pending && existing.emailVerificationTokenExpired(now)) {
-            // D-D3: the address was never confirmed and its link is gone; the new registrant takes it over.
+            // D-D3: the address was never confirmed and its link is gone; the same registrant starts again.
             existing.restartRegistration(passwordHash, link.tokenHash(), link.expiresAt(), now, command.locale());
-            existing.assignRegistrationInvite(invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null));
+            existing.assignRegistrationInvite(inviteId);
             AuthUser saved = authUsers.save(existing);
-            registrationInvites.releaseReservationsOf(saved.id(),
-                    invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null));
+            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
             invite.ifPresent(held -> registrationInvites.reserve(held.id(), saved.id(), now));
             passwordResetTokens.consumeActiveForUser(saved.id(), now);
+            outbox.append(UserRegistrationRestartedEvent.of(
+                    saved.id(), command.displayName(), saved.preferredLocale(), now));
             log.info("Expired registration taken over; userId={}", saved.id());
             return new Registration(RegistrationPath.TAKEN_OVER, saved, userRole, mayMail);
         }
@@ -353,18 +385,54 @@ public class AuthApplicationService {
             return new Registration(RegistrationPath.NOTHING, existing, userRole, mayMail);
         }
         if (pending) {
+            // The same password with a live link: the account keeps its password and invite; the language and the
+            // typed name come from this registration, and a fresh link replaces the old one (under the cooldown).
+            existing.useRegistrationLocale(command.locale());
             if (mayMail) {
-                // Only the link changes: the account keeps its password, language and invite.
                 existing.issueEmailVerificationToken(link.tokenHash(), link.expiresAt(), now);
-                authUsers.save(existing);
-            } else {
-                authUsers.touchForRegistration(existing.id());
             }
-            return new Registration(RegistrationPath.FRESH_LINK, existing, userRole, mayMail);
+            AuthUser saved = authUsers.save(existing);
+            outbox.append(UserRegistrationRestartedEvent.of(
+                    saved.id(), command.displayName(), saved.preferredLocale(), now));
+            return new Registration(RegistrationPath.FRESH_LINK, saved, userRole, mayMail);
         }
         // S5: one row write on this path as on the others, so a known address costs what a new one does.
         authUsers.touchForRegistration(existing.id());
         return new Registration(RegistrationPath.NOTICE, existing, userRole, mayMail);
+    }
+
+    /**
+     * D-D3 amendment (b): a registration of an unverified address with a password other than the account's. Who
+     * registered first cannot be told, so neither password is kept: the account keeps no usable password, its
+     * verification link, open reset links and sessions end, its name goes back to the default (the event carries
+     * none) and its language becomes this registration's. The address gets a "choose a password" mail with a
+     * reset link, which only the mailbox owner can use; completing it verifies the address (D-D3 (1)). Under the
+     * mail cooldown the account is cleared all the same and "Forgot password" finishes it. The invite moves as in
+     * a takeover (D-D4).
+     */
+    private Registration clearUnprovenRegistration(AuthUser existing, RegisterCommand command, UUID inviteId,
+                                                   PendingLink link, Role userRole, boolean mayMail) {
+        Instant now = link.sentAt();
+        boolean heldAnInvite = existing.registrationInviteId() != null;
+        existing.clearForUnprovenRegistration(command.locale());
+        existing.assignRegistrationInvite(inviteId);
+        AuthUser saved = authUsers.save(existing);
+        if (heldAnInvite) {
+            // Only an account that registered with an invite holds a reservation to give back.
+            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+        }
+        if (inviteId != null) {
+            registrationInvites.reserve(inviteId, saved.id(), now);
+        }
+        passwordResetTokens.consumeActiveForUser(saved.id(), now);
+        refreshTokens.revokeAllActiveForUser(saved.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
+        if (mayMail) {
+            passwordResetTokens.save(PasswordResetToken.issue(
+                    saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
+        }
+        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
+        log.info("Unverified registration cleared for another password; userId={}", saved.id());
+        return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
     }
 
     /**
@@ -419,6 +487,9 @@ public class AuthApplicationService {
         try {
             if (registration.path() == RegistrationPath.NOTICE) {
                 accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
+            } else if (registration.path() == RegistrationPath.CLEARED) {
+                passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
+                        account.preferredLocale());
             } else {
                 emailVerificationSender.sendVerificationLink(email, rawVerificationToken, account.preferredLocale());
             }
@@ -451,9 +522,9 @@ public class AuthApplicationService {
 
         AuthUser user = transactions.execute(status -> authUsers.findByEmail(email).orElse(null));
         boolean passwordMatches;
-        if (user == null) {
+        if (user == null || !user.hasUsablePassword()) {
             // As costly as a wrong password for a real account, so the time does not tell an
-            // unknown e-mail apart (CL-F14.2).
+            // unknown e-mail apart (CL-F14.2), nor an account that has no password (D-D3 amendment (d)).
             passwordHasher.compareWithoutAccount(command.rawPassword());
             passwordMatches = false;
         } else {
@@ -502,7 +573,8 @@ public class AuthApplicationService {
         Instant now = clock.instant();
         // Verification clears the token, so a verified account matches only through a link
         // stored before that: it is spent like any used link and returns no account (CL-F35).
-        if (user.emailVerified() || user.emailVerificationTokenExpired(now)) {
+        // D-D3 amendment: an account without a password verifies only through a reset (which sets one).
+        if (user.emailVerified() || user.emailVerificationTokenExpired(now) || !user.hasUsablePassword()) {
             throw new AuthException(AuthErrorCode.INVALID_VERIFICATION_TOKEN);
         }
         if (!spendRegistrationInvite(user, now)) {
@@ -582,12 +654,21 @@ public class AuthApplicationService {
      * call. A failed delivery therefore leaves the previous link valid, as when both ran in one transaction.
      */
     private void sendThenStoreVerificationToken(AuthUser user) {
+        if (!user.hasUsablePassword()) {
+            // D-D3 amendment (c): an account without a password gets the choose-a-password mail (a reset link),
+            // never a verification link, under the same cooldown.
+            if (canReset(user)) {
+                sendThenStoreResetToken(user, user.preferredLocale(), true);
+            }
+            return;
+        }
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant expiresAt = now.plus(emailVerificationTtl);
         emailVerificationSender.sendVerificationLink(user.email(), rawVerificationToken, user.preferredLocale());
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
                 .filter(AuthApplicationService::awaitsVerification)
+                .filter(AuthUser::hasUsablePassword)
                 .ifPresent(current -> {
                     current.issueEmailVerificationToken(
                             refreshTokenHasher.hash(rawVerificationToken), expiresAt, now);
@@ -606,7 +687,7 @@ public class AuthApplicationService {
         // Written in the account's language, like the verification link: the page asking may be anyone's.
         releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(this::canReset))
-                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale())));
+                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale(), false)));
     }
 
     /**
@@ -634,10 +715,14 @@ public class AuthApplicationService {
     }
 
     /** Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. */
-    private void sendThenStoreResetToken(AuthUser user, EmailLocale locale) {
+    private void sendThenStoreResetToken(AuthUser user, EmailLocale locale, boolean finishRegistration) {
         Instant now = clock.instant();
         String rawResetToken = tokenGenerator.generate();
-        passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, locale);
+        if (finishRegistration) {
+            passwordResetEmailSender.sendFinishRegistrationLink(user.email(), rawResetToken, locale);
+        } else {
+            passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, locale);
+        }
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
                 .filter(this::canReset)
                 .ifPresent(current -> {
@@ -661,7 +746,7 @@ public class AuthApplicationService {
         UUID userId = current.id();
         // E2E-WA-22 / D-P22: the current password is not a new one. The link allows this answer a few times (the
         // last uses it up), so a link cannot be used to test guesses of the current password without limit.
-        if (passwordHasher.matches(command.newPassword(), current.passwordHash())) {
+        if (current.hasUsablePassword() && passwordHasher.matches(command.newPassword(), current.passwordHash())) {
             boolean counted = Boolean.TRUE.equals(transactions.execute(status -> passwordResetTokens
                     .recordUnchangedPasswordAnswer(tokenHash, maxUnchangedPasswordAnswers, now)));
             throw new AuthException(counted ? AuthErrorCode.PASSWORD_UNCHANGED : AuthErrorCode.INVALID_RESET_TOKEN);

@@ -1,6 +1,7 @@
 package com.parkio.auth.infrastructure.security;
 
 import com.parkio.auth.application.port.PasswordHasher;
+import com.parkio.auth.domain.AuthUser;
 import java.util.UUID;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +25,11 @@ public class BCryptPasswordHasher implements PasswordHasher {
 
     @Override
     public boolean matches(String rawPassword, String passwordHash) {
+        if (!AuthUser.hasUsablePassword(passwordHash)) {
+            // D-D3 amendment (d): an account without a password is refused at the pace of a wrong password.
+            compareWithoutAccount(rawPassword);
+            return false;
+        }
         return encoder.matches(rawPassword, passwordHash);
     }
 

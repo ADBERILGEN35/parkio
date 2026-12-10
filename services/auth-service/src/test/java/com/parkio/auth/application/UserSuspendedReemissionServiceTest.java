@@ -149,6 +149,13 @@ class UserSuspendedReemissionServiceTest {
         }
 
         @Override
+
+        public void append(com.parkio.auth.domain.event.UserRegistrationRestartedEvent event) {
+
+        }
+
+
+        @Override
         public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {
             return 0;
         }

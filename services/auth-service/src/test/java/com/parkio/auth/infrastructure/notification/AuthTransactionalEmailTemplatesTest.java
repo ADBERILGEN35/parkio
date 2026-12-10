@@ -58,6 +58,22 @@ class AuthTransactionalEmailTemplatesTest {
         assertThat(tr.instruction()).contains("1 saat");
     }
 
+    /** D-D3 amendment: the choose-a-password mail carries the reset link and says the account has no password yet. */
+    @Test
+    void finishRegistrationAsksForAPasswordInBothLanguages() {
+        String link = "https://parkio.dev/reset-password?token=t&lang=en";
+        AuthTransactionalEmailTemplates.Copy en = AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.EN, link);
+        AuthTransactionalEmailTemplates.Copy tr = AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.TR, link);
+
+        assertThat(en.subject()).contains("choose a password");
+        assertThat(en.instruction()).contains("1 hour");
+        assertThat(AuthTransactionalEmailTemplates.renderHtml(en)).contains(link.replace("&", "&amp;"));
+        assertThat(AuthTransactionalEmailTemplates.renderText(en)).contains(link);
+        assertThat(tr.subject()).contains("şifre seçin");
+        assertThat(tr.instruction()).contains("1 saat");
+        assertThat(AuthTransactionalEmailTemplates.renderText(tr)).contains(link);
+    }
+
     @Test
     void pageUrlAppendsTokenAndLang() {
         String url = AuthTransactionalEmailTemplates.pageUrl(

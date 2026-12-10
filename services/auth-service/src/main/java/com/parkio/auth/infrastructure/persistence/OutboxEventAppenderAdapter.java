@@ -10,6 +10,7 @@ import com.parkio.auth.application.port.OutboxEventAppender;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
+import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
 import com.parkio.auth.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import java.util.UUID;
@@ -42,6 +43,17 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 UserRegisteredEvent.AGGREGATE_TYPE,
                 event.userId(),
                 UserRegisteredEvent.TYPE,
+                event,
+                event.occurredAt());
+    }
+
+    @Override
+    public void append(UserRegistrationRestartedEvent event) {
+        appendInternal(
+                event.eventId(),
+                UserRegistrationRestartedEvent.AGGREGATE_TYPE,
+                event.userId(),
+                UserRegistrationRestartedEvent.TYPE,
                 event,
                 event.occurredAt());
     }
@@ -106,6 +118,17 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 rewritten += jpa.replacePayload(row.getId(), objectMapper.writeValueAsString(object));
             } catch (JsonProcessingException e) {
                 throw new IllegalStateException("Stored UserRegistered event cannot be read", e);
+            }
+        }
+        for (OutboxEventEntity row : jpa.findByAggregateIdAndEventType(userId, UserRegistrationRestartedEvent.TYPE)) {
+            try {
+                JsonNode payload = objectMapper.readTree(row.getPayload());
+                if (payload instanceof ObjectNode object && object.hasNonNull("displayName")) {
+                    object.putNull("displayName");
+                    rewritten += jpa.replacePayload(row.getId(), objectMapper.writeValueAsString(object));
+                }
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException("Stored UserRegistrationRestarted event cannot be read", e);
             }
         }
         return rewritten;

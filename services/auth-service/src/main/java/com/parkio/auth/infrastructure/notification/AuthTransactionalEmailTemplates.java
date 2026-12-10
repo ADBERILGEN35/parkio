@@ -73,6 +73,38 @@ final class AuthTransactionalEmailTemplates {
     }
 
     /**
+     * D-D3 amendment (b, c): an unverified account that was registered again with another password keeps no
+     * password; the mailbox owner finishes the registration by choosing one. The link is a password-reset link.
+     */
+    static Copy finishRegistration(EmailLocale locale, String resetUrl) {
+        // TTL copy must match parkio.security.password-reset.token-ttl default PT1H.
+        if (locale == EmailLocale.EN) {
+            return new Copy(
+                    "Finish your Parkio registration: choose a password",
+                    "Finish your registration: choose a password",
+                    "Application account registration",
+                    "Someone, perhaps you, registered a Parkio application account with this email address. To keep the account safe, it has no password until the owner of this mailbox chooses one.",
+                    "Choose a password on the page to finish your registration and confirm this address. This link expires in 1 hour; you can ask for a new one with \"Forgot password\" on the sign-in page.",
+                    "Choose a password",
+                    "Or open this page:",
+                    "If you did not register with Parkio, ignore this email: without a password chosen here, nobody can sign in to this account.",
+                    "Parkio · parkio.dev · Reply: info@parkio.dev",
+                    resetUrl);
+        }
+        return new Copy(
+                "Parkio kaydınızı tamamlayın: bir şifre seçin",
+                "Kaydınızı tamamlayın: bir şifre seçin",
+                "Uygulama hesabı kaydı",
+                "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı kaydı yaptı. Hesabın güvenliği için bu e-posta kutusunun sahibi bir şifre seçene kadar hesabın şifresi yok.",
+                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre seçin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
+                "Şifre seç",
+                "Ya da bu sayfayı açın:",
+                "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre seçilmeden kimse bu hesaba giriş yapamaz.",
+                "Parkio · parkio.dev · Yanıt: info@parkio.dev",
+                resetUrl);
+    }
+
+    /**
      * D-D1: someone registered with an address that already has an account. No link: the mail only says what
      * happened and where to go, so forwarding it or a preview opening it does nothing.
      */

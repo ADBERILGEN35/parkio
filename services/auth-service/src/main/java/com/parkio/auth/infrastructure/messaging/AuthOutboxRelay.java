@@ -9,6 +9,7 @@ import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
+import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
 import com.parkio.auth.infrastructure.config.KafkaTopicsConfig;
 import com.parkio.auth.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.OutboxEventJpaRepository;
@@ -278,7 +279,7 @@ public class AuthOutboxRelay {
 
     /** Maps the stored event type to its Kafka topic. */
     static String topicFor(String eventType) {
-        if (UserRegisteredEvent.TYPE.equals(eventType)) {
+        if (UserRegisteredEvent.TYPE.equals(eventType) || UserRegistrationRestartedEvent.TYPE.equals(eventType)) {
             return KafkaTopicsConfig.AUTH_USER;
         }
         if (UserSuspendedEvent.TYPE.equals(eventType) || UserRestoredEvent.TYPE.equals(eventType)) {
