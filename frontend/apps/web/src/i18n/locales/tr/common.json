@@ -19,8 +19,7 @@
   "lazyMap": {
     "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
     "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz.",
-    "gone": "Parkio'nun yeni bir sürümü var ve harita onu gerektiriyor. Haritayı görmek için sayfayı yenileyin.",
-    "pickerGone": "Parkio'nun yeni bir sürümü var ve harita onu gerektiriyor. Sayfayı yenilerseniz burada girilen fotoğraf ve bilgiler silinir; yeri yukarıda aratabilir ya da koordinatlarını girebilirsiniz."
+    "pickerReloadNote": "Sayfayı yenilemek haritayı geri getirebilir, ancak burada girilen fotoğraf ve bilgiler silinir."
   },
   "relative": {
     "justNow": "az önce",

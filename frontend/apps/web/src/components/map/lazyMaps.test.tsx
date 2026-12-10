@@ -153,10 +153,10 @@ describe('a map whose files failed', () => {
   });
 
   it.each([
-    ['LazySpotMap', 'A new version of Parkio is available, and the map needs it. Reload the page to see the map.'],
+    ['LazySpotMap', 'The map could not load. The rest of the page still works.'],
     [
       'LazyMapPicker',
-      'A new version of Parkio is available, and the map needs it. Reloading the page loses the photo and details entered here, so you can also search for the place above or enter its coordinates.',
+      'The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”. Reloading the page may bring it back, but loses the photo and details entered here.',
     ],
   ] as const)('%s offers the page reload, never doing it itself, when its file is gone', async (name, text) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -198,7 +198,7 @@ describe('a map whose files failed', () => {
     const { LazyMapPicker } = await freshLazyMaps();
     render(<LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
 
-    expect(await screen.findByText(/Reloading the page loses the photo and details entered here/)).toBeInTheDocument();
+    expect(await screen.findByText(/but loses the photo and details entered here.$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
     expect(reload).toHaveBeenCalledTimes(1);

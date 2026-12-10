@@ -53,7 +53,7 @@ export function claimChunkReload(): boolean {
 }
 
 /** The file a failed import or stylesheet preload names, if any. */
-function failedFileUrl(error: unknown): string | null {
+export function failedFileUrl(error: unknown): string | null {
   for (let current = error; current instanceof Error; current = current.cause) {
     const match = /(?:https?:\/\/[^\s'"]+|\/[^\s'"]+)\.(?:js|css)\b/.exec(current.message);
     if (match) return match[0];
@@ -72,14 +72,11 @@ export const FILE_CHECK_TIMEOUT_MS = 3_000;
 export async function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
   const url = failedFileUrl(error);
   if (!url) return 'unknown';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FILE_CHECK_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
+    const signal = AbortSignal.timeout(FILE_CHECK_TIMEOUT_MS);
+    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
     return response.status === 404 || response.status === 410 ? 'gone' : 'failed';
   } catch {
     return 'failed';
-  } finally {
-    clearTimeout(timer);
   }
 }

@@ -19,8 +19,7 @@
   "lazyMap": {
     "failed": "The map could not load. The rest of the page still works.",
     "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”.",
-    "gone": "A new version of Parkio is available, and the map needs it. Reload the page to see the map.",
-    "pickerGone": "A new version of Parkio is available, and the map needs it. Reloading the page loses the photo and details entered here, so you can also search for the place above or enter its coordinates."
+    "pickerReloadNote": "Reloading the page may bring it back, but loses the photo and details entered here."
   },
   "relative": {
     "justNow": "just now",
