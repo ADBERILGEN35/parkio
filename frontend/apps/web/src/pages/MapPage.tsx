@@ -188,7 +188,8 @@ function useSheetTopInset(overlay: HTMLElement | null): number {
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(overlay);
+    // The border box: the offline banner's room is padding, which the content box does not see.
+    observer.observe(overlay, { box: 'border-box' });
     if (page) observer.observe(page);
     return () => observer.disconnect();
   }, [overlay]);
@@ -1583,7 +1584,12 @@ export function MapPage({
           ) : null}
         </div>
       ) : (
-        <div ref={setPhoneTopOverlay} className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm">
+        <div
+          ref={setPhoneTopOverlay}
+          data-testid="map-phone-top-overlay"
+          // The offline banner's room (OfflineBanner): the row starts below it, never under it.
+          className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm pt-[var(--parkio-offline-inset,0px)]"
+        >
           <div className="pointer-events-auto mx-auto flex max-w-[430px] flex-col gap-xs">
             <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
               {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
