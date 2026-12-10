@@ -198,6 +198,42 @@ describe('responses with an enum value this build does not know', () => {
     expect(history.items[0]).toMatchObject({ parkingSource: 'MANUAL', completionType: null });
   });
 
+  it('reads a community warning it does not know as none, keeping the spot and the known ones', async () => {
+    const spot = (id: string, communityWarning?: string | null) => ({
+      id,
+      mediaId: FACILITY_B,
+      latitude: 38.45,
+      longitude: 27.2,
+      addressText: null,
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      violationReasons: [],
+      status: 'SUSPICIOUS',
+      expiresAt: '2026-08-06T12:20:00Z',
+      createdAt: '2026-08-06T12:00:00Z',
+      updatedAt: '2026-08-06T12:00:00Z',
+      ...(communityWarning === undefined ? {} : { communityWarning }),
+    });
+    serve('get', '/parking/spots/nearby', [
+      spot(FACILITY_A, 'CROWDED'),
+      spot(FACILITY_B, 'MAYBE_TAKEN'),
+      spot(session.id, null),
+      spot('00000000-0000-4000-8000-0000000000c3'),
+    ]);
+    serve('get', `/parking/spots/${FACILITY_A}`, spot(FACILITY_A, 'CROWDED'));
+    const parking = createParkingApi(client());
+
+    const nearby = await parking.getNearbySpots({ lat: 38.45, lng: 27.2 });
+    const detail = await parking.getSpot(FACILITY_A);
+
+    expect(nearby.map((item) => item.communityWarning)).toEqual([null, 'MAYBE_TAKEN', null, undefined]);
+    expect(detail.communityWarning).toBeNull();
+    expect(detail.id).toBe(FACILITY_A);
+  });
+
   it('still rejects an active session whose status it does not know', async () => {
     serve('get', '/parking/sessions/active', { ...session, status: 'PAUSED' });
 

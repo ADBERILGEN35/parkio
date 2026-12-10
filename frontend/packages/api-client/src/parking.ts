@@ -20,6 +20,7 @@ import type {
   StartParkingSessionRequest,
   VerifySpotRequest,
 } from '@parkio/types';
+import { isCommunityWarning } from '@parkio/types';
 import {
   parkingSessionHistoryResponseFallbacks,
   parkingSessionHistoryResponseSchema,
@@ -62,6 +63,17 @@ export type MySpotsOptions = RequestOptions & {
   limit?: number;
 };
 
+/**
+ * Nearby and detail answers are not parsed against their contract, so a community warning added
+ * on the server after this build would reach the screens as is: it reads as no warning instead.
+ */
+function withKnownCommunityWarning<T extends PublicSpot>(spot: T): T {
+  const warning: unknown = spot?.communityWarning;
+  return warning === undefined || warning === null || isCommunityWarning(warning)
+    ? spot
+    : { ...spot, communityWarning: null };
+}
+
 function isMySpotsLimit(limit: number): boolean {
   return Number.isInteger(limit) && limit >= 1 && limit <= MY_SPOTS_MAX_LIMIT;
 }
@@ -87,7 +99,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
           params: { ...params, lng: wrapLongitude(params.lng) },
           signal,
         })
-        .then((r) => r.data);
+        .then((r) => (Array.isArray(r.data) ? r.data.map(withKnownCommunityWarning) : r.data));
     },
 
     /**
@@ -198,7 +210,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
       return withUuidPathId(spotId, 'spotId', (id) =>
         client
           .get<PublicSpot>(`/parking/spots/${id}`, { signal: options?.signal })
-          .then((r) => r.data),
+          .then((r) => withKnownCommunityWarning(r.data)),
       );
     },
 
