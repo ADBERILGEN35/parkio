@@ -69,15 +69,15 @@ export const FILE_CHECK_TIMEOUT_MS = 3_000;
  * replaced it; anything else (no answer in time, a 5xx, the file there after all) is a failed
  * request. An error that names no file (WebKit's "Importing a module script failed.") is unknown.
  */
-export async function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
+export function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
   const url = failedFileUrl(error);
-  if (!url) return 'unknown';
-  try {
-    // Older browsers (before Safari 16) lack it: they keep the check, without its time limit.
-    const signal = AbortSignal.timeout?.(FILE_CHECK_TIMEOUT_MS);
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
-    return response.status === 404 || response.status === 410 ? 'gone' : 'failed';
-  } catch {
-    return 'failed';
-  }
+  if (!url) return Promise.resolve('unknown');
+  // A race against a timer, not AbortSignal.timeout: every browser keeps the limit (Safari 14 too).
+  return Promise.race([
+    fetch(url, { method: 'HEAD', cache: 'no-store' }).then(
+      (response) => (response.status === 404 || response.status === 410 ? 'gone' : 'failed'),
+      () => 'failed' as const,
+    ),
+    new Promise<'failed'>((resolve) => setTimeout(resolve, FILE_CHECK_TIMEOUT_MS, 'failed')),
+  ]);
 }
