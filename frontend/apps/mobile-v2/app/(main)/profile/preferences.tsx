@@ -6,16 +6,13 @@ import type { UserPreference } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
-import { Chip } from '@/components/ui/Chip';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Toggle } from '@/components/ui/Toggle';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
-import { useAccessPolicy } from '@/features/map/hooks';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatRadius } from '@/lib/time';
 import { usersApi } from '@/services/api';
 import {
   getProductAnalyticsConsent,
@@ -23,8 +20,6 @@ import {
 } from '@/services/productAnalytics';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-
-const RADIUS_OPTIONS = [300, 600, 1200, 1800, 2500];
 
 export default function PreferencesScreen() {
   const theme = useTheme();
@@ -40,7 +35,6 @@ export default function PreferencesScreen() {
 
   const prefs = useQuery(myPreferencesQueryOptions());
   const prefsState = queryScreenState(prefs);
-  const policy = useAccessPolicy();
 
   const update = useMutation({
     mutationFn: (body: Parameters<typeof usersApi.updateMyPreferences>[0]) =>
@@ -52,7 +46,6 @@ export default function PreferencesScreen() {
     onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
   });
 
-  const maxRadius = policy.data?.searchRadiusMeters ?? 2500;
   const analyticsLabel =
     locale === 'tr'
       ? 'Anonim ürün analitikleri (isteğe bağlı)'
@@ -107,24 +100,6 @@ export default function PreferencesScreen() {
               />
             </View>
           </Card>
-
-          <Card style={styles.card}>
-            <AppText variant="titleMd">{t('profile.prefs.radius')}</AppText>
-            <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-              {t('profile.prefs.radiusHint', { max: formatRadius(maxRadius, locale) })}
-            </AppText>
-            <View style={styles.chips}>
-              {RADIUS_OPTIONS.map((radius) => (
-                <Chip
-                  key={radius}
-                  label={formatRadius(radius, locale)}
-                  selected={prefs.data.preferredRadiusMeters === radius}
-                  disabled={radius > maxRadius}
-                  onPress={() => update.mutate({ preferredRadiusMeters: radius })}
-                />
-              ))}
-            </View>
-          </Card>
         </ScrollView>
       )}
     </SafeAreaView>
@@ -138,5 +113,4 @@ const styles = StyleSheet.create({
   card: { gap: 10 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowLabels: { flex: 1, gap: 3 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

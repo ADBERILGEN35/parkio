@@ -17,6 +17,7 @@ import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { SmartReturnDistanceCard } from '@/features/smart-return/SmartReturnDistanceCard';
 import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
@@ -235,6 +236,9 @@ export default function SmartReturnScreen() {
               ))}
             </View>
           </Card>
+
+          {/* How far around home Smart Return looks (D-H1: the stored preferred radius). */}
+          <SmartReturnDistanceCard />
 
           {/* Privacy — in context, plain language. */}
           <Card tone={1} shadow={false} style={styles.privacyCard}>

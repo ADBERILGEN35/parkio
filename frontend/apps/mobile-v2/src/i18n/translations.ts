@@ -840,6 +840,10 @@ export const tr = {
   'smartReturn.returnTime': 'Varsayılan dönüş saati',
   'smartReturn.lead': 'Hatırlatma',
   'smartReturn.leadValue': '{m} dk önce',
+  // D-H1: the stored preferred radius is this distance and nothing else; no level caps it.
+  'smartReturn.distance': 'Akıllı Dönüş arama mesafesi',
+  'smartReturn.distanceHint': 'Dönüş saatinize yakın, evinizin bu mesafe içindeki boş park yerlerini ararız.',
+  'smartReturn.distance.loadError': 'Arama mesafeniz yüklenemedi.',
   'smartReturn.privacy':
     'Hareket geçmişiniz kaydedilmez. Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
   'smartReturn.morning.title': 'Bugün arabayla mı çıktınız?',
@@ -976,10 +980,10 @@ export const tr = {
     'Kamyonete yalnızca “Tüm araçlar” olarak işaretlenen park yerleri uyar.',
   'profile.vehicle.none': 'Seçilmedi',
   'profile.prefs.title': 'Bildirim tercihleri',
-  'profile.prefs.enabled': 'Bildirimler',
-  'profile.prefs.enabledHint': 'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur.',
-  'profile.prefs.radius': 'Tercih edilen arama yarıçapı',
-  'profile.prefs.radiusHint': 'Seviyenizin izin verdiği en fazla menzil: {max}',
+  // D-H6: the switch stops push only; the in-app list is the record of decisions and is never switched off.
+  'profile.prefs.enabled': 'Anlık bildirimler',
+  'profile.prefs.enabledHint':
+    'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Uygulamadaki bildirim listesi her zaman açık kalır.',
   'profile.prefs.saved': 'Tercihler kaydedildi.',
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
   'profile.password.title': 'Şifreyi değiştir',
@@ -2054,6 +2058,9 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.returnTime': 'Default return time',
   'smartReturn.lead': 'Reminder',
   'smartReturn.leadValue': '{m} min before',
+  'smartReturn.distance': 'Smart Return search distance',
+  'smartReturn.distanceHint': 'Near your return time, we look for free spots within this distance of your home.',
+  'smartReturn.distance.loadError': 'Your search distance could not be loaded.',
   'smartReturn.privacy':
     'No movement history is stored. We only check real spots around your home near the time you set.',
   'smartReturn.morning.title': 'Did you leave by car today?',
@@ -2187,10 +2194,9 @@ export const en: Record<TranslationKey, string> = {
   'profile.vehicle.truckNote': 'Only spots marked “All vehicles” fit a truck.',
   'profile.vehicle.none': 'Not set',
   'profile.prefs.title': 'Notification preferences',
-  'profile.prefs.enabled': 'Notifications',
-  'profile.prefs.enabledHint': 'When off, no push notification is sent to your phone, and Smart Return reminders stop too.',
-  'profile.prefs.radius': 'Preferred search radius',
-  'profile.prefs.radiusHint': 'Your level currently allows up to {max}',
+  'profile.prefs.enabled': 'Push notifications',
+  'profile.prefs.enabledHint':
+    'When off, no push notification is sent to your phone, and Smart Return reminders stop too. The in-app notification list always stays on.',
   'profile.prefs.saved': 'Preferences saved.',
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
   'profile.password.title': 'Change password',
