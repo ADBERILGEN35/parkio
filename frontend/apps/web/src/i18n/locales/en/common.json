@@ -18,7 +18,8 @@
   },
   "lazyMap": {
     "failed": "The map could not load. The rest of the page still works.",
-    "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”."
+    "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”.",
+    "pickerReloadNote": "Reloading the page may bring it back, but loses the photo and details entered here."
   },
   "relative": {
     "justNow": "just now",

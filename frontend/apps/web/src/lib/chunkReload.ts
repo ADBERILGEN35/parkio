@@ -51,3 +51,33 @@ export function claimChunkReload(): boolean {
     return false;
   }
 }
+
+/** The file a failed import or stylesheet preload names, if any. */
+export function failedFileUrl(error: unknown): string | null {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const match = /(?:https?:\/\/[^\s'"]+|\/[^\s'"]+)\.(?:js|css)\b/.exec(current.message);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/** How long the check of a failed file may take: the start-up waits for it. */
+export const FILE_CHECK_TIMEOUT_MS = 3_000;
+
+/**
+ * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
+ * replaced it; anything else (no answer in time, a 5xx, the file there after all) is a failed
+ * request. An error that names no file (WebKit's "Importing a module script failed.") is unknown.
+ */
+export function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
+  const url = failedFileUrl(error);
+  if (!url) return Promise.resolve('unknown');
+  // A race against a timer, not AbortSignal.timeout: every browser keeps the limit (Safari 14 too).
+  return Promise.race([
+    fetch(url, { method: 'HEAD', cache: 'no-store' }).then(
+      (response) => (response.status === 404 || response.status === 410 ? 'gone' : 'failed'),
+      () => 'failed' as const,
+    ),
+    new Promise<'failed'>((resolve) => setTimeout(resolve, FILE_CHECK_TIMEOUT_MS, 'failed')),
+  ]);
+}

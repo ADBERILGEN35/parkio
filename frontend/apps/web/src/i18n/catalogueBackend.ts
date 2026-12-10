@@ -1,5 +1,5 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next';
-import { claimChunkReload, isChunkLoadError } from '@/lib/chunkReload';
+import { claimChunkReload, failedFileState, isChunkLoadError } from '@/lib/chunkReload';
 import { STAFF_NAMESPACES } from './config';
 
 type Catalogues = Readonly<Record<string, ResourceKey>>;
@@ -73,32 +73,10 @@ export type EnglishCatalogueResult =
   | { readonly status: 'failed'; readonly error: unknown }
   /** The file of this release is gone (a deploy since the page loaded): a newer version is there. */
   | { readonly status: 'outdated' }
+  /** A failed import that names no file (WebKit): it may be gone, so the reload is offered too. */
+  | { readonly status: 'unknown' }
   /** At start-up, for a file that is gone: the page reloads once. */
   | { readonly status: 'reloading' };
-
-/** The file a failed import or stylesheet preload names, if any. */
-function failedFileUrl(error: unknown): string | null {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    const match = /(?:https?:\/\/[^\s'"]+|\/[^\s'"]+)\.(?:js|css)\b/.exec(current.message);
-    if (match) return match[0];
-  }
-  return null;
-}
-
-/**
- * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
- * replaced it; anything else (no answer, a 5xx, the file there after all) is a failed request.
- */
-async function isFileGone(error: unknown): Promise<boolean> {
-  const url = failedFileUrl(error);
-  if (!url) return false;
-  try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-    return response.status === 404 || response.status === 410;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Fetches the English catalogues without adding them to i18next: the caller adds them all at once
@@ -121,9 +99,9 @@ export async function fetchEnglishCatalogues(
     return { status: 'loaded', catalogues };
   } catch (error: unknown) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (offline || !isChunkLoadError(error) || !(await isFileGone(error))) {
-      return { status: 'failed', error };
-    }
+    const state = offline || !isChunkLoadError(error) ? 'failed' : await failedFileState(error);
+    if (state === 'failed') return { status: 'failed', error };
+    if (state === 'unknown') return { status: 'unknown' };
     if (reloadIfGone && claimChunkReload()) {
       window.location.reload();
       return { status: 'reloading' };

@@ -18,7 +18,8 @@
   },
   "lazyMap": {
     "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
-    "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz."
+    "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz.",
+    "pickerReloadNote": "Sayfayı yenilemek haritayı geri getirebilir, ancak burada girilen fotoğraf ve bilgiler silinir."
   },
   "relative": {
     "justNow": "az önce",

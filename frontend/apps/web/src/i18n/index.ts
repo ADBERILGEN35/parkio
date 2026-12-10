@@ -56,14 +56,15 @@ function shownLocale(lng: string): ParkioLocale {
  * gone because a newer version was deployed, the reload is offered, never done by itself: the page
  * may hold what the user typed (VWC-01).
  */
-function reportEnglishUnavailable(reason: 'failed' | 'outdated'): void {
+function reportEnglishUnavailable(reason: 'failed' | 'outdated' | 'unknown'): void {
   const t = (key: string) => i18n.t(key, { lng: FALLBACK_LOCALE });
   // Sonner keeps a toast made before its Toaster mounts, so this also works on a first visit.
   if (reason === 'failed') {
     toast.error(t('common:language.englishUnavailable'), { id: 'language-unavailable' });
     return;
   }
-  toast.error(t('common:language.newVersion'), {
+  // Unknown: the browser named no file, so it may be gone as well; the reload is offered too.
+  toast.error(t(reason === 'outdated' ? 'common:language.newVersion' : 'common:language.englishUnavailable'), {
     id: 'language-unavailable',
     duration: Infinity,
     action: { label: t('common:language.reload'), onClick: () => window.location.reload() },
@@ -76,7 +77,7 @@ interface PreparedLocale {
   /** English catalogues fetched before i18next was initialised, for its start-up resources. */
   readonly english?: Parameters<typeof addCatalogues>[1];
   /** Why English could not be loaded, to tell the user once the page shows Turkish. */
-  readonly unavailable: false | 'failed' | 'outdated';
+  readonly unavailable: false | 'failed' | 'outdated' | 'unknown';
 }
 
 /**
