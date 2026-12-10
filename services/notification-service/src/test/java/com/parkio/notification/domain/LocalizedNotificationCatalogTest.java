@@ -83,4 +83,28 @@ class LocalizedNotificationCatalogTest {
         assertThat(enModerator.body())
                 .isEqualTo("The parking spot you shared was rejected by a moderator. You can see why in My spots.");
     }
+
+    /** The publication notice is complete before the upload reward arrives and names the points once it has. */
+    @Test
+    void spotPublishedRendersTrAndEnWithAndWithoutTheReward() {
+        Map<String, String> published = Map.of("parkingSpotId", "0aaa9b72-a22e-403c-984c-e5bc51a68d80");
+        Map<String, String> rewarded = Map.of("parkingSpotId", "0aaa9b72-a22e-403c-984c-e5bc51a68d80",
+                "points", "5", "totalPoints", "45");
+
+        NotificationTemplate.RenderedContent tr =
+                LocalizedNotificationCatalog.render("spotPublished", NotificationLocale.TR, published);
+        NotificationTemplate.RenderedContent trRewarded =
+                LocalizedNotificationCatalog.render("spotPublished", NotificationLocale.TR, rewarded);
+        NotificationTemplate.RenderedContent en =
+                LocalizedNotificationCatalog.render("spotPublished", NotificationLocale.EN, published);
+        NotificationTemplate.RenderedContent enRewarded =
+                LocalizedNotificationCatalog.render("spotPublished", NotificationLocale.EN, rewarded);
+
+        assertThat(tr.title()).isEqualTo("Paylaşımınız yayında").isEqualTo(trRewarded.title());
+        assertThat(tr.body()).isEqualTo("Paylaştığınız park yeri yayınlandı.");
+        assertThat(trRewarded.body()).isEqualTo("Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.");
+        assertThat(en.title()).isEqualTo("Your shared spot is live").isEqualTo(enRewarded.title());
+        assertThat(en.body()).isEqualTo("The parking spot you shared was published.");
+        assertThat(enRewarded.body()).isEqualTo("The parking spot you shared was published. Points earned: 5.");
+    }
 }

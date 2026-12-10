@@ -5,6 +5,7 @@ import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
+import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -76,6 +77,9 @@ public class NotificationApplicationService {
     /** The inbox event type of the per-spot key that lets one rejection notify its owner once. */
     static final String SPOT_REJECTION_NOTICE = "SpotRejectionNotice";
 
+    /** The inbox event type of the per-activation key that lets one publication notify its owner once. */
+    static final String SPOT_PUBLISHED_NOTICE = "SpotPublishedNotice";
+
     /** The owner parking-service writes in place of an erased user; nobody to tell. */
     static final UUID ERASED_OWNER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
@@ -145,16 +149,48 @@ public class NotificationApplicationService {
                 Map.of("deeplink", "/gamification"));
     }
 
+    /**
+     * Tells the user about a reward. The reward for a share belongs to that share's publication, which
+     * parking-service announces as well ({@link #handleParkingSpotActivated}); the owner gets one notice for both.
+     * The reward names the activation as its related event, so it finds the publication's notice and adds its
+     * points to it in place: same row, same read state, no second push. A reward that overtakes its publication
+     * is announced as any other reward, under the id the publication will look for.
+     */
     public void handlePointsEarned(PointsEarnedEvent event) {
         if (!claimEvent(event.eventId(), "PointsEarned")) {
             return;
         }
-        createInAppNotification(event.userId(), NotificationType.POINT_EARNED,
-                Map.of(
-                        "messageKey", "pointEarned",
-                        "points", Long.toString(event.points()),
-                        "totalPoints", Long.toString(event.totalPoints())),
-                Map.of("deeplink", "/gamification"));
+        UUID userId = event.userId();
+        Map<String, String> reward = Map.of(
+                "messageKey", "pointEarned",
+                "points", Long.toString(event.points()),
+                "totalPoints", Long.toString(event.totalPoints()));
+        Map<String, String> link = Map.of("deeplink", "/gamification");
+        if (!event.isUploadReward()) {
+            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link);
+            return;
+        }
+        // The fence runs before the per-activation key, so an erased owner leaves none.
+        if (!ownerFence.admitWrite(userId)) {
+            return;
+        }
+        UUID noticeId = spotPublishedNoticeId(event.relatedEventId());
+        if (claimEvent(spotPublishedNoticeKey(event.relatedEventId()), SPOT_PUBLISHED_NOTICE)) {
+            createInAppNotification(noticeId, userId, NotificationType.POINT_EARNED, reward, link);
+            return;
+        }
+        String parkingSpotId = notifications.findById(noticeId)
+                .filter(published -> published.isOwnedBy(userId))
+                .filter(published -> published.metadata().get("points") == null)
+                .map(published -> published.metadata().get("parkingSpotId"))
+                .orElse(null);
+        if (parkingSpotId == null) {
+            // No publication notice of this user still waiting for its reward, so this one is announced on its own.
+            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link);
+            return;
+        }
+        rewriteNotification(noticeId, userId, NotificationType.SYSTEM,
+                spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId));
     }
 
     public void handlePointsDeducted(PointsDeductedEvent event) {
@@ -213,6 +249,46 @@ public class NotificationApplicationService {
                         "reasonCode", event.knownReasonCode(),
                         "parkingSpotId", event.parkingSpotId().toString()),
                 Map.of("deeplink", "/my-spots"), true);
+    }
+
+    /**
+     * The owner's share is published: it passed the AI gate or a moderator approved it. The owner learns that it
+     * is live, and the link opens the spot. gamification-service pays the upload reward for the same event; its
+     * points join this notice ({@link #handlePointsEarned}), so one publication is one notice. A key per
+     * activation, claimed in the inbox with the notice, lets the first of the two events create it, and the
+     * notice's id is derived from the activation as well, so the second finds it. When the reward came first,
+     * its notice is rewritten in place into this one and keeps its points. A payload that breaks the contract
+     * is refused before the inbox claim, so it is dead-lettered. The fence runs before the key, so an erased
+     * owner leaves none.
+     */
+    public void handleParkingSpotActivated(ParkingSpotActivatedEvent event) {
+        event.requireValid();
+        if (!claimEvent(event.eventId(), ParkingSpotActivatedEvent.TYPE)) {
+            return;
+        }
+        UUID ownerUserId = event.ownerUserId();
+        if (ERASED_OWNER_SENTINEL.equals(ownerUserId) || !ownerFence.admitWrite(ownerUserId)) {
+            return;
+        }
+        UUID noticeId = spotPublishedNoticeId(event.eventId());
+        String parkingSpotId = event.parkingSpotId().toString();
+        if (claimEvent(spotPublishedNoticeKey(event.eventId()), SPOT_PUBLISHED_NOTICE)) {
+            createInAppNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
+                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
+            return;
+        }
+        Map<String, String> reward = notifications.findById(noticeId)
+                .filter(earned -> earned.isOwnedBy(ownerUserId))
+                .map(Notification::metadata)
+                .orElse(null);
+        if (reward == null) {
+            // No reward notice of this owner to join, so the publication is announced on its own.
+            createInAppNotification(ownerUserId, NotificationType.SYSTEM,
+                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
+            return;
+        }
+        rewriteNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
+                spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId));
     }
 
     /**
@@ -524,11 +600,7 @@ public class NotificationApplicationService {
         notifications.findById(noticeId)
                 .filter(existing -> existing.isOwnedBy(ownerUserId))
                 .filter(existing -> !variables.get("messageKey").equals(existing.metadata().get("messageKey")))
-                .ifPresent(existing -> {
-                    Rendered rendered = render(ownerUserId, type, variables, metadata);
-                    notifications.rewriteContent(noticeId, ownerUserId, type, rendered.content().title(),
-                            rendered.content().body(), rendered.metadata());
-                });
+                .ifPresent(existing -> rewriteNotification(noticeId, ownerUserId, type, variables, metadata));
     }
 
     static UUID spotRejectionNoticeKey(UUID parkingSpotId) {
@@ -539,6 +611,34 @@ public class NotificationApplicationService {
     static UUID spotRejectionNoticeId(UUID parkingSpotId) {
         return UUID.nameUUIDFromBytes(
                 (SPOT_REJECTION_NOTICE + "|notification|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    static UUID spotPublishedNoticeKey(UUID activationEventId) {
+        return UUID.nameUUIDFromBytes(
+                (SPOT_PUBLISHED_NOTICE + "|" + activationEventId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The id of the owner's notice of the publication, so the other event of that publication can find it. */
+    static UUID spotPublishedNoticeId(UUID activationEventId) {
+        return UUID.nameUUIDFromBytes(
+                (SPOT_PUBLISHED_NOTICE + "|notification|" + activationEventId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** What the publication notice says: the spot, and the reward's points once they are known. */
+    private static Map<String, String> spotPublishedVariables(String parkingSpotId, Map<String, String> reward) {
+        Map<String, String> variables = new LinkedHashMap<>();
+        variables.put("messageKey", "spotPublished");
+        variables.put("parkingSpotId", parkingSpotId);
+        for (String key : List.of("points", "totalPoints")) {
+            if (reward.get(key) != null) {
+                variables.put(key, reward.get(key));
+            }
+        }
+        return variables;
+    }
+
+    private static Map<String, String> spotPublishedLink(String parkingSpotId) {
+        return Map.of("deeplink", "/spots/" + parkingSpotId);
     }
 
     private Notification createInAppNotification(UUID userId, NotificationType type, Map<String, String> variables,
@@ -562,6 +662,14 @@ public class NotificationApplicationService {
         outbox.append(NotificationCreatedEvent.of(notification, now));
         delivery.enqueuePushDelivery(notification);
         return notification;
+    }
+
+    /** Replaces what a notice says and keeps its row: no new notification event and no second push. */
+    private void rewriteNotification(UUID id, UUID userId, NotificationType type, Map<String, String> variables,
+                                     Map<String, String> metadata) {
+        Rendered rendered = render(userId, type, variables, metadata);
+        notifications.rewriteContent(id, userId, type, rendered.content().title(), rendered.content().body(),
+                rendered.metadata());
     }
 
     private Rendered render(UUID userId, NotificationType type, Map<String, String> variables,

@@ -9,6 +9,7 @@ import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
+import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.notification.application.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
@@ -906,6 +907,251 @@ class NotificationApplicationServiceTest {
 
         assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
                 .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejected"));
+    }
+
+    private ParkingSpotActivatedEvent activated(UUID spotId, UUID owner) {
+        return new ParkingSpotActivatedEvent(UUID.randomUUID(), spotId, owner, NOW);
+    }
+
+    /** gamification-service's reward for a share, which names the activation it was paid for. */
+    private PointsEarnedEvent uploadReward(UUID owner, long points, long totalPoints, UUID activationEventId) {
+        return new PointsEarnedEvent(UUID.randomUUID(), owner, points, "PARKING_UPLOAD", totalPoints,
+                activationEventId, NOW);
+    }
+
+    /** NOTIF-13: a published share tells its owner that it is live, with a link to the spot. */
+    @Test
+    void publishedSpotTellsTheOwnerItIsLive() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ParkingSpotActivatedEvent event = activated(spotId, owner);
+
+        service.handleParkingSpotActivated(event);
+        service.handleParkingSpotActivated(event); // redelivery
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+                    assertThat(n.title()).isEqualTo("Paylaşımınız yayında");
+                    assertThat(n.body()).isEqualTo("Paylaştığınız park yeri yayınlandı.");
+                    assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
+                            .containsEntry("parkingSpotId", spotId.toString())
+                            .containsEntry("deeplink", "/spots/" + spotId)
+                            .doesNotContainKeys("points", "totalPoints");
+                });
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    /**
+     * The order the services produce: the publication, then the upload reward gamification-service pays for it.
+     * The owner keeps one notice, which now also says what the share earned, with its read state and without a
+     * second push.
+     */
+    @Test
+    void uploadRewardJoinsThePublishedNoticeInPlace() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        register(owner, "ExponentPushToken[published]");
+        ParkingSpotActivatedEvent activation = activated(spotId, owner);
+        service.handleParkingSpotActivated(activation);
+        Notification first = notifications.findRecentByUserId(owner, 10).get(0);
+        service.markRead(owner, first.id());
+        int attemptsBefore = deliveryAttempts.byId.size();
+        PointsEarnedEvent reward = uploadReward(owner, 5, 45, activation.eventId());
+
+        service.handlePointsEarned(reward);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(first.id());
+            assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+            assertThat(n.title()).isEqualTo("Paylaşımınız yayında");
+            assertThat(n.body()).isEqualTo("Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.");
+            assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
+                    .containsEntry("parkingSpotId", spotId.toString())
+                    .containsEntry("points", "5")
+                    .containsEntry("totalPoints", "45")
+                    .containsEntry("deeplink", "/spots/" + spotId);
+            assertThat(n.status()).isEqualTo(NotificationStatus.READ);
+            assertThat(n.readAt()).isEqualTo(NOW);
+            assertThat(n.createdAt()).isEqualTo(first.createdAt());
+        });
+        assertThat(attemptsBefore).as("the publication queued one push").isEqualTo(1);
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(attemptsBefore);
+
+        Notification joined = notifications.findRecentByUserId(owner, 10).get(0);
+        service.handlePointsEarned(reward); // redelivery
+        service.handleParkingSpotActivated(activation); // redelivery
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().isSameAs(joined);
+    }
+
+    /** The two events come from different topics, so the reward can be handled before its publication. */
+    @Test
+    void uploadRewardBeforeThePublicationStillGivesOneNotice() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        register(owner, "ExponentPushToken[reward-first]");
+        ParkingSpotActivatedEvent activation = activated(spotId, owner);
+
+        service.handlePointsEarned(uploadReward(owner, 5, 5, activation.eventId()));
+
+        Notification reward = notifications.findRecentByUserId(owner, 10).get(0);
+        assertThat(reward.type()).isEqualTo(NotificationType.POINT_EARNED);
+        assertThat(reward.metadata()).containsEntry("messageKey", "pointEarned")
+                .containsEntry("deeplink", "/gamification");
+        int attemptsBefore = deliveryAttempts.byId.size();
+
+        service.handleParkingSpotActivated(activation);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(reward.id());
+            assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
+            assertThat(n.body()).isEqualTo("Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.");
+            assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
+                    .containsEntry("parkingSpotId", spotId.toString())
+                    .containsEntry("points", "5")
+                    .containsEntry("totalPoints", "5")
+                    .containsEntry("deeplink", "/spots/" + spotId);
+        });
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(attemptsBefore);
+    }
+
+    @Test
+    void publishedNoticeIsWordedInEnglishWithAndWithoutTheReward() {
+        UUID owner = UUID.randomUUID();
+        userLocales.locale = NotificationLocale.EN;
+        ParkingSpotActivatedEvent activation = activated(UUID.randomUUID(), owner);
+
+        service.handleParkingSpotActivated(activation);
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Your shared spot is live");
+            assertThat(n.body()).isEqualTo("The parking spot you shared was published.");
+        });
+
+        service.handlePointsEarned(uploadReward(owner, 5, 120, activation.eventId()));
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n ->
+                assertThat(n.body()).isEqualTo("The parking spot you shared was published. Points earned: 5."));
+    }
+
+    /**
+     * Only the reward for a publication joins a publication notice. Any other reward keeps a notice of its own,
+     * even one that names the same activation or names no event at all.
+     */
+    @Test
+    void otherRewardsKeepTheirOwnNotice() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpotActivatedEvent activation = activated(UUID.randomUUID(), owner);
+        service.handleParkingSpotActivated(activation);
+
+        service.handlePointsEarned(new PointsEarnedEvent(UUID.randomUUID(), owner, 10, "PARKING_VERIFIED", 10,
+                activation.eventId(), NOW));
+        service.handlePointsEarned(new PointsEarnedEvent(UUID.randomUUID(), owner, 5, "PARKING_UPLOAD", 15,
+                null, NOW));
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).hasSize(3)
+                .extracting(n -> n.metadata().get("messageKey"))
+                .containsExactlyInAnyOrder("spotPublished", "pointEarned", "pointEarned");
+        assertThat(notifications.findById(NotificationApplicationService.spotPublishedNoticeId(activation.eventId())))
+                .get().satisfies(n -> assertThat(n.metadata()).doesNotContainKey("points"));
+    }
+
+    /** A reward is never lost: one that finds no publication notice of its user to join is announced on its own. */
+    @Test
+    void anUploadRewardThatCannotJoinANoticeIsAnnouncedOnItsOwn() {
+        UUID owner = UUID.randomUUID();
+        UUID someoneElse = UUID.randomUUID();
+        ParkingSpotActivatedEvent activation = activated(UUID.randomUUID(), owner);
+        service.handleParkingSpotActivated(activation);
+
+        service.handlePointsEarned(uploadReward(someoneElse, 5, 5, activation.eventId()));
+        UUID legacyCreation = UUID.randomUUID();
+        service.handlePointsEarned(uploadReward(owner, 5, 5, legacyCreation));
+        service.handlePointsEarned(uploadReward(owner, 5, 10, legacyCreation));
+
+        assertThat(notifications.findRecentByUserId(someoneElse, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "pointEarned"));
+        assertThat(notifications.findRecentByUserId(owner, 10))
+                .extracting(n -> n.metadata().get("messageKey"))
+                .containsExactlyInAnyOrder("spotPublished", "pointEarned", "pointEarned");
+        assertThat(notifications.findById(NotificationApplicationService.spotPublishedNoticeId(activation.eventId())))
+                .get().satisfies(n -> assertThat(n.metadata()).doesNotContainKey("points"));
+    }
+
+    /** A publication notice says once what the share earned: a second reward for it keeps its own notice. */
+    @Test
+    void aSecondUploadRewardForTheSamePublicationKeepsItsOwnNotice() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpotActivatedEvent activation = activated(UUID.randomUUID(), owner);
+        service.handleParkingSpotActivated(activation);
+        service.handlePointsEarned(uploadReward(owner, 5, 5, activation.eventId()));
+
+        service.handlePointsEarned(uploadReward(owner, 7, 12, activation.eventId()));
+
+        assertThat(notifications.findById(NotificationApplicationService.spotPublishedNoticeId(activation.eventId())))
+                .get().satisfies(n -> assertThat(n.metadata()).containsEntry("points", "5")
+                        .containsEntry("totalPoints", "5"));
+        assertThat(notifications.findRecentByUserId(owner, 10))
+                .extracting(n -> n.metadata().get("messageKey"))
+                .containsExactlyInAnyOrder("spotPublished", "pointEarned");
+    }
+
+    /** A publication is never lost either: one that finds another user's notice under its id stands on its own. */
+    @Test
+    void aPublicationThatCannotJoinARewardNoticeIsAnnouncedOnItsOwn() {
+        UUID owner = UUID.randomUUID();
+        UUID someoneElse = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ParkingSpotActivatedEvent activation = activated(spotId, owner);
+        service.handlePointsEarned(uploadReward(someoneElse, 5, 5, activation.eventId()));
+
+        service.handleParkingSpotActivated(activation);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n ->
+                assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
+                        .containsEntry("deeplink", "/spots/" + spotId)
+                        .doesNotContainKey("points"));
+        assertThat(notifications.findRecentByUserId(someoneElse, 10)).singleElement()
+                .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "pointEarned"));
+    }
+
+    /** The owner was erased after parking-service wrote the event, or parking-service named its sentinel. */
+    @Test
+    void publishedSpotOfAnErasedOwnerCreatesNothing() {
+        UUID erased = UUID.randomUUID();
+        ownerFence.erased.add(erased);
+        ParkingSpotActivatedEvent activation = activated(UUID.randomUUID(), erased);
+        ParkingSpotActivatedEvent rewardFirst = activated(UUID.randomUUID(), erased);
+
+        service.handleParkingSpotActivated(activation);
+        service.handlePointsEarned(uploadReward(erased, 5, 5, activation.eventId()));
+        service.handlePointsEarned(uploadReward(erased, 5, 5, rewardFirst.eventId()));
+        service.handleParkingSpotActivated(rewardFirst);
+        service.handleParkingSpotActivated(activated(UUID.randomUUID(),
+                NotificationApplicationService.ERASED_OWNER_SENTINEL));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(deliveryAttempts.byId).isEmpty();
+        assertThat(inbox.claimed).as("no per-activation key is kept for an erased owner")
+                .doesNotContain(NotificationApplicationService.spotPublishedNoticeKey(activation.eventId()),
+                        NotificationApplicationService.spotPublishedNoticeKey(rewardFirst.eventId()));
+    }
+
+    /** A contract break is refused before the inbox claim, so the record is retried and dead-lettered. */
+    @Test
+    void publicationWithoutOwnerOrSpotIsRefusedWithoutClaimingIt() {
+        ParkingSpotActivatedEvent noOwner = activated(UUID.randomUUID(), null);
+        ParkingSpotActivatedEvent noSpot = activated(null, UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.handleParkingSpotActivated(noOwner))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.handleParkingSpotActivated(noSpot))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(inbox.tryClaim(noOwner.eventId(), "probe", NOW)).isTrue();
+        assertThat(inbox.tryClaim(noSpot.eventId(), "probe", NOW)).isTrue();
     }
 
     @Test

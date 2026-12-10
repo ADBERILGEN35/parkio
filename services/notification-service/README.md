@@ -92,7 +92,9 @@ Upstream events (see `docs/architecture/event-contracts.md`) are consumed
 copies** of the producers' payloads (contracts are duplicated, never shared):
 
 - `UserLevelChanged` → `LEVEL_UP` in-app notification
-- `PointsEarned` → `POINT_EARNED` in-app notification
+- `PointsEarned` → `POINT_EARNED` in-app notification; the upload reward of a published
+  share (`PARKING_UPLOAD`, related to its `ParkingSpotActivated`) joins that share's
+  publication notice instead
 - `PointsDeducted` → `WARNING` in-app notification
 - `ParkingSpotRejectionApplied` (parking-service) → `SYSTEM` notification `spotRejected`
   for the spot owner, with `source`, `reasonCode` (unknown → `OTHER`) and a link to
@@ -100,6 +102,10 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   `ParkingSpotRejectedByModerator` (`WARNING`, owner known) tell the owner about the same
   rejection; a per-spot inbox key lets only the first of the three create a notification,
   and `ParkingSpotRejectionApplied` rewrites an earlier moderator or legacy notice in place
+- `ParkingSpotActivated` (parking-service) → `SYSTEM` notification `spotPublished` for the
+  spot owner, with a link to `/spots/{parkingSpotId}`. The upload reward's `PointsEarned`
+  names the activation, so its points are written into the same notification in place: one
+  publication is one notification, in either order of the two events
 - `ParkingSpotCreated` → **no-op for now** (nearby fan-out is backlog)
 - `NotificationsSwitchChanged` (user-service, `parkio.user.profile`) → the push
   preference (see "The notifications switch" below); `UserProfileCreated` on the same

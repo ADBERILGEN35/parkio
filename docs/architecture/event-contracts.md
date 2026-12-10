@@ -328,6 +328,70 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   `parkingSpotId`, `ownerUserId` or `occurredAt` is logged and acknowledged. Do not re-emit this
   event to backfill moderation-service: gamification would pay the upload reward again.
 
+## ParkingSpotActivatedEvent
+
+- **Producer:** `parking-service`, when a spot is published: it leaves `PENDING_VALIDATION` or
+  `PENDING_REVIEW` for `ACTIVE` because the AI gate passed it, the decision authority published
+  it, or a moderator approved it. A spot is published at most once, so there is at most one
+  event per spot. A spot that is past `max-publishable-age` at that moment fails its review
+  instead (`ParkingSpotReviewFailed`) and is never activated.
+- **Consumers:** `gamification-service` (`ParkingEventsKafkaConsumer`, group
+  `parkio.gamification`, inbox dedupe) pays the owner the upload reward (`PARKING_UPLOAD_OWNER`)
+  and names this event as the `relatedEventId` of the `PointsEarned` it writes.
+  `notification-service` (`ParkingEventsKafkaConsumer`, group `parkio.notification`, inbox
+  dedupe) tells the owner that the share is live; see "Consumer behavior" below.
+- **Envelope:** `eventType=ParkingSpotActivated`, `aggregateType=ParkingSpot`, topic
+  `parkio.parking.spot`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. gamification-service passes it on as `PointsEarned.relatedEventId`. |
+| `parkingSpotId` | UUID (string) | yes | The published spot (partition key). |
+| `ownerUserId` | UUID (string) | yes | Spot owner (authUserId). |
+| `mediaId` | UUID (string) | yes | The spot's photo (media-service). |
+| `status` | string (enum) | yes | Resulting status (`ACTIVE`). |
+| `occurredAt` | timestamp (UTC) | yes | Publication time. |
+
+- **Version:** 1. **Compatibility:** append-only.
+- **Consumer behavior: `notification-service`.** It reads `eventId`, `parkingSpotId` and
+  `ownerUserId` and ignores the other fields.
+  - **Notice:** one in-app notification (plus one push attempt per active device token, as for
+    every notification) of type `SYSTEM`, metadata `messageKey=spotPublished`, `parkingSpotId`,
+    `deeplink=/spots/{parkingSpotId}`. The title and body are rendered in the owner's language.
+    It is not a new notification type: the web and mobile clients validate `type` against a
+    closed list and would reject the whole notification list for a value they do not know. A
+    client that does not know `spotPublished` shows the stored title and body.
+  - **One notice per publication:** the upload reward gamification-service pays for the same
+    activation (`PointsEarned`, `sourceType=PARKING_UPLOAD`, `relatedEventId` = this `eventId`)
+    gets no notice of its own. Its `points` and `totalPoints` are added to the publication
+    notice in place: same row, read state and creation time, no second push and no second
+    `NotificationCreated`. The text then says that the share is live and what it earned. Both
+    handlers claim the inbox key `nameUUIDFromBytes("SpotPublishedNotice|" + eventId)` (event
+    type `SpotPublishedNotice`) in the transaction that creates the notice, and the notice's id
+    is `nameUUIDFromBytes("SpotPublishedNotice|notification|" + eventId)`, so the second event
+    finds what the first one created. A notice takes one reward: a further `PARKING_UPLOAD`
+    reward that names the same activation is announced on its own.
+  - **Order:** the activation is normally handled first. The two events come from different
+    topics, so the reward can be handled first; it is then announced as any reward
+    (`POINT_EARNED`, `pointEarned`) under the derived id, and the activation rewrites that
+    notice in place into the publication notice and keeps its points. Handled at the same time,
+    the two wait for each other on the inbox key.
+  - **No reward:** when gamification-service pays nothing for the activation, or pays later,
+    the notice says only that the share is live.
+  - **Erasure:** the owner fence runs before anything is written. An owner erased after the
+    event was written, or the erasure sentinel as owner, gets nothing: no notification, no push
+    attempt, no key.
+  - **Key lifetime:** the key lives as long as inbox rows
+    (`parkio.lifecycle.retention.inbox-retention`, 30 days). A dead-letter replay or a consumer
+    offset reset of the activation after that would notify the owner again, and a reward
+    replayed after that is announced on its own.
+  - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
+    payload, throws before the inbox claim. The listener's error handler retries the record
+    twice and then publishes it to `parkio.dlt.notification` and moves on.
+  - **Rollout:** activations a notification-service without this consumer acknowledged are not
+    read again (the group's offset is past them). Their rewards are announced as plain rewards,
+    as before.
+
 ## ParkingSpotVerifiedEvent
 
 - **Producer:** `parking-service`
@@ -804,8 +868,9 @@ not an implemented restore guard.
 
 - **Producer:** `gamification-service`
 - **Consumers:** all on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
-  `notification-service` (inform user), `user-service` (points projection, see Ordering),
-  `analytics-service` (`POINTS_EARNED`).
+  `notification-service` (inform user; the upload reward of a published share joins that share's
+  publication notice, see `ParkingSpotActivatedEvent`), `user-service` (points projection, see
+  Ordering), `analytics-service` (`POINTS_EARNED`).
 - **Envelope:** `eventType=PointsEarned`.
 
 | Field | Type | Required | Meaning |
@@ -815,7 +880,7 @@ not an implemented restore guard.
 | `points` | integer | yes | Positive magnitude earned. |
 | `sourceType` | string (enum) | yes | Why: `PARKING_UPLOAD`, `PARKING_VERIFIED`, `PARKING_CLAIMED`, `PARKING_FILLED_BY_USER`. |
 | `totalPoints` | integer | yes | The user's new lifetime total after this change. |
-| `relatedEventId` | UUID (string) | no | The upstream event (e.g. the parking event) that caused this award; may be `null`. |
+| `relatedEventId` | UUID (string) | no | The upstream event (e.g. the parking event) that caused this award; may be `null`. For the upload reward paid on publication (`PARKING_UPLOAD`) it is the `eventId` of the `ParkingSpotActivated`, which notification-service relies on. |
 | `occurredAt` | timestamp (UTC) | yes | When the award was applied. |
 | `aggregateVersion` | integer | yes (since U12) | `user_level_progress` row version after this change; see Ordering. |
 

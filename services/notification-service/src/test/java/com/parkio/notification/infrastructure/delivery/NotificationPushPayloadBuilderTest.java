@@ -128,6 +128,32 @@ class NotificationPushPayloadBuilderTest {
                 .containsEntry("notificationType", "POINT_EARNED");
     }
 
+    /** A tapped push of a published share opens that spot, and carries what the apps render the text from. */
+    @Test
+    void buildRoutesAPublishedShareToItsSpot() {
+        UUID spotId = UUID.randomUUID();
+        Notification notification = Notification.create(
+                UUID.randomUUID(),
+                NotificationType.SYSTEM,
+                NotificationChannel.IN_APP,
+                "Paylaşımınız yayında",
+                "Paylaştığınız park yeri yayınlandı ve 5 puan kazandınız.",
+                Map.of(
+                        "messageKey", "spotPublished",
+                        "parkingSpotId", spotId.toString(),
+                        "points", "5",
+                        "totalPoints", "45",
+                        "deeplink", "/spots/" + spotId),
+                Instant.parse("2026-12-10T09:15:41Z"));
+
+        assertThat(NotificationPushPayloadBuilder.build(notification))
+                .containsEntry("notificationType", "SYSTEM")
+                .containsEntry("messageKey", "spotPublished")
+                .containsEntry("points", "5")
+                .containsEntry("deeplink", "/spots/" + spotId)
+                .containsEntry("route", "/(main)/spots/" + spotId);
+    }
+
     @Test
     void mapsParkingSessionActiveDeeplinkToMapTab() {
         assertThat(NotificationPushPayloadBuilder.mobileRoute(
