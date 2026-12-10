@@ -5,6 +5,7 @@ import {
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
   canonicalPlate,
+  hasControlCharacter,
   isAcceptableFieldValue,
   isValidDisplayName,
   isValidPhoneNumber,
@@ -19,6 +20,7 @@ import {
   smartReturnSettingsOnDay,
   smartReturnSettingsSchema,
   smartReturnTodaySchema,
+  stripDisplayName,
   toSmartReturnTimeInput,
   vehicleUpsertSchema,
   type SmartReturnFormMessages,
@@ -255,6 +257,45 @@ describe('display name rule', () => {
     ['a'.repeat(51), false],
   ])('%j -> valid=%s', (value, valid) => {
     expect(isValidDisplayName(value)).toBe(valid);
+  });
+
+  // C22: a control character (Unicode Cc) anywhere is refused as sent, never trimmed away.
+  it.each([
+    ['Ada\n', 'a trailing newline'],
+    ['\tAda', 'a leading tab'],
+    ['Ada\r\n', 'a trailing CR LF'],
+    ['A\u0000da', 'U+0000 inside'],
+    ['Ada\u001F', 'U+001F'],
+    ['Ada\u007F', 'DEL'],
+    ['Ada\u0085', 'NEL (U+0085)'],
+    ['Ada\u009F', 'U+009F'],
+  ])('refuses %j (%s)', (value) => {
+    expect(isValidDisplayName(value)).toBe(false);
+  });
+
+  // The server strips what Java's String.strip() removes: it keeps the no-break spaces and U+FEFF.
+  it.each([
+    ['\u00A0A\u00A0', true, 'no-break spaces are kept: 3 characters'],
+    ['\u2007A', true, 'a figure space is kept'],
+    ['\u202FA', true, 'a narrow no-break space is kept'],
+    ['\uFEFFA', true, 'U+FEFF is kept'],
+    ['\u3000A\u3000', false, 'ideographic spaces are stripped: 1 character'],
+    ['A\u2028', false, 'a line separator is stripped'],
+    ['\u2003A\u205F', false, 'an em space and a medium mathematical space are stripped'],
+    [` ${'a'.repeat(50)} `, true, '50 characters once stripped'],
+    [`\u3000${'a'.repeat(51)}`, false, '51 characters once stripped'],
+    ['\u{1F600}'.repeat(25), true, '50 UTF-16 units, as Java counts them'],
+    ['\u{1F600}'.repeat(26), false, '52 UTF-16 units'],
+  ])('%j -> valid=%s (%s)', (value, valid) => {
+    expect(isValidDisplayName(value)).toBe(valid);
+  });
+
+  it('strips the edges the way the server stores the name', () => {
+    expect(stripDisplayName('\u3000 Ada\u2028 ')).toBe('Ada');
+    expect(stripDisplayName('\u00A0Ada\uFEFF')).toBe('\u00A0Ada\uFEFF');
+    expect(stripDisplayName('A d a')).toBe('A d a');
+    expect(hasControlCharacter('Ada\n')).toBe(true);
+    expect(hasControlCharacter('Ada\u00A0')).toBe(false);
   });
 });
 

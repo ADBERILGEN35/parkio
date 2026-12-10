@@ -91,13 +91,17 @@ export function createWaitlistApi(client: AxiosInstance) {
 
     /**
      * ADMIN/SUPER_ADMIN — confirmed-only CSV export, filtered by confirmation time.
+     * `lang` is the page language: `tr` (also `tr-TR`) separates the columns with semicolons, as
+     * spreadsheet programs set to Turkish expect; any other value, or none, with commas.
      * Returns the raw CSV text with the truncation report; does not log the body.
      */
-    exportConfirmedCsv(
-      params: { confirmedFrom?: string; confirmedTo?: string } = {},
-    ): Promise<WaitlistExportResult> {
+    exportConfirmedCsv({
+      confirmedFrom,
+      confirmedTo,
+      lang,
+    }: { confirmedFrom?: string; confirmedTo?: string; lang?: string } = {}): Promise<WaitlistExportResult> {
       return client
-        .get<string>(`/waitlist/export${toQuery(params)}`, {
+        .get<string>(`/waitlist/export${toQuery({ confirmedFrom, confirmedTo, lang })}`, {
           responseType: 'text',
           headers: { Accept: 'text/csv' },
         })

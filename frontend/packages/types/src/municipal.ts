@@ -83,3 +83,13 @@ export interface MunicipalFacility {
 }
 
 export type MunicipalFacilityResponse = MunicipalFacility;
+
+/**
+ * `GET /parking/facilities/nearby` with its `X-Parkio-Roadside-Published` header: whether
+ * `GET /parking/roadside/nearby` is published. Null when the header is absent (an older server):
+ * then behave as before.
+ */
+export interface MunicipalFacilityNearbyResult {
+  facilities: MunicipalFacility[];
+  roadsidePublished: boolean | null;
+}
