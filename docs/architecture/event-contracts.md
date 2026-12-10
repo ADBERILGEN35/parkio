@@ -411,12 +411,16 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     event was written, or the erasure sentinel as owner, gets nothing: no notification, no push
     attempt, no key.
   - **Key lifetime:** the key lives as long as inbox rows
-    (`parkio.lifecycle.retention.inbox-retention`, 30 days); notifications are kept. Both
-    handlers therefore also look for the notice itself. An activation replayed after that (a
-    dead-letter replay, a consumer offset reset) finds its notice and leaves it as it is, and a
-    reward that arrives after that still joins a publication notice that has no points yet. A
-    reward replayed after that finds its own `points` and `totalPoints` in the notice and adds
-    nothing.
+    (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
+    retention removes it: 90 days after it was created by default, never less than 38 days (a
+    shorter setting removes nothing; see the service README). Both handlers therefore also look
+    for the notice itself. An activation replayed after the key is gone (a dead-letter replay, a
+    consumer offset reset) finds its notice and leaves it as it is, and a reward that arrives
+    after that still joins a publication notice that has no points yet. A reward replayed after
+    that finds its own `points` and `totalPoints` in the notice and adds nothing. An activation
+    or a reward replayed after the notice is gone would announce it again. The topics give an
+    event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
+    every notice for as long as an event of it can come back.
   - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
     payload, throws before the inbox claim. The listener's error handler retries the record
     twice and then publishes it to `parkio.dlt.notification` and moves on.
@@ -683,8 +687,16 @@ how `notification-service` consumes it.
   second push; if the row no longer exists it does nothing. In the other order (the applied
   notice first) the moderator and legacy handlers add nothing.
 - **Key lifetime:** the key lives as long as inbox rows
-  (`parkio.lifecycle.retention.inbox-retention`, 30 days). A dead-letter replay or a consumer
-  offset reset of one of these events after that would notify the owner again.
+  (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
+  retention removes it: 90 days after it was created by default, never less than 38 days (a
+  shorter setting removes nothing; see the service README). The handlers therefore also look for
+  the notice itself, by its id. An event replayed after the key is gone (a dead-letter replay, a
+  consumer offset reset) finds its notice and adds nothing it already says, so the owner is not
+  notified again; an applied rejection still rewrites, in place, a moderator's or legacy notice of
+  the spot that it has not rewritten yet. An event replayed after the notice is gone would notify
+  the owner again, which the one notice per decision of D-B8 does not allow. The topics give an
+  event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
+  every notice for as long as an event of its decision can come back.
 - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
   than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
   listener's error handler retries the record twice and then publishes it to
