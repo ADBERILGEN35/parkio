@@ -214,6 +214,11 @@ parkio:
           access-token: ${PARKIO_EXPO_ACCESS_TOKEN:}
           base-url: ${PARKIO_EXPO_PUSH_BASE_URL:https://exp.host/--/api/v2}
           android-channel-id: ${PARKIO_EXPO_ANDROID_CHANNEL_ID:default}
+          # D-P23 (NOTIF-11): the Android channel of every push that is not urgent; urgent pushes (ExpoPushOptions)
+          # keep android-channel-id. The app creates `quiet` with low importance: no sound, no pop-up. An app without
+          # it shows the push on expo-notifications' fallback channel, which rings as before; nothing is dropped.
+          # Set to the value of android-channel-id to put every push back on one channel.
+          android-quiet-channel-id: ${PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID:quiet}
           # Bounds of one send (#595); the tick holds its row claims while it sends. A connection not open
           # (TLS included) within connect-timeout stays retryable; a response not complete within
           # read-timeout is a terminal PROVIDER_OUTCOME_UNKNOWN, because Expo may already have it. The read

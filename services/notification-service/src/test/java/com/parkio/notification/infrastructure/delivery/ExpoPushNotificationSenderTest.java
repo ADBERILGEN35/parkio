@@ -34,7 +34,31 @@ class ExpoPushNotificationSenderTest {
         registry = new SimpleMeterRegistry();
         RestClient.Builder builder = RestClient.builder().baseUrl("https://exp.host/--/api/v2");
         server = MockRestServiceServer.bindTo(builder).build();
-        sender = new ExpoPushNotificationSender(builder.build(), new PushSenderMetrics(registry), "default");
+        sender = new ExpoPushNotificationSender(builder.build(), new PushSenderMetrics(registry), "default", "quiet");
+    }
+
+    /** Both channels come from configuration: android-channel-id for urgent pushes, android-quiet-channel-id else. */
+    @Test
+    void theChannelsComeFromConfiguration() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://exp.host/--/api/v2");
+        MockRestServiceServer expo = MockRestServiceServer.bindTo(builder).build();
+        ExpoPushNotificationSender configured = new ExpoPushNotificationSender(builder.build(),
+                new PushSenderMetrics(registry), "parkio-urgent", "parkio-calm");
+        expo.expect(requestTo("https://exp.host/--/api/v2/push/send"))
+                .andExpect(jsonPath("$.channelId").value("parkio-urgent"))
+                .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-a\"}]}",
+                        MediaType.APPLICATION_JSON));
+        expo.expect(requestTo("https://exp.host/--/api/v2/push/send"))
+                .andExpect(jsonPath("$.channelId").value("parkio-calm"))
+                .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-b\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        configured.send(new PushMessage(SECRET_TOKEN, DevicePlatform.ANDROID, "Title", "Body",
+                Map.of("notificationType", "SMART_RETURN_AVAILABLE", "messageKey", "smartReturnAvailable")));
+        configured.send(new PushMessage(SECRET_TOKEN, DevicePlatform.ANDROID, "Title", "Body",
+                Map.of("notificationType", "LEVEL_UP", "messageKey", "levelUp")));
+
+        expo.verify();
     }
 
     @Test
@@ -126,8 +150,9 @@ class ExpoPushNotificationSenderTest {
     }
 
     /**
-     * NOTIF-11: a push the user acts on now goes out at high priority (delivered while an Android phone dozes),
-     * with a sound on iOS, and expires when it is no longer true instead of arriving hours later.
+     * NOTIF-11: a push the user acts on now goes out at high priority (delivered while an Android phone dozes), on
+     * the Android channel that rings ({@code default}), with a sound on iOS, and expires when it is no longer true
+     * instead of arriving hours later.
      */
     @ParameterizedTest
     @CsvSource({
@@ -140,6 +165,7 @@ class ExpoPushNotificationSenderTest {
                 .andExpect(jsonPath("$.priority").value("high"))
                 .andExpect(jsonPath("$.ttl").value(ttlSeconds))
                 .andExpect(jsonPath("$.sound").value("default"))
+                .andExpect(jsonPath("$.channelId").value("default"))
                 .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-urgent\"}]}",
                         MediaType.APPLICATION_JSON));
 
@@ -150,18 +176,22 @@ class ExpoPushNotificationSenderTest {
         assertThat(result.delivered()).isTrue();
     }
 
-    /** Every other push keeps Expo's defaults: normal priority on Android, no sound, the provider's lifetime. */
+    /**
+     * D-P23: every other push never rings. It goes to the Android channel {@code quiet}, which the app creates with
+     * low importance (no sound, no pop-up), at normal priority, without a sound on iOS, with the provider's lifetime.
+     */
     @ParameterizedTest
     @CsvSource({
             "POINT_EARNED, pointsEarned",
             "LEVEL_UP, levelUp",
             "WARNING, moderationPenalty",
             "SYSTEM, spotClaimUndone"})
-    void everyOtherPushKeepsExposDefaults(String type, String messageKey) {
+    void everyOtherPushIsQuiet(String type, String messageKey) {
         server.expect(requestTo("https://exp.host/--/api/v2/push/send"))
                 .andExpect(jsonPath("$.priority").value("default"))
                 .andExpect(jsonPath("$.ttl").doesNotExist())
                 .andExpect(jsonPath("$.sound").doesNotExist())
+                .andExpect(jsonPath("$.channelId").value("quiet"))
                 .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-calm\"}]}",
                         MediaType.APPLICATION_JSON));
 

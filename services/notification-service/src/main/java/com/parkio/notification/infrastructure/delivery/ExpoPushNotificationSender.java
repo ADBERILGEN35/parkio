@@ -43,14 +43,21 @@ public class ExpoPushNotificationSender implements PushNotificationSender {
     private final RestClient expo;
     private final PushSenderMetrics metrics;
     private final String defaultChannelId;
+    private final String quietChannelId;
 
+    /**
+     * @param defaultChannelId the Android channel of urgent pushes, which rings
+     * @param quietChannelId   the Android channel of every other push, which the app creates without sound (D-P23)
+     */
     public ExpoPushNotificationSender(
             RestClient expoPushRestClient,
             PushSenderMetrics metrics,
-            @Value("${parkio.notification.delivery.push.expo.android-channel-id:default}") String defaultChannelId) {
+            @Value("${parkio.notification.delivery.push.expo.android-channel-id:default}") String defaultChannelId,
+            @Value("${parkio.notification.delivery.push.expo.android-quiet-channel-id:quiet}") String quietChannelId) {
         this.expo = expoPushRestClient;
         this.metrics = metrics;
         this.defaultChannelId = defaultChannelId;
+        this.quietChannelId = quietChannelId;
     }
 
     @Override
@@ -58,7 +65,7 @@ public class ExpoPushNotificationSender implements PushNotificationSender {
         try {
             ExpoPushResponse response = expo.post()
                     .uri("/push/send")
-                    .body(ExpoPushRequest.of(message, defaultChannelId))
+                    .body(ExpoPushRequest.of(message, defaultChannelId, quietChannelId))
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, httpResponse) -> {
                         throw new ExpoPushException(httpResponse.getStatusCode().value());
@@ -178,14 +185,14 @@ public class ExpoPushNotificationSender implements PushNotificationSender {
             String priority,
             Integer ttl) {
 
-        static ExpoPushRequest of(PushMessage message, String channelId) {
+        static ExpoPushRequest of(PushMessage message, String defaultChannelId, String quietChannelId) {
             ExpoPushOptions options = ExpoPushOptions.forData(message.data());
             return new ExpoPushRequest(
                     message.deviceToken(),
                     message.title(),
                     message.body(),
                     message.data().isEmpty() ? null : message.data(),
-                    channelId,
+                    options.quiet() ? quietChannelId : defaultChannelId,
                     options.sound(),
                     options.priority(),
                     options.ttlSeconds());

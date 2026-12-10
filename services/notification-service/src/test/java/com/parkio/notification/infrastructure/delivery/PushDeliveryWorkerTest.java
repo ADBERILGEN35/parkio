@@ -192,7 +192,7 @@ class PushDeliveryWorkerTest {
                         "{\"data\":{\"status\":\"ok\",\"id\":\"provider-ticket-123\"}}",
                         org.springframework.http.MediaType.APPLICATION_JSON));
         var sender = new ExpoPushNotificationSender(builder.build(),
-                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
         var attempt = persistPendingAttempt();
         var worker = worker(sender, 5);
         assertThat(worker.processPendingBatch()).isEqualTo(1);
@@ -214,7 +214,7 @@ class PushDeliveryWorkerTest {
         factory.setConnectTimeout(Duration.ofSeconds(5));
         var sender = new ExpoPushNotificationSender(org.springframework.web.client.RestClient.builder()
                 .baseUrl("http://127.0.0.1:" + closedPort).requestFactory(factory).build(),
-                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
         var attempt = persistPendingAttempt();
         var worker = worker(sender, 3);
 
@@ -240,7 +240,7 @@ class PushDeliveryWorkerTest {
                             org.springframework.boot.http.client.HttpClientSettings.defaults(),
                             Duration.ofMillis(300), readTimeout))
                     .build(),
-                    new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                    new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
             var attempt = persistPendingAttempt();
             var worker = worker(sender, 5);
 
