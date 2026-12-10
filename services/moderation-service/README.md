@@ -200,8 +200,9 @@ Earlier images are still unusable because of `AI_UNCERTAIN` / `EXPIRED`: forward
 The same release adds V23 and V24, two indexes built with `lock_timeout` (`idx_moderation_cases_staff_order`
 for the staff case list order, `idx_media_spot_links_spot`), which an earlier image does not need and does
 not notice. The spot-notes retention job ships in dry run: it only counts until
-`PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN=false`, and the rows it then deletes are gone for good (a
-rollback cannot bring them back). The report limit, the ended-spot report window, `resolvedBy`,
+`PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN=false`, and the `spot_owners` rows it then deletes are gone for
+good (a rollback cannot bring them back); `spot_endings` rows are never deleted. The report limit, the
+ended-spot report window, `resolvedBy`,
 `approvalTooLate`, the appeal `status` filter and `caseReason` are code only; consumers ignore the new field.
 Rollback stays forward fix only.
 
@@ -279,9 +280,10 @@ up to 30 s, for up to 5 minutes; any other failure twice, 500 ms apart. Then it 
 | `parkio.moderation.report-limit.max-reports` | `PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS` | `30` | Reports one user may file in the window (D-P6); at least 1 |
 | `parkio.moderation.report-limit.window` | `PARKIO_MODERATION_REPORT_LIMIT_WINDOW` | `PT24H` | The window of that limit; must be positive |
 | `parkio.moderation.ended-spot-report-window` | `PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW` | `PT24H` | How long after a spot ended while published it can still be reported; `PT0S` refuses at once |
-| `parkio.moderation.spot-notes-retention.enabled` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED` | `true` | Runs `SpotNotesRetentionJob` (D-P1): `spot_endings` and `spot_owners` rows of a spot whose last case closed long ago |
+| `parkio.moderation.spot-notes-retention.enabled` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED` | `true` | Runs `SpotNotesRetentionJob` (D-P1): the `spot_owners` row of a spot gone long ago whose last case closed long ago; `spot_endings` stay (they name no one and keep the ended-spot report window, D-P6) |
 | `parkio.moderation.spot-notes-retention.dry-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN` | `true` | Only counts (gauge `parkio_moderation_spot_notes_retention_dry_run_candidates`, one log line); `false` deletes |
 | `parkio.moderation.spot-notes-retention.retention` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION` | `P90D` | How long after the spot's last case closed (and its end) the rows stay; never shorter than the appeal window, and never while a case is open or an appeal waits |
+| `parkio.moderation.spot-notes-retention.unended-spot-margin` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN` | `P1D` | A spot without a recorded end, review failure or staff rejection counts as gone this long after its owner was noted (ISO-8601, not negative); a spot is visible for minutes |
 | `parkio.moderation.spot-notes-retention.batch-size` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE` | `1000` | Spots per delete batch |
 | `parkio.moderation.spot-notes-retention.max-batches-per-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES` | `50` | Batches per run; the rest wait for the next run (every 6 hours, first 5 minutes after start) |
 | `parkio.moderation.appeal.reversal-enabled` | `PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED` | `true` | An accepted appeal emits `ModerationDecisionReversed` (refunds); `false` stops it, suspensions are still lifted |

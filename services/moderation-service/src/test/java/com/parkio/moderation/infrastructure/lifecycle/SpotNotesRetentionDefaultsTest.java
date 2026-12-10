@@ -15,14 +15,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The spot-notes retention job's settings (owner decision D-P1) agree in the production {@code application.yml}
- * and the Compose passthrough, whose own {@code :-default} wins in production: on, in dry run, 90 days. The files
- * are read from disk on purpose: {@code src/test/resources} carries its own {@code application.yml}.
+ * and the Compose passthrough, whose own {@code :-default} wins in production: on, in dry run, 90 days, and a
+ * spot without a recorded end gone one day after its owner was noted. The files are read from disk on purpose:
+ * {@code src/test/resources} carries its own {@code application.yml}.
  */
 class SpotNotesRetentionDefaultsTest {
 
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final Path APPLICATION_YAML = ROOT.resolve("src/main/resources/application.yml");
     private static final Path APPS_COMPOSE = ROOT.resolve("../../docker/docker-compose.apps.yml").normalize();
+    private static final Duration MARGIN = Duration.ofDays(1);
 
     @Test
     void applicationYamlShipsTheJobOnInDryRunWithNinetyDays() throws Exception {
@@ -31,6 +33,7 @@ class SpotNotesRetentionDefaultsTest {
                 "enabled: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED:true}",
                 "dry-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN:true}",
                 "retention: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION:P90D}",
+                "unended-spot-margin: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN:P1D}",
                 "batch-size: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:1000}",
                 "max-batches-per-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:50}");
     }
@@ -45,6 +48,8 @@ class SpotNotesRetentionDefaultsTest {
                 "PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED:-true}",
                 "PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN:-true}",
                 "PARKIO_MODERATION_SPOT_NOTES_RETENTION: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION:-P90D}",
+                "PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN: "
+                        + "${PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN:-P1D}",
                 "PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:-1000}",
                 "PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:-50}");
     }
@@ -54,13 +59,21 @@ class SpotNotesRetentionDefaultsTest {
         JdbcTemplate jdbc = new JdbcTemplate();
         Clock clock = Clock.systemUTC();
         assertThatThrownBy(() -> new SpotNotesRetentionJob(jdbc, clock, new SimpleMeterRegistry(),
-                AppealSettings.defaults(), true, true, Duration.ZERO, 1000, 50))
+                AppealSettings.defaults(), true, true, Duration.ZERO, MARGIN, 1000, 50))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new SpotNotesRetentionJob(jdbc, clock, new SimpleMeterRegistry(),
-                AppealSettings.defaults(), true, true, Duration.ofDays(90), 0, 50))
+                AppealSettings.defaults(), true, true, Duration.ofDays(90), MARGIN, 0, 50))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new SpotNotesRetentionJob(jdbc, clock, new SimpleMeterRegistry(),
-                AppealSettings.defaults(), true, true, Duration.ofDays(90), 1000, 0))
+                AppealSettings.defaults(), true, true, Duration.ofDays(90), MARGIN, 1000, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aNegativeMarginStopsTheServiceFromStarting() {
+        assertThatThrownBy(() -> new SpotNotesRetentionJob(new JdbcTemplate(), Clock.systemUTC(),
+                new SimpleMeterRegistry(), AppealSettings.defaults(), true, true, Duration.ofDays(90),
+                Duration.ofHours(-1), 1000, 50))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

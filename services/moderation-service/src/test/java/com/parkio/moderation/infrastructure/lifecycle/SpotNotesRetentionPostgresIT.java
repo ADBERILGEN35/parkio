@@ -1,8 +1,15 @@
 package com.parkio.moderation.infrastructure.lifecycle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.moderation.application.AppealSettings;
+import com.parkio.moderation.application.ReportIntake;
+import com.parkio.moderation.application.command.CreateReportCommand;
+import com.parkio.moderation.domain.ModerationReason;
+import com.parkio.moderation.domain.ModerationTargetType;
+import com.parkio.moderation.domain.exception.ModerationErrorCode;
+import com.parkio.moderation.domain.exception.ModerationException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Timestamp;
@@ -27,9 +34,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Owner decision D-P1 on the real schema, with synthetic data only: moderation's notes about a spot (its
- * recorded end, its owner) go 90 days after the spot was gone and its last case closed, and never while a case
- * about it or its photos waits, closed recently, or has an open appeal, nor while the spot is still visible.
+ * Owner decision D-P1 on the real schema, with synthetic data only: moderation's note of a spot's owner goes 90
+ * days after the spot was gone and its last case closed, and never while a case about it or its photos waits,
+ * closed recently, or has an open appeal, nor while the spot can still be visible. A spot without a recorded end
+ * counts as gone one margin after its owner was noted (a spot is visible for minutes). The recorded end of a spot
+ * names no one and stays, so a spot that ended long ago is still refused as a report target (D-P6).
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -38,6 +47,7 @@ class SpotNotesRetentionPostgresIT {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Duration RETENTION = Duration.ofDays(90);
+    private static final Duration MARGIN = Duration.ofDays(1);
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -71,13 +81,18 @@ class SpotNotesRetentionPostgresIT {
     @Autowired
     private MeterRegistry meters;
 
-    // Gone long enough ago, nothing holds them: their notes go.
+    @Autowired
+    private ReportIntake reportIntake;
+
+    // Gone long enough ago, nothing holds them: their owner notes go.
     private final UUID expiredLongAgo = UUID.randomUUID();
     private final UUID reviewFailedLongAgo = UUID.randomUUID();
     private final UUID rejectedByStaffLongAgo = UUID.randomUUID();
     private final UUID endedWithOldClosedCaseAndAppeal = UUID.randomUUID();
+    private final UUID approvedLongAgoWithoutARecordedEnd = UUID.randomUUID();
+    // Only a recorded end, which stays like every recorded end.
     private final UUID endedLongAgoOwnerUnknown = UUID.randomUUID();
-    // Still needed: their notes stay.
+    // Still needed: their owner notes stay.
     private final UUID expiredRecently = UUID.randomUUID();
     private final UUID visible = UUID.randomUUID();
     private final UUID rejectedByStaffRecently = UUID.randomUUID();
@@ -86,7 +101,6 @@ class SpotNotesRetentionPostgresIT {
     private final UUID endedWithOpenAppeal = UUID.randomUUID();
     private final UUID endedWithWaitingPhotoCase = UUID.randomUUID();
     private final UUID endedWithRecentlyExpiredCase = UUID.randomUUID();
-    private final UUID approvedLongAgo = UUID.randomUUID();
 
     @BeforeEach
     void seed() {
@@ -102,11 +116,15 @@ class SpotNotesRetentionPostgresIT {
         ended(endedWithOldClosedCaseAndAppeal, 200);
         owned(endedWithOldClosedCaseAndAppeal);
         appeal(spotCase(endedWithOldClosedCaseAndAppeal, "RESOLVED", "REJECT", 180), "REJECTED");
+        // Published (approved) long ago; its end came before ends were recorded.
+        spotCase(approvedLongAgoWithoutARecordedEnd, "REJECTED", "APPROVE", 200);
+        owned(approvedLongAgoWithoutARecordedEnd);
         ended(endedLongAgoOwnerUnknown, 95);
 
         ended(expiredRecently, 30);
         owned(expiredRecently);
-        owned(visible);
+        // Noted minutes ago, nothing recorded since: the spot can still be on the map.
+        ownedSince(visible, Timestamp.from(NOW.minus(Duration.ofMinutes(10))));
         spotCase(rejectedByStaffRecently, "RESOLVED", "REJECT", 10);
         owned(rejectedByStaffRecently);
         ended(endedWithWaitingCase, 100);
@@ -129,8 +147,6 @@ class SpotNotesRetentionPostgresIT {
         // An EXPIRED case closed by an image that did not record when: its last update counts.
         UUID expiredCase = caseAbout("PARKING_SPOT", endedWithRecentlyExpiredCase, "EXPIRED", null, null);
         jdbc.update("UPDATE moderation_cases SET updated_at = ? WHERE id = ?", daysAgo(40), expiredCase);
-        spotCase(approvedLongAgo, "REJECTED", "APPROVE", 200);
-        owned(approvedLongAgo);
     }
 
     @Test
@@ -140,9 +156,9 @@ class SpotNotesRetentionPostgresIT {
 
         long candidates = job(true, RETENTION, AppealSettings.DEFAULT_WINDOW, 2, registry).run();
 
-        // The end and the owner of two spots, the owner of two more, the end of one.
-        assertThat(candidates).isEqualTo(7);
-        assertThat(registry.get(SpotNotesRetentionJob.DRY_RUN_CANDIDATES).gauge().value()).isEqualTo(7.0);
+        // The owners of five spots; recorded ends are never deleted.
+        assertThat(candidates).isEqualTo(5);
+        assertThat(registry.get(SpotNotesRetentionJob.DRY_RUN_CANDIDATES).gauge().value()).isEqualTo(5.0);
         assertThat(noteCounts()).isEqualTo(before);
     }
 
@@ -152,14 +168,16 @@ class SpotNotesRetentionPostgresIT {
         long appealsBefore = count("appeals");
         long failuresBefore = count("spot_review_failures");
         long linksBefore = count("media_spot_links");
+        long endingsBefore = count("spot_endings");
         SpotNotesRetentionJob job = job(false, RETENTION, AppealSettings.DEFAULT_WINDOW, 2, new SimpleMeterRegistry());
 
-        assertThat(job.run()).isEqualTo(7);
+        assertThat(job.run()).isEqualTo(5);
 
-        assertThat(spotsWithNotes()).containsExactlyInAnyOrder(expiredRecently, visible, rejectedByStaffRecently,
+        assertThat(spotsWithOwnerNotes()).containsExactlyInAnyOrder(expiredRecently, visible, rejectedByStaffRecently,
                 endedWithWaitingCase, endedWithRecentlyClosedCase, endedWithOpenAppeal, endedWithWaitingPhotoCase,
-                endedWithRecentlyExpiredCase, approvedLongAgo);
-        // Only the notes go: cases, appeals, review failures and photo links stay.
+                endedWithRecentlyExpiredCase);
+        // Only the owner notes go: recorded ends, cases, appeals, review failures and photo links stay.
+        assertThat(count("spot_endings")).isEqualTo(endingsBefore);
         assertThat(count("moderation_cases")).isEqualTo(casesBefore);
         assertThat(count("appeals")).isEqualTo(appealsBefore);
         assertThat(count("spot_review_failures")).isEqualTo(failuresBefore);
@@ -170,7 +188,7 @@ class SpotNotesRetentionPostgresIT {
     @Test
     void oneBatchARunStopsAtItsLimitAndTheNextRunGoesOn() {
         SpotNotesRetentionJob job = new SpotNotesRetentionJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC),
-                new SimpleMeterRegistry(), AppealSettings.defaults(), true, false, RETENTION, 2, 1);
+                new SimpleMeterRegistry(), AppealSettings.defaults(), true, false, RETENTION, MARGIN, 2, 1);
 
         long first = job.run();
         long total = first;
@@ -178,8 +196,8 @@ class SpotNotesRetentionPostgresIT {
             total += job.run();
         }
 
-        assertThat(first).isBetween(1L, 4L);
-        assertThat(total).isEqualTo(7);
+        assertThat(first).isEqualTo(2);
+        assertThat(total).isEqualTo(5);
     }
 
     @Test
@@ -194,14 +212,56 @@ class SpotNotesRetentionPostgresIT {
 
         job(false, Duration.ofDays(7), Duration.ofDays(30), 1000, new SimpleMeterRegistry()).run();
 
-        assertThat(spotsWithNotes()).contains(appealable).doesNotContain(noCase);
+        assertThat(spotsWithOwnerNotes()).contains(appealable).doesNotContain(noCase);
+    }
+
+    /**
+     * D-P6: a spot that ended long ago stays refused as a report target after a run deleted its owner note, because
+     * its recorded end stays.
+     */
+    @Test
+    void aSpotThatEndedLongAgoIsStillRefusedAfterARunDeletedItsOwnerNote() {
+        job(false, RETENTION, AppealSettings.DEFAULT_WINDOW, 1000, new SimpleMeterRegistry()).run();
+
+        assertThat(spotsWithOwnerNotes()).doesNotContain(expiredLongAgo);
+        assertThatThrownBy(() -> reportIntake.file(new CreateReportCommand(UUID.randomUUID(),
+                ModerationTargetType.PARKING_SPOT, expiredLongAgo, ModerationReason.ILLEGAL_OR_RISKY,
+                "this spot was fake")))
+                .isInstanceOfSatisfying(ModerationException.class, e -> assertThat(e.errorCode())
+                        .isEqualTo(ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED));
+    }
+
+    /** A spot without a recorded end whose owner was noted 100 days ago is counted, then its owner note goes. */
+    @Test
+    void anOwnerNoteWithoutARecordedEndIsCountedAndGoesOnceTheSpotIsOlderThanTheRetentionAndTheMargin() {
+        UUID unended = UUID.randomUUID();
+        ownedSince(unended, daysAgo(100));
+
+        assertThat(job(true, RETENTION, AppealSettings.DEFAULT_WINDOW, 1000, new SimpleMeterRegistry()).run())
+                .isEqualTo(6);
+        job(false, RETENTION, AppealSettings.DEFAULT_WINDOW, 1000, new SimpleMeterRegistry()).run();
+
+        assertThat(spotsWithOwnerNotes()).doesNotContain(unended);
+    }
+
+    /** A recent spot without a recorded end keeps its owner note, also one noted just inside the margin. */
+    @Test
+    void aRecentOwnerNoteWithoutARecordedEndStays() {
+        UUID notedTenDaysAgo = UUID.randomUUID();
+        UUID notedJustInsideTheMargin = UUID.randomUUID();
+        ownedSince(notedTenDaysAgo, daysAgo(10));
+        ownedSince(notedJustInsideTheMargin, Timestamp.from(NOW.minus(RETENTION).minus(Duration.ofHours(12))));
+
+        job(false, RETENTION, AppealSettings.DEFAULT_WINDOW, 1000, new SimpleMeterRegistry()).run();
+
+        assertThat(spotsWithOwnerNotes()).contains(notedTenDaysAgo, notedJustInsideTheMargin, visible);
     }
 
     @Test
     void switchedOffItCountsAndDeletesNothing() {
         Map<String, Long> before = noteCounts();
         SpotNotesRetentionJob off = new SpotNotesRetentionJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC),
-                new SimpleMeterRegistry(), AppealSettings.defaults(), false, false, RETENTION, 1000, 50);
+                new SimpleMeterRegistry(), AppealSettings.defaults(), false, false, RETENTION, MARGIN, 1000, 50);
 
         assertThat(off.run()).isZero();
         assertThat(noteCounts()).isEqualTo(before);
@@ -221,7 +281,7 @@ class SpotNotesRetentionPostgresIT {
     private SpotNotesRetentionJob job(boolean dryRun, Duration retention, Duration appealWindow, int batchSize,
                                       MeterRegistry registry) {
         return new SpotNotesRetentionJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), registry,
-                new AppealSettings(appealWindow, true), true, dryRun, retention, batchSize, 50);
+                new AppealSettings(appealWindow, true), true, dryRun, retention, MARGIN, batchSize, 50);
     }
 
     private static Timestamp daysAgo(int days) {
@@ -234,8 +294,12 @@ class SpotNotesRetentionPostgresIT {
     }
 
     private void owned(UUID spot) {
+        ownedSince(spot, daysAgo(400));
+    }
+
+    private void ownedSince(UUID spot, Timestamp notedAt) {
         jdbc.update("INSERT INTO spot_owners (parking_spot_id, owner_user_id, created_at) VALUES (?, ?, ?)",
-                spot, UUID.randomUUID(), daysAgo(400));
+                spot, UUID.randomUUID(), notedAt);
     }
 
     private void reviewFailed(UUID spot, int daysAgo) {
@@ -264,9 +328,8 @@ class SpotNotesRetentionPostgresIT {
                 UUID.randomUUID(), UUID.randomUUID(), caseId, status, daysAgo(170));
     }
 
-    private List<UUID> spotsWithNotes() {
-        return jdbc.queryForList("SELECT parking_spot_id FROM spot_endings UNION SELECT parking_spot_id FROM spot_owners",
-                UUID.class);
+    private List<UUID> spotsWithOwnerNotes() {
+        return jdbc.queryForList("SELECT parking_spot_id FROM spot_owners", UUID.class);
     }
 
     private Map<String, Long> noteCounts() {

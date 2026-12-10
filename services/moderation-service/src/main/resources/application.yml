@@ -164,6 +164,9 @@ parkio:
       enabled: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED:true}
       dry-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN:true}
       retention: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION:P90D}
+      # A spot without a recorded end counts as gone this long after its owner was noted (a spot is visible for
+      # minutes). docker/docker-compose.apps.yml pins the same default.
+      unended-spot-margin: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN:P1D}
       batch-size: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:1000}
       max-batches-per-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:50}
       fixed-delay: PT6H
