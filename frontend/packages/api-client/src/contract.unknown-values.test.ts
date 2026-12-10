@@ -1,3 +1,4 @@
+import { isCommunityWarning } from '@parkio/types';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -198,7 +199,7 @@ describe('responses with an enum value this build does not know', () => {
     expect(history.items[0]).toMatchObject({ parkingSource: 'MANUAL', completionType: null });
   });
 
-  it('reads a community warning it does not know as none, keeping the spot and the known ones', async () => {
+  it('passes a community warning it does not know through as it is, keeping every spot', async () => {
     const spot = (id: string, communityWarning?: string | null) => ({
       id,
       mediaId: FACILITY_B,
@@ -229,9 +230,10 @@ describe('responses with an enum value this build does not know', () => {
     const nearby = await parking.getNearbySpots({ lat: 38.45, lng: 27.2 });
     const detail = await parking.getSpot(FACILITY_A);
 
-    expect(nearby.map((item) => item.communityWarning)).toEqual([null, 'MAYBE_TAKEN', null, undefined]);
-    expect(detail.communityWarning).toBeNull();
-    expect(detail.id).toBe(FACILITY_A);
+    expect(nearby.map((item) => item.communityWarning)).toEqual(['CROWDED', 'MAYBE_TAKEN', null, undefined]);
+    expect(detail).toMatchObject({ id: FACILITY_A, communityWarning: 'CROWDED' });
+    // The screens read it through the typed helper, which takes an unknown value as no warning.
+    expect(nearby.map((item) => isCommunityWarning(item.communityWarning))).toEqual([false, true, false, false]);
   });
 
   it('still rejects an active session whose status it does not know', async () => {

@@ -161,11 +161,14 @@ export interface ModerationAppeal {
   /**
    * The appealed decision, for staff (all optional: an older server does not send them, and each
    * is null when the case is not known): what the case was about, why, what was decided and when.
+   * The three kinds are open strings, so a newer server can add values without the appeal being
+   * dropped: read them with {@link isAppealedCaseTargetType}, {@link isModerationCaseReason} and
+   * {@link isModerationAction}, and show a value this build does not know generically.
    */
-  caseTargetType?: AppealedCaseTargetType | null;
+  caseTargetType?: string | null;
   caseTargetId?: string | null;
-  caseReason?: ModerationCaseReason | null;
-  caseResolutionAction?: ModerationAction | null;
+  caseReason?: string | null;
+  caseResolutionAction?: string | null;
   caseResolvedAt?: string | null;
 }
 
@@ -176,6 +179,21 @@ export type AppealResponse = ModerationAppeal;
 export const APPEALED_CASE_TARGET_TYPES = ['USER', 'PARKING_SPOT'] as const;
 
 export type AppealedCaseTargetType = (typeof APPEALED_CASE_TARGET_TYPES)[number];
+
+/** Whether `value` is a decision target this build knows. */
+export function isAppealedCaseTargetType(value: unknown): value is AppealedCaseTargetType {
+  return typeof value === 'string' && (APPEALED_CASE_TARGET_TYPES as readonly string[]).includes(value);
+}
+
+/** Whether `value` is a case reason this build knows. */
+export function isModerationCaseReason(value: unknown): value is ModerationCaseReason {
+  return typeof value === 'string' && (MODERATION_CASE_REASONS as readonly string[]).includes(value);
+}
+
+/** Whether `value` is a moderation action this build knows. */
+export function isModerationAction(value: unknown): value is ModerationAction {
+  return typeof value === 'string' && (MODERATION_ACTIONS as readonly string[]).includes(value);
+}
 
 /**
  * Mirrors `CaseAboutMeResponse` (`GET /moderation/cases/me`): a RESOLVED case about the caller's
@@ -191,7 +209,8 @@ export interface CaseAboutMe {
   resolvedAt: string;
   appealable: boolean;
   appealStatus: AppealStatus | null;
-  targetType?: AppealedCaseTargetType | null;
+  /** An open string (today `USER` or `PARKING_SPOT`): read it with {@link isAppealedCaseTargetType}. */
+  targetType?: string | null;
   /** The rejected spot for a spot decision; null for a decision about the account. */
   spotId?: string | null;
   /** Until when an appeal is accepted; null when the decision cannot be appealed. */

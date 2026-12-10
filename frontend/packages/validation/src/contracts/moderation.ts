@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  APPEALED_CASE_TARGET_TYPES,
   APPEAL_NOTE_MAX_LENGTH,
   APPEAL_STATUSES,
   MODERATION_ACTIONS,
@@ -87,10 +86,11 @@ export const moderationAppealResponseSchema = z
     resolutionNote: z.string().nullable(),
     createdAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
-    caseTargetType: z.enum(APPEALED_CASE_TARGET_TYPES).nullable().optional(),
+    // Open strings: a newer server can add values, and an unknown one must not drop the appeal.
+    caseTargetType: z.string().nullable().optional(),
     caseTargetId: uuidSchema.nullable().optional(),
-    caseReason: z.enum(MODERATION_CASE_REASONS).nullable().optional(),
-    caseResolutionAction: z.enum(MODERATION_ACTIONS).nullable().optional(),
+    caseReason: z.string().nullable().optional(),
+    caseResolutionAction: z.string().nullable().optional(),
     caseResolvedAt: instantSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationAppeal>;
@@ -125,7 +125,8 @@ export const caseAboutMeResponseSchema = z
     resolvedAt: instantSchema,
     appealable: z.boolean(),
     appealStatus: z.enum(APPEAL_STATUSES).nullable(),
-    targetType: z.enum(APPEALED_CASE_TARGET_TYPES).nullable().optional(),
+    // An open string: a newer server can add targets, and an unknown one must not drop the case.
+    targetType: z.string().nullable().optional(),
     spotId: uuidSchema.nullable().optional(),
     appealDeadline: instantSchema.nullable().optional(),
   })

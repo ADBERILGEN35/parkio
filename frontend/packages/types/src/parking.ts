@@ -113,10 +113,11 @@ export interface PublicSpot {
   rejection?: SpotRejection | null;
   /**
    * A doubt one other driver reported about a visible spot (a second report removes it). Null or
-   * absent when there is none, and from an older server. The client reads a value this build does
-   * not know as null.
+   * absent when there is none, and from an older server. An open string, so a newer server can add
+   * values: read it with {@link isCommunityWarning} and treat a value this build does not know as
+   * no warning.
    */
-  communityWarning?: CommunityWarning | null;
+  communityWarning?: string | null;
 }
 
 /** Mirrors parking-service's community warning on a public spot answer. */

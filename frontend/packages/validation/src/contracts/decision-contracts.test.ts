@@ -1,16 +1,14 @@
+import { isAppealedCaseTargetType, isCommunityWarning, isModerationAction, isModerationCaseReason } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import { pointTransactionEntryResponseSchema } from './gamification';
 import {
+  caseAboutMeListResponseSchema,
   caseAboutMeResponseSchema,
+  moderationAppealListResponseSchema,
   moderationAppealResponseSchema,
   moderationCaseResponseSchema,
 } from './moderation';
-import {
-  publicSpotListResponseFallbacks,
-  publicSpotListResponseSchema,
-  publicSpotResponseFallbacks,
-  publicSpotResponseSchema,
-} from './parking';
+import { publicSpotListResponseSchema, publicSpotResponseSchema } from './parking';
 import { parseResponseContract } from './unknown-enum';
 
 const id = '8a56ef7e-69de-4f3c-8fe5-32b83d67f1b4';
@@ -36,6 +34,22 @@ describe('decision and appeal answers', () => {
     expect(caseAboutMeResponseSchema.parse(spotDecision)).toEqual(spotDecision);
     const accountDecision = { ...caseAboutMe, targetType: 'USER', spotId: null, appealDeadline: null };
     expect(caseAboutMeResponseSchema.parse(accountDecision)).toEqual(accountDecision);
+  });
+
+  it('keeps a decision about a target this build does not know, with its value as it is', () => {
+    const list = parseResponseContract(caseAboutMeListResponseSchema, [
+      { ...caseAboutMe, targetType: 'PARKING_AREA' },
+      { ...caseAboutMe, id: otherId, targetType: 'USER' },
+    ]);
+    expect(list).toMatchObject({ success: true, fallbacksApplied: 0, droppedItems: 0 });
+    expect(list.success && list.data.map((item) => item.targetType)).toEqual(['PARKING_AREA', 'USER']);
+    expect(['USER', 'PARKING_SPOT', 'PARKING_AREA', null, undefined].map(isAppealedCaseTargetType)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('reads a decision from an older server without the new fields', () => {
@@ -81,6 +95,24 @@ describe('decision and appeal answers', () => {
     };
     expect(moderationAppealResponseSchema.parse(unknownCase)).toEqual(unknownCase);
     expect(moderationAppealResponseSchema.parse(appeal)).toEqual(appeal);
+  });
+
+  it('keeps an appeal whose decision has a target, reason or action this build does not know', () => {
+    const newer = {
+      ...appeal,
+      caseTargetType: 'PARKING_AREA',
+      caseTargetId: otherId,
+      caseReason: 'A_REASON_ADDED_LATER',
+      caseResolutionAction: 'AN_ACTION_ADDED_LATER',
+      caseResolvedAt: instant,
+    };
+    const list = parseResponseContract(moderationAppealListResponseSchema, [newer, { ...appeal, id: otherId }]);
+    expect(list).toMatchObject({ success: true, fallbacksApplied: 0, droppedItems: 0 });
+    expect(list.success && list.data[0]).toEqual(newer);
+    expect(isAppealedCaseTargetType(newer.caseTargetType)).toBe(false);
+    expect(isModerationCaseReason(newer.caseReason)).toBe(false);
+    expect(isModerationAction(newer.caseResolutionAction)).toBe(false);
+    expect([isModerationCaseReason('AI_UNCERTAIN'), isModerationAction('MARK_RISKY')]).toEqual([true, true]);
   });
 
   it('reads when and how the spot of an open case ended, with any end reason', () => {
@@ -146,21 +178,19 @@ describe('community warning on a public spot', () => {
     expect(publicSpotResponseSchema.parse(spot)).toEqual(spot);
   });
 
-  it('reads a warning this build does not know as no warning, keeping the spot', () => {
-    const detail = parseResponseContract(
-      publicSpotResponseSchema,
-      { ...spot, communityWarning: 'CROWDED' },
-      publicSpotResponseFallbacks,
-    );
-    expect(detail).toMatchObject({ success: true, fallbacksApplied: 1, droppedItems: 0 });
-    expect(detail.success && detail.data.communityWarning).toBeNull();
+  it('keeps a spot whose warning this build does not know; the helper reads it as no warning', () => {
+    const detail = parseResponseContract(publicSpotResponseSchema, { ...spot, communityWarning: 'CROWDED' });
+    expect(detail).toMatchObject({ success: true, fallbacksApplied: 0, droppedItems: 0 });
+    expect(detail.success && detail.data.communityWarning).toBe('CROWDED');
 
-    const list = parseResponseContract(
-      publicSpotListResponseSchema,
-      [{ ...spot, communityWarning: 'CROWDED' }, { ...spot, id: otherId, communityWarning: 'MAYBE_TAKEN' }],
-      publicSpotListResponseFallbacks,
-    );
-    expect(list).toMatchObject({ success: true, fallbacksApplied: 1, droppedItems: 0 });
-    expect(list.success && list.data.map((item) => item.communityWarning)).toEqual([null, 'MAYBE_TAKEN']);
+    const list = parseResponseContract(publicSpotListResponseSchema, [
+      { ...spot, communityWarning: 'CROWDED' },
+      { ...spot, id: otherId, communityWarning: 'MAYBE_TAKEN' },
+    ]);
+    expect(list).toMatchObject({ success: true, fallbacksApplied: 0, droppedItems: 0 });
+    expect(list.success && list.data.map((item) => isCommunityWarning(item.communityWarning))).toEqual([
+      false,
+      true,
+    ]);
   });
 });
