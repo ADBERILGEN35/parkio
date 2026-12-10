@@ -1,0 +1,126 @@
+package com.parkio.media.infrastructure.persistence;
+
+import com.parkio.media.application.port.UnattachedMediaStore;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/** {@link UnattachedMediaStore} on {@code media_files} (V22 columns and partial indexes). */
+@Component
+public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
+
+    private static final String CANDIDATE_FILTER = """
+            status = 'READY' AND attached_spot_id IS NULL AND created_at < ?
+              AND (released_at IS NULL OR released_at < ?)
+            """;
+    private static final String CANDIDATES_FIRST = "SELECT id, owner_user_id, created_at FROM media_files WHERE "
+            + CANDIDATE_FILTER + " ORDER BY created_at, id LIMIT ?";
+    private static final String CANDIDATES_AFTER = "SELECT id, owner_user_id, created_at FROM media_files WHERE "
+            + CANDIDATE_FILTER + " AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at, id LIMIT ?";
+    // The version moves on, so a save made from an older copy of the row fails instead of reviving it.
+    private static final String WITHDRAW = """
+            UPDATE media_files
+            SET status = 'DELETED', deleted_at = ?, updated_at = ?, unattached_expired_at = ?, version = version + 1
+            WHERE id = ? AND
+            """ + CANDIDATE_FILTER;
+    private static final String WITHDRAWN_COLUMNS = "SELECT id, owner_user_id, object_key, small_object_key,"
+            + " unattached_expired_at, unattached_removal_started_at FROM media_files ";
+    private static final String WITHDRAWN_FIRST = WITHDRAWN_COLUMNS
+            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
+            + " ORDER BY unattached_expired_at, id LIMIT ?";
+    private static final String WITHDRAWN_AFTER = WITHDRAWN_COLUMNS
+            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
+            + " AND (unattached_expired_at > ? OR (unattached_expired_at = ? AND id > ?))"
+            + " ORDER BY unattached_expired_at, id LIMIT ?";
+    private static final String MARK_REMOVAL_STARTED = """
+            UPDATE media_files SET unattached_removal_started_at = COALESCE(unattached_removal_started_at, ?)
+            WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL
+            """;
+    private static final String RESTORE = """
+            UPDATE media_files
+            SET status = 'READY', deleted_at = NULL, updated_at = ?, unattached_expired_at = NULL, version = version + 1
+            WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL
+              AND unattached_removal_started_at IS NULL
+            """;
+    private static final String KEEP_WITHDRAWN = "UPDATE media_files SET unattached_expired_at = NULL"
+            + " WHERE id = ? AND unattached_expired_at IS NOT NULL AND unattached_removal_started_at IS NULL";
+    private static final String WITHDRAWN_ROW = "SELECT 1 FROM media_files"
+            + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL";
+    private static final String DELETE_VALIDATIONS =
+            "DELETE FROM media_validation_results WHERE media_id = ? AND EXISTS (" + WITHDRAWN_ROW + ")";
+    private static final String DELETE_ROW = "DELETE FROM media_files"
+            + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL";
+
+    private final JdbcTemplate jdbc;
+
+    public UnattachedMediaStoreAdapter(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public List<Candidate> candidates(Instant cutoff, Candidate after, int limit) {
+        Timestamp at = Timestamp.from(cutoff);
+        if (after == null) {
+            return jdbc.query(CANDIDATES_FIRST, UnattachedMediaStoreAdapter::candidate, at, at, limit);
+        }
+        Timestamp created = Timestamp.from(after.createdAt());
+        return jdbc.query(CANDIDATES_AFTER, UnattachedMediaStoreAdapter::candidate, at, at, created, created,
+                after.mediaId(), limit);
+    }
+
+    @Override
+    public boolean withdraw(UUID mediaId, Instant cutoff, Instant now) {
+        Timestamp at = Timestamp.from(now);
+        Timestamp cut = Timestamp.from(cutoff);
+        return jdbc.update(WITHDRAW, at, at, at, mediaId, cut, cut) == 1;
+    }
+
+    @Override
+    public List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit) {
+        Timestamp before = Timestamp.from(withdrawnBefore);
+        if (after == null) {
+            return jdbc.query(WITHDRAWN_FIRST, UnattachedMediaStoreAdapter::withdrawn, before, limit);
+        }
+        Timestamp at = Timestamp.from(after.withdrawnAt());
+        return jdbc.query(WITHDRAWN_AFTER, UnattachedMediaStoreAdapter::withdrawn, before, at, at, after.mediaId(),
+                limit);
+    }
+
+    @Override
+    public boolean markRemovalStarted(UUID mediaId, Instant now) {
+        return jdbc.update(MARK_REMOVAL_STARTED, Timestamp.from(now), mediaId) == 1;
+    }
+
+    @Override
+    public boolean restore(UUID mediaId, Instant now) {
+        return jdbc.update(RESTORE, Timestamp.from(now), mediaId) == 1;
+    }
+
+    @Override
+    public void keepWithdrawn(UUID mediaId) {
+        jdbc.update(KEEP_WITHDRAWN, mediaId);
+    }
+
+    @Override
+    public boolean removeRow(UUID mediaId) {
+        jdbc.update(DELETE_VALIDATIONS, mediaId, mediaId);
+        return jdbc.update(DELETE_ROW, mediaId) == 1;
+    }
+
+    private static Candidate candidate(ResultSet rs, int row) throws SQLException {
+        return new Candidate(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
+                rs.getTimestamp("created_at").toInstant());
+    }
+
+    private static Withdrawn withdrawn(ResultSet rs, int row) throws SQLException {
+        return new Withdrawn(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
+                rs.getString("object_key"), rs.getString("small_object_key"),
+                rs.getTimestamp("unattached_expired_at").toInstant(),
+                rs.getTimestamp("unattached_removal_started_at") != null);
+    }
+}

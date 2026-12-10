@@ -162,6 +162,7 @@ class PrivilegedEpochSignedHttpIT {
         when(repository.countConfirmedForExport(any(), any())).thenReturn(0L);
         when(repository.exportConfirmedPage(any(), any(), any(), anyInt())).thenReturn(List.of());
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         when(repository.countByStatus()).thenReturn(new WaitlistAdminCounts(0, 0, 0, 0));
         when(repository.findAdminPage(any(), any(), any(), anyInt(), anyInt()))
                 .thenReturn(new WaitlistAdminPage(List.of(), 0, 20, 0, 0));

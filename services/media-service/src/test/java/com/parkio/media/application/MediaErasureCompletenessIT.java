@@ -146,6 +146,11 @@ class MediaErasureCompletenessIT {
         Seeded first = fixture.upload(user, BUCKET);
         Seeded second = fixture.upload(user, BUCKET);
         fixture.softDeleteKeepingObject(second);
+        // The spot marks and the clean-up's withdrawal marker are erased with the rows.
+        UUID spot = UUID.randomUUID();
+        jdbc.update("UPDATE media_files SET attached_spot_id = ?, attached_at = now(), released_at = now() WHERE id = ?",
+                spot, first.mediaId());
+        jdbc.update("UPDATE media_files SET unattached_expired_at = now() WHERE id = ?", second.mediaId());
         // A failed upload whose rollback cleanup also failed: the object exists without a row.
         String orphan = "media/" + user + "/" + UUID.randomUUID() + ".png";
         fixture.putObject(BUCKET, orphan, randomContent());
@@ -160,7 +165,7 @@ class MediaErasureCompletenessIT {
         relay().run(); // publishes every committed row: the media events and the ACK
 
         List<String> needles = Stream.concat(
-                        Stream.of(user.toString(), orphan, rejectedChecksum),
+                        Stream.of(user.toString(), orphan, rejectedChecksum, spot.toString()),
                         Stream.of(first, second).flatMap(s -> Stream.of(s.key(), s.checksum(), s.perceptualHash())))
                 .toList();
         SoftAssertions softly = new SoftAssertions();

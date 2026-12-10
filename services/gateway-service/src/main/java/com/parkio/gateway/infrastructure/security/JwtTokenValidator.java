@@ -9,6 +9,7 @@ import io.jsonwebtoken.Jwts;
 import java.io.IOException;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
@@ -19,6 +20,12 @@ import reactor.core.publisher.Mono;
  * ({@code exp}/{@code nbf}) tolerate a small configurable clock skew
  * ({@code parkio.security.jwt.clock-skew-seconds}) to absorb drift between
  * auth-service and the gateway.
+ *
+ * <p>Two audiences are accepted. The API audience is the ordinary access token. The appeal
+ * audience ({@code parkio.security.jwt.appeal-audience}; blank = not accepted) is the
+ * restricted session of a suspended account: it must carry {@code scope=appeal}, and its roles
+ * are dropped whatever the token says. A token that names the appeal audience is always an
+ * appeal session, also when it names the API audience too, so it can never gain more.
  */
 @Component
 public class JwtTokenValidator {
@@ -27,9 +34,12 @@ public class JwtTokenValidator {
     private static final String CLAIM_ROLES = "roles";
     private static final String CLAIM_STATUS = "status";
     private static final String CLAIM_SESSION_EPOCH = "session_epoch";
+    private static final String CLAIM_SCOPE = "scope";
+    private static final String APPEAL_SCOPE = "appeal";
 
     private final String issuer;
     private final String audience;
+    private final String appealAudience;
     private final long clockSkewSeconds;
     private final JwksKeyResolver keys;
     private final ObjectMapper objectMapper;
@@ -39,6 +49,12 @@ public class JwtTokenValidator {
                              ObjectMapper objectMapper) {
         this.issuer = properties.getIssuer();
         this.audience = properties.getAudience();
+        this.appealAudience = properties.getAppealAudience() == null ? "" : properties.getAppealAudience();
+        if (!appealAudience.isEmpty() && appealAudience.equals(audience)) {
+            // The appeal session would then be indistinguishable from a full access token.
+            throw new IllegalStateException(
+                    "parkio.security.jwt.appeal-audience must differ from parkio.security.jwt.audience");
+        }
         this.clockSkewSeconds = properties.getClockSkewSeconds();
         this.keys = keys;
         this.objectMapper = objectMapper;
@@ -66,12 +82,12 @@ public class JwtTokenValidator {
         Jws<Claims> jws = Jwts.parser()
                 .verifyWith(publicKey)
                 .requireIssuer(issuer)
-                .requireAudience(audience)
                 .clockSkewSeconds(clockSkewSeconds)
                 .build()
                 .parseSignedClaims(token);
 
         Claims claims = jws.getPayload();
+        boolean appealSession = appealSession(claims);
         String userId = claims.getSubject();
         if (userId == null || userId.isBlank()) {
             throw new JwtException("Token is missing the subject claim");
@@ -83,8 +99,26 @@ public class JwtTokenValidator {
         // normalise to Long; absent → null (legacy token, treated as epoch 0 downstream).
         Object epochClaim = claims.get(CLAIM_SESSION_EPOCH);
         Long sessionEpoch = epochClaim instanceof Number number ? number.longValue() : null;
-        return new AuthenticatedUser(
-                userId, email, roles == null ? List.of() : List.copyOf(roles), status, sessionEpoch);
+        List<String> grantedRoles = appealSession || roles == null ? List.of() : List.copyOf(roles);
+        return new AuthenticatedUser(userId, email, grantedRoles, status, sessionEpoch, appealSession);
+    }
+
+    /** Decides the token class from its audience; any other audience is refused. */
+    private boolean appealSession(Claims claims) {
+        Set<String> audiences = claims.getAudience();
+        if (audiences == null || audiences.isEmpty()) {
+            throw new JwtException("Token is missing the audience claim");
+        }
+        if (!appealAudience.isEmpty() && audiences.contains(appealAudience)) {
+            if (!APPEAL_SCOPE.equals(claims.get(CLAIM_SCOPE, String.class))) {
+                throw new JwtException("Appeal token is missing the appeal scope");
+            }
+            return true;
+        }
+        if (audiences.contains(audience)) {
+            return false;
+        }
+        throw new JwtException("Token audience is not accepted");
     }
 
     private String requiredKeyId(String token) {

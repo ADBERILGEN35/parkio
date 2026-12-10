@@ -10,7 +10,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,16 +55,15 @@ public class RecentParkingApplicationService {
             current.recordUse(clock.instant());
             return pruneAfter(recents.save(current), profileId);
         }
-        try {
-            return pruneAfter(
-                    recents.save(RecentParking.create(profileId, targetKind, targetId, clock.instant())),
-                    profileId);
-        } catch (DataIntegrityViolationException ex) {
-            RecentParking raced = recents.findByUserProfileIdAndTarget(profileId, targetKind, targetId)
-                    .orElseThrow(() -> new UserException(UserErrorCode.INVALID_RECENT_PARKING_TARGET));
-            raced.recordUse(clock.instant());
-            return pruneAfter(recents.save(raced), profileId);
+        boolean inserted = recents.insertIfAbsent(RecentParking.create(profileId, targetKind, targetId, clock.instant()));
+        RecentParking stored = recents.findByUserProfileIdAndTarget(profileId, targetKind, targetId)
+                .orElseThrow(() -> new UserException(UserErrorCode.INVALID_RECENT_PARKING_TARGET));
+        if (inserted) {
+            return pruneAfter(stored, profileId);
         }
+        // A concurrent identical record inserted it first: this one counts as another use.
+        stored.recordUse(clock.instant());
+        return pruneAfter(recents.save(stored), profileId);
     }
 
     public void delete(UUID authUserId, UUID recentId) {

@@ -27,6 +27,9 @@ parkio:
   auth:
     client:
       base-url: http://localhost:0
+  parking:
+    client:
+      base-url: http://localhost:0
   idempotency:
     ttl: 24h
   lifecycle:
@@ -39,7 +42,13 @@ parkio:
     # Tests drive MediaObjectErasureWorker directly; no background poll.
     erasure-worker:
       enabled: false
+    # Tests drive UnattachedMediaCleanup directly; no background run.
+    unattached-cleanup:
+      enabled: false
     max-file-size: 10MB
+    # The context tests upload small synthetic images; the minimum size is covered by
+    # MediaApplicationServiceTest and MediaComposeDefaultsTest.
+    min-image-short-edge: 0
     allowed-content-types:
       - image/jpeg
       - image/png

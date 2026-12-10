@@ -47,9 +47,10 @@ The gateway is the **only public ingress** for backend APIs. It:
   externalized (`PARKIO_GATEWAY_INTERNAL_SECRET`, no production default → fail closed);
   the gateway's own user-status `WebClient` sends it too;
 - manages a request correlation id (`X-Correlation-Id`): forwards a client-supplied
-  one only if, once trimmed, it is 1-128 characters of `A-Z a-z 0-9 . _ : -` (anything
+  one only if, once trimmed, it is 1-64 characters of `A-Z a-z 0-9 . _ : -` (anything
   else, such as CR/LF, spaces, non-ASCII or an oversized value, is replaced), otherwise
-  generates a UUID; propagates it downstream, echoes it on the response, and includes
+  generates a UUID; propagates it downstream, echoes it on the response (an exposed CORS
+  header, so the web app can read and show the id it did not send), and includes
   it as `traceId` in error bodies.
 - passes the client `Idempotency-Key` header through unchanged. Parking
   create/claim/verify and media upload validate and persist idempotency in their
@@ -98,6 +99,17 @@ account status on every protected route:
    `30s`, `UserStatusCache`) to keep the check cheap; `404`/unavailable results are
    never cached (so a freshly-provisioned account activates immediately and outages are
    re-checked next request). Trade-off: a status change takes effect within the TTL.
+
+**Appeal session.** A suspended account can get a restricted access token from
+`POST /api/v1/auth/appeal-session` (e-mail and password). Its audience is
+`parkio.security.jwt.appeal-audience` (default `parkio-appeal`, env `PARKIO_JWT_APPEAL_AUDIENCE`;
+empty = off, the token is then refused `401 INVALID_TOKEN` like any wrong audience), and it must
+carry `scope=appeal`. The gateway accepts it only on `GET /api/v1/moderation/cases/me` and
+`POST /api/v1/moderation/appeals` (any other route: `403 FORBIDDEN`, staff routes included),
+forwards the user id with no roles and no e-mail, checks the session epoch as for any token, and
+inverts the status rule: only a live `SUSPENDED` status passes; any other status or no profile
+answers `401 TOKEN_REVOKED` (the client signs in again). A token naming both audiences is an
+appeal session.
 
 Public auth routes (`login`/`register`/`refresh-token`/`logout` and JWKS discovery)
 and actuator carry no identity and are **never** status-checked. Config lives under
@@ -166,8 +178,10 @@ env-overridable via `PARKIO_AUTH_SERVICE_URI`, `PARKIO_SESSION_EPOCH_CACHE_TTL`,
 | `/api/v1/ai-validations/**` | `ai-validation-service` | `MODERATOR`/`ADMIN`³ |
 | `/api/v1/analytics/**`      | `analytics-service`     | mixed⁴            |
 
-¹ Public: `POST /api/v1/auth/register`, `login`, `refresh-token`, `logout`; and
-`GET /api/v1/auth/.well-known/jwks.json`. Any other auth path is protected.
+¹ Public: `POST /api/v1/auth/register`, `login`, `verify-email`, `resend-verification`,
+`forgot-password`, `reset-password`, `reset-password/check`, `appeal-session`, `refresh-token`,
+`logout`; `GET /api/v1/auth/registration-mode`, `csrf` and `.well-known/jwks.json`. All of them
+share the auth rate-limit tier. Any other auth path is protected.
 Actuator `health`/`info` are public. `/actuator/prometheus` is for the internal scrape only.
 Caddy blocks the path, and the gateway answers `404` to any request that the Caddy edge relayed:
 Caddy sets `X-Parkio-Edge-Relay` on everything it forwards to the gateway. In production the

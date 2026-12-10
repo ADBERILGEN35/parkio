@@ -98,6 +98,15 @@ public class WaitlistProperties {
     @NotNull
     private RateLimit emailRateLimit = new RateLimit();
 
+    /**
+     * Confirm and unsubscribe attempts per client address, apart from submissions: generous,
+     * because many people can share one address (a carrier, an office) and unsubscribing is
+     * their right; it only keeps one client from spending the database.
+     */
+    @Valid
+    @NotNull
+    private RateLimit tokenRateLimit = RateLimit.of(120, Duration.ofHours(1));
+
     @Valid
     @NotNull
     private Email email = new Email();
@@ -226,6 +235,14 @@ public class WaitlistProperties {
         this.ipRateLimit = ipRateLimit;
     }
 
+    public RateLimit getTokenRateLimit() {
+        return tokenRateLimit;
+    }
+
+    public void setTokenRateLimit(RateLimit tokenRateLimit) {
+        this.tokenRateLimit = tokenRateLimit;
+    }
+
     public RateLimit getEmailRateLimit() {
         return emailRateLimit;
     }
@@ -273,6 +290,13 @@ public class WaitlistProperties {
 
         @NotNull
         private Duration window = Duration.ofHours(1);
+
+        static RateLimit of(int maxAttempts, Duration window) {
+            RateLimit limit = new RateLimit();
+            limit.setMaxAttempts(maxAttempts);
+            limit.setWindow(window);
+            return limit;
+        }
 
         public int getMaxAttempts() {
             return maxAttempts;

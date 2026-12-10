@@ -1,0 +1,21 @@
+<!--
+  Verified https links for the release build. Merged only when the build is given the web host
+  (parkio.appLinkHost / PARKIO_APP_LINK_HOST, see app/build.gradle). Exactly the pages the app can
+  show: e-mail verification, password reset and a spot page. Every other path stays in the browser.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application>
+    <!-- The launcher activity, exported on purpose: it receives the verified links. Same value as the main manifest. -->
+    <activity android:name=".MainActivity" android:exported="true" tools:node="merge">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="${parkioAppLinkHost}"/>
+        <data android:path="/verify-email"/>
+        <data android:path="/reset-password"/>
+        <data android:pathPrefix="/spots/"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

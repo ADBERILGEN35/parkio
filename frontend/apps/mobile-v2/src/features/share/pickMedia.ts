@@ -8,28 +8,13 @@ export type MediaPickResult =
   | { status: 'error'; message: string };
 
 /**
- * Request gallery/media permission then open the system image library.
+ * Open the system photo picker. It hands over only the photo the user chooses, so no media
+ * library permission is asked for (and none is declared): a user who would decline it is not
+ * blocked from the gallery. Never returns `permission_denied`.
  * Camera capture uses the in-app CameraView route; gallery uses this helper.
  */
 export async function pickImageFromGallery(): Promise<MediaPickResult> {
   try {
-    console.info('[pickMedia] gallery permission request started');
-    const current = await ImagePicker.getMediaLibraryPermissionsAsync();
-    let granted = current.granted;
-    let canAskAgain = current.canAskAgain;
-
-    if (!granted) {
-      const requested = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      granted = requested.granted;
-      canAskAgain = requested.canAskAgain;
-    }
-
-    console.info(`[pickMedia] gallery permission result=${granted ? 'granted' : 'denied'}`);
-
-    if (!granted) {
-      return { status: 'permission_denied', canAskAgain };
-    }
-
     console.info('[pickMedia] launchImageLibraryAsync called');
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],

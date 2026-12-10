@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
@@ -52,6 +53,46 @@ class ParkingEventsKafkaConsumerTest {
         verify(service).handleParkingSpotCreated(captor.capture());
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
         verify(ack).acknowledge();
+    }
+
+    /** parking-service's payload as it is written, with the fields this service does not read. */
+    @Test
+    void dispatchesParkingSpotActivatedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", owner.toString());
+        payload.put("mediaId", UUID.randomUUID().toString());
+        payload.put("status", "ACTIVE");
+        payload.put("occurredAt", "2026-12-10T09:15:41.123456Z");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotActivated", payload), null, ack);
+
+        ArgumentCaptor<ParkingSpotActivatedEvent> captor = ArgumentCaptor.forClass(ParkingSpotActivatedEvent.class);
+        verify(service).handleParkingSpotActivated(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ParkingSpotActivatedEvent(eventId, spotId, owner,
+                java.time.Instant.parse("2026-12-10T09:15:41.123456Z")));
+        verify(ack).acknowledge();
+    }
+
+    /** A handler that refuses the record leaves it unacknowledged for the container to retry and dead-letter. */
+    @Test
+    void aRefusedParkingSpotActivatedIsNotAcknowledged() {
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("parkingSpotId", spotId.toString());
+        org.mockito.Mockito.doThrow(new IllegalArgumentException("ParkingSpotActivated needs ownerUserId"))
+                .when(service).handleParkingSpotActivated(any());
+
+        assertThatThrownBy(() -> consumer.onMessage(
+                record(UUID.randomUUID(), spotId, "ParkingSpotActivated", payload), null, ack))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(ack, never()).acknowledge();
     }
 
     @Test
@@ -156,6 +197,7 @@ class ParkingEventsKafkaConsumerTest {
                 "ParkingSpotVerified", ack);
 
         verify(service, never()).handleParkingSpotCreated(any());
+        verify(service, never()).handleParkingSpotActivated(any());
         verify(service, never()).handleParkingSpotRejected(any());
         verify(ack).acknowledge();
     }

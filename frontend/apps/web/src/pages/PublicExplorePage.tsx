@@ -20,6 +20,7 @@ import {
 } from '@/components/map/mapConfig';
 import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
+import { withFailedStylesheets } from '@/lib/chunkReload';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
@@ -29,8 +30,10 @@ import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
-const NearbySpotsMap = lazy(() =>
-  import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+const NearbySpotsMap = lazy(
+  withFailedStylesheets(() =>
+    import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+  ),
 );
 
 /** Certified R6A anonymous caps — never exceed on the client. */

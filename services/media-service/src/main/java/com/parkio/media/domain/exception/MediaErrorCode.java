@@ -15,6 +15,8 @@ public enum MediaErrorCode {
      * within what one upload is given; made smaller or saved again it is accepted (mapped to 422).
      */
     PROGRESSIVE_IMAGE_TOO_LARGE,
+    /** The image is intact, but its shorter side is below the configured minimum (mapped to 422). */
+    IMAGE_TOO_SMALL,
     /** Claimed parking region coordinates are missing, incomplete, or out of bounds. */
     INVALID_CLAIMED_REGION,
     MISSING_USER_ID,
@@ -30,5 +32,10 @@ public enum MediaErrorCode {
      * The account reached its daily upload limit; nothing was stored (mapped to 429, with the
      * time until a place comes free). Not the gateway's {@code RATE_LIMITED}, which passes in seconds.
      */
-    MEDIA_QUOTA_EXCEEDED
+    MEDIA_QUOTA_EXCEEDED,
+    /**
+     * The photo belongs to a parking spot (or parking-service says a spot uses it), so the owner may
+     * not delete it (mapped to 409). Account erasure does not go through this check.
+     */
+    MEDIA_IN_USE
 }

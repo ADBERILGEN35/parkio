@@ -1,5 +1,6 @@
 package com.parkio.user.presentation;
 
+import com.parkio.user.domain.exception.InvalidFieldException;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
 import com.parkio.platform.api.ApiError;
@@ -61,6 +62,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException ex) {
         ApiError body = ApiError.of("MALFORMED_REQUEST", "Request body is malformed or unreadable.", clock.instant());
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    /** A field rule checked against the stored value (phone, plate): the same answer as bean validation. */
+    @ExceptionHandler(InvalidFieldException.class)
+    public ResponseEntity<ApiError> handleInvalidField(InvalidFieldException ex) {
+        ApiError body = ApiError.of("VALIDATION_FAILED", "Request validation failed.",
+                List.of(new ApiError.FieldError(ex.field(), ex.getMessage())), clock.instant());
         return ResponseEntity.badRequest().body(body);
     }
 

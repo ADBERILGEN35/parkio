@@ -395,7 +395,7 @@ public final class UserPreference {
         if (label == null) {
             return null;
         }
-        String trimmed = label.trim();
+        String trimmed = TextRules.requireNoNul(label, "homeLabel").trim();
         if (trimmed.isEmpty()) {
             return null;
         }

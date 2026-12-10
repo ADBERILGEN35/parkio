@@ -7,10 +7,14 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Placeholder validator that produces deterministic, advisory scores from simple
- * inputs. Scores are seeded from the media id and adjusted by
- * {@link ContentRiskClassifier} so non-parking / uncertain media fail closed for the
- * parking publication gate. Real vision I/O lives behind the classifier port.
+ * Assembles the stored result from the {@link ContentRiskClassifier}'s answer, so non-parking /
+ * uncertain media fail closed for the parking publication gate. Real vision I/O lives behind the
+ * classifier port.
+ *
+ * <p>The scores are fixed values, not measurements: they only carry the verdict into the status
+ * ({@link AiValidationStatusPolicy}) and never depend on the media id. When a vision provider
+ * answered, the result holds what the provider said and nothing more (no stock findings, no
+ * vehicle-fit table); the heuristic placeholder keeps its stock findings for local runs and tests.
  *
  * <p>Pure domain: no framework or provider SDK dependencies (ai-context/01).
  */
@@ -38,6 +42,13 @@ public final class DeterministicAiValidator {
     public static final Set<String> TRANSIENT_INFRASTRUCTURE_REASONS =
             Set.of("timeout", "http_429", "http_5xx", "unavailable", "media_unavailable");
 
+    /** Fixed scores: the lowest of the ranges results used to carry, so every status stays as it was. */
+    static final int IMAGE_QUALITY = 70;
+    static final int EMPTY_SPACE = 60;
+    static final int LEGAL_RISK = 29;
+    static final int DUPLICATE_RISK = 19;
+    static final int AI_CONFIDENCE = 65;
+
     private final ContentRiskClassifier contentRiskClassifier;
 
     public DeterministicAiValidator(ContentRiskClassifier contentRiskClassifier) {
@@ -56,29 +67,20 @@ public final class DeterministicAiValidator {
      * derived by {@link AiValidationResult#create} via {@link AiValidationStatusPolicy}.
      */
     public AiValidationResult validate(UUID mediaId, UUID parkingSpotId, UUID requestedByUserId, Instant now) {
-        int seed = seedOf(mediaId);
         ContentClassification classification = contentRiskClassifier.classifyDetailed(mediaId);
         ContentRiskClassifier.Verdict verdict = classification.verdict();
+        boolean providerAnswered = classification.provenance() != null;
 
-        int imageQuality = Score.clamp(70 + seed % 30);
-        int emptySpace = Score.clamp(60 + seed % 40);
-        int legalRisk = Score.clamp(seed % 30);
-        int duplicateRisk = Score.clamp(seed % 20);
-        int aiConfidence = Score.clamp(65 + seed % 35);
+        int imageQuality = IMAGE_QUALITY;
+        int emptySpace = EMPTY_SPACE;
+        int legalRisk = LEGAL_RISK;
+        int duplicateRisk = DUPLICATE_RISK;
+        int aiConfidence = AI_CONFIDENCE;
 
-        List<AiValidationFinding> findings = new ArrayList<>(List.of(
-                AiValidationFinding.of(AiValidationType.PARKING_SPACE_VISIBILITY, null,
-                        Score.clamp(70 + seed % 30), "Parking space is visible in the image.", now),
-                AiValidationFinding.of(AiValidationType.EMPTY_SPACE_DETECTION, null,
-                        emptySpace, "An empty space appears present.", now),
-                AiValidationFinding.of(AiValidationType.VEHICLE_FIT_ESTIMATION, null,
-                        emptySpace, "Space appears to fit common vehicle sizes.", now),
-                AiValidationFinding.of(AiValidationType.LEGAL_RISK_DETECTION, null,
-                        legalRisk, "No obvious legal/placement risk detected.", now),
-                AiValidationFinding.of(AiValidationType.IMAGE_QUALITY, null,
-                        imageQuality, "Image quality is acceptable.", now),
-                AiValidationFinding.of(AiValidationType.DUPLICATE_RISK, null,
-                        duplicateRisk, "Low likelihood of being a duplicate submission.", now)));
+        List<AiValidationFinding> findings = new ArrayList<>();
+        if (!providerAnswered) {
+            findings.addAll(placeholderFindings(imageQuality, emptySpace, legalRisk, duplicateRisk, now));
+        }
 
         appendStructuredAssessments(findings, classification, now);
         appendModerationSignals(findings, classification, now);
@@ -108,7 +110,7 @@ public final class DeterministicAiValidator {
             }
         }
 
-        List<VehicleFitEstimate> fits = List.of(
+        List<VehicleFitEstimate> fits = providerAnswered ? List.of() : List.of(
                 VehicleFitEstimate.of(VehicleType.MOTORCYCLE, 100, now),
                 VehicleFitEstimate.of(VehicleType.HATCHBACK, Score.clamp(emptySpace + 10), now),
                 VehicleFitEstimate.of(VehicleType.SEDAN, emptySpace, now),
@@ -120,6 +122,24 @@ public final class DeterministicAiValidator {
                 : ModerationProvenance.heuristic();
         return AiValidationResult.create(mediaId, parkingSpotId, requestedByUserId,
                 emptySpace, legalRisk, imageQuality, aiConfidence, findings, fits, provenance, now);
+    }
+
+    /** The placeholder's stock findings (heuristic classifier only: local runs and tests). */
+    private static List<AiValidationFinding> placeholderFindings(int imageQuality, int emptySpace, int legalRisk,
+                                                                 int duplicateRisk, Instant now) {
+        return List.of(
+                AiValidationFinding.of(AiValidationType.PARKING_SPACE_VISIBILITY, null,
+                        imageQuality, "Parking space is visible in the image.", now),
+                AiValidationFinding.of(AiValidationType.EMPTY_SPACE_DETECTION, null,
+                        emptySpace, "An empty space appears present.", now),
+                AiValidationFinding.of(AiValidationType.VEHICLE_FIT_ESTIMATION, null,
+                        emptySpace, "Space appears to fit common vehicle sizes.", now),
+                AiValidationFinding.of(AiValidationType.LEGAL_RISK_DETECTION, null,
+                        legalRisk, "No obvious legal/placement risk detected.", now),
+                AiValidationFinding.of(AiValidationType.IMAGE_QUALITY, null,
+                        imageQuality, "Image quality is acceptable.", now),
+                AiValidationFinding.of(AiValidationType.DUPLICATE_RISK, null,
+                        duplicateRisk, "Low likelihood of being a duplicate submission.", now));
     }
 
     private static void appendStructuredAssessments(List<AiValidationFinding> findings,
@@ -185,10 +205,5 @@ public final class DeterministicAiValidator {
                 .filter(m -> m != null && m.startsWith(VISION_OUTCOME_INFRA_PREFIX))
                 .map(m -> m.substring(VISION_OUTCOME_INFRA_PREFIX.length()))
                 .anyMatch(TRANSIENT_INFRASTRUCTURE_REASONS::contains);
-    }
-
-    private static int seedOf(UUID mediaId) {
-        long mix = mediaId.getMostSignificantBits() ^ mediaId.getLeastSignificantBits();
-        return (int) Math.floorMod(mix, 101);
     }
 }

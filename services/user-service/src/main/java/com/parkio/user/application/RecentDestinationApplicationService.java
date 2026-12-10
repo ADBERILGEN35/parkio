@@ -11,7 +11,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,14 +59,15 @@ public class RecentDestinationApplicationService {
             current.recordConfirmation(label, subtitle, clock.instant());
             return pruneAfter(recents.save(current), profileId);
         }
-        try {
-            return pruneAfter(recents.save(candidate), profileId);
-        } catch (DataIntegrityViolationException ex) {
-            RecentDestination raced = recents.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey())
-                    .orElseThrow(() -> new UserException(UserErrorCode.INVALID_RECENT_DESTINATION));
-            raced.recordConfirmation(label, subtitle, clock.instant());
-            return pruneAfter(recents.save(raced), profileId);
+        boolean inserted = recents.insertIfAbsent(candidate);
+        RecentDestination stored = recents.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey())
+                .orElseThrow(() -> new UserException(UserErrorCode.INVALID_RECENT_DESTINATION));
+        if (inserted) {
+            return pruneAfter(stored, profileId);
         }
+        // A concurrent identical confirmation inserted it first: this one counts as another use.
+        stored.recordConfirmation(label, subtitle, clock.instant());
+        return pruneAfter(recents.save(stored), profileId);
     }
 
     public void delete(UUID authUserId, UUID recentId) {
