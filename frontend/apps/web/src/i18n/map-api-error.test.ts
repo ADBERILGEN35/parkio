@@ -17,17 +17,35 @@ function apiError(status: number, code: string) {
 
 const CATALOGUED = Object.keys(API_ERROR_CATALOGUE) as CataloguedErrorCode[];
 
-/** Codes whose closing sentence carries more than the retry: refresh, check the details, wait for a decision. */
-const KEPT_WHOLE: readonly string[] = [
-  'BAD_REQUEST',
-  'CASE_NOT_RESOLVED',
-  'CONFLICT',
-  'CSRF_TOKEN_REQUIRED',
-  'IDEMPOTENCY_KEY_CONFLICT',
-  'INVALID_REQUEST',
-  'REQUEST_REJECTED',
-  'WAITLIST_CONSENT_TIMESTAMP_INVALID',
-  'WAITLIST_CONSENT_VERSION_INVALID',
+/**
+ * The codes whose closing sentence only says to try again or wait, so a known wait replaces it: the
+ * same codes in both languages. Every other code keeps its text whole ("Refresh the page and try
+ * again.", "Please sign in again."). A new or reworded catalogue message that would lose a
+ * sentence fails the test below until it is listed here.
+ */
+const RETRY_SENTENCE_CUT: readonly string[] = [
+  'ACCOUNT_SETUP_PENDING',
+  'DURABLE_RECORDING_UNAVAILABLE',
+  'EMAIL_DELIVERY_UNAVAILABLE',
+  'GATEWAY_AUTH_REQUIRED',
+  'IDEMPOTENCY_KEY_INVALID',
+  'IDEMPOTENCY_KEY_REQUIRED',
+  'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+  'INTERNAL_ERROR',
+  'INVALID_PARKING_SESSION_CURSOR',
+  'MALFORMED_REQUEST',
+  'MEDIA_ACCESS_UNAVAILABLE',
+  'MEDIA_NOT_READY',
+  'MEDIA_SCAN_UNAVAILABLE',
+  'PARKING_UNAVAILABLE',
+  'PROFILE_BUSY',
+  'RATE_LIMITED',
+  'RECOMMENDATION_INVENTORIES_UNAVAILABLE',
+  'SERVICE_UNAVAILABLE',
+  'SESSION_EPOCH_UNAVAILABLE',
+  'USER_STATUS_UNAVAILABLE',
+  'WAITLIST_ADMISSIONS_DISABLED',
+  'WAITLIST_EMAIL_DELIVERY_FAILED',
 ];
 
 /**
@@ -166,15 +184,32 @@ describe('describeLocalizedApiError with a wait', () => {
       ['tr', '2 saniye bekleyip yeniden deneyin.', /deneyin|bekleyin|bekleyip/i],
     ] as const) {
       const translate = i18n.getFixedT(language);
+      const cut: string[] = [];
       for (const code of CATALOGUED) {
         const message = describeLocalizedApiError(limited(503, code, 2_000), translate).message;
+        const whole = `${API_ERROR_CATALOGUE[code][language]} ${wait}`;
         expect(message.endsWith(wait), `${language} ${code}: ${message}`).toBe(true);
-        if (KEPT_WHOLE.includes(code)) {
-          // A closing sentence that says more than "try again" stays whole, whatever the wait.
-          expect(message, `${language} ${code}`).toBe(`${API_ERROR_CATALOGUE[code][language]} ${wait}`);
-        } else {
+        if (message !== whole) {
+          cut.push(code);
           expect(message.slice(0, -wait.length), `${language} ${code}: ${message}`).not.toMatch(instruction);
         }
+      }
+      expect(cut, language).toEqual(RETRY_SENTENCE_CUT);
+      // Sentences that say more than the retry stay, whatever the wait.
+      for (const code of [
+        'UNAUTHORIZED',
+        'INVALID_TOKEN',
+        'TOKEN_REVOKED',
+        'MISSING_USER_ID',
+        'UNSUPPORTED_MEDIA_TYPE',
+        'PROGRESSIVE_IMAGE_TOO_LARGE',
+        'ACCOUNT_NOT_VERIFIED',
+        'CONFLICT',
+        'CASE_NOT_RESOLVED',
+      ] as const) {
+        expect(describeLocalizedApiError(limited(503, code, 2_000), translate).message).toBe(
+          `${API_ERROR_CATALOGUE[code][language]} ${wait}`,
+        );
       }
     }
     expect(describeLocalizedApiError(limited(503, 'ACCOUNT_SETUP_PENDING', 2_000), t).message).toBe(

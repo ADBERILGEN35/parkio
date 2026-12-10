@@ -34,9 +34,9 @@ export function describeRetryWait(
 /**
  * A closing sentence that only tells the user to wait or try again ("Please try again later.",
  * "Lütfen biraz bekleyin."). One that says more ("Please check the details and try again.",
- * "Refresh the page and try again.") is kept whole.
+ * "Refresh the page and try again.", "Please sign in again.") is kept whole.
  */
-const RETRY_SENTENCE = /\s*\b(?:Please|Lütfen) (?![^.]*(?:check|kontrol))[^.]*\.$/;
+const RETRY_SENTENCE = /\s*\b(?:Please|Lütfen) (?![^.]*(?:check|kontrol))[^.]*(?:try again|wait|deneyin|bekleyin)[^.]*\.$/;
 
 /**
  * The message with the wait the server asked for, if any. The wait replaces the message's own
