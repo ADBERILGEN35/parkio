@@ -1,9 +1,11 @@
-import type { SpotRejection } from '@parkio/types';
+import { hasPrivilegedRole, type SpotRejection } from '@parkio/types';
 import { Icon, cn } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '@/auth/store';
 import { formatInstant } from '@/lib/format';
 import {
   getRejectionPresentation,
+  isKnownRejectionCode,
   type RejectionPresentationVariant,
 } from '@/lib/getRejectionPresentation';
 import { DecisionBadge } from './DecisionBadge';
@@ -52,6 +54,8 @@ export function ModerationDecisionCard({
   technical?: DecisionTechnicalEvidence | null;
 }) {
   const { t } = useTranslation('parking');
+  // Raw codes are for staff, as on mobile: the owner of a rejected spot gets sentences only.
+  const staffViewer = useAuthStore((state) => hasPrivilegedRole(state.roles));
   if (!rejection) {
     return null;
   }
@@ -70,10 +74,15 @@ export function ModerationDecisionCard({
       ? t('decision.subtitle.SYSTEM_MIGRATION')
       : null;
 
+  // A code without a catalogue sentence would show the server's own internal text to the owner.
+  const message =
+    staffViewer || isKnownRejectionCode(presentation.code) ? presentation.message : t('rejection.codes.UNKNOWN');
+  const code = staffViewer ? presentation.code : null;
+
   const metadataItems = [
     { label: t('rejection.sourceLabel'), value: presentation.sourceLabel },
-    ...(presentation.code
-      ? [{ label: t('rejection.code'), value: presentation.code, mono: true }]
+    ...(code
+      ? [{ label: t('rejection.code'), value: code, mono: true }]
       : []),
     {
       label: t('rejection.rejectedAt'),
@@ -96,7 +105,7 @@ export function ModerationDecisionCard({
   const technicalRows = buildTechnicalRows({
     t,
     rejection,
-    presentationCode: presentation.code,
+    presentationCode: code,
     technical,
   });
 
@@ -141,7 +150,7 @@ export function ModerationDecisionCard({
         className="m-0 text-body-lg text-on-surface"
         data-testid="spot-rejection-message"
       >
-        {presentation.message}
+        {message}
       </p>
 
       <ModeratorNote note={presentation.moderatorNote} />
