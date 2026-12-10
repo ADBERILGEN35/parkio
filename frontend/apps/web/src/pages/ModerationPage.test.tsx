@@ -533,6 +533,7 @@ describe('ModerationPage resolve actions', () => {
 
     await user.click(await screen.findByLabelText('Kabul et'));
     await user.click(screen.getByRole('button', { name: 'İtirazı çöz' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'İtirazı kabul et' }));
 
     expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
     expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
@@ -1569,6 +1570,179 @@ describe('ModerationPage confirming account decisions', () => {
     );
     expect(within(dialog).getByRole('button', { name: 'Kullanıcıyı askıya al' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'İptal' })).toBeInTheDocument();
+  });
+});
+
+// The admin sees what an appeal is about and what accepting it gives back, and confirms either answer.
+describe('ModerationPage appeal decisions', () => {
+  const pointsAppeal: ModerationAppeal = {
+    ...openAppeal,
+    caseTargetType: 'USER',
+    caseTargetId: openAppeal.appealUserId,
+    caseReason: 'SPAM_BEHAVIOR',
+    caseResolutionAction: 'DEDUCT_POINTS',
+    caseResolvedAt: '2026-06-11T09:10:00Z',
+  };
+  const pointsBack = 'The points this decision took are given back.';
+
+  /** Reads of the appealed case, and the body of every resolution sent. */
+  function useAppealHandlers(appeals: ModerationAppeal[], appealedCase: ModerationCase | null = openCase) {
+    const calls = { caseReads: 0, resolutions: [] as unknown[] };
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/appeals`, () => HttpResponse.json(appeals)),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => {
+        calls.caseReads += 1;
+        return appealedCase
+          ? HttpResponse.json(appealedCase)
+          : HttpResponse.json(apiErrorBody('CASE_NOT_FOUND', 'Not found.'), { status: 404 });
+      }),
+      http.post(`${API_BASE}/moderation/appeals/${openAppeal.id}/resolve`, async ({ request }) => {
+        const body = (await request.json()) as { accepted: boolean };
+        calls.resolutions.push(body);
+        return HttpResponse.json({ ...appeals[0], status: body.accepted ? 'ACCEPTED' : 'REJECTED' });
+      }),
+    );
+    return calls;
+  }
+
+  it('shows the appealed decision from the appeal itself, and what accepting gives back', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Appealed decision: Deduct points (case opened for: Spam)')).toBeInTheDocument();
+    expect(screen.getByText(/^Decided /)).toBeInTheDocument();
+    expect(screen.getByText('If accepted:')).toBeInTheDocument();
+    expect(screen.getByText(pointsBack)).toBeInTheDocument();
+    expect(calls.caseReads).toBe(0);
+  });
+
+  it('repeats what accepting gives back, and accepts only once the admin confirms', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Accept'));
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accept this appeal?' });
+    expect(dialog).toHaveTextContent(pointsBack);
+    expect(calls.resolutions).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Accept appeal' }));
+
+    await waitFor(() => expect(calls.resolutions).toEqual([{ accepted: true, note: null }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('says that rejecting an appeal keeps the decision, and rejects only once confirmed', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Reject'));
+    await user.type(screen.getByLabelText(/Resolution note/), 'Checked twice');
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this appeal?' });
+    expect(dialog).toHaveTextContent('The decision stands and nothing is given back.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject appeal' }));
+
+    await waitFor(() => expect(calls.resolutions).toEqual([{ accepted: false, note: 'Checked twice' }]));
+  });
+
+  it('sends nothing when the admin cancels an appeal decision', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Accept'));
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(calls.resolutions).toEqual([]);
+  });
+
+  it.each([
+    [
+      'SUSPEND_USER',
+      'USER',
+      'Appealed decision: Suspend user (case opened for: Spam)',
+      'The suspension is lifted; if a newer decision suspended the account again, that suspension stays.',
+    ],
+    [
+      'REDUCE_TRUST',
+      'USER',
+      'Appealed decision: Reduce trust (case opened for: Spam)',
+      'The trust score this decision took is given back; a trust score never goes above 100.',
+    ],
+    [
+      'REJECT',
+      'PARKING_SPOT',
+      'Appealed decision: Reject (case opened for: Spam)',
+      'Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.',
+    ],
+    // Retired for new decisions; a stored one keeps its label and can still be appealed.
+    [
+      'MARK_RISKY',
+      'PARKING_SPOT',
+      'Appealed decision: Mark risky (case opened for: Spam)',
+      'Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.',
+    ],
+  ])('says what accepting an appeal against %s gives back', async (action, targetType, decision, givesBack) => {
+    useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: action, caseTargetType: targetType }]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText(decision)).toBeInTheDocument();
+    expect(screen.getByText(givesBack)).toBeInTheDocument();
+  });
+
+  it('reads the appealed decision from its case on an older server', async () => {
+    const calls = useAppealHandlers([openAppeal], {
+      ...userCase,
+      status: 'RESOLVED',
+      resolutionAction: 'SUSPEND_USER',
+      resolvedAt: '2026-06-11T09:10:00Z',
+    });
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText('Appealed decision: Suspend user (case opened for: Abuse or harassment)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The suspension is lifted; if a newer decision suspended the account again, that suspension stays.'),
+    ).toBeInTheDocument();
+    expect(calls.caseReads).toBeGreaterThan(0);
+  });
+
+  it('says in general terms what accepting gives back when the decision cannot be read', async () => {
+    useAppealHandlers([openAppeal], null);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText(
+        'What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Appealed decision/)).not.toBeInTheDocument();
+  });
+
+  it('shows in Turkish what accepting gives back, and asks before accepting', async () => {
+    await withLocale('tr');
+    useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText('İtiraz edilen karar: Puan düş (vakanın açılma nedeni: Spam)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Kabul edilirse:')).toBeInTheDocument();
+    expect(screen.getByText('Bu kararla düşülen puan geri verilir.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Kabul et'));
+    await user.click(screen.getByRole('button', { name: 'İtirazı çöz' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'İtiraz kabul edilsin mi?' });
+    expect(dialog).toHaveTextContent('Bu kararla düşülen puan geri verilir.');
+    expect(within(dialog).getByRole('button', { name: 'İtirazı kabul et' })).toBeInTheDocument();
   });
 });
 

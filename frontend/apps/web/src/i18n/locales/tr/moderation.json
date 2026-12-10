@@ -119,6 +119,20 @@
     "resolvedAt": "Çözüldü {{when}}",
     "adminOnly": "İtirazı yalnızca bir yönetici çözebilir.",
     "decision": "İtiraz edilen karar: {{action}} (vakanın açılma nedeni: {{reason}})",
+    "decidedAt": "Karar verildi {{when}}",
+    "ifAccepted": "Kabul edilirse:",
+    "givesBack": {
+      "SUSPEND_USER": "Hesabın askısı kaldırılır; hesap bu arada daha yeni bir kararla yeniden askıya alındıysa o askı sürer.",
+      "DEDUCT_POINTS": "Bu kararla düşülen puan geri verilir.",
+      "REDUCE_TRUST": "Bu kararla düşürülen güven puanı geri verilir; güven puanı 100'ü geçmez.",
+      "spotRejection": "Bu ret yüzünden yerin sahibinden puan ve güven puanı düşüldüyse bunlar geri verilir (hiç yayınlanmamış bir yerin reddi hiçbir şey düşürmez). Park yeri geri gelmez.",
+      "unknown": "Karar kullanıcıdan ne aldıysa bir kez geri verilir: askı kaldırılır, düşülen puan ve güven puanı geri verilir. Park yeri geri gelmez."
+    },
+    "confirmAcceptTitle": "İtiraz kabul edilsin mi?",
+    "confirmAccept": "İtirazı kabul et",
+    "confirmRejectTitle": "İtiraz reddedilsin mi?",
+    "confirmReject": "İtirazı reddet",
+    "rejectKeeps": "Karar olduğu gibi kalır ve hiçbir şey geri verilmez.",
     "resolverLabel": "Karar veren:"
   },
   "errors": {

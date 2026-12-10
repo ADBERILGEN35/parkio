@@ -1234,6 +1234,31 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
   );
 }
 
+/** The decision an appeal contests, as the appeal or its case names it. */
+interface AppealedDecision {
+  action: string | null;
+  reason: string | null;
+  resolvedAt: string | null;
+}
+
+/**
+ * What accepting an appeal gives back, by the contested decision: what it cost is undone once,
+ * from what was actually taken, and a spot is never restored (it would have ended minutes later).
+ */
+function appealGivesBackKey(action: string | null | undefined): string {
+  switch (action) {
+    case 'SUSPEND_USER':
+    case 'DEDUCT_POINTS':
+    case 'REDUCE_TRUST':
+      return `appeals.givesBack.${action}`;
+    case 'REJECT':
+    case 'MARK_RISKY':
+      return 'appeals.givesBack.spotRejection';
+    default:
+      return 'appeals.givesBack.unknown';
+  }
+}
+
 function AppealItem({
   appeal,
   onOpenCase,
@@ -1245,13 +1270,29 @@ function AppealItem({
   const { t } = useTranslation('moderation');
   // Resolving an appeal reverses a sanction, so moderation-service allows it to ADMIN only.
   const admin = hasAdminRole(useAuthStore((s) => s.roles));
-  // The appeal names only its case: the case says what was decided and why it was opened.
+  // The appeal says what was decided and why the case was opened; an older server names only
+  // the case, which says the same.
+  const namedOnAppeal = appeal.caseResolutionAction !== undefined;
   const caseQuery = useQuery({
     queryKey: moderationKeys.caseDetail(appeal.caseId),
     queryFn: () => moderationApi.getModerationCase(appeal.caseId),
     retry: false,
+    enabled: !namedOnAppeal,
   });
   const appealedCase = caseQuery.data;
+  const decision: AppealedDecision | null = namedOnAppeal
+    ? {
+        action: appeal.caseResolutionAction ?? null,
+        reason: appeal.caseReason ?? null,
+        resolvedAt: appeal.caseResolvedAt ?? null,
+      }
+    : appealedCase
+      ? {
+          action: appealedCase.resolutionAction,
+          reason: appealedCase.reason,
+          resolvedAt: appealedCase.resolvedAt,
+        }
+      : null;
 
   return (
     <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
@@ -1263,14 +1304,17 @@ function AppealItem({
           {formatRelativeAgo(appeal.createdAt)}
         </span>
       </div>
-      {appealedCase ? (
+      {decision && (decision.action || decision.reason) ? (
         <p className="m-0 mt-sm text-body-md text-on-surface">
           {t('appeals.decision', {
-            action: appealedCase.resolutionAction
-              ? moderationLabel(t, 'action', appealedCase.resolutionAction)
-              : '—',
-            reason: moderationLabel(t, 'reason', appealedCase.reason),
+            action: decision.action ? moderationLabel(t, 'action', decision.action) : '—',
+            reason: decision.reason ? moderationLabel(t, 'reason', decision.reason) : '—',
           })}
+        </p>
+      ) : null}
+      {decision?.resolvedAt ? (
+        <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+          {t('appeals.decidedAt', { when: formatInstant(decision.resolvedAt) })}
         </p>
       ) : null}
       <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
@@ -1288,7 +1332,7 @@ function AppealItem({
       {appeal.note ? <p className="m-0 mt-xs text-body-md text-on-surface">{appeal.note}</p> : null}
       {appeal.status === 'OPEN' ? (
         admin ? (
-          <ResolveAppealForm appealId={appeal.id} />
+          <ResolveAppealForm appealId={appeal.id} givesBack={t(appealGivesBackKey(decision?.action))} />
         ) : (
           <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
             <Icon name="lock" className="text-[14px] leading-none" />
@@ -1313,7 +1357,7 @@ function AppealItem({
   );
 }
 
-function ResolveAppealForm({ appealId }: { appealId: string }) {
+function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBack: string }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -1328,6 +1372,8 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
     defaultValues: { note: '' },
   });
 
+  // Either answer is final: the admin confirms it, with what accepting gives back in view.
+  const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
@@ -1340,12 +1386,16 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: () => showError(t('appeals.resolveError')),
+    onSettled: () => setConfirming(null),
   });
 
-  const onSubmit = handleSubmit((values) => resolveMutation.mutate(values));
+  const onSubmit = handleSubmit((values) => setConfirming(values));
 
   return (
     <form onSubmit={onSubmit} className="mt-sm">
+      <p className="m-0 mb-sm text-label-md text-on-surface-variant">
+        <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
+      </p>
       <fieldset disabled={resolveMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
         <div className="flex gap-md text-body-md text-on-surface">
           <label className="flex items-center gap-xs">
@@ -1389,6 +1439,18 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
           {resolveMutation.isPending ? t('appeals.resolving') : t('appeals.resolveAppeal')}
         </Button>
       </fieldset>
+      {confirming ? (
+        <AdminConfirmDialog
+          open
+          title={confirming.accepted ? t('appeals.confirmAcceptTitle') : t('appeals.confirmRejectTitle')}
+          description={confirming.accepted ? givesBack : t('appeals.rejectKeeps')}
+          confirmLabel={confirming.accepted ? t('appeals.confirmAccept') : t('appeals.confirmReject')}
+          reasonRequired={false}
+          busy={resolveMutation.isPending}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => resolveMutation.mutate(confirming)}
+        />
+      ) : null}
       {resolveMutation.isError ? (
         <div className="mt-sm">
           <FriendlyApiErrorMessage

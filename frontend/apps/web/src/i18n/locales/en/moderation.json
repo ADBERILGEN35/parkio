@@ -119,6 +119,20 @@
     "resolvedAt": "Resolved {{when}}",
     "adminOnly": "Only an admin can resolve an appeal.",
     "decision": "Appealed decision: {{action}} (case opened for: {{reason}})",
+    "decidedAt": "Decided {{when}}",
+    "ifAccepted": "If accepted:",
+    "givesBack": {
+      "SUSPEND_USER": "The suspension is lifted; if a newer decision suspended the account again, that suspension stays.",
+      "DEDUCT_POINTS": "The points this decision took are given back.",
+      "REDUCE_TRUST": "The trust score this decision took is given back; a trust score never goes above 100.",
+      "spotRejection": "Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.",
+      "unknown": "What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored."
+    },
+    "confirmAcceptTitle": "Accept this appeal?",
+    "confirmAccept": "Accept appeal",
+    "confirmRejectTitle": "Reject this appeal?",
+    "confirmReject": "Reject appeal",
+    "rejectKeeps": "The decision stands and nothing is given back.",
     "resolverLabel": "Decided by:"
   },
   "errors": {
