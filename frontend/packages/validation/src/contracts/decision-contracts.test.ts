@@ -1,5 +1,13 @@
-import { isAppealedCaseTargetType, isCommunityWarning, isModerationAction, isModerationCaseReason } from '@parkio/types';
+import {
+  CLAIM_UNDO_RESULTS,
+  isAppealedCaseTargetType,
+  isCommunityWarning,
+  isModerationAction,
+  isModerationCaseReason,
+  isReportCaseClosed,
+} from '@parkio/types';
 import { describe, expect, it } from 'vitest';
+import { activeParkingSessionFixture, cancelledParkingSessionFixture } from './contract-fixtures';
 import { pointTransactionEntryResponseSchema } from './gamification';
 import {
   caseAboutMeListResponseSchema,
@@ -7,8 +15,17 @@ import {
   moderationAppealListResponseSchema,
   moderationAppealResponseSchema,
   moderationCaseResponseSchema,
+  moderationReportListResponseSchema,
 } from './moderation';
-import { publicSpotListResponseSchema, publicSpotResponseSchema } from './parking';
+import {
+  parkingSessionHistoryResponseFallbacks,
+  parkingSessionHistoryResponseSchema,
+  parkingSessionResponseFallbacks,
+  parkingSessionResponseSchema,
+  publicSpotListResponseSchema,
+  publicSpotResponseSchema,
+  spotReviewQueueItemResponseSchema,
+} from './parking';
 import { parseResponseContract } from './unknown-enum';
 
 const id = '8a56ef7e-69de-4f3c-8fe5-32b83d67f1b4';
@@ -192,5 +209,144 @@ describe('community warning on a public spot', () => {
       false,
       true,
     ]);
+  });
+});
+
+describe('state of the case a report opened', () => {
+  const report = {
+    id,
+    reporterUserId: otherId,
+    targetType: 'PARKING_SPOT',
+    targetId: otherId,
+    reason: 'WRONG_LOCATION',
+    description: null,
+    caseId: otherId,
+    createdAt: instant,
+  };
+
+  it('reads an open, a closed and no case, an unknown state, and an answer from an older server', () => {
+    const reports = [
+      { ...report, caseState: 'OPEN' },
+      { ...report, id: otherId, caseState: 'CLOSED' },
+      { ...report, caseId: null, caseState: null },
+      { ...report, caseState: 'ARCHIVED' },
+      report,
+    ];
+    const parsed = parseResponseContract(moderationReportListResponseSchema, reports);
+
+    expect(parsed).toMatchObject({ success: true, fallbacksApplied: 0, droppedItems: 0 });
+    expect(parsed.success && parsed.data).toEqual(reports);
+    expect(parsed.success && parsed.data.map(isReportCaseClosed)).toEqual([false, true, false, false, false]);
+    expect(moderationReportListResponseSchema.safeParse([{ ...report, caseState: 1 }]).success).toBe(false);
+  });
+});
+
+/*
+ * Claim undo, the claimer's view of the spot, the viewer's ownership and the review-queue timing.
+ * All optional: an answer from an older server, without them, still parses.
+ */
+describe('claim undo, ownership and review timing fields', () => {
+  const listedSpot = {
+    id,
+    mediaId: otherId,
+    latitude: 38.45,
+    longitude: 27.2,
+    addressText: null,
+    description: null,
+    manualLocationEdited: false,
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'LEGAL',
+    violationReasons: [],
+    status: 'ACTIVE',
+    expiresAt: instant,
+    createdAt: instant,
+    updatedAt: instant,
+  };
+
+  it('reads the claimer fields and the owner flag of a public spot, and an answer without them', () => {
+    const claimed = {
+      ...listedSpot,
+      status: 'FILLED',
+      expiresAt: null,
+      parkingSessionId: otherId,
+      claimUndoableUntil: instant,
+      viewerOwnsSpot: false,
+    };
+    expect(publicSpotResponseSchema.parse(claimed)).toEqual(claimed);
+    const cannotUndo = { ...claimed, claimUndoableUntil: null };
+    expect(publicSpotResponseSchema.parse(cannotUndo)).toEqual(cannotUndo);
+    for (const viewerOwnsSpot of [true, false, null]) {
+      expect(publicSpotResponseSchema.parse({ ...listedSpot, viewerOwnsSpot })).toEqual({ ...listedSpot, viewerOwnsSpot });
+    }
+    expect(publicSpotResponseSchema.parse(listedSpot)).toEqual(listedSpot);
+    expect(publicSpotResponseSchema.safeParse({ ...claimed, parkingSessionId: 'not-a-uuid' }).success).toBe(false);
+    expect(publicSpotResponseSchema.safeParse({ ...claimed, claimUndoableUntil: '2026-07-22' }).success).toBe(false);
+    expect(publicSpotResponseSchema.safeParse({ ...listedSpot, viewerOwnsSpot: 'yes' }).success).toBe(false);
+  });
+
+  it('reads the claim fields of a parking record, and an answer without them', () => {
+    const active = {
+      ...activeParkingSessionFixture,
+      parkingSource: 'COMMUNITY',
+      estimatedFee: null,
+      spotId: id,
+      claimUndoableUntil: instant,
+      claimUndoResult: null,
+    };
+    expect(parkingSessionResponseSchema.parse(active)).toEqual(active);
+    for (const claimUndoResult of CLAIM_UNDO_RESULTS) {
+      const cancelled = { ...cancelledParkingSessionFixture, spotId: id, claimUndoableUntil: null, claimUndoResult };
+      expect(parkingSessionResponseSchema.parse(cancelled)).toEqual(cancelled);
+    }
+    expect(parkingSessionResponseSchema.parse(activeParkingSessionFixture)).toEqual(activeParkingSessionFixture);
+  });
+
+  it('reads a cancel result this build does not know as no result and keeps the record', () => {
+    const cancelled = {
+      ...cancelledParkingSessionFixture,
+      spotId: id,
+      claimUndoableUntil: null,
+      claimUndoResult: 'SPOT_HANDED_OVER',
+    };
+    const single = parseResponseContract(parkingSessionResponseSchema, cancelled, parkingSessionResponseFallbacks);
+    expect(single).toMatchObject({ success: true, fallbacksApplied: 1, droppedItems: 0 });
+    expect(single.success && single.data).toEqual({ ...cancelled, claimUndoResult: null });
+
+    const history = parseResponseContract(
+      parkingSessionHistoryResponseSchema,
+      { items: [cancelled, { ...cancelled, id }], nextCursor: null },
+      parkingSessionHistoryResponseFallbacks,
+    );
+    expect(history).toMatchObject({ success: true, fallbacksApplied: 2, droppedItems: 0 });
+    expect(history.success && history.data.items.map((item) => item.claimUndoResult)).toEqual([null, null]);
+  });
+
+  it('reads the review-queue timing, and an answer without it', () => {
+    const item = {
+      id,
+      mediaId: otherId,
+      latitude: 38.45,
+      longitude: 27.2,
+      addressText: null,
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      violationReasons: [],
+      status: 'PENDING_REVIEW',
+      createdAt: instant,
+      publishableUntil: instant,
+      submittedByYou: false,
+    };
+    const inTime = { ...item, approvalTooLate: false, reviewSecondsLeft: 1_200 };
+    const tooLate = { ...item, approvalTooLate: true, reviewSecondsLeft: 0 };
+    expect(spotReviewQueueItemResponseSchema.parse(inTime)).toEqual(inTime);
+    expect(spotReviewQueueItemResponseSchema.parse(tooLate)).toEqual(tooLate);
+    expect(spotReviewQueueItemResponseSchema.parse(item)).toEqual(item);
+    for (const reviewSecondsLeft of [-1, 1.5]) {
+      expect(spotReviewQueueItemResponseSchema.safeParse({ ...inTime, reviewSecondsLeft }).success).toBe(false);
+    }
   });
 });

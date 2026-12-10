@@ -7,13 +7,61 @@ export const PREFERRED_RADIUS_MAX_METERS = 50_000;
 export const SMART_RETURN_LEAD_MINUTES_MIN = 5;
 export const SMART_RETURN_LEAD_MINUTES_MAX = 120;
 
-/** Mirrors user-service's display name: 2 to 50 characters once trimmed. */
+/** Mirrors the server's display name (C22): no control character, then 2 to 50 characters once stripped. */
 export const DISPLAY_NAME_MIN_LENGTH = 2;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
-/** Whether `value`, once trimmed, is a display name user-service keeps (the profile's rule). */
+/** Whether `value` holds a control character (Unicode category Cc: U+0000 to U+001F, U+007F to U+009F). */
+export function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Java's `Character.isWhitespace`: what the server's `String.strip()` takes off both ends of a name. Unlike
+ * JavaScript's `trim()`, it keeps the no-break spaces (U+00A0, U+2007, U+202F) and U+FEFF.
+ */
+function isJavaWhitespace(code: number): boolean {
+  return (
+    (code >= 0x09 && code <= 0x0d) ||
+    (code >= 0x1c && code <= 0x20) ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a && code !== 0x2007) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
+/** `value` as auth-service and user-service store a display name: stripped at both ends as Java does. */
+export function stripDisplayName(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isJavaWhitespace(value.charCodeAt(start))) {
+    start += 1;
+  }
+  while (end > start && isJavaWhitespace(value.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
+/**
+ * Whether auth-service and user-service accept `value` as a display name (C22). A control character anywhere
+ * refuses it as sent, so a trailing newline is never trimmed into a valid name; otherwise the stripped name
+ * must be 2 to 50 UTF-16 units, as Java counts them. (Names stored before the rule still load on the server.)
+ */
 export function isValidDisplayName(value: string): boolean {
-  const length = value.trim().length;
+  if (hasControlCharacter(value)) {
+    return false;
+  }
+  const length = stripDisplayName(value).length;
   return length >= DISPLAY_NAME_MIN_LENGTH && length <= DISPLAY_NAME_MAX_LENGTH;
 }
 

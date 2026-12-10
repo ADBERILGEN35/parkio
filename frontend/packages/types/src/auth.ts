@@ -119,7 +119,27 @@ export interface MobileTokenRequest {
 
 export type RefreshTokenRequest = MobileTokenRequest | undefined;
 
-export type LogoutRequest = MobileTokenRequest | undefined;
+/**
+ * Body of `POST /auth/logout`. A native app sends its refresh token (a browser uses the HttpOnly
+ * cookie and may send no body); either may name the account it expects to sign out. auth-service
+ * then revokes nothing when the token belongs to another account; an older server ignores the field.
+ */
+export interface LogoutBody {
+  refreshToken?: string;
+  expectedUserId?: string;
+}
+
+export type LogoutRequest = LogoutBody | undefined;
+
+/**
+ * What a sign-out did: `revoked: false` only when auth-service kept the session because it belongs to
+ * another account than the one expected (`{ "revoked": false }`). Its usual answer (204 without a
+ * body), and any other success, mean `true`. (The web's own `LogoutResult` in `auth/session.ts` is
+ * another type: whether the web's sign-out reached the server.)
+ */
+export interface LogoutOutcome {
+  revoked: boolean;
+}
 export const REGISTRATION_MODES = ['CLOSED', 'INVITE', 'OPEN'] as const;
 export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
 export interface RegistrationModeResponse {

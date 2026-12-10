@@ -141,6 +141,26 @@ describe('waitlist api', () => {
     expect(result).toMatchObject({ truncated: true, matchingRows: 61234, rowLimit: 50000 });
   });
 
+  it('sends the page language, so a Turkish export is separated by semicolons', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${BASE}/waitlist/export`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.text('email\n', { headers: { 'Content-Type': 'text/csv' } });
+      }),
+    );
+    const api = createWaitlistApi(
+      createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }),
+    );
+
+    await api.exportConfirmedCsv({ lang: 'tr' });
+    await api.exportConfirmedCsv({ lang: 'tr-TR', confirmedTo: '2026-10-01T00:00:00.000Z' });
+    await api.exportConfirmedCsv({ lang: '' });
+    await api.exportConfirmedCsv();
+
+    expect(queries).toEqual(['?lang=tr', '?confirmedTo=2026-10-01T00%3A00%3A00.000Z&lang=tr-TR', '', '']);
+  });
+
   describe('a refused export keeps the server error', () => {
     const errorBody = (code: string) => ({
       code,

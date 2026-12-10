@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CLAIM_UNDO_RESULTS,
   LEGAL_STATUSES,
   PARKING_CONTEXTS,
   PARKING_SESSION_COMPLETION_TYPES,
@@ -125,6 +126,10 @@ export const publicSpotResponseSchema = z
     rejection: spotRejectionSchema.nullable().optional(),
     // An open string: parking-service can add warnings, and an unknown one must not drop a spot.
     communityWarning: z.string().nullable().optional(),
+    // Claim undo: only in an answer to the driver whose record claimed the spot.
+    parkingSessionId: uuidSchema.nullable().optional(),
+    claimUndoableUntil: instantSchema.nullable().optional(),
+    viewerOwnsSpot: z.boolean().nullable().optional(),
   })
   .strip() satisfies z.ZodType<PublicSpotResponse>;
 
@@ -166,6 +171,8 @@ export const spotReviewQueueItemResponseSchema = z
     createdAt: instantSchema,
     publishableUntil: instantSchema,
     submittedByYou: z.boolean(),
+    approvalTooLate: z.boolean().optional(),
+    reviewSecondsLeft: nonNegativeIntegerSchema.optional(),
   })
   .strip() satisfies z.ZodType<SpotReviewQueueItemResponse>;
 
@@ -183,6 +190,9 @@ export const parkingSessionResponseSchema = z
     estimatedFee: z.string().regex(PARKING_SESSION_RESPONSE_FEE_PATTERN).nullable(),
     lastConfirmedAt: instantSchema.nullable(),
     completionType: z.enum(PARKING_SESSION_COMPLETION_TYPES).nullable(),
+    spotId: uuidSchema.nullable().optional(),
+    claimUndoableUntil: instantSchema.nullable().optional(),
+    claimUndoResult: z.enum(CLAIM_UNDO_RESULTS).nullable().optional(),
   })
   .strip() satisfies z.ZodType<ParkingSessionResponse>;
 
@@ -190,11 +200,13 @@ export const parkingSessionResponseSchema = z
 export const parkingSessionResponseFallbacks = {
   parkingSource: 'MANUAL',
   completionType: null,
+  claimUndoResult: null,
 } as const satisfies UnknownEnumFallbacks;
 
 export const parkingSessionHistoryResponseFallbacks = {
   'items.*.parkingSource': 'MANUAL',
   'items.*.completionType': null,
+  'items.*.claimUndoResult': null,
 } as const satisfies UnknownEnumFallbacks;
 
 export const parkingSessionHistoryResponseSchema = z

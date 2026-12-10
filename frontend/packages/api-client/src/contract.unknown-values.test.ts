@@ -199,6 +199,34 @@ describe('responses with an enum value this build does not know', () => {
     expect(history.items[0]).toMatchObject({ parkingSource: 'MANUAL', completionType: null });
   });
 
+  it('reads a claim-undo result it does not know as no result and keeps the record', async () => {
+    const spotId = '00000000-0000-4000-8000-0000000000d1';
+    const other = '00000000-0000-4000-8000-0000000000d2';
+    const claim = { ...session, status: 'CANCELLED', parkingSource: 'COMMUNITY', estimatedFee: null, spotId };
+    serve('post', `/parking/sessions/${session.id}/cancel`, {
+      ...claim,
+      claimUndoableUntil: null,
+      claimUndoResult: 'SPOT_HANDED_OVER',
+    });
+    serve('get', '/parking/sessions/history', {
+      items: [
+        { ...claim, claimUndoResult: 'SPOT_REOPENED' },
+        { ...claim, id: other, claimUndoResult: 'SPOT_HANDED_OVER' },
+      ],
+      nextCursor: null,
+    });
+    const parking = createParkingApi(client());
+
+    const cancelled = await parking.cancelParkingSession(session.id, 'cancel-key-1');
+    const history = await parking.getParkingSessionHistory({ size: 20 });
+
+    expect(cancelled).toMatchObject({ id: session.id, status: 'CANCELLED', spotId, claimUndoResult: null });
+    expect(history.items.map((item) => [item.id, item.spotId, item.claimUndoResult])).toEqual([
+      [session.id, spotId, 'SPOT_REOPENED'],
+      [other, spotId, null],
+    ]);
+  });
+
   it('passes a community warning it does not know through as it is, keeping every spot', async () => {
     const spot = (id: string, communityWarning?: string | null) => ({
       id,

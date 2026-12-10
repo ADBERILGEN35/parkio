@@ -4,10 +4,11 @@ import {
   type AnalyticsMetric,
   type AnalyticsOverview,
   type DailyAnalytics,
+  type DailyPointsRefunds,
   type ParkingAnalytics,
   type UserAnalytics,
 } from '@parkio/types';
-import { integerSchema, localDateSchema, uuidSchema } from './primitives';
+import { integerSchema, localDateSchema, nonNegativeIntegerSchema, uuidSchema } from './primitives';
 
 export const analyticsOverviewResponseSchema = z
   .object({
@@ -29,6 +30,16 @@ export const dailyAnalyticsResponseSchema = z
     sumValue: integerSchema,
   })
   .strip() satisfies z.ZodType<DailyAnalytics>;
+
+export const dailyPointsRefundsResponseSchema = z
+  .object({
+    date: localDateSchema,
+    penaltyRefunds: nonNegativeIntegerSchema,
+    penaltyRefundPoints: integerSchema,
+    rewardReversals: nonNegativeIntegerSchema,
+    rewardReversalPoints: integerSchema,
+  })
+  .strip() satisfies z.ZodType<DailyPointsRefunds>;
 
 export const userAnalyticsResponseSchema = z
   .object({
@@ -56,6 +67,7 @@ export const analyticsMetricResponseSchema = z
   .strip() satisfies z.ZodType<AnalyticsMetric>;
 
 export const dailyAnalyticsListResponseSchema = z.array(dailyAnalyticsResponseSchema);
+export const dailyPointsRefundsListResponseSchema = z.array(dailyPointsRefundsResponseSchema);
 export const userAnalyticsListResponseSchema = z.array(userAnalyticsResponseSchema);
 export const parkingAnalyticsListResponseSchema = z.array(parkingAnalyticsResponseSchema);
 export const analyticsMetricListResponseSchema = z.array(analyticsMetricResponseSchema);

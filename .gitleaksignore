@@ -150,3 +150,12 @@ fe49c8c76fed3bbb3a331403718952074349f367:frontend/README.md:generic-api-key:268
 fe49c8c76fed3bbb3a331403718952074349f367:frontend/README.md:generic-api-key:270
 fe49c8c76fed3bbb3a331403718952074349f367:frontend/README.md:generic-api-key:272
 fbe053fac6be68de398181da1b9ee7bf6c9864dd:frontend/apps/web/e2e/smoke.spec.ts:generic-api-key:7
+
+# J. The old shared beta password of the hosted real-e2e accounts (user, moderator, admin), in usage comments of
+# scripts/seed-real-e2e.sh at fe49c8c76 (2026-06-22; removed from the source by 252f46e2f on 2026-10-08). The three
+# lines carry one value (same SHA-256). Owner rotation confirmed 2026-12-10 (~22:42Z): the password was changed, so
+# these historical lines no longer grant access; the history cannot be rewritten. Only these three fingerprints;
+# the file, the rule and any new finding still fail.
+fe49c8c76fed3bbb3a331403718952074349f367:scripts/seed-real-e2e.sh:generic-api-key:28
+fe49c8c76fed3bbb3a331403718952074349f367:scripts/seed-real-e2e.sh:generic-api-key:31
+fe49c8c76fed3bbb3a331403718952074349f367:scripts/seed-real-e2e.sh:generic-api-key:33

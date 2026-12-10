@@ -1,8 +1,9 @@
 /**
  * Analytics contracts — mirrors analytics-service presentation DTOs exactly.
- * All endpoints are read-only GETs without query parameters (no date-range or
- * metric filters exist). `TimeGranularity` exists in the backend domain but is
- * never returned or accepted, so it is not typed here.
+ * All endpoints are read-only GETs. `/daily` and `/points-refunds` take an optional range of UTC
+ * days ({@link AnalyticsDateRange}); the others take no query parameters (no metric filters exist).
+ * `TimeGranularity` exists in the backend domain but is never returned or accepted, so it is not
+ * typed here.
  */
 
 /**
@@ -31,6 +32,26 @@ export const ANALYTICS_METRIC_TYPES = [
 ] as const;
 
 export type AnalyticsMetricType = (typeof ANALYTICS_METRIC_TYPES)[number];
+
+/**
+ * Range of `GET /analytics/daily` and `GET /analytics/points-refunds`: UTC days as ISO dates
+ * (`YYYY-MM-DD`), both inclusive and both optional. Without `to` the range ends today (UTC); without
+ * `from` it starts 365 days before `to`. At most 366 days; a longer range, or `from` after `to`, is
+ * refused with 400 `INVALID_REQUEST` naming the parameter in `fieldErrors`.
+ */
+export interface AnalyticsDateRange {
+  from?: string;
+  to?: string;
+}
+
+/** Mirrors `DailyPointsRefundsResponse`: penalties given back and rewards taken back on one UTC day. */
+export interface DailyPointsRefunds {
+  date: string;
+  penaltyRefunds: number;
+  penaltyRefundPoints: number;
+  rewardReversals: number;
+  rewardReversalPoints: number;
+}
 
 /** Mirrors `OverviewResponse` — platform KPI overview (lifetime totals). */
 export interface AnalyticsOverview {
