@@ -239,6 +239,18 @@ describe('AdminAuditPage rows', () => {
     expect(screen.getAllByText('Failure').filter((node) => node.tagName !== 'OPTION')).toHaveLength(1);
   });
 
+  it('wraps a long reason without spaces inside its row', async () => {
+    const reason = 'R'.repeat(512);
+    listAuditEvents.mockResolvedValue(
+      pageOf([{ ...auditEvent('event-long', 'ADMIN_USER_REACTIVATED', 'corr-long'), reason }]),
+    );
+    renderPage('/admin/audit');
+
+    const row = (await screen.findByText('Account reactivated')).closest('li');
+    expect(row).toHaveTextContent(reason);
+    expect(row).toHaveClass('break-words');
+  });
+
   it('offers the last page on a page past the end', async () => {
     const user = userEvent.setup();
     listAuditEvents.mockImplementation(async ({ page }: AdminAuditListParams) => ({
