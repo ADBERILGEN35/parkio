@@ -490,7 +490,8 @@ describe('UploadPage', () => {
     await advanceToReview(user);
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
-    expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your photo was uploaded successfully and is kept/)).toBeInTheDocument();
+    expect(screen.queryByText(/Fix the details/)).not.toBeInTheDocument();
     expect(showError).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();
   });
@@ -506,7 +507,7 @@ describe('UploadPage', () => {
     await advanceToReview(user);
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
-    expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your photo was uploaded successfully\. Fix the details/)).toBeInTheDocument();
     expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
   });
 

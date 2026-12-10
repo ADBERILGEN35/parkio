@@ -918,7 +918,8 @@ export function UploadPage() {
                 {uploadedMedia && !needsAnotherPhoto(submitError) ? (
                   <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant">
                     <Icon name="cloud_done" className="text-[18px] leading-none text-secondary" />
-                    {t('upload.retryHint')}
+                    {/* "Fix the details" only when they are at fault; else only that the photo is kept. */}
+                    {t(detailsAtFault(submitError) ? 'upload.retryHint' : 'upload.retryHintKept')}
                   </p>
                 ) : null}
               </div>
