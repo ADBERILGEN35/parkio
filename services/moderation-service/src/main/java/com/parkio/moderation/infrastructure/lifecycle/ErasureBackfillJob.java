@@ -21,19 +21,21 @@ import org.springframework.stereotype.Component;
  * hidden. Account erasure has done both since D-P7 ({@link AccountErasureHandler}); an erasure before it kept the
  * erased user's report descriptions and appeal notes, and kept an erased staff member's id on their decisions and on
  * the appeals they resolved. The first erasure handler also kept a reporter's or appellant's own id on a row that
- * would have collided with a sentinel row, which the sentinel exemption (V14) has allowed since.
+ * would have collided with a sentinel row, which the sentinel exemption (V14) has allowed since. And a copy of a case
+ * loaded before an erasure, saved after it, could write the erased id back into the case's target, owner or assignee,
+ * until the erasure gave the cases it rewrites a new version.
  *
  * <p>This job finishes those erasures: it deletes the text of every report and appeal filed by an erased user (the
  * sentinel, or an id in {@code erased_user_tombstones}) and puts the sentinel in place of every erased id in those
- * four id columns. It has no period: who was erased is read from the tombstones, so it finds the rows of any erasure,
+ * seven id columns. It has no period: who was erased is read from the tombstones, so it finds the rows of any erasure,
  * however old. It keeps everything erasure keeps: the decisions and their notes, the appeals' resolutions and their
  * notes, and every row of a user who was not erased.
  *
  * <p>It ships in dry run: it only counts the rows each column would change, as the gauge {@link #DRY_RUN_CANDIDATES}
  * (tag {@code column}) and one log line, until {@code parkio.moderation.erasure-backfill.dry-run} is false. Each
  * batch is its own statement and transaction and changes only rows that still need it, so a run can stop anywhere,
- * runs on several instances do not clash, and a run after the work is done changes nothing. A changed appeal gets a
- * new version, so a copy loaded before cannot write the old values back. Deleted text cannot be restored.
+ * runs on several instances do not clash, and a run after the work is done changes nothing. A changed appeal or case
+ * gets a new version, so a copy loaded before cannot write the old values back. Deleted text cannot be restored.
  */
 @Component
 public class ErasureBackfillJob {
@@ -122,6 +124,41 @@ public class ErasureBackfillJob {
                                    JOIN erased_user_tombstones t ON t.auth_user_id = p.moderator_id
                                    LIMIT ?)
                       AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = d.moderator_id)
+                    """, false),
+            new Column("moderation_cases.target_id", """
+                    SELECT count(*) FROM moderation_cases c
+                    WHERE c.target_type = 'USER'
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.target_id)
+                    """, """
+                    UPDATE moderation_cases c SET target_id = ?, version = c.version + 1
+                    WHERE c.id IN (SELECT p.id FROM moderation_cases p
+                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.target_id
+                                   WHERE p.target_type = 'USER'
+                                   LIMIT ?)
+                      AND c.target_type = 'USER'
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.target_id)
+                    """, false),
+            new Column("moderation_cases.owner_user_id", """
+                    SELECT count(*) FROM moderation_cases c
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.owner_user_id)
+                    """, """
+                    UPDATE moderation_cases c SET owner_user_id = ?, version = c.version + 1
+                    WHERE c.id IN (SELECT p.id FROM moderation_cases p
+                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.owner_user_id
+                                   LIMIT ?)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t WHERE t.auth_user_id = c.owner_user_id)
+                    """, false),
+            new Column("moderation_cases.assigned_moderator_id", """
+                    SELECT count(*) FROM moderation_cases c
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.assigned_moderator_id)
+                    """, """
+                    UPDATE moderation_cases c SET assigned_moderator_id = ?, version = c.version + 1
+                    WHERE c.id IN (SELECT p.id FROM moderation_cases p
+                                   JOIN erased_user_tombstones t ON t.auth_user_id = p.assigned_moderator_id
+                                   LIMIT ?)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = c.assigned_moderator_id)
                     """, false));
 
     private final JdbcTemplate jdbc;

@@ -10,6 +10,9 @@ import com.parkio.moderation.application.event.AccountSuspendedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
+import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.domain.ModerationAction;
+import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.infrastructure.messaging.ModerationOutboxRelay;
 import com.parkio.moderation.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -39,6 +42,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.serializer.JsonSerializer;
@@ -112,6 +116,7 @@ class AccountErasureAckOutboxPostgresIT {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ModerationCaseRepository cases;
 
     @Test
     void commitFailureLeavesNoEraseNoAckIntentAndNothingIsPublished() {
@@ -339,6 +344,37 @@ class AccountErasureAckOutboxPostgresIT {
                 SELECT resolver_moderator_id, status, resolution_note FROM appeals WHERE id = ?
                 """, id)).containsEntry("resolver_moderator_id", SENTINEL).containsEntry("status", "REJECTED")
                 .containsEntry("resolution_note", "synthetic staff note"));
+    }
+
+    /**
+     * A case loaded before the erasure, as a staff member dismissing or taking it at that moment holds it, cannot
+     * write the erased id back: the erasure raises the version of every case it rewrites, so the late save fails its
+     * version check (the 409 CONFLICT of the exception handler) and the row keeps the sentinel. One case is about
+     * the user and names them as its owner; the other is assigned to the user as staff.
+     */
+    @Test
+    void aCaseLoadedBeforeTheErasureCannotWriteTheErasedIdBack() {
+        UUID user = UUID.randomUUID();
+        UUID aboutTheUser = UUID.randomUUID();
+        UUID assignedToTheUser = UUID.randomUUID();
+        insertCase(aboutTheUser, "USER", user, user, UUID.randomUUID());
+        insertCase(assignedToTheUser, "PARKING_SPOT", UUID.randomUUID(), null, user);
+        ModerationCase dismissing = cases.findById(aboutTheUser).orElseThrow();
+        ModerationCase takingOver = cases.findById(assignedToTheUser).orElseThrow();
+
+        handler.handle(request(user));
+
+        Instant later = Instant.parse("2026-12-10T12:00:00Z");
+        dismissing.resolve(ModerationAction.APPROVE, null, later);
+        takingOver.assignTo(UUID.randomUUID(), true, later);
+        assertThatThrownBy(() -> cases.save(dismissing)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThatThrownBy(() -> cases.save(takingOver)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThat(jdbc.queryForMap("SELECT target_id, owner_user_id, status FROM moderation_cases WHERE id = ?",
+                aboutTheUser)).containsEntry("target_id", SENTINEL).containsEntry("owner_user_id", SENTINEL)
+                .containsEntry("status", "OPEN");
+        assertThat(jdbc.queryForObject("SELECT assigned_moderator_id FROM moderation_cases WHERE id = ?", UUID.class,
+                assignedToTheUser)).isEqualTo(SENTINEL);
+        assertThat(residue(user)).isEmpty();
     }
 
     /** An admin-panel suspension recorded as a case (and a spot's recorded end) leaves no copy after erasure. */

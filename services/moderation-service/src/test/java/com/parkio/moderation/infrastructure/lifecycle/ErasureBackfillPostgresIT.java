@@ -28,10 +28,11 @@ import org.testcontainers.utility.DockerImageName;
  * Owner decision D-P7 at rest, on the real schema with synthetic data only. Erasures before D-P7 kept the erased
  * user's report and appeal text and left an erased staff member's id on their decisions and on the appeals they
  * resolved; the first erasure handler also kept the reporter's or appellant's own id on a row that would have
- * collided with a sentinel row. The rows are written here as those erasures left them. One run deletes the text and
- * puts the sentinel in place of those ids, a second run changes nothing, and the dry run only counts. Everything
- * erasure keeps stays: the decisions and their notes, the appeals' resolutions and their notes, and every row of a
- * user who was not erased.
+ * collided with a sentinel row. A case copy loaded before an erasure, saved after it without a version check, could
+ * also write an erased id back into a case. The rows are written here as those erasures left them. One run deletes
+ * the text and puts the sentinel in place of those ids, a second run changes nothing, and the dry run only counts.
+ * Everything erasure keeps stays: the decisions and their notes, the appeals' resolutions and their notes, and every
+ * row of a user who was not erased.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -46,6 +47,9 @@ class ErasureBackfillPostgresIT {
     private static final String APPELLANT = "appeals.appeal_user_id";
     private static final String APPEAL_RESOLVER = "appeals.resolver_moderator_id";
     private static final String DECISION_MODERATOR = "moderation_decisions.moderator_id";
+    private static final String CASE_TARGET = "moderation_cases.target_id";
+    private static final String CASE_OWNER = "moderation_cases.owner_user_id";
+    private static final String CASE_ASSIGNEE = "moderation_cases.assigned_moderator_id";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -82,6 +86,10 @@ class ErasureBackfillPostgresIT {
     private final UUID erasedStaff = UUID.randomUUID();
     private final UUID reporterKeptById = UUID.randomUUID();
     private final UUID appellantKeptById = UUID.randomUUID();
+    // A case written back with their id after the erasure: about the user and naming them as its owner, and one
+    // assigned to an erased staff member.
+    private final UUID writtenBackUser = UUID.randomUUID();
+    private final UUID writtenBackStaff = UUID.randomUUID();
     // Not erased.
     private final UUID liveUser = UUID.randomUUID();
     private final UUID liveStaff = UUID.randomUUID();
@@ -93,13 +101,16 @@ class ErasureBackfillPostgresIT {
     private UUID liveAppeal;
     private UUID decisionOfErasedStaff;
     private UUID decisionOfLiveStaff;
+    private UUID caseWrittenBack;
+    private UUID caseAssignedWrittenBack;
+    private UUID liveCase;
 
     @BeforeEach
     void seed() {
         jdbc.execute("TRUNCATE appeals, user_reports, moderation_decisions, moderation_cases, erased_user_tombstones "
                 + "CASCADE");
         for (UUID erased : List.of(erasedReporter, erasedAppellant, erasedStaff, reporterKeptById,
-                appellantKeptById)) {
+                appellantKeptById, writtenBackUser, writtenBackStaff)) {
             jdbc.update("INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, ?)", erased,
                     Timestamp.from(AT));
         }
@@ -124,6 +135,9 @@ class ErasureBackfillPostgresIT {
         liveAppeal = appeal(third, liveUser, "a live appellant's other words", liveStaff, "stands");
         decisionOfErasedStaff = decision(first, erasedStaff, "the erased staff member's decision note");
         decisionOfLiveStaff = decision(second, liveStaff, "a live staff member's decision note");
+        caseWrittenBack = openCase("USER", writtenBackUser, writtenBackUser, liveStaff);
+        caseAssignedWrittenBack = openCase("PARKING_SPOT", UUID.randomUUID(), null, writtenBackStaff);
+        liveCase = openCase("USER", liveUser, liveUser, liveStaff);
     }
 
     @Test
@@ -134,7 +148,8 @@ class ErasureBackfillPostgresIT {
 
         assertThat(changed).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
-                Map.entry(DECISION_MODERATOR, 1L));
+                Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
+                Map.entry(CASE_ASSIGNEE, 1L));
         assertThat(jdbc.queryForList("SELECT description FROM user_reports WHERE description IS NOT NULL",
                 String.class)).containsExactly("a live reporter's words");
         assertThat(jdbc.queryForObject("SELECT reporter_user_id FROM user_reports WHERE id = ?", UUID.class,
@@ -155,6 +170,18 @@ class ErasureBackfillPostgresIT {
         assertThat(decision(decisionOfErasedStaff)).containsEntry("moderator_id", SENTINEL)
                 .containsEntry("note", "the erased staff member's decision note");
         assertThat(decision(decisionOfLiveStaff)).containsEntry("moderator_id", liveStaff);
+        // One new version for each column changed.
+        assertThat(caseRow(caseWrittenBack)).containsEntry("target_id", SENTINEL)
+                .containsEntry("owner_user_id", SENTINEL)
+                .containsEntry("assigned_moderator_id", liveStaff)
+                .containsEntry("version", 2L);
+        assertThat(caseRow(caseAssignedWrittenBack)).containsEntry("owner_user_id", null)
+                .containsEntry("assigned_moderator_id", SENTINEL)
+                .containsEntry("version", 1L);
+        assertThat(caseRow(liveCase)).containsEntry("target_id", liveUser)
+                .containsEntry("owner_user_id", liveUser)
+                .containsEntry("assigned_moderator_id", liveStaff)
+                .containsEntry("version", 0L);
         assertThat(jdbc.queryForList("SELECT DISTINCT reporter_user_id FROM user_reports WHERE reporter_user_id IN "
                 + "(SELECT auth_user_id FROM erased_user_tombstones)", UUID.class)).isEmpty();
         // A copy of a changed appeal loaded before the run cannot write the old values back.
@@ -173,7 +200,8 @@ class ErasureBackfillPostgresIT {
 
         assertThat(job.run()).containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L),
                 Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
-                Map.entry(DECISION_MODERATOR, 0L));
+                Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
+                Map.entry(CASE_ASSIGNEE, 0L));
         assertThat(snapshot()).isEqualTo(afterFirst);
     }
 
@@ -186,11 +214,15 @@ class ErasureBackfillPostgresIT {
 
         assertThat(counted).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
-                Map.entry(DECISION_MODERATOR, 1L));
+                Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
+                Map.entry(CASE_ASSIGNEE, 1L));
         assertThat(snapshot()).isEqualTo(before);
         assertThat(candidates(registry, REPORT_TEXT)).isEqualTo(4.0);
         assertThat(candidates(registry, APPEAL_NOTE)).isEqualTo(2.0);
         assertThat(candidates(registry, DECISION_MODERATOR)).isEqualTo(1.0);
+        assertThat(candidates(registry, CASE_TARGET)).isEqualTo(1.0);
+        assertThat(candidates(registry, CASE_OWNER)).isEqualTo(1.0);
+        assertThat(candidates(registry, CASE_ASSIGNEE)).isEqualTo(1.0);
     }
 
     /** The service runs the job with its shipped settings: on, in dry run. */
@@ -198,7 +230,8 @@ class ErasureBackfillPostgresIT {
     void theServiceShipsItInDryRun() {
         List<Map<String, Object>> before = snapshot();
 
-        assertThat(scheduledJob.run()).containsEntry(REPORT_TEXT, 4L).containsEntry(DECISION_MODERATOR, 1L);
+        assertThat(scheduledJob.run()).containsEntry(REPORT_TEXT, 4L).containsEntry(DECISION_MODERATOR, 1L)
+                .containsEntry(CASE_ASSIGNEE, 1L);
         assertThat(snapshot()).isEqualTo(before);
     }
 
@@ -208,7 +241,8 @@ class ErasureBackfillPostgresIT {
 
         assertThat(new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), false, false, 500).run())
                 .containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L), Map.entry(REPORTER, 0L),
-                        Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L), Map.entry(DECISION_MODERATOR, 0L));
+                        Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L), Map.entry(DECISION_MODERATOR, 0L),
+                        Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L), Map.entry(CASE_ASSIGNEE, 0L));
         assertThat(snapshot()).isEqualTo(before);
     }
 
@@ -256,6 +290,20 @@ class ErasureBackfillPostgresIT {
         return id;
     }
 
+    private UUID openCase(String targetType, UUID target, UUID owner, UUID assignee) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO moderation_cases (id, target_type, target_id, reason, severity, status, report_count,
+                                              owner_user_id, assigned_moderator_id, opened_at, updated_at)
+                VALUES (?, ?, ?, 'ABUSE_REPORT', 'HIGH', 'IN_REVIEW', 1, ?, ?, ?, ?)
+                """, id, targetType, target, owner, assignee, Timestamp.from(AT), Timestamp.from(AT));
+        return id;
+    }
+
+    private Map<String, Object> caseRow(UUID id) {
+        return jdbc.queryForMap("SELECT * FROM moderation_cases WHERE id = ?", id);
+    }
+
     private Map<String, Object> appeal(UUID id) {
         return jdbc.queryForMap("SELECT * FROM appeals WHERE id = ?", id);
     }
@@ -278,6 +326,7 @@ class ErasureBackfillPostgresIT {
         rows.addAll(jdbc.queryForList("SELECT * FROM user_reports ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM appeals ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM moderation_decisions ORDER BY id"));
+        rows.addAll(jdbc.queryForList("SELECT * FROM moderation_cases ORDER BY id"));
         return rows;
     }
 }

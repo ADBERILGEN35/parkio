@@ -128,11 +128,15 @@ public class AccountErasureHandler {
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE user_reports SET target_id = ? WHERE target_type = 'USER' AND target_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET owner_user_id = ? WHERE owner_user_id = ?",
+        // A case it rewrites gets a new version: a copy loaded before the erasure (a staff member dismissing or
+        // taking the case at that moment) then fails its version check instead of writing the user's id back.
+        jdbc.update("UPDATE moderation_cases SET owner_user_id = ?, version = version + 1 WHERE owner_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET target_id = ? WHERE target_type = 'USER' AND target_id = ?",
+        jdbc.update("UPDATE moderation_cases SET target_id = ?, version = version + 1 "
+                        + "WHERE target_type = 'USER' AND target_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET assigned_moderator_id = ? WHERE assigned_moderator_id = ?",
+        jdbc.update("UPDATE moderation_cases SET assigned_moderator_id = ?, version = version + 1 "
+                        + "WHERE assigned_moderator_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE appeals SET appeal_user_id = ? WHERE appeal_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
