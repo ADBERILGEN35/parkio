@@ -61,6 +61,11 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
     }
 
     @Override
+    public Optional<AuthUser> findByEmailForUpdate(String email) {
+        return jpa.findByEmailForUpdate(email).map(AuthPersistenceMapper::toDomain);
+    }
+
+    @Override
     public Optional<AuthUser> findByEmail(String email) {
         return jpa.findByEmail(email).map(AuthPersistenceMapper::toDomain);
     }

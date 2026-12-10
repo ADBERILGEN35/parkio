@@ -10,6 +10,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,12 +33,20 @@ import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -56,7 +65,10 @@ import org.testcontainers.utility.DockerImageName;
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
+@AutoConfigureMockMvc
 class UnverifiedAddressRegistrationPostgresIT {
+
+    private static final String GATEWAY_SECRET = "test-only-parkio-gateway-internal-secret-0123456789";
 
     private static final String STRANGER_PASSWORD = "Testtest-testtest-1A";
     private static final String OWNER_PASSWORD = "Testtest-testtest-2B";
@@ -87,6 +99,7 @@ class UnverifiedAddressRegistrationPostgresIT {
     }
 
     @Autowired private AuthApplicationService auth;
+    @Autowired private MockMvc mockMvc;
     @Autowired private RoleJpaRepository roleEntities;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper objectMapper;
@@ -110,8 +123,92 @@ class UnverifiedAddressRegistrationPostgresIT {
         when(verificationResendLimiter.tryAcquire(anyString())).thenReturn(true);
         when(passwordResetLimiter.tryAcquire(anyString())).thenReturn(true);
         // Addresses named "-cooldown-" have had a registration mail within the period.
-        when(registrationMailLimiter.tryAcquire(anyString()))
-                .thenAnswer(invocation -> !invocation.<String>getArgument(0).contains("-cooldown-"));
+        // A race armed for an address makes both registrations meet here, inside their transactions and before
+        // they read the account.
+        when(registrationMailLimiter.tryAcquire(anyString())).thenAnswer(invocation -> {
+            String address = invocation.getArgument(0);
+            CyclicBarrier meet = barrier;
+            if (address.equals(armed) && meet != null) {
+                meet.await(10, TimeUnit.SECONDS);
+            }
+            return !address.contains("-cooldown-");
+        });
+    }
+
+    private volatile String armed;
+    private volatile CyclicBarrier barrier;
+
+    /**
+     * B1 (#994): two registrations of an unverified address at the same time, with a live link, both answer 201
+     * (a 409 would tell unverified addresses apart), for the same password and for different ones. The account
+     * ends as one of the two orders leaves it: the same password keeps it, another password clears it.
+     */
+    @Test
+    void twoRegistrationsAtOnceBothAnswer201AndLeaveAStateOfOneOrder() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            String same = email("race-same-" + round);
+            auth.register(new RegisterCommand(same, OWNER_PASSWORD));
+            assertThat(raceRegistrations(same, OWNER_PASSWORD, OWNER_PASSWORD)).containsExactly(201, 201);
+            assertThat(storedPasswordHash(same)).startsWith("$2");
+            verifyWithTheLiveLink(same);
+            assertThat(auth.login(new LoginCommand(same, OWNER_PASSWORD, CLIENT)).user().email()).isEqualTo(same);
+
+            String different = email("race-different-" + round);
+            auth.register(new RegisterCommand(different, STRANGER_PASSWORD));
+            assertThat(raceRegistrations(different, STRANGER_PASSWORD, OWNER_PASSWORD)).containsExactly(201, 201);
+            // Either order clears it: X then the owner clears; the owner then X clears and re-clears.
+            assertThat(storedPasswordHash(different)).isEqualTo(AuthUser.UNUSABLE_PASSWORD_HASH);
+            assertSignInRefused(different, STRANGER_PASSWORD);
+            assertSignInRefused(different, OWNER_PASSWORD);
+        }
+    }
+
+    /**
+     * N2 (#994): a double submit of the same password after the link expired. Both answer 201 and the person's
+     * own password stays: the second request, serialised behind the first's takeover, still matches the stored
+     * hash (a takeover with the same password keeps it) and takes the same-password path again.
+     */
+    @Test
+    void aDoubleSubmitOfTheSamePasswordAfterTheLinkExpiredKeepsThePersonsOwnAccount() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            String email = email("double-submit-" + round);
+            auth.register(new RegisterCommand(email, OWNER_PASSWORD));
+            jdbc.update("UPDATE auth_users SET email_verification_expires_at = now() - interval '1 hour' WHERE email = ?",
+                    email);
+            clearInvocations(emailVerificationSender);
+
+            assertThat(raceRegistrations(email, OWNER_PASSWORD, OWNER_PASSWORD)).containsExactly(201, 201);
+
+            assertThat(storedPasswordHash(email)).startsWith("$2");
+            verify(passwordResetEmailSender, never()).sendFinishRegistrationLink(eq(email), anyString(), any());
+            verifyWithTheLiveLink(email);
+            assertThat(auth.login(new LoginCommand(email, OWNER_PASSWORD, CLIENT)).user().email()).isEqualTo(email);
+        }
+    }
+
+    /** Both registrations go through HTTP (the 409 came from the error handler); answers in submission order. */
+    private List<Integer> raceRegistrations(String email, String first, String second) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            barrier = new CyclicBarrier(2);
+            armed = email;
+            Future<Integer> a = pool.submit(() -> registerStatus(email, first));
+            Future<Integer> b = pool.submit(() -> registerStatus(email, second));
+            return List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
+        } finally {
+            armed = null;
+            barrier = null;
+            pool.shutdownNow();
+        }
+    }
+
+    private int registerStatus(String email, String password) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/register")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}"
+                                .formatted(email, password)))
+                .andReturn().getResponse().getStatus();
     }
 
     /** Test 1: X first (live link), the owner second with another password. */
@@ -225,6 +322,22 @@ class UnverifiedAddressRegistrationPostgresIT {
                 .isInstanceOf(AuthException.class);
         auth.resetPassword(new ResetPasswordCommand(resetLink.getValue(), CHOSEN_PASSWORD));
         assertThat(auth.login(new LoginCommand(cooled, CHOSEN_PASSWORD, CLIENT)).user().email()).isEqualTo(cooled);
+    }
+
+    /** Racing registrations mail their links in either order; exactly one link (the last stored) works. */
+    private void verifyWithTheLiveLink(String email) {
+        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+        verify(emailVerificationSender, atLeast(1)).sendVerificationLink(eq(email), token.capture(), any());
+        int verified = 0;
+        for (String link : token.getAllValues()) {
+            try {
+                auth.verifyEmail(new VerifyEmailCommand(link));
+                verified++;
+            } catch (AuthException dead) {
+                // an earlier link, replaced by the later registration
+            }
+        }
+        assertThat(verified).isEqualTo(1);
     }
 
     private String verificationLink(String email) {

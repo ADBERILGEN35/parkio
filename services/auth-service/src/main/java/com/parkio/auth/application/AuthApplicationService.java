@@ -344,7 +344,9 @@ public class AuthApplicationService {
         boolean mayMail = takeRegistrationMailSlot(email);
         Role userRole = roles.findByName(RoleName.USER)
                 .orElseThrow(() -> new IllegalStateException("USER role is not seeded"));
-        AuthUser existing = authUsers.findByEmail(email).orElse(null);
+        // B1 (#994): the row lock serialises concurrent registrations of one address, so the second sees the
+        // first's result instead of failing its versioned write (which would answer 409 only for existing addresses).
+        AuthUser existing = authUsers.findByEmailForUpdate(email).orElse(null);
         UUID target = existing == null ? null : existing.id();
         invite.ifPresent(held -> takeFromEarlierHolder(held, target));
 
@@ -366,8 +368,11 @@ public class AuthApplicationService {
             return clearUnprovenRegistration(existing, command, inviteId, link, userRole, mayMail);
         }
         if (pending && existing.emailVerificationTokenExpired(now)) {
-            // D-D3: the address was never confirmed and its link is gone; the same registrant starts again.
-            existing.restartRegistration(passwordHash, link.tokenHash(), link.expiresAt(), now, command.locale());
+            // D-D3: the address was never confirmed and its link is gone; the same registrant starts again. The
+            // stored hash is kept (it matched): a concurrent second submit of the same password then still matches
+            // it and takes this path again, instead of seeing a new salt and clearing the person's own account.
+            existing.restartRegistration(existing.passwordHash(), link.tokenHash(), link.expiresAt(), now,
+                    command.locale());
             existing.assignRegistrationInvite(inviteId);
             AuthUser saved = authUsers.save(existing);
             registrationInvites.releaseReservationsOf(saved.id(), inviteId);
