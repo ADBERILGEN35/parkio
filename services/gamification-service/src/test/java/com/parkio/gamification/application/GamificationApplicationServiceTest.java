@@ -1439,6 +1439,49 @@ class GamificationApplicationServiceTest {
         }
     }
 
+    /**
+     * Review 963 delta A, as a unit test that reproduces the interleaving (a real two-transaction race
+     * is not cheap to force): the reversal waits for the spot row lock while the penalty holds it,
+     * charges and completes the row. Reading the ledger before the lock saw "no penalty" and then
+     * took the completed row for an uncharged rejection: no refund and no mark.
+     */
+    @Test
+    void anAppealWaitingForTheSpotLockWhileThePenaltyIsChargedGivesItBack() {
+        producerSeenAt(DECIDED.minusSeconds(3600));
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 80, NOW, NOW, null));
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        ParkingSpotRejectionAppliedEvent concurrentPenalty = applied(spot, owner, true);
+        spotRejections.whileWaitingForTheLock = () -> service.handleParkingSpotRejectionApplied(concurrentPenalty);
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationDecisionReversed(reversal(caseId, owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(totals(owner)).isEqualTo(new Totals(60, 80));
+        assertThat(onlyRefund(owner).points()).isEqualTo(25);
+        assertThat(reversalMarks.appealReversedForCase(caseId)).isTrue();
+    }
+
+    @Test
+    void anUndoWithoutAClaimTimeCancelsAtMostOneLaterClaimOfThatClaimer() {
+        UUID owner = ownerWithPoints(0);
+        UUID claimer = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotClaimUndone(new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), spot, owner, claimer,
+                null, NOW));
+
+        ParkingSpotClaimedEvent first = new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, claimer,
+                NOW.minusSeconds(30));
+        service.handleParkingSpotClaimed(first);
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, claimer, NOW));
+        inbox.expireAll();
+        service.handleParkingSpotClaimed(first);
+
+        assertThat(totals(owner).points()).isEqualTo(30);
+        assertThat(totals(claimer).points()).isEqualTo(10);
+    }
+
     @Test
     void anAppealOfAnUnchargedRejectionIsACleanNoOp() {
         producerSeenAt(DECIDED.minusSeconds(3600));
@@ -1590,9 +1633,17 @@ class GamificationApplicationServiceTest {
             this.lockOrder = lockOrder;
         }
 
+        /** Runs once while the next caller waits for the lock: another transaction holding it commits. */
+        private Runnable whileWaitingForTheLock;
+
         @Override
         public SpotRejection lockForUpdate(UUID parkingSpotId, Instant now) {
             lockOrder.add("row");
+            Runnable other = whileWaitingForTheLock;
+            whileWaitingForTheLock = null;
+            if (other != null) {
+                other.run();
+            }
             return bySpot.computeIfAbsent(parkingSpotId, id -> new SpotRejection(id, null, null, null, null));
         }
 

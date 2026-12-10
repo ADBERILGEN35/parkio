@@ -123,8 +123,9 @@ owner's rejection penalty of that spot, the case's `DEDUCT_POINTS` or `REDUCE_TR
 redelivered reversal finds the row and changes nothing. An appeal of a spot rejected without a
 charge (C17) is a no-op and leaves no row. An undo that finds no claim reward of the named claimer
 leaves a row in `claim_undo_marks` (spot, claimer, owner, claim time); the first claim of that spot
-by that claimer that arrives afterwards (claim time within one second) earns nothing and records
-its event id there, so its redelivery earns nothing either. Both tables are kept until account
+by that claimer that arrives afterwards (claim time within one second; any time when the undo
+carries no `claimedAt`) earns nothing and records its event id there, so the mark cancels at most
+one claim and its redelivery earns nothing either. Both tables are kept until account
 erasure, which deletes the user's rows in them and in `trust_adjustments`.
 
 Every `PointsEarned`, `PointsDeducted` and `TrustScoreUpdated` caused by a refund or an undone

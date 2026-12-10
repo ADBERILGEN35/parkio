@@ -398,15 +398,17 @@ public class GamificationApplicationService {
     /**
      * Whether the spot's rejection is done without having cost the owner anything (C17: rejected
      * before it was published): its per-spot row is complete and the ledger holds no penalty row.
-     * Takes the spot's row lock after the owner fence, in the order erasure takes them.
+     * Takes the spot's row lock after the owner fence, in the order erasure takes them, and reads the
+     * ledger only under that lock: a penalty charged by a concurrent transaction that held the lock
+     * is then seen, so the appeal gives it back instead of taking it for an uncharged rejection.
      */
     private boolean rejectedWithoutACharge(UUID owner, UUID spotId) {
         if (spotId == null) {
             return false;
         }
+        boolean rowComplete = spotRejections.lockForUpdate(spotId, clock.instant()).penalisedAt() != null;
         PenaltyRule rule = penalty(RewardRuleKeys.REJECTED_OWNER);
-        return !pointTransactions.existsForSpot(owner, spotId, rule.sourceType())
-                && spotRejections.lockForUpdate(spotId, clock.instant()).penalisedAt() != null;
+        return rowComplete && !pointTransactions.existsForSpot(owner, spotId, rule.sourceType());
     }
 
     /**

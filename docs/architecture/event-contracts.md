@@ -934,6 +934,11 @@ moderation-service and parking-service.
   nothing is reversed (logged). Refund rows carry the undo event's id, so a redelivery after the
   inbox row was deleted changes nothing, and another driver's claim is never touched. A claim
   recorded before the trust ledger keeps its +1.
+  `claimedAt` is the undone claim's own time: the `occurredAt` of the `ParkingSpotClaimed` it
+  undoes (parking-service reads both from one clock reading). An undo handled before its claim
+  matches that claim by spot, claimer and `claimedAt` within one second. Without `claimedAt` the
+  match stays narrow: the mark cancels at most one claim, the first one by that claimer on that
+  spot that arrives afterwards, and is then used up.
 - **Order (C16).** A change and its reversal may be consumed in either order: the decision
   (`ModerationCaseResolved` on `parkio.moderation.case`, `ParkingSpotRejectedByModerator` on
   `parkio.moderation.action`, `ParkingSpotRejectionApplied` on `parkio.parking.spot`) and
