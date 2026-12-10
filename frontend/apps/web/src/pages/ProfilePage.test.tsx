@@ -1045,6 +1045,7 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(called).toBe(true);
+    expect(showSuccess).toHaveBeenCalledWith('Signed out of all devices.');
     confirm.mockRestore();
   });
 
