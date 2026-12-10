@@ -446,8 +446,9 @@ export function UploadPage() {
   /** Validates the current step; returns true when it is safe to advance. */
   const validateStep = async (current: number): Promise<boolean> => {
     if (current === STEP_PHOTO) {
-      // The step stays, so its message is all that changes on the page: the message takes the
-      // focus, as the location step's does, and a screen reader says it.
+      // The step stays, and its message says why: the message takes the focus, as the location
+      // step's does, so a screen reader says it, whether it has just appeared (no photo) or was on
+      // the page already (a refused photo).
       if (!file && !uploadedMedia) {
         setFileError(t('upload.choosePhoto'));
         requestAnimationFrame(() => fileErrorRef.current?.focus());
