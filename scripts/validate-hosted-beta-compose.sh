@@ -86,6 +86,23 @@ echo "disabledServices=${PARKIO_DISABLED_SERVICES[*]:-none}"
 parkio_compose "$ENV_FILE" config --quiet
 echo "OK: compose config rendered"
 
+# Redis memory limit: every redis-server line of the rendered command carries --maxmemory below the
+# container's mem_limit and --maxmemory-policy noeviction. 0 (no limit) is accepted with a warning.
+# shellcheck source=lib/redis-memory.sh
+. "$ROOT/scripts/lib/redis-memory.sh"
+redis_model="$(parkio_compose "$ENV_FILE" config --format json redis)"
+if redis_rendered_command_verdict "$redis_model"; then
+  echo "OK: redis memory limit $RM_MESSAGE"
+else
+  redis_rc=$?
+  if [ "$redis_rc" -eq 2 ]; then
+    echo "WARN: redis memory limit: $RM_MESSAGE" >&2
+  else
+    echo "ERROR: redis memory limit: $RM_MESSAGE" >&2
+    exit 5
+  fi
+fi
+
 if [ "$PARKIO_DEPLOYMENT_PROFILE" = "azure-hosted-beta" ]; then
   rendered="$(mktemp)"
   runtime_list="$(mktemp)"

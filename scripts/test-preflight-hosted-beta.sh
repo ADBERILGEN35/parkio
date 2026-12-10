@@ -798,6 +798,111 @@ done
 PREFLIGHT_RUNNER=
 rm -f "$VISION"
 
+# ---- the web build's API address: API host, or the web host's /api route ----
+APIURL="${TMPDIR:-/tmp}/preflight-test-$$-api-url.env"
+api_url() { # api_url VALUE [PROFILE]: valid.env with VITE_API_BASE_URL=VALUE
+  grep -v '^VITE_API_BASE_URL=' "$FIXTURES/valid.env" > "$APIURL"
+  printf 'VITE_API_BASE_URL=%s\n' "$1" >> "$APIURL"
+}
+api_url "https://app.beta.parkio.dev/api/v1"
+run_case "the web host's /api route exits 0" "$APIURL" 0
+expect "the same-origin form is reported" "INFO VITE_API_BASE_URL: the web build calls the API on the web host's /api route"
+for bad_url in "https://app.beta.parkio.dev/api/v1/" "https://app.beta.parkio.dev/v1" "https://app.beta.parkio.dev/api" \
+  "https://media.beta.parkio.dev/api/v1" "https://api.other.example.net/api/v1"; do
+  api_url "$bad_url"
+  run_case "VITE_API_BASE_URL=$bad_url exits 1" "$APIURL" 1
+  expect "VITE_API_BASE_URL=$bad_url is refused" "FAIL VITE_API_BASE_URL: '$bad_url' is neither on PARKIO_DOMAIN"
+done
+# The Azure profile accepts exactly the two production forms.
+sed \
+  -e 's|PARKIO_DOMAIN=api.beta.parkio.dev|PARKIO_DOMAIN=api.parkio.dev|' \
+  -e 's|PARKIO_WEB_DOMAIN=app.beta.parkio.dev|PARKIO_WEB_DOMAIN=app.parkio.dev|' \
+  -e 's|PARKIO_MEDIA_DOMAIN=media.beta.parkio.dev|PARKIO_MEDIA_DOMAIN=media.parkio.dev|' \
+  -e 's|PARKIO_CORS_ALLOWED_ORIGINS=https://app.beta.parkio.dev|PARKIO_CORS_ALLOWED_ORIGINS=https://app.parkio.dev|' \
+  -e 's|PARKIO_WEB_BASE_URL=https://app.beta.parkio.dev|PARKIO_WEB_BASE_URL=https://app.parkio.dev|' \
+  -e 's|PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT=https://media.beta.parkio.dev|PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT=https://media.parkio.dev|' \
+  -e 's|PARKIO_TRACING_ENABLED=true|PARKIO_TRACING_ENABLED=false|' \
+  -e '/^VITE_API_BASE_URL=/d' \
+  "$FIXTURES/valid.env" > "$APIURL.azure"
+printf '\nPARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta\nVITE_WAITLIST_INTAKE_MODE=api\n' >> "$APIURL.azure"
+for good_url in "https://api.parkio.dev/api/v1" "https://app.parkio.dev/api/v1"; do
+  cp "$APIURL.azure" "$APIURL"
+  printf 'VITE_API_BASE_URL=%s\n' "$good_url" >> "$APIURL"
+  run_case "Azure VITE_API_BASE_URL=$good_url exits 0" "$APIURL" 0
+done
+cp "$APIURL.azure" "$APIURL"
+printf 'VITE_API_BASE_URL=%s\n' "https://api.parkio.dev/api/v2" >> "$APIURL"
+run_case "Azure VITE_API_BASE_URL on another path exits 1" "$APIURL" 1
+expect "Azure refuses another path" "FAIL VITE_API_BASE_URL: Azure hosted beta must use the canonical API URL or the web host's API route"
+rm -f "$APIURL" "$APIURL.azure"
+
+# ---- Redis memory limit ------------------------------------------------------
+REDISMEM="${TMPDIR:-/tmp}/preflight-test-$$-redis.env"
+redis_mem() { # redis_mem LINE: valid.env plus LINE
+  cp "$FIXTURES/valid.env" "$REDISMEM"
+  printf '%s\n' "$1" >> "$REDISMEM"
+}
+run_case "an unset Redis limit (the 256mb default) exits 0" valid.env 0
+expect_not "the default Redis limit is not reported" "PARKIO_REDIS_MAXMEMORY"
+for good_mem in "PARKIO_REDIS_MAXMEMORY=300mb" "PARKIO_REDIS_MAXMEMORY=268435456" "PARKIO_REDIS_MAXMEMORY=\"200MB\"" "PARKIO_REDIS_MAXMEMORY="; do
+  redis_mem "$good_mem"
+  run_case "$good_mem exits 0" "$REDISMEM" 0
+  expect_not "$good_mem is not reported" "PARKIO_REDIS_MAXMEMORY"
+done
+redis_mem "PARKIO_REDIS_MAXMEMORY=0"
+run_case "PARKIO_REDIS_MAXMEMORY=0 (no limit) exits 0" "$REDISMEM" 0
+expect "no limit is a warning" "WARN PARKIO_REDIS_MAXMEMORY: 0 switches the Redis memory limit off"
+for bad_mem in 384mb 1gb 25.6mb "256mb --maxmemory-policy allkeys-lru" '${OTHER}' -1; do
+  redis_mem "PARKIO_REDIS_MAXMEMORY=$bad_mem"
+  run_case "PARKIO_REDIS_MAXMEMORY=$bad_mem exits 1" "$REDISMEM" 1
+  expect "PARKIO_REDIS_MAXMEMORY=$bad_mem is refused" "FAIL PARKIO_REDIS_MAXMEMORY: "
+done
+redis_mem "PARKIO_REDIS_MAXMEMORY=384mb"
+run_case "the container limit itself exits 1" "$REDISMEM" 1
+expect "the container limit is named" "is not below the redis container's memory limit (402653184 bytes)"
+redis_mem "PARKIO_REDIS_MAXMEMORY=\"256mb"
+run_case "an unclosed quote in the Redis limit exits 1" "$REDISMEM" 1
+expect "the unclosed quote is reported" "FAIL PARKIO_REDIS_MAXMEMORY: the quote that opens the value is not closed"
+rm -f "$REDISMEM"
+
+# The validator's check of the rendered redis command (scripts/lib/redis-memory.sh), on the JSON shape
+# `docker compose config --format json redis` prints.
+. "$ROOT/scripts/lib/redis-memory.sh"
+rendered_redis() { # rendered_redis SECOND_LINE_TAIL FIRST_LINE_TAIL MEM_LIMIT
+  printf '{"services":{"redis":{"command":["/bin/sh","-c","if [ -n \\"$$REDIS_PASSWORD\\" ]; then\\n  exec redis-server /tmp/redis-auth.conf --appendonly yes%s\\nelse\\n  exec redis-server --appendonly yes%s\\nfi\\n"],"mem_limit":"%s"}}}' "$2" "$1" "$3"
+}
+LIMITED=" --maxmemory 256mb --maxmemory-policy noeviction"
+rendered_case() { # rendered_case NAME EXPECTED_RC JSON
+  TESTS=$((TESTS + 1))
+  redis_rendered_command_verdict "$3"
+  rr_rc=$?
+  if [ "$rr_rc" -eq "$2" ]; then
+    echo "PASS rendered redis: $1 (rc $rr_rc)"
+  else
+    echo "FAIL rendered redis: $1: expected rc $2, got $rr_rc ($RM_MESSAGE)"
+    FAILED=$((FAILED + 1))
+  fi
+}
+rendered_case "both branches limited" 0 "$(rendered_redis "$LIMITED" "$LIMITED" 402653184)"
+rendered_case "the command before the limit (no --maxmemory)" 1 "$(rendered_redis "" "" 402653184)"
+rendered_case "only the password branch limited" 1 "$(rendered_redis "" "$LIMITED" 402653184)"
+rendered_case "two different limits" 1 "$(rendered_redis " --maxmemory 200mb --maxmemory-policy noeviction" "$LIMITED" 402653184)"
+rendered_case "an evicting policy" 1 "$(rendered_redis " --maxmemory 256mb --maxmemory-policy allkeys-lru" " --maxmemory 256mb --maxmemory-policy allkeys-lru" 402653184)"
+rendered_case "a limit at the container limit" 1 "$(rendered_redis " --maxmemory 384mb --maxmemory-policy noeviction" " --maxmemory 384mb --maxmemory-policy noeviction" 402653184)"
+rendered_case "no limit (0) warns" 2 "$(rendered_redis " --maxmemory 0 --maxmemory-policy noeviction" " --maxmemory 0 --maxmemory-policy noeviction" 402653184)"
+
+# ---- the two municipal flags are printed, never refused ----------------------
+MUNIFLAGS="${TMPDIR:-/tmp}/preflight-test-$$-muni-flags.env"
+run_case "unset municipal flags exit 0" valid.env 0
+expect "duplicate presentation printed with the overlay default" "INFO PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED: true, the overlay default"
+expect "provenance publication printed with the overlay default" "INFO PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED: true, the overlay default"
+cp "$FIXTURES/valid.env" "$MUNIFLAGS"
+printf 'PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED=false\nPARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED=nonsense\n' >> "$MUNIFLAGS"
+run_case "switched-off and unusual municipal flags exit 0" "$MUNIFLAGS" 0
+expect "the env file's value is printed" "INFO PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED: false, from the env file"
+expect "an unusual value is printed, not refused" "INFO PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED: nonsense, from the env file"
+rm -f "$MUNIFLAGS"
+
 # ---- committed templates must never pass ------------------------------------
 run_case "docker/.env.hosted-beta.example exits 1" ../../docker/.env.hosted-beta.example 1
 expect "template blocked" "PREFLIGHT: FAIL"
