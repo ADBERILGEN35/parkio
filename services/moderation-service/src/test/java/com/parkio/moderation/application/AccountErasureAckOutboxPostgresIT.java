@@ -301,6 +301,46 @@ class AccountErasureAckOutboxPostgresIT {
         assertThat(residue(user)).isEmpty();
     }
 
+    /**
+     * The words the user wrote in reports and appeals are deleted, a bystander's stay; the decisions the user
+     * made as staff stay with their action, note and time, without the user's id.
+     */
+    @Test
+    void theUsersOwnWordsAreDeletedAndTheirDecisionsStayWithoutTheirId() {
+        UUID user = UUID.randomUUID();
+        UUID bystander = UUID.randomUUID();
+        seed(user);
+        seed(bystander);
+        List<UUID> ownReports = jdbc.queryForList(
+                "SELECT id FROM user_reports WHERE reporter_user_id = ?", UUID.class, user);
+        List<UUID> ownAppeals = jdbc.queryForList("SELECT id FROM appeals WHERE appeal_user_id = ?", UUID.class, user);
+        List<Map<String, Object>> decisionsBefore = jdbc.queryForList("""
+                SELECT id, action, note, created_at FROM moderation_decisions WHERE moderator_id = ? ORDER BY id
+                """, user);
+        List<UUID> resolvedAppeals = jdbc.queryForList(
+                "SELECT id FROM appeals WHERE resolver_moderator_id = ?", UUID.class, user);
+
+        handler.handle(request(user));
+
+        assertThat(ownReports).isNotEmpty().allSatisfy(id -> assertThat(jdbc.queryForObject(
+                "SELECT description FROM user_reports WHERE id = ?", String.class, id)).isNull());
+        assertThat(ownAppeals).isNotEmpty().allSatisfy(id -> assertThat(jdbc.queryForObject(
+                "SELECT note FROM appeals WHERE id = ?", String.class, id)).isNull());
+        assertThat(count("SELECT COUNT(*) FROM user_reports WHERE reporter_user_id = ? AND description = 'synthetic'",
+                bystander)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM appeals WHERE appeal_user_id = ? AND note = 'synthetic'", bystander))
+                .isEqualTo(1);
+        assertThat(decisionsBefore).isNotEmpty().allSatisfy(before -> assertThat(jdbc.queryForMap("""
+                SELECT moderator_id, action, note, created_at FROM moderation_decisions WHERE id = ?
+                """, before.get("id"))).containsEntry("moderator_id", SENTINEL)
+                .containsEntry("action", before.get("action")).containsEntry("note", before.get("note"))
+                .containsEntry("created_at", before.get("created_at")));
+        assertThat(resolvedAppeals).isNotEmpty().allSatisfy(id -> assertThat(jdbc.queryForMap("""
+                SELECT resolver_moderator_id, status, resolution_note FROM appeals WHERE id = ?
+                """, id)).containsEntry("resolver_moderator_id", SENTINEL).containsEntry("status", "REJECTED")
+                .containsEntry("resolution_note", "synthetic staff note"));
+    }
+
     /** An admin-panel suspension recorded as a case (and a spot's recorded end) leaves no copy after erasure. */
     @Test
     void anAdminPanelSuspensionCaseIsErasedLikeAnyOther() {
@@ -495,6 +535,18 @@ class AccountErasureAckOutboxPostgresIT {
         // #841: the owner of another of the user's spots, as ParkingSpotCreated recorded it.
         jdbc.update("INSERT INTO spot_owners (parking_spot_id, owner_user_id, created_at) VALUES (?, ?, now())",
                 UUID.randomUUID(), user);
+        // The user also worked as staff: a decision on a case, and another user's appeal they resolved.
+        UUID decidedCase = UUID.randomUUID();
+        insertCase(decidedCase, "PARKING_SPOT", UUID.randomUUID(), null, null);
+        jdbc.update("""
+                INSERT INTO moderation_decisions (id, case_id, moderator_id, action, note)
+                VALUES (?, ?, ?, 'REJECT', 'synthetic staff note')
+                """, UUID.randomUUID(), decidedCase, user);
+        jdbc.update("""
+                INSERT INTO appeals (id, appeal_user_id, case_id, note, status, resolver_moderator_id,
+                    resolution_note, resolved_at)
+                VALUES (?, ?, ?, 'synthetic', 'REJECTED', ?, 'synthetic staff note', now())
+                """, UUID.randomUUID(), UUID.randomUUID(), decidedCase, user);
     }
 
     private void insertCase(UUID id, String targetType, UUID targetId, UUID owner, UUID moderator) {
@@ -528,6 +580,8 @@ class AccountErasureAckOutboxPostgresIT {
         counts.put("appeals.appeal_user_id", count("SELECT COUNT(*) FROM appeals WHERE appeal_user_id = ?", user));
         counts.put("user_violations.user_id", count("SELECT COUNT(*) FROM user_violations WHERE user_id = ?", user));
         counts.put("spot_owners.owner_user_id", count("SELECT COUNT(*) FROM spot_owners WHERE owner_user_id = ?", user));
+        counts.put("appeals.resolver_moderator_id", count("SELECT COUNT(*) FROM appeals WHERE resolver_moderator_id = ?", user));
+        counts.put("moderation_decisions.moderator_id", count("SELECT COUNT(*) FROM moderation_decisions WHERE moderator_id = ?", user));
         return counts;
     }
 
@@ -541,6 +595,8 @@ class AccountErasureAckOutboxPostgresIT {
         counts.put("moderation_cases.assigned_moderator_id", count("SELECT COUNT(*) FROM moderation_cases WHERE assigned_moderator_id = ?", SENTINEL));
         counts.put("appeals.appeal_user_id", count("SELECT COUNT(*) FROM appeals WHERE appeal_user_id = ?", SENTINEL));
         counts.put("user_violations.user_id", count("SELECT COUNT(*) FROM user_violations WHERE user_id = ?", SENTINEL));
+        counts.put("appeals.resolver_moderator_id", count("SELECT COUNT(*) FROM appeals WHERE resolver_moderator_id = ?", SENTINEL));
+        counts.put("moderation_decisions.moderator_id", count("SELECT COUNT(*) FROM moderation_decisions WHERE moderator_id = ?", SENTINEL));
         return counts;
     }
 
@@ -551,6 +607,7 @@ class AccountErasureAckOutboxPostgresIT {
         totals.put("moderation_cases", jdbc.queryForObject("SELECT COUNT(*) FROM moderation_cases", Long.class));
         totals.put("appeals", jdbc.queryForObject("SELECT COUNT(*) FROM appeals", Long.class));
         totals.put("user_violations", jdbc.queryForObject("SELECT COUNT(*) FROM user_violations", Long.class));
+        totals.put("moderation_decisions", jdbc.queryForObject("SELECT COUNT(*) FROM moderation_decisions", Long.class));
         return totals;
     }
 

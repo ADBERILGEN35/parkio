@@ -45,6 +45,13 @@ public class AppealRepositoryAdapter implements AppealRepository {
     }
 
     @Override
+    public List<Appeal> findByStatus(AppealStatus status, int page, int size) {
+        return jpa.findByStatusOrderByCreatedAtDescIdAsc(status, PageRequest.of(page, size)).stream()
+                .map(ModerationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
     public List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, Collection<UUID> caseIds) {
         return jpa.findByAppealUserIdAndCaseIdIn(appealUserId, caseIds).stream()
                 .map(ModerationPersistenceMapper::toDomain)

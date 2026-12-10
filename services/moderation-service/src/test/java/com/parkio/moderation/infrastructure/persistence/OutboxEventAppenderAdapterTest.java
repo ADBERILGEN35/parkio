@@ -30,7 +30,7 @@ class OutboxEventAppenderAdapterTest {
         UUID eventId = UUID.randomUUID();
         UserSuspendedEvent event = new UserSuspendedEvent(
                 eventId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                Instant.parse("2026-06-08T12:00:00Z"));
+                Instant.parse("2026-06-08T12:00:00Z"), "ABUSE_REPORT");
 
         adapter.append(event);
 

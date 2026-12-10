@@ -26,6 +26,7 @@ import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationDecision;
@@ -46,11 +47,14 @@ import com.parkio.moderation.domain.event.UserRestoredEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -99,6 +103,8 @@ public class ModerationApplicationService {
     public static final String SPOT_CLAIMED = "ParkingSpotClaimed";
     /** Length of spot_review_failures.reason and moderation_cases.expiry_reason (V17). */
     private static final int REVIEW_FAILURE_REASON_MAX_LENGTH = 64;
+    /** parking-service's review failure reason for a spot whose publishable deadline passed before it was published. */
+    static final String STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
 
     private final ModerationCaseRepository cases;
     private final UserReportRepository reports;
@@ -116,6 +122,7 @@ public class ModerationApplicationService {
     private final SpotOwners spotOwners;
     private final SpotEndingRepository spotEndings;
     private final AppealSettings appealSettings;
+    private final ReportSettings reportSettings;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -134,6 +141,7 @@ public class ModerationApplicationService {
                                         SpotOwners spotOwners,
                                         SpotEndingRepository spotEndings,
                                         AppealSettings appealSettings,
+                                        ReportSettings reportSettings,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -151,6 +159,7 @@ public class ModerationApplicationService {
         this.spotOwners = spotOwners;
         this.spotEndings = spotEndings;
         this.appealSettings = appealSettings;
+        this.reportSettings = reportSettings;
         this.clock = clock;
     }
 
@@ -159,6 +168,13 @@ public class ModerationApplicationService {
     /**
      * Files a report. Serious reasons open (or feed) a moderation case immediately. Users file through
      * {@link ReportIntake}, which checks a reported spot with parking-service before this runs.
+     *
+     * <p>Owner decision D-P6: a user files at most {@link ReportSettings#maxReports()} reports in
+     * {@link ReportSettings#window()} ({@code 429 RATE_LIMITED} with the wait), and a spot that ended can be
+     * reported for {@link ReportSettings#endedSpotWindow()} after its recorded end
+     * ({@code SPOT_REPORT_WINDOW_CLOSED} later). No other service is asked whether a reported account or photo
+     * exists: a report naming an id nobody knows opens a case that staff dismiss, and the limit bounds how
+     * many one user can open.
      */
     public UserReport createReport(CreateReportCommand command) {
         if (!ownerFence.admitWrite(command.reporterUserId())) {
@@ -174,6 +190,11 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "This reason is recorded by moderation only and cannot be reported.");
         }
+        // Counted under the reporter's lock, so reports of one user at once are counted one after the other.
+        // Taken before any case target lock, and only here, so the two kinds of lock never wait on each other.
+        reports.lockReporter(command.reporterUserId());
+        Instant now = clock.instant();
+        refuseOverReportLimit(command.reporterUserId(), now);
         if (command.targetType() == ModerationTargetType.USER
                 && command.targetId().equals(command.reporterUserId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report your own account.");
@@ -187,12 +208,14 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "You cannot report a photo of a spot you shared.");
         }
+        if (command.targetType() == ModerationTargetType.PARKING_SPOT) {
+            refuseLongEndedSpot(command.targetId(), now);
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
                     "You have already reported this target for this reason.");
         }
-        Instant now = clock.instant();
         UserReport report = UserReport.create(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason(), command.description(), now);
 
@@ -215,6 +238,41 @@ public class ModerationApplicationService {
         }
         // Non-serious reports are recorded only; threshold-based opening is backlog.
         return reports.save(report);
+    }
+
+    /**
+     * Refuses a user who already filed the most reports the report window allows, before anyone is asked
+     * anything about the report. Reads only; {@link #createReport} counts again under the reporter's lock.
+     */
+    @Transactional(readOnly = true)
+    public void refuseOverReportLimit(UUID reporterUserId) {
+        refuseOverReportLimit(reporterUserId, clock.instant());
+    }
+
+    /**
+     * At most {@link ReportSettings#maxReports()} reports in {@link ReportSettings#window()} (owner decision
+     * D-P6). The answer says when the oldest of those reports leaves the window, which makes room for one.
+     */
+    private void refuseOverReportLimit(UUID reporterUserId, Instant now) {
+        reports.findNthNewestReportTimeSince(reporterUserId, now.minus(reportSettings.window()),
+                        reportSettings.maxReports())
+                .ifPresent(oldestCounted -> {
+                    throw new ModerationRateLimitedException("You filed " + reportSettings.maxReports()
+                            + " reports in " + reportSettings.window() + "; try again later.",
+                            Duration.between(now, oldestCounted.plus(reportSettings.window())));
+                });
+    }
+
+    /**
+     * A spot that ended can still be reported for {@link ReportSettings#endedSpotWindow()} after it ended, so a
+     * driver who finds a fake spot that just expired can say so (owner decision D-P6); later it cannot.
+     */
+    private void refuseLongEndedSpot(UUID parkingSpotId, Instant now) {
+        SpotEndingRepository.SpotEnding ending = spotEndings.findBySpotIds(List.of(parkingSpotId)).get(parkingSpotId);
+        if (ending != null && !now.isBefore(ending.endedAt().plus(reportSettings.endedSpotWindow()))) {
+            throw new ModerationException(ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED,
+                    "The spot ended too long ago to be reported.");
+        }
     }
 
     public List<UserReport> getMyReports(UUID reporterUserId) {
@@ -525,10 +583,10 @@ public class ModerationApplicationService {
         if (moderationCase.targetType() == ModerationTargetType.USER) {
             if (action == ModerationAction.SUSPEND_USER) {
                 outbox.append(UserSuspendedEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        moderatorId, now));
+                        moderatorId, now, moderationCase.reason().name()));
             } else if (action == ModerationAction.RESTORE_USER) {
                 outbox.append(UserRestoredEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        moderatorId, now));
+                        moderatorId, now, moderationCase.reason().name()));
             }
             if (action.isUserPenalty()) {
                 if (ownerFence.admitWrite(moderationCase.targetId())) {
@@ -540,10 +598,15 @@ public class ModerationApplicationService {
         return moderationCase;
     }
 
-    /** A page of appeals for staff: the OPEN ones first, then the rest, newest first within each. */
+    /**
+     * A page of appeals for staff: without a status, the OPEN ones first, then the rest, newest first within
+     * each; with a status, only the appeals with it, newest first.
+     */
     @Transactional(readOnly = true)
-    public List<Appeal> listAppeals(Integer page, Integer size) {
-        return appeals.findRecent(pageIndex(page), pageSize(size));
+    public List<Appeal> listAppeals(AppealStatus status, Integer page, Integer size) {
+        return status == null
+                ? appeals.findRecent(pageIndex(page), pageSize(size))
+                : appeals.findByStatus(status, pageIndex(page), pageSize(size));
     }
 
     private static int pageIndex(Integer page) {
@@ -599,7 +662,8 @@ public class ModerationApplicationService {
                 }
                 if (reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER) {
-                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now));
+                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
+                            reversed.reason().name()));
                 }
             });
         }
@@ -615,6 +679,21 @@ public class ModerationApplicationService {
     }
 
     /**
+     * The status of each case the given reports fed, by case id, read at once for the whole list (one read, never
+     * one per report), so each report can say whether its case is still open; reports that fed no case add
+     * nothing, and a list without a case reads nothing.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, ModerationStatus> caseStatusesOf(Collection<UserReport> listed) {
+        List<UUID> ids = listed.stream().map(UserReport::caseId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return cases.findAllById(ids).stream()
+                .collect(Collectors.toMap(ModerationCase::id, ModerationCase::status));
+    }
+
+    /**
      * How the spots of the given cases ended, by spot id, for the spot cases among them whose spot
      * ended while it was published: such a case stays open and decidable.
      */
@@ -626,6 +705,48 @@ public class ModerationApplicationService {
                 .distinct()
                 .toList();
         return spots.isEmpty() ? Map.of() : spotEndings.findBySpotIds(spots);
+    }
+
+    /**
+     * The given user ids whose account was erased, read at once: staff answers show them as the erased-account
+     * sentinel (owner decision D-P7), also where an erasure before that rule left a staff id stored.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> erasedAmong(Collection<UUID> userIds) {
+        return userIds.isEmpty() ? Set.of() : ownerFence.erasedAmong(userIds);
+    }
+
+    /** Who decided each of the given cases, by case id, for staff; cases nobody decided are absent. */
+    @Transactional(readOnly = true)
+    public Map<UUID, UUID> decidersOf(Collection<ModerationCase> listed) {
+        List<UUID> decided = listed.stream()
+                .filter(c -> c.resolutionAction() != null)
+                .map(ModerationCase::id)
+                .distinct()
+                .toList();
+        return decided.isEmpty() ? Map.of() : decisions.findDeciders(decided);
+    }
+
+    /**
+     * The given cases whose approval came too late to publish their spot, by case id: the case approved the
+     * spot, and parking-service then ended the spot's review because its publishable deadline had passed
+     * ({@code STALE_BEFORE_PUBLICATION}), so the spot was never published.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> lateApprovalsOf(Collection<ModerationCase> listed) {
+        List<ModerationCase> approvals = listed.stream()
+                .filter(c -> c.targetType() == ModerationTargetType.PARKING_SPOT
+                        && c.resolutionAction() == ModerationAction.APPROVE)
+                .toList();
+        if (approvals.isEmpty()) {
+            return Set.of();
+        }
+        Map<UUID, String> failures = spotReviewFailures.findReasons(
+                approvals.stream().map(ModerationCase::targetId).distinct().toList());
+        return approvals.stream()
+                .filter(c -> STALE_BEFORE_PUBLICATION.equals(failures.get(c.targetId())))
+                .map(ModerationCase::id)
+                .collect(Collectors.toSet());
     }
 
     // --- Event handlers (called by the Kafka consumers in infrastructure/messaging) ---

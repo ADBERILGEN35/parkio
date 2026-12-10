@@ -56,9 +56,9 @@ class ModerationActionsKafkaConsumerTest {
 
     @Test
     void thisServicesOwnEventsAreIgnoredButAcked() throws Exception {
-        // Its own UserSuspended, exactly as the relay publishes it: no origin.
+        // Its own UserSuspended, exactly as the relay publishes it: no origin, the case's reason.
         UserSuspendedEvent own = UserSuspendedEvent.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                Instant.parse("2026-12-10T10:00:00Z"));
+                Instant.parse("2026-12-10T10:00:00Z"), "ABUSE_REPORT");
         consumer.onMessage(record(own.userId(), "UserSuspended", objectMapper.valueToTree(own)), "UserSuspended", ack);
         for (String type : java.util.List.of("UserRestored", "ParkingSpotRejectedByModerator",
                 "ParkingSpotApprovedByModerator", "ModerationDecisionReversed")) {

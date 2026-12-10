@@ -2,12 +2,15 @@ package com.parkio.moderation.presentation;
 
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -43,7 +46,18 @@ public class GlobalExceptionHandler {
         ModerationErrorCode code = ex.errorCode();
         HttpStatus status = statusFor(code);
         ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
+        if (ex instanceof ModerationRateLimitedException limited) {
+            return ResponseEntity.status(status)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wholeSecondsUp(limited.retryAfter())))
+                    .body(body);
+        }
         return ResponseEntity.status(status).body(body);
+    }
+
+    /** {@code Retry-After} in whole seconds, rounded up and at least one. */
+    private static long wholeSecondsUp(Duration wait) {
+        long seconds = wait.getSeconds() + (wait.getNano() > 0 ? 1 : 0);
+        return Math.max(1, seconds);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -121,7 +135,9 @@ public class GlobalExceptionHandler {
             case PARKING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case CASE_NOT_FOUND, APPEAL_NOT_FOUND, SPOT_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_REPORT, DUPLICATE_APPEAL, CASE_NOT_RESOLVED, CASE_NOT_APPEALABLE,
-                 INVALID_CASE_STATE, INVALID_APPEAL_STATE, CASE_EXPIRED, CASE_ASSIGNED -> HttpStatus.CONFLICT;
+                 INVALID_CASE_STATE, INVALID_APPEAL_STATE, CASE_EXPIRED, CASE_ASSIGNED,
+                 SPOT_REPORT_WINDOW_CLOSED -> HttpStatus.CONFLICT;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
         };
     }
 }
