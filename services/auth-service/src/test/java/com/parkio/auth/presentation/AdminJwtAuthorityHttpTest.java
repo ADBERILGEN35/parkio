@@ -173,7 +173,7 @@ class AdminJwtAuthorityHttpTest {
         Instant now = Instant.now();
         AuthUser user = new AuthUser(userId, "synthetic-" + userId + "@example.com", "synthetic-hash",
                 AuthUserStatus.ACTIVE, null, Set.of(new Role(UUID.randomUUID(), role)), now, null);
-        return jwtService.issue(user).token();
+        return jwtService.issue(user, null).token();
     }
 
     private String code(MockHttpServletResponse response) throws Exception {

@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserSuspendedReemissionService {
 
-    /** No moderation case and no moderator stand behind a re-emission; the admin API uses the same nil id. */
+    /** No moderation case stands behind a re-emission. */
     static final UUID NIL = new UUID(0L, 0L);
 
     private final SuspendedAccounts accounts;
@@ -47,7 +47,8 @@ public class UserSuspendedReemissionService {
         int alreadyEmitted = 0;
         for (SuspendedAccount account : page) {
             // An account suspended before status times were recorded gets the earliest time, so it never
-            // overrides a status a consumer already holds.
+            // overrides a status a consumer already holds. Not null: consumers require the time, and the event id
+            // is derived from it.
             Instant occurredAt = account.statusChangedAt() != null ? account.statusChangedAt() : Instant.EPOCH;
             UUID eventId = eventIdFor(account.userId(), occurredAt);
             boolean fresh = dryRun
@@ -58,7 +59,8 @@ public class UserSuspendedReemissionService {
                 continue;
             }
             if (!dryRun) {
-                outbox.append(new UserSuspendedEvent(eventId, NIL, account.userId(), NIL, occurredAt));
+                // Who decided is not known, so no moderator is named.
+                outbox.append(new UserSuspendedEvent(eventId, NIL, account.userId(), null, occurredAt, null));
             }
             emitted++;
         }

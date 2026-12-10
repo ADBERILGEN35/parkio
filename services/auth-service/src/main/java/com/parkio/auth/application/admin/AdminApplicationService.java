@@ -25,6 +25,7 @@ import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.admin.AdminAuditAction;
 import com.parkio.auth.domain.admin.AdminAuditEvent;
 import com.parkio.auth.domain.admin.AdminAuditResult;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.metrics.AdminMetrics;
@@ -51,6 +52,7 @@ public class AdminApplicationService {
     private static final Logger log = LoggerFactory.getLogger(AdminApplicationService.class);
 
     static final String TARGET_AUTH_USER = AdminAuditTargets.AUTH_USER;
+    /** A panel restore names no decision, so it lifts whatever suspension is in place (D-A5). */
     private static final UUID ZERO_CASE_ID = new UUID(0L, 0L);
     private static final int MAX_REASON_LENGTH = 512;
     private static final int RECENT_AUDIT_LIMIT = 10;
@@ -166,7 +168,10 @@ public class AdminApplicationService {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is banned; suspension does not apply.");
         }
         Instant now = clock.instant();
-        if (!target.suspend(now)) {
+        // D-A5: every panel suspension is its own decision, which moderation-service records as a case the user
+        // can appeal; only a restore of this decision (or one that names none) lifts it.
+        UUID caseId = UUID.randomUUID();
+        if (!target.suspend(now, caseId)) {
             // A newer status change won; suspending now would publish an event for a change that never happened.
             throw new AuthException(AuthErrorCode.CONFLICT, "User status changed after this request.");
         }
@@ -174,7 +179,7 @@ public class AdminApplicationService {
         authUsers.save(target);
         int revoked = refreshTokens.revokeAllActiveForUser(
                 target.id(), RefreshTokenRevocationReason.ADMIN_REVOKED, now);
-        publishSuspended(target.id(), actorId);
+        publishSuspended(target.id(), actorId, caseId, now);
         recordSuccess(
                 actorId,
                 actorRoles,
@@ -210,6 +215,8 @@ public class AdminApplicationService {
         authUsers.save(target);
         int revoked = refreshTokens.revokeAllActiveForUser(
                 target.id(), RefreshTokenRevocationReason.ADMIN_REVOKED, now);
+        outbox.append(UserSessionsRevokedEvent.everySession(
+                target.id(), UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ALL, now));
         recordSuccess(
                 actorId,
                 actorRoles,
@@ -225,14 +232,16 @@ public class AdminApplicationService {
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
         Instant now = clock.instant();
-        if (refreshTokens.findByIdAndUserId(sessionId, targetId).isEmpty()) {
-            throw new AuthException(AuthErrorCode.SESSION_NOT_FOUND);
-        }
+        RefreshToken session = refreshTokens.findByIdAndUserId(sessionId, targetId)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.SESSION_NOT_FOUND));
         boolean revoked = refreshTokens.revokeById(
                 sessionId, targetId, RefreshTokenRevocationReason.ADMIN_REVOKED, now);
         if (!revoked) {
             throw new AuthException(AuthErrorCode.SESSION_NOT_FOUND);
         }
+        // The panel lists a session by its live token; the session itself is that token's family.
+        outbox.append(UserSessionsRevokedEvent.oneSession(
+                targetId, UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ONE, session.tokenFamilyId(), now));
         recordSuccess(
                 actorId,
                 actorRoles,
@@ -409,11 +418,11 @@ public class AdminApplicationService {
         }
     }
 
-    private void publishSuspended(UUID userId, UUID moderatorId) {
+    private void publishSuspended(UUID userId, UUID moderatorId, UUID caseId, Instant occurredAt) {
         UUID eventId = UUID.randomUUID();
-        Instant occurredAt = clock.instant();
         inbox.tryClaim(eventId, UserSuspendedEvent.TYPE, occurredAt);
-        outbox.append(new UserSuspendedEvent(eventId, ZERO_CASE_ID, userId, moderatorId, occurredAt));
+        outbox.append(new UserSuspendedEvent(
+                eventId, caseId, userId, moderatorId, occurredAt, UserSuspendedEvent.ORIGIN_ADMIN_PANEL));
     }
 
     private void publishRestored(UUID userId, UUID moderatorId) {

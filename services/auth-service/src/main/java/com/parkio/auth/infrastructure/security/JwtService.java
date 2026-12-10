@@ -18,19 +18,24 @@ import java.io.IOException;
 import java.security.Key;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
  * Issues and verifies RS256 JWT access tokens. Claims: {@code iss}, {@code aud},
- * {@code sub} (user id), {@code email}, {@code roles}, {@code status}, {@code iat},
- * {@code exp}. Implements {@link AccessTokenIssuer}; the bearer filter uses
- * {@link #parse}.
+ * {@code sub} (user id), {@code email}, {@code roles}, {@code status}, {@code session_epoch},
+ * {@code sid} (the session, when there is one), {@code iat}, {@code exp}. An appeal session's token
+ * ({@link #issueAppeal}) has the appeal audience, {@code scope=appeal}, no roles and no email; this
+ * service's own bearer filter ({@link #parse}) refuses it, as it accepts the API audience only.
+ * Implements {@link AccessTokenIssuer}.
  *
  * <p>Verification policy is aligned with gateway {@code JwtTokenValidator}:
  * signature via kid, issuer, audience, explicit RS256 header, and expiry.
@@ -42,6 +47,11 @@ public class JwtService implements AccessTokenIssuer {
     private static final String CLAIM_ROLES = "roles";
     private static final String CLAIM_STATUS = "status";
     private static final String CLAIM_SESSION_EPOCH = "session_epoch";
+    private static final String CLAIM_SESSION_ID = "sid";
+    private static final String CLAIM_SCOPE = "scope";
+    /** The gateway's default appeal audience; the gateway setting decides whether such a token is accepted. */
+    static final String APPEAL_AUDIENCE = "parkio-appeal";
+    private static final String APPEAL_SCOPE = "appeal";
     private static final String REQUIRED_ALG = "RS256";
 
     private final RsaKeyProvider keys;
@@ -50,6 +60,7 @@ public class JwtService implements AccessTokenIssuer {
     private final java.time.Duration accessTokenTtl;
     private final Clock clock;
     private final ObjectMapper objectMapper;
+    private Duration appealSessionTtl = Duration.ofMinutes(15);
 
     public JwtService(JwtProperties properties, RsaKeyProvider keys, Clock clock, ObjectMapper objectMapper) {
         this.keys = keys;
@@ -60,8 +71,17 @@ public class JwtService implements AccessTokenIssuer {
         this.objectMapper = objectMapper;
     }
 
+    /** How long an appeal session lasts ({@code parkio.auth.appeal-session.ttl}); it cannot be refreshed. */
+    @Autowired
+    public void configureAppealSession(@Value("${parkio.auth.appeal-session.ttl:PT15M}") Duration ttl) {
+        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalArgumentException("parkio.auth.appeal-session.ttl must be positive");
+        }
+        this.appealSessionTtl = ttl;
+    }
+
     @Override
-    public IssuedAccessToken issue(AuthUser user) {
+    public IssuedAccessToken issue(AuthUser user, UUID sessionId) {
         Instant issuedAt = clock.instant();
         Instant expiresAt = issuedAt.plus(accessTokenTtl);
         List<String> roles = user.roles().stream()
@@ -69,7 +89,7 @@ public class JwtService implements AccessTokenIssuer {
                 .map(Enum::name)
                 .toList();
 
-        String token = Jwts.builder()
+        var builder = Jwts.builder()
                 .header().keyId(keys.keyId()).and()
                 .issuer(issuer)
                 .audience().add(audience).and()
@@ -77,12 +97,36 @@ public class JwtService implements AccessTokenIssuer {
                 .claim(CLAIM_EMAIL, user.email())
                 .claim(CLAIM_ROLES, roles)
                 .claim(CLAIM_STATUS, user.status().name())
-                .claim(CLAIM_SESSION_EPOCH, user.sessionEpoch())
+                .claim(CLAIM_SESSION_EPOCH, user.sessionEpoch());
+        if (sessionId != null) {
+            builder.claim(CLAIM_SESSION_ID, sessionId.toString());
+        }
+        String token = builder
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiresAt))
                 .signWith(keys.privateKey(), Jwts.SIG.RS256)
                 .compact();
 
+        return new IssuedAccessToken(token, expiresAt);
+    }
+
+    @Override
+    public IssuedAccessToken issueAppeal(AuthUser user) {
+        Instant issuedAt = clock.instant();
+        Instant expiresAt = issuedAt.plus(appealSessionTtl);
+        String token = Jwts.builder()
+                .header().keyId(keys.keyId()).and()
+                .issuer(issuer)
+                .audience().add(APPEAL_AUDIENCE).and()
+                .subject(user.id().toString())
+                .claim(CLAIM_SCOPE, APPEAL_SCOPE)
+                .claim(CLAIM_ROLES, List.of())
+                .claim(CLAIM_STATUS, user.status().name())
+                .claim(CLAIM_SESSION_EPOCH, user.sessionEpoch())
+                .issuedAt(Date.from(issuedAt))
+                .expiration(Date.from(expiresAt))
+                .signWith(keys.privateKey(), Jwts.SIG.RS256)
+                .compact();
         return new IssuedAccessToken(token, expiresAt);
     }
 

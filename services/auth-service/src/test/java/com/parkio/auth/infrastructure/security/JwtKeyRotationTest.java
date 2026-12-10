@@ -59,7 +59,7 @@ class JwtKeyRotationTest {
         });
 
         // Newly issued tokens are signed only with the active kid.
-        String issued = jwtService.issue(user()).token();
+        String issued = jwtService.issue(user(), null).token();
         assertThat(header(issued).path("kid").asText()).isEqualTo(ACTIVE_KID);
         AuthPrincipal principal = jwtService.parse(issued);
         assertThat(principal.email()).isEqualTo("rider@parkio.test");

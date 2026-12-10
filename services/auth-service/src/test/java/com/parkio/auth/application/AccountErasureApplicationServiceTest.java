@@ -826,7 +826,7 @@ class AccountErasureApplicationServiceTest {
     void replayRequestsTheErasureOfAccountsThatWereNotActiveInTheBackup() {
         AuthUser pending = AuthUser.register("pending@example.com", "hash", "vhash2", NOW.plusSeconds(3600), NOW,
                 EmailLocale.TR, Set.of(), NOW);
-        user.suspend(NOW);
+        user.suspend(NOW, null);
         when(tombstones.findAll()).thenReturn(List.of(
                 new ErasedUserTombstoneEntity(pending.id(), NOW), new ErasedUserTombstoneEntity(user.id(), NOW)));
         when(users.findById(pending.id())).thenReturn(Optional.of(pending));
