@@ -86,6 +86,7 @@ public class WaitlistAdminSecurityWebFilter implements WebFilter {
             headers.remove(GatewayHeaders.USER_ID);
             headers.remove(GatewayHeaders.USER_EMAIL);
             headers.remove(GatewayHeaders.USER_ROLES);
+            headers.remove(GatewayHeaders.SESSION_ID);
         });
 
         String authorization = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
@@ -128,6 +129,9 @@ public class WaitlistAdminSecurityWebFilter implements WebFilter {
             builder.header(GatewayHeaders.USER_EMAIL, user.email());
         }
         builder.header(GatewayHeaders.USER_ROLES, String.join(",", roles));
+        if (user.sessionId() != null) {
+            builder.header(GatewayHeaders.SESSION_ID, user.sessionId());
+        }
         // Absent epoch claim (legacy token) → 0, as on routed traffic.
         long tokenEpoch = user.sessionEpoch() == null ? 0L : user.sessionEpoch();
         // Same order as the routed chain: session epoch (+25), then account status (+30).

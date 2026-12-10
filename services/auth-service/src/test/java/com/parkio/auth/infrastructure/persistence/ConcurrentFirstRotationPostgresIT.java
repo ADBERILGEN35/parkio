@@ -132,7 +132,7 @@ class ConcurrentFirstRotationPostgresIT {
         doAnswer(invocation -> {
             issuing.pass();
             return invocation.callRealMethod();
-        }).when(accessTokenIssuer).issue(any());
+        }).when(accessTokenIssuer).issue(any(), any());
         Future<AuthResult> first = threads.submit(() -> auth.refresh(new RefreshTokenCommand(token)));
         assertThat(issuing.reached.await(20, TimeUnit.SECONDS)).isTrue();
         Future<AuthResult> second = threads.submit(() -> auth.refresh(new RefreshTokenCommand(token)));

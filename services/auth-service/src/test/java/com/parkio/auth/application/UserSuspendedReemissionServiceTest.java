@@ -11,6 +11,7 @@ import com.parkio.auth.application.port.SuspendedAccounts;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -61,7 +62,10 @@ class UserSuspendedReemissionServiceTest {
         assertThat(outbox.suspended).hasSize(2);
         assertThat(outbox.suspended).allSatisfy(event -> {
             assertThat(event.caseId()).isEqualTo(NIL);
-            assertThat(event.moderatorId()).isEqualTo(NIL);
+            // Who decided is not known, so no one is named (the all-zero id read as a real moderator).
+            assertThat(event.moderatorId()).isNull();
+            // Not a panel decision: moderation-service records no case for it.
+            assertThat(event.origin()).isNull();
             // Recorded in the inbox, so auth-service's own consumer does not apply it again.
             assertThat(inbox.claimed).contains(event.eventId());
         });
@@ -146,6 +150,10 @@ class UserSuspendedReemissionServiceTest {
 
         @Override
         public void append(UserErasureRestoreReplayRequestedEvent event) {
+        }
+
+        @Override
+        public void append(UserSessionsRevokedEvent event) {
         }
 
         @Override
