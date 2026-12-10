@@ -106,6 +106,7 @@ class WaitlistAdminAccessControlIntegrationTest {
         when(sessionEpochClient.fetchCurrentEpoch(anyString())).thenReturn(Mono.just(0L));
         when(userStatusClient.fetchStatus(anyString())).thenReturn(Mono.just(UserStatusLookup.found("ACTIVE")));
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
     }
 
     @Test

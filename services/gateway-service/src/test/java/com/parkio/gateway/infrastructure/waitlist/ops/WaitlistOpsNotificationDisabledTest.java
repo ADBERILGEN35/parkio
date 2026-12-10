@@ -53,6 +53,7 @@ class WaitlistOpsNotificationDisabledTest {
         jdbcTemplate.update("DELETE FROM waitlist_ops_notification_outbox");
         jdbcTemplate.update("DELETE FROM waitlist_interest");
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         AtomicReference<String> token = new AtomicReference<>();
         doAnswer(invocation -> {
             token.set(invocation.getArgument(1));

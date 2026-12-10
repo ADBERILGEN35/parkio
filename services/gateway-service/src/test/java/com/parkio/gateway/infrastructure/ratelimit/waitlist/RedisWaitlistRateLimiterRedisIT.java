@@ -93,7 +93,23 @@ class RedisWaitlistRateLimiterRedisIT {
         }
 
         assertThatThrownBy(() -> limiter.check("busy", "address-4").block())
+                .isInstanceOfSatisfying(WaitlistRateLimitExceededException.class, ex -> assertThat(ex.retryAfter())
+                        .isPositive().isLessThanOrEqualTo(Duration.ofHours(1)));
+    }
+
+    @Test
+    void confirmAndUnsubscribeAttemptsAreCountedApartFromSubmissions() {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            limiter.check("shared", "address-" + attempt).block();
+        }
+
+        limiter.checkTokenAttempt("shared").block();
+        limiter.checkTokenAttempt("shared").block();
+        limiter.checkTokenAttempt("shared").block();
+
+        assertThatThrownBy(() -> limiter.checkTokenAttempt("shared").block())
                 .isInstanceOf(WaitlistRateLimitExceededException.class);
+        assertThat(ttl("waitlist:token-ip:shared")).isPositive().isLessThanOrEqualTo(Duration.ofHours(1));
     }
 
     private static Duration ttl(String key) {

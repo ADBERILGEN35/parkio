@@ -75,14 +75,20 @@ public class WaitlistController {
     }
 
     @PostMapping("/api/v1/waitlist/confirm")
-    public Mono<ResponseEntity<WaitlistAcceptedResponse>> confirm(@Valid @RequestBody WaitlistTokenRequest request) {
-        return waitlistService.confirm(request.token())
+    public Mono<ResponseEntity<WaitlistAcceptedResponse>> confirm(
+            @Valid @RequestBody WaitlistTokenRequest request,
+            ServerWebExchange exchange) {
+        String clientIp = clientIpResolver.resolve(exchange.getRequest());
+        return waitlistService.confirm(request.token(), clientIp)
                 .thenReturn(ResponseEntity.status(HttpStatus.ACCEPTED).body(CONFIRMED));
     }
 
     @PostMapping("/api/v1/waitlist/withdraw")
-    public Mono<ResponseEntity<WaitlistAcceptedResponse>> withdraw(@Valid @RequestBody WaitlistTokenRequest request) {
-        return waitlistService.withdraw(request.token())
+    public Mono<ResponseEntity<WaitlistAcceptedResponse>> withdraw(
+            @Valid @RequestBody WaitlistTokenRequest request,
+            ServerWebExchange exchange) {
+        String clientIp = clientIpResolver.resolve(exchange.getRequest());
+        return waitlistService.withdraw(request.token(), clientIp)
                 .thenReturn(ResponseEntity.status(HttpStatus.ACCEPTED).body(WITHDRAWN));
     }
 

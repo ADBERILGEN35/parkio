@@ -59,6 +59,7 @@ class WaitlistControllerCompatibilityModeTest {
     @BeforeEach
     void setUp() {
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         doAnswer(invocation -> null).when(emailSender).sendConfirmation(anyString(), anyString(), any(), anyString());
         jdbcTemplate.update("DELETE FROM waitlist_interest");
     }
