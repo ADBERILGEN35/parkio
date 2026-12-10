@@ -1,34 +1,60 @@
 // Rollup is the bundler Vite builds with; the workspace installs it hoisted (nodeLinker: hoisted).
-import { rollup, type Plugin } from 'rollup';
+import { rollup, type OutputChunk, type Plugin } from 'rollup';
 import { describe, expect, it } from 'vitest';
-import { PROTECTED_ON_DEMAND, STAFF_ONLY } from '../vite-plugins/bootAssets';
-import { isStaffPart, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
+import { PROTECTED_ON_DEMAND, STAFF_ONLY, staticImportsOutOfGroup } from '../vite-plugins/bootAssets';
+import { isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
 
 const ROOT = '/repo/frontend/apps/web';
 
-/** A start-up entry that loads two staff pages on demand; both pages share one small helper. */
+/** A page of about `size` characters: Rollup merges a small shared chunk into the cheapest page. */
+const page = (name: string, imports: string, body: string, filler: string, size: number) =>
+  [imports, `export default function ${name}() {`, `  return ${body} + '${filler.repeat(size)}';`, `}`].join('\n');
+
+/**
+ * A start-up entry that loads two staff pages and two public pages on demand. The staff pages
+ * share a small helper; all four share a small badge.
+ */
 const SOURCES: Record<string, string> = {
   [`${ROOT}/src/main.ts`]: [
     `import { shell } from './shell';`,
     `shell();`,
     `export const audit = () => import('./pages/admin/AdminAuditPage');`,
     `export const user = () => import('./pages/admin/AdminUserDetailPage');`,
+    `export const map = () => import('./pages/MapPage');`,
+    `export const profile = () => import('./pages/ProfilePage');`,
   ].join('\n'),
   [`${ROOT}/src/shell.ts`]: `export function shell() { document.title = 'Parkio'; }`,
+  [`${ROOT}/src/components/Badge.ts`]: `export function badge(tone) { return '<b class=' + tone + '>'; }`,
   [`${ROOT}/src/pages/admin/adminPageHelpers.ts`]:
     `export function auditLabel(value) { return 'audit:' + value; }`,
-  [`${ROOT}/src/pages/admin/AdminAuditPage.ts`]: [
-    `import { auditLabel } from './adminPageHelpers';`,
-    `export default function AdminAuditPage() {`,
-    `  return auditLabel('page') + '${'a'.repeat(4000)}';`,
-    `}`,
-  ].join('\n'),
-  [`${ROOT}/src/pages/admin/AdminUserDetailPage.ts`]: [
-    `import { auditLabel } from './adminPageHelpers';`,
-    `export default function AdminUserDetailPage() {`,
-    `  return auditLabel('user') + '${'b'.repeat(4000)}';`,
-    `}`,
-  ].join('\n'),
+  [`${ROOT}/src/pages/admin/AdminAuditPage.ts`]: page(
+    'AdminAuditPage',
+    `import { auditLabel } from './adminPageHelpers'; import { badge } from '../../components/Badge';`,
+    `auditLabel('page') + badge('neutral')`,
+    'a',
+    3200,
+  ),
+  [`${ROOT}/src/pages/admin/AdminUserDetailPage.ts`]: page(
+    'AdminUserDetailPage',
+    `import { auditLabel } from './adminPageHelpers'; import { badge } from '../../components/Badge';`,
+    `auditLabel('user') + badge('danger')`,
+    'b',
+    3200,
+  ),
+  [`${ROOT}/src/pages/MapPage.ts`]: page(
+    'MapPage',
+    `import { badge } from '../components/Badge';`,
+    `badge('success')`,
+    'c',
+    9000,
+  ),
+  [`${ROOT}/src/pages/ProfilePage.ts`]: page(
+    'ProfilePage',
+    `import { badge } from '../components/Badge';`,
+    `badge('primary')`,
+    'd',
+    9000,
+  ),
 };
 
 const inMemory: Plugin = {
@@ -43,39 +69,50 @@ const inMemory: Plugin = {
   },
 };
 
-/** The modules of the entry chunk and the chunks it imports statically: what loads at start-up. */
-async function startUpModules(plugins: Plugin[]): Promise<string[]> {
+async function build(plugins: Plugin[]): Promise<OutputChunk[]> {
   const bundle = await rollup({ input: `${ROOT}/src/main.ts`, plugins: [inMemory, ...plugins] });
   const { output } = await bundle.generate({ format: 'es', experimentalMinChunkSize: 3000 });
   await bundle.close();
-  const chunks = new Map(
-    output.flatMap((file) => (file.type === 'chunk' ? [[file.fileName, file] as const] : [])),
-  );
-  const startUp = new Set(
-    output.filter((file) => file.type === 'chunk' && file.isEntry).map((file) => file.fileName),
-  );
+  return output.filter((file): file is OutputChunk => file.type === 'chunk');
+}
+
+/** The modules of the entry chunk and the chunks it imports statically: what loads at start-up. */
+function startUpModules(chunks: OutputChunk[]): string[] {
+  const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const startUp = new Set(chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName));
   for (const fileName of startUp) {
-    for (const imported of chunks.get(fileName)?.imports ?? []) startUp.add(imported);
+    for (const imported of byName.get(fileName)?.imports ?? []) startUp.add(imported);
   }
   return [...startUp]
-    .flatMap((fileName) => Object.keys(chunks.get(fileName)?.modules ?? {}))
+    .flatMap((fileName) => byName.get(fileName)?.moduleIds ?? [])
     .map((id) => id.slice(ROOT.length))
     .sort();
 }
 
-describe('staff-only code and the small-chunk folding', () => {
-  it('lets Rollup fold staff code shared by two staff pages into the start-up files', async () => {
-    expect(await startUpModules([])).toContain('/src/pages/admin/adminPageHelpers.ts');
+const staffCrossings = (chunks: OutputChunk[]) =>
+  staticImportsOutOfGroup(Object.fromEntries(chunks.map((chunk) => [chunk.fileName, chunk]))).map(
+    ({ importer, module }) => `${importer.replace(/-[\w-]+\.js$/, '')} -> ${module.slice(ROOT.length)}`,
+  );
+
+describe('staff-only code and the small-chunk merging', () => {
+  it('lets Rollup put staff code in front of every visitor without the plugin', async () => {
+    const chunks = await build([]);
+    // The helper shared by two staff pages goes into the start-up files ...
+    expect(startUpModules(chunks)).toContain('/src/pages/admin/adminPageHelpers.ts');
+    // ... and the badge shared with public pages into a staff page, which they then import.
+    expect(staffCrossings(chunks).length).toBeGreaterThan(0);
   });
 
-  it('keeps the shared staff helper out of the start-up files with the plugin', async () => {
-    expect(await startUpModules([staffOnDemandPlugin() as Plugin])).toEqual([
-      '/src/main.ts',
-      '/src/shell.ts',
-    ]);
+  it('keeps staff code on the staff routes with the plugin', async () => {
+    const chunks = await build([staffOnDemandPlugin() as Plugin]);
+
+    // The shared badge may go to the start-up files instead (the accepted cost); no staff code does.
+    expect(startUpModules(chunks).filter((id) => isStaffOnly(`${ROOT}${id}`))).toEqual([]);
+    expect(startUpModules(chunks)).toEqual(expect.arrayContaining(['/src/main.ts', '/src/shell.ts']));
+    expect(staffCrossings(chunks)).toEqual([]);
   });
 
-  it('marks the staff parts, and only them, as not tree-shaken', () => {
+  it('marks the staff code, and only it, as not tree-shaken', () => {
     const transform = staffOnDemandPlugin().transform as (code: string, id: string) => unknown;
     expect(transform('', `${ROOT}/src/pages/admin/adminPageHelpers.ts`)).toEqual({
       moduleSideEffects: 'no-treeshake',
@@ -83,29 +120,28 @@ describe('staff-only code and the small-chunk folding', () => {
     expect(transform('', `${ROOT}/src/components/moderation/DecisionSummary.tsx`)).toBeNull();
   });
 
-  it('recognises the staff parts by path, Windows ids and query suffixes included', () => {
+  it('recognises the staff code by path, Windows ids and query suffixes included', () => {
     for (const id of [
       `${ROOT}/src/pages/admin/adminPageHelpers.ts`,
+      `${ROOT}/src/pages/admin/AdminSystemPage.tsx`,
       'C:\\repo\\frontend\\apps\\web\\src\\pages\\admin\\AdminConfirmDialog.tsx',
       `${ROOT}/src/pages/admin/AdminShell.tsx?v=1`,
+      `${ROOT}/src/pages/ModerationPage.tsx`,
+      `${ROOT}/src/pages/AnalyticsPage.parts.tsx`,
       `${ROOT}/src/i18n/catalogues/staff.ts`,
       `${ROOT}/src/i18n/locales/tr/admin.json`,
       `${ROOT}/src/i18n/locales/en/moderation.json`,
     ]) {
-      expect(isStaffPart(id), id).toBe(true);
+      expect(isStaffOnly(id), id).toBe(true);
     }
     for (const id of [
       `${ROOT}/src/pages/MapPage.tsx`,
-      // Staff pages stay foldable targets for helpers they share with other pages.
-      `${ROOT}/src/pages/admin/AdminAuditPage.tsx`,
-      `${ROOT}/src/pages/ModerationPage.tsx`,
-      `${ROOT}/src/pages/AnalyticsPage.parts.tsx`,
       `${ROOT}/src/components/moderation/DecisionSummary.tsx`,
       `${ROOT}/src/i18n/catalogues/en.ts`,
       `${ROOT}/src/i18n/locales/tr/common.json`,
       '/repo/frontend/node_modules/maplibre-gl/dist/maplibre-gl.js',
     ]) {
-      expect(isStaffPart(id), id).toBe(false);
+      expect(isStaffOnly(id), id).toBe(false);
     }
   });
 

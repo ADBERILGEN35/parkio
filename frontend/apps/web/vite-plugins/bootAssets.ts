@@ -108,6 +108,12 @@ export const STAFF_ONLY: readonly RegExp[] = [
   /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
 ];
 
+/** The English catalogue: Turkish is the default language, English loads when chosen. */
+export const ENGLISH_CATALOGUE: readonly RegExp[] = [
+  /\/src\/i18n\/catalogues\/en\.ts$/,
+  /\/src\/i18n\/locales\/en\//,
+];
+
 /**
  * The on-demand code that must never load at start-up, by path: the English catalogue (Turkish is
  * the default language), the staff catalogues, staff pages and their parts (most people are not
@@ -123,13 +129,61 @@ export const STAFF_ONLY: readonly RegExp[] = [
  * that use it are protected by their own rules.
  */
 export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
-  /\/src\/i18n\/catalogues\/en\.ts$/,
-  /\/src\/i18n\/locales\/en\//,
+  ...ENGLISH_CATALOGUE,
   ...STAFF_ONLY,
   /\/node_modules\/maplibre-gl\//,
   /\/node_modules\/react-map-gl\//,
   /\/node_modules\/@vis\.gl\/react-maplibre\//,
 ];
+
+/**
+ * Code that may reach a chunk through a static import only from a chunk of its own kind: staff
+ * code from staff code, the English catalogue from itself. Anything else imports it with
+ * `import()`, so it loads on the routes (or with the language) that need it. A static import from
+ * a public page (a page that takes one small shared component out of a staff page's chunk, after
+ * Rollup merged that component into it) would make every visitor of that page download staff
+ * code, though no start-up file holds it.
+ *
+ * The map library is not a group: the map components' chunks (NearbySpotsMap, MapPicker) import
+ * it statically, and those are loaded with `import()`. Its rule is the start-up one
+ * (PROTECTED_ON_DEMAND).
+ */
+export const STATIC_IMPORT_GROUPS: readonly { name: string; rules: readonly RegExp[] }[] = [
+  { name: 'staff-only', rules: STAFF_ONLY },
+  { name: 'English catalogue', rules: ENGLISH_CATALOGUE },
+];
+
+export interface StaticImportViolation {
+  group: string;
+  /** The chunk with code of the group. */
+  chunk: string;
+  /** A module of the group in it. */
+  module: string;
+  /** The chunk that imports it statically and holds no code of the group. */
+  importer: string;
+}
+
+/** Static imports of a chunk with code of a group by a chunk without code of that group. */
+export function staticImportsOutOfGroup(
+  bundle: OutputBundle,
+  groups: readonly { name: string; rules: readonly RegExp[] }[] = STATIC_IMPORT_GROUPS,
+): StaticImportViolation[] {
+  const chunks = Object.values(bundle).filter(isChunk);
+  const violations: StaticImportViolation[] = [];
+  for (const group of groups) {
+    const ofGroup = (id: string) => group.rules.some((rule) => rule.test(modulePath(id)));
+    for (const target of chunks) {
+      const module = target.moduleIds.find(ofGroup);
+      if (!module) continue;
+      for (const importer of chunks) {
+        if (importer.imports.includes(target.fileName) && !importer.moduleIds.some(ofGroup)) {
+          violations.push({ group: group.name, chunk: target.fileName, module, importer: importer.fileName });
+        }
+      }
+    }
+  }
+  return violations;
+}
 
 /** A module id as the rules read it: forward slashes, without a `?query` suffix. */
 export function modulePath(id: string): string {
@@ -279,6 +333,18 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
               'module imports one of them statically, or names it in manualChunks; import it with ' +
               'import() from the page that needs it.',
+          );
+        }
+        const crossings = staticImportsOutOfGroup(bundle);
+        if (crossings.length > 0) {
+          this.error(
+            'on-demand code imported statically by chunks that are not of its kind:' +
+              crossings
+                .map(({ group, chunk, module, importer }) => `\n  ${importer} -> ${chunk} (${group}: ${module})`)
+                .join('') +
+              '\nEvery visitor of the importing pages downloads that code (STATIC_IMPORT_GROUPS in ' +
+              'vite-plugins/bootAssets.ts). Usually Rollup merged a small shared module into the ' +
+              'chunk; vite-plugins/staffOnDemand.ts keeps staff chunks out of that merge.',
           );
         }
       },
