@@ -61,10 +61,11 @@ public class CorsConfig {
         app.setAllowedMethods(properties.getAllowedMethods());
         app.setAllowedHeaders(properties.getAllowedHeaders());
         app.setAllowCredentials(properties.isAllowCredentials());
-        // A cross-origin admin client must be able to read the export's truncation report, and
-        // every client the wait a 503 or 429 asks for; a browser hides other response headers.
+        // A cross-origin admin client must be able to read the export's truncation report, every
+        // client the wait a 503 or 429 asks for, and the correlation id the gateway minted (the web
+        // app does not send its own); a browser hides other response headers.
         app.setExposedHeaders(List.of(GatewayHeaders.EXPORT_ROW_LIMIT, GatewayHeaders.EXPORT_MATCHING_ROWS,
-                GatewayHeaders.EXPORT_TRUNCATED, HttpHeaders.RETRY_AFTER));
+                GatewayHeaders.EXPORT_TRUNCATED, HttpHeaders.RETRY_AFTER, GatewayHeaders.CORRELATION_ID));
         app.setMaxAge(properties.getMaxAge());
 
         return new CorsWebFilter(exchange -> isPublicForm(exchange, publicForm) ? publicForm : app);

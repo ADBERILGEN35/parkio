@@ -14,6 +14,8 @@ public class MediaProperties {
     private int maxImageWidth = 8000;
     private int maxImageHeight = 8000;
     private long maxImagePixels = 40_000_000L;
+    /** Shorter side a photo must at least have, in pixels; zero switches the minimum off. */
+    private int minImageShortEdge = 480;
     private List<String> allowedContentTypes = new ArrayList<>();
     /** Lifetime of generated presigned GET URLs (short-lived by design). */
     private Duration accessUrlTtl = Duration.ofMinutes(5);
@@ -51,6 +53,14 @@ public class MediaProperties {
 
     public void setMaxImagePixels(long maxImagePixels) {
         this.maxImagePixels = maxImagePixels;
+    }
+
+    public int getMinImageShortEdge() {
+        return minImageShortEdge;
+    }
+
+    public void setMinImageShortEdge(int minImageShortEdge) {
+        this.minImageShortEdge = minImageShortEdge;
     }
 
     public List<String> getAllowedContentTypes() {

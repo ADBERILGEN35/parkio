@@ -3,10 +3,12 @@ package com.parkio.gateway.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.gateway.infrastructure.security.PublicEndpoints;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.config.HttpClientProperties;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -16,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.context.ActiveProfiles;
+import reactor.core.publisher.Mono;
 
 /**
  * Verifies the edge route table is complete — every backend service, including the
@@ -40,6 +43,9 @@ class GatewayRoutesTest {
 
     @Autowired
     private RedisRateLimiter redisRateLimiter;
+
+    @Autowired
+    private HttpClientProperties httpClientProperties;
 
     @Test
     void analyticsAndAiValidationRoutesAreRegistered() {
@@ -273,6 +279,40 @@ class GatewayRoutesTest {
                 .method(HttpMethod.GET, "/api/v1/ai-validations/media/abc").build();
         assertThat(publicEndpoints.isPublic(manual)).isFalse();
         assertThat(publicEndpoints.isPublic(lookup)).isFalse();
+    }
+
+    @Test
+    void appealSessionAndResetLinkCheckArePublicPostsInTheAuthRateLimitTier() {
+        for (String path : List.of("/api/v1/auth/appeal-session", "/api/v1/auth/reset-password/check")) {
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post(path).build())).as(path).isTrue();
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.get(path).build())).as(path).isFalse();
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.post(path).build());
+            String routeId = routeLocator.getRoutes()
+                    .concatMap(route -> Mono.from(route.getPredicate().apply(exchange))
+                            .filter(Boolean::booleanValue)
+                            .map(matched -> route.getId()))
+                    .next()
+                    .block();
+            assertThat(routeId).as(path).isEqualTo("auth-service");
+        }
+        assertEffectiveRateLimit("auth-service", 5, 10);
+    }
+
+    /** The reset entries are exact paths: no other path below them is opened. */
+    @Test
+    void resetPasswordEntriesOpenNoOtherSubPath() {
+        for (String path : List.of("/api/v1/auth/reset-password/other", "/api/v1/auth/reset-password/check/extra",
+                "/api/v1/auth/reset-password/checks", "/api/v1/auth/appeal-session/extra")) {
+            assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post(path).build())).as(path).isFalse();
+        }
+        assertThat(publicEndpoints.isPublic(MockServerHttpRequest.post("/api/v1/auth/reset-password").build()))
+                .isTrue();
+    }
+
+    /** Below the services' keep-alive timeout, so the gateway never reuses a connection they closed. */
+    @Test
+    void downstreamPoolDropsIdleConnectionsAfterTenSeconds() {
+        assertThat(httpClientProperties.getPool().getMaxIdleTime()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

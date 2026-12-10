@@ -11,6 +11,12 @@ public interface FavouriteParkingRepository {
 
     FavouriteParking save(FavouriteParking favourite);
 
+    /**
+     * Inserts the row now unless a row with the same unique key exists (waiting for a concurrent transaction
+     * that holds that key); true when this call inserted it. The caller re-reads the row either way.
+     */
+    boolean insertIfAbsent(FavouriteParking favourite);
+
     Optional<FavouriteParking> findByUserProfileIdAndTarget(
             UUID userProfileId, FavouriteParkingTargetKind targetKind, UUID targetId);
 

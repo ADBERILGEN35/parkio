@@ -204,6 +204,13 @@ MODERATION_DEFAULTS = {
     "PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED": "true",
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
+# D-E1/D-E2: media-service asks parking-service which photos a spot uses before the owner's delete and the
+# unattached-photo clean-up delete anything. Only media-service may gain the key; the check below pins it
+# to exactly this default, the parking-service of the production Compose network.
+MEDIA_DEFAULTS = {
+    "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
+}
+MEDIA_ALLOWED = set(MEDIA_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_REGISTRATION_MODE",
@@ -236,9 +243,12 @@ YAML_PINNED = {
         "PARKIO_USER_STATUS_CACHE_TTL", "PARKIO_USER_STATUS_TIMEOUT",
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
+        "PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX",
         # #904: body limits per kind of route and the media route's response timeout.
         "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
         "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
+        # The appeal session's audience and the downstream pool's idle limit.
+        "PARKIO_JWT_APPEAL_AUDIENCE", "PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME",
     ),
     # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
     "auth-service": (
@@ -260,6 +270,21 @@ YAML_PINNED = {
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
+        "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS",
+    ),
+    # AIV-07 / D-P1: validation-result retention (dry run by default).
+    "ai-validation-service": (
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_ENABLED",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE",
     ),
     # Owner decision D-P6: the report limit and how long an ended spot can still be reported.
     "moderation-service": (
@@ -287,6 +312,12 @@ YAML_PINNED = {
         "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED",
         "PARKIO_SPA_FAVOURITES_ENABLED",
         "PARKIO_SPA_RECENTS_ENABLED",
+        # D-P1: trust-score history retention, in dry run by default.
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_ENABLED",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_DRY_RUN",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_BATCH_SIZE",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_MAX_BATCHES",
     ),
 }
 
@@ -362,6 +393,10 @@ def strip_allowlisted_env(model, from_base=False):
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
             menv.pop(k, None)
+    if "media-service" in m["services"]:
+        mdenv = m["services"]["media-service"].setdefault("environment", {})
+        for k in MEDIA_ALLOWED:
+            mdenv.pop(k, None)
     if "caddy" in m["services"]:
         cenv = m["services"]["caddy"].setdefault("environment", {})
         for k in CADDY_DEFAULTS:
@@ -543,6 +578,11 @@ check("moderation-service reaches parking-service at http://parking-service:8083
       "reversals on by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+mdenv = dis["services"].get("media-service", {}).get("environment", {})
+media_drift = {k: mdenv.get(k) for k, v in MEDIA_DEFAULTS.items() if mdenv.get(k) != v}
+check("media-service reaches parking-service at http://parking-service:8083 by example/default",
+      not media_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(media_drift.items())) or f"{len(MEDIA_DEFAULTS)} keys")
 caddy_env = dis["services"].get("caddy", {}).get("environment", {})
 caddyfile = open(f"{root}/docker/caddy/Caddyfile", encoding="utf-8").read()
 caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()

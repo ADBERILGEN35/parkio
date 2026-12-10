@@ -18,9 +18,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.parkio.media.application.port.MediaStoragePort;
+import com.parkio.media.application.port.SpotMediaUsage;
 import com.parkio.media.testsupport.TestImages;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,13 +60,17 @@ class MediaAccessControlTest {
     @MockitoBean
     private MediaStoragePort storage;
 
+    /** parking-service's answer to "which photos does a spot use"; unstubbed it says "none". */
+    @MockitoBean
+    private SpotMediaUsage spotMediaUsage;
+
     @BeforeEach
     void setUp() {
         jdbc.update("DELETE FROM idempotency_records");
         jdbc.update("DELETE FROM media_validation_results");
         jdbc.update("DELETE FROM outbox_events");
         jdbc.update("DELETE FROM media_files");
-        reset(storage);
+        reset(storage, spotMediaUsage);
         when(storage.store(anyString(), any(byte[].class), anyString()))
                 .thenAnswer(invocation -> new MediaStoragePort.StoredObject(
                         "test-bucket", invocation.getArgument(0)));
@@ -248,6 +254,55 @@ class MediaAccessControlTest {
         mockMvc.perform(authedDelete("/api/v1/media/" + mediaId, owner))
                 .andExpect(status().isNoContent());
         verify(storage).delete(startsWith("media/" + owner + "/"));
+    }
+
+    @Test
+    void deleteOfAPhotoParkingSaysASpotUsesIsRefusedAndTheObjectKept() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner);
+        when(spotMediaUsage.inUse(any())).thenReturn(Set.of(UUID.fromString(mediaId)));
+
+        mockMvc.perform(authedDelete("/api/v1/media/" + mediaId, owner))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
+
+        verify(storage, never()).delete(anyString());
+        assertThat(statusOf(mediaId)).isEqualTo("READY");
+    }
+
+    @Test
+    void deleteOfAPhotoASpotIsKnownToUseIsRefusedWithoutAskingParking() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner);
+        jdbc.update("UPDATE media_files SET attached_spot_id = ? WHERE id = ?", UUID.randomUUID(),
+                UUID.fromString(mediaId));
+
+        mockMvc.perform(authedDelete("/api/v1/media/" + mediaId, owner))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
+
+        verify(spotMediaUsage, never()).inUse(any());
+        verify(storage, never()).delete(anyString());
+        assertThat(statusOf(mediaId)).isEqualTo("READY");
+    }
+
+    @Test
+    void deleteWhileParkingCannotSayIsRefusedAndTheObjectKept() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String mediaId = upload(owner);
+        when(spotMediaUsage.inUse(any())).thenThrow(new SpotMediaUsage.UsageUnknownException("unreachable"));
+
+        mockMvc.perform(authedDelete("/api/v1/media/" + mediaId, owner))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+
+        verify(storage, never()).delete(anyString());
+        assertThat(statusOf(mediaId)).isEqualTo("READY");
+    }
+
+    private String statusOf(String mediaId) {
+        return jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class,
+                UUID.fromString(mediaId));
     }
 
     @Test

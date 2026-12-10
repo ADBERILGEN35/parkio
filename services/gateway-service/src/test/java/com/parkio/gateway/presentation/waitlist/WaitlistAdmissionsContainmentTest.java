@@ -46,6 +46,7 @@ class WaitlistAdmissionsContainmentTest {
     @BeforeEach
     void setUp() {
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         jdbcTemplate.update("DELETE FROM waitlist_interest");
     }
 

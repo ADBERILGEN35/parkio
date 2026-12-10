@@ -81,3 +81,37 @@ describe('spa-telemetry contracts', () => {
     ).toThrow(/Unknown/);
   });
 });
+
+describe('client_error contract', () => {
+  const valid = {
+    errorName: 'TypeError',
+    errorFingerprint: '0a1b2c3d',
+    errorFatal: false,
+    errorSource: 'boundary' as const,
+    errorFrames: 'renderSpot SpotCard.tsx:12:5 | anonymous index.android.bundle:1:2048 | flush ?',
+    screenName: 'map' as const,
+  };
+
+  it('is a known event name and accepts the allowed shapes', () => {
+    expect(isSpaTelemetryEventName('client_error')).toBe(true);
+    expect(() => assertSpaTelemetryParams(valid)).not.toThrow();
+    expect(sanitizeSpaTelemetryParams(valid)).toEqual(valid);
+  });
+
+  it.each([
+    ['a name with free text', { errorName: 'Error: user@example.test' }],
+    ['a name that is too long', { errorName: 'E'.repeat(61) }],
+    ['a fingerprint that is not 8 hex digits', { errorFingerprint: 'not-a-hash' }],
+    ['an unknown source', { errorSource: 'console' }],
+    ['a frame with a directory', { errorFrames: 'f /data/app/index.bundle:1:2' }],
+    ['a frame with a query string', { errorFrames: 'f index.bundle?platform=android:1:2' }],
+    ['a frame with free text', { errorFrames: 'Invalid token abc for user' }],
+    ['more than five frames', { errorFrames: Array(6).fill('f ?').join(' | ') }],
+  ])('refuses %s', (_label, params) => {
+    expect(() => assertSpaTelemetryParams(params as never)).toThrow();
+  });
+
+  it('never accepts a message field', () => {
+    expect(() => assertSpaTelemetryParams({ message: 'boom' } as never)).toThrow(/Forbidden/);
+  });
+});

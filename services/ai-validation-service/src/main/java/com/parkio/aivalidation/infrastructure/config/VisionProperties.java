@@ -54,14 +54,11 @@ public class VisionProperties {
     private List<String> allowedContentTypes = List.of("image/jpeg", "image/png", "image/webp");
 
     /**
-     * Minimum provider confidence for LIKELY_PARKING to stand; below it the verdict
-     * degrades to UNCERTAIN (human review) rather than publishing on a weak signal.
+     * Last field of {@link #getThresholdVersion()}. It held the former top-level reject floor,
+     * which no decision read and which production ran at 0.70; kept fixed so stored results stay
+     * reusable.
      */
-    /** Legacy accept floor; prefer {@link #decision} thresholds for new policy. */
-    private double acceptConfidence = 0.65;
-
-    /** Legacy reject floor; prefer {@link #decision} thresholds for new policy. */
-    private double rejectConfidence = 0.95;
+    private static final double FORMER_REJECT_FLOOR = 0.70;
 
     private final Decision decision = new Decision();
 
@@ -152,22 +149,6 @@ public class VisionProperties {
         this.allowedContentTypes = allowedContentTypes;
     }
 
-    public double getAcceptConfidence() {
-        return acceptConfidence;
-    }
-
-    public void setAcceptConfidence(double acceptConfidence) {
-        this.acceptConfidence = acceptConfidence;
-    }
-
-    public double getRejectConfidence() {
-        return rejectConfidence;
-    }
-
-    public void setRejectConfidence(double rejectConfidence) {
-        this.rejectConfidence = rejectConfidence;
-    }
-
     public String getPromptVersion() {
         return promptVersion;
     }
@@ -185,7 +166,7 @@ public class VisionProperties {
     }
 
     /**
-     * Deterministically derived from the accept/reject thresholds so a threshold change
+     * Deterministically derived from the decision thresholds so a threshold change
      * automatically invalidates cross-version result reuse without a manual bump.
      */
     public Decision getDecision() {
@@ -199,7 +180,7 @@ public class VisionProperties {
                 decision.clearlyIrrelevantAcceptMax,
                 decision.clearlyIrrelevantRejectConfidence,
                 decision.unusableImageRejectConfidence,
-                rejectConfidence);
+                FORMER_REJECT_FLOOR);
     }
 
     /**

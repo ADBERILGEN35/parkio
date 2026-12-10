@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,10 +39,12 @@ public class SessionEpochCache {
     private final AtomicLong evictions = new AtomicLong();
     private final Clock clock;
     private final Duration ttl;
+    private final AtomicReference<Instant> nextSweep;
 
     public SessionEpochCache(Clock clock, SessionEpochProperties properties) {
         this.clock = clock;
         this.ttl = properties.getCacheTtl();
+        this.nextSweep = new AtomicReference<>(clock.instant().plus(ttl));
     }
 
     /**
@@ -106,7 +109,26 @@ public class SessionEpochCache {
         if (generation(userId) != generation) {
             entries.remove(userId, stored);
         }
+        sweepIfDue(now);
         return stored.epoch();
+    }
+
+    /** Entries held now, expired ones included until the next sweep. */
+    int size() {
+        return entries.size();
+    }
+
+    /**
+     * At most once per TTL, drops every expired entry (an expired entry decides nothing, see
+     * {@link #get}), so the map holds the users seen within about two TTLs instead of every user
+     * since the start. Removal is by value: an entry refreshed meanwhile stays.
+     */
+    private void sweepIfDue(Instant now) {
+        Instant due = nextSweep.get();
+        if (now.isBefore(due) || !nextSweep.compareAndSet(due, now.plus(ttl))) {
+            return;
+        }
+        entries.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
     }
 
     /** Read before a lookup starts and passed to {@link #put(String, long, long, long)}. */

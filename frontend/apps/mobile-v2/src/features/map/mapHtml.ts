@@ -411,28 +411,67 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         );
       }
 
+      // Writes only a changed value: an unchanged marker must not make the map draw a frame.
+      function setAttr(el, name, value) {
+        if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+      }
+
+      function setDisplay(el, value) {
+        if (el.style.display !== value) el.style.display = value;
+      }
+
       function updateMarkerEl(entry, now) {
         var data = entry.data;
         var el = entry.el;
         var arcEl = el.querySelector('.pk-arc');
         if (!arcEl) return;
         if (!data.live || !data.expiresAt) {
-          arcEl.setAttribute('stroke', COLORS.muted);
-          arcEl.setAttribute('stroke-dashoffset', String(RING_C * 0.25));
+          setAttr(arcEl, 'stroke', COLORS.muted);
+          setAttr(arcEl, 'stroke-dashoffset', String(RING_C * 0.25));
           return;
         }
         var created = Date.parse(data.createdAt);
         var expires = Date.parse(data.expiresAt);
         var remaining = expires - now;
         if (remaining <= 0) {
-          el.style.display = 'none';
+          setDisplay(el, 'none');
           return;
         }
-        el.style.display = '';
+        setDisplay(el, '');
         var fraction = Math.max(0, Math.min(1, remaining / Math.max(1, expires - created)));
         var color = freshColor(fraction);
-        arcEl.setAttribute('stroke', color);
-        arcEl.setAttribute('stroke-dashoffset', String(RING_C * (1 - fraction)));
+        setAttr(arcEl, 'stroke', color);
+        // Half-pixel steps: the ring moves visibly, without a redraw every second.
+        setAttr(arcEl, 'stroke-dashoffset', String(Math.round(RING_C * (1 - fraction) * 2) / 2));
+      }
+
+      function hasRunningCountdown(now) {
+        return Object.keys(markers).some(function (id) {
+          var data = markers[id].data;
+          return Boolean(data.live && data.expiresAt && Date.parse(data.expiresAt) > now);
+        });
+      }
+
+      var countdownTimer = null;
+
+      function tickCountdowns() {
+        var now = Date.now();
+        if (!document.hidden) {
+          Object.keys(markers).forEach(function (id) { updateMarkerEl(markers[id], now); });
+        }
+        syncCountdownTicker(now);
+      }
+
+      // The rings tick only while a live spot on the map is counting down: an idle map with
+      // nothing to count down holds no timer and draws nothing.
+      function syncCountdownTicker(now) {
+        var running = hasRunningCountdown(now);
+        if (running && countdownTimer === null) {
+          countdownTimer = setInterval(tickCountdowns, 1000);
+        } else if (!running && countdownTimer !== null) {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+        }
       }
 
       function setSpots(spots) {
@@ -474,6 +513,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           }
         });
         applySelection();
+        syncCountdownTicker(Date.now());
       }
 
       function applySelection() {
@@ -655,11 +695,6 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         }
         userMarker.getElement().classList.toggle('pk-user-approx', Boolean(approximate));
       }
-
-      setInterval(function () {
-        var now = Date.now();
-        Object.keys(markers).forEach(function (id) { updateMarkerEl(markers[id], now); });
-      }, 1000);
 
       map.on('click', function () { post({ type: 'mapTap' }); });
       map.on('moveend', function (event) {

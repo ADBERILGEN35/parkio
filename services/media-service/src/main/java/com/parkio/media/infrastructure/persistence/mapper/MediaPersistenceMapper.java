@@ -27,7 +27,7 @@ public final class MediaPersistenceMapper {
         return new MediaFile(e.getId(), e.getOwnerUserId(), e.getBucketName(), e.getObjectKey(),
                 e.getSmallObjectKey(), e.getContentType(), e.getFileSize(), e.getChecksum(),
                 e.getPerceptualHash(), region, e.getStatus(), e.getCreatedAt(), e.getUpdatedAt(),
-                e.getDeletedAt(), e.getVersion());
+                e.getDeletedAt(), e.getVersion(), e.getAttachedSpotId());
     }
 
     public static MediaFileEntity toEntity(MediaFile m) {
@@ -38,7 +38,8 @@ public final class MediaPersistenceMapper {
                 region == null ? null : region.y(),
                 region == null ? null : region.width(),
                 region == null ? null : region.height(),
-                m.status(), m.createdAt(), m.updatedAt(), m.deletedAt(), m.version());
+                m.status(), m.createdAt(), m.updatedAt(), m.deletedAt(), m.version())
+                .withAttachedSpotId(m.attachedSpotId());
     }
 
     public static MediaValidationResult toDomain(MediaValidationResultEntity e) {

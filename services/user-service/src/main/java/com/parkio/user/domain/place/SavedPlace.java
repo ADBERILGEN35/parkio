@@ -1,5 +1,6 @@
 package com.parkio.user.domain.place;
 
+import com.parkio.user.domain.TextRules;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -118,7 +119,18 @@ public final class SavedPlace {
         return Optional.ofNullable(label);
     }
 
-    /** Effective display label: stored override or semantic default for HOME/WORK. */
+    /**
+     * Whether the place has no label of its own, so {@link #displayLabel()} is the English default word of its kind.
+     * Clients show their own translated word then.
+     */
+    public boolean isDefaultLabel() {
+        return label == null || label.isBlank();
+    }
+
+    /**
+     * Effective display label: stored override or semantic default for HOME/WORK. The English default is kept for
+     * installed clients that show this field as it is; see {@link #isDefaultLabel()}.
+     */
     public String displayLabel() {
         if (label != null && !label.isBlank()) {
             return label;
@@ -145,7 +157,7 @@ public final class SavedPlace {
         if (raw == null) {
             throw new IllegalArgumentException(field + " must not be null");
         }
-        String collapsed = WHITESPACE.matcher(raw.trim()).replaceAll(" ");
+        String collapsed = WHITESPACE.matcher(TextRules.requireNoNul(raw, field).trim()).replaceAll(" ");
         if (collapsed.length() > maxLength) {
             throw new IllegalArgumentException(field + " exceeds max length " + maxLength);
         }
@@ -156,7 +168,7 @@ public final class SavedPlace {
         if (raw == null) {
             return null;
         }
-        String collapsed = WHITESPACE.matcher(raw.trim()).replaceAll(" ");
+        String collapsed = WHITESPACE.matcher(TextRules.requireNoNul(raw, field).trim()).replaceAll(" ");
         if (collapsed.isEmpty()) {
             return null;
         }

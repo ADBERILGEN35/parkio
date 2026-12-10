@@ -59,6 +59,7 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
@@ -123,8 +124,10 @@ import {
 } from '@/features/smart-parking-assistant';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 
-const NearbySpotsMap = lazy(() =>
-  import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+const NearbySpotsMap = lazy(
+  withFailedStylesheets(() =>
+    import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+  ),
 );
 
 type GeoStatus = 'idle' | 'locating' | 'error';

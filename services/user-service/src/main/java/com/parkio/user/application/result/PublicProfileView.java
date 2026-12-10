@@ -14,7 +14,8 @@ import java.util.UUID;
  * public fields.
  *
  * <p>{@code userId} is the platform-wide id — the {@code authUserId}. The internal
- * {@code user_profiles.id} is never exposed outside this service.
+ * {@code user_profiles.id} is never in a public profile (the caller's own {@code /users/me} answer still carries
+ * it for installed clients; see {@code ProfileResponse}).
  */
 public record PublicProfileView(
         UUID userId,

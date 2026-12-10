@@ -209,7 +209,40 @@ class SavedPlaceApplicationServiceTest {
         places.failFirstInsert = true;
         SavedPlace home = service.upsertHome(AUTH, 41.0, 29.0, null, PlaceDestinationSource.MAP_PIN, null, null);
         assertThat(home.latitude()).isEqualTo(41.0);
+        assertThat(home.label()).isNull();
         assertThat(places.findAllByUserProfileId(PROFILE)).hasSize(1);
+    }
+
+    @Test
+    void aSmartReturnHomeThatLosesTheInsertReplacesTheConcurrentOne() {
+        places.failFirstInsert = true;
+
+        service.mirrorLegacyHomeToSavedPlace(PROFILE, 41.1, 28.9, "Ev");
+
+        SavedPlace home = places.findByUserProfileIdAndKind(PROFILE, SavedPlaceKind.HOME).orElseThrow();
+        assertThat(home.latitude()).isEqualTo(41.1);
+        assertThat(home.label()).isEqualTo("Ev");
+        assertThat(places.findAllByUserProfileId(PROFILE)).hasSize(1);
+    }
+
+    @Test
+    void theBackfillSkipsAHomeWrittenMeanwhile() {
+        places.failFirstInsert = true;
+        places.legacyCandidates.add(new SavedPlaceRepository.LegacyHomeCandidate(PROFILE, 41.0, 29.0, "Legacy"));
+
+        assertThat(service.backfillLegacyHomes(10)).isZero();
+        assertThat(places.findByUserProfileIdAndKind(PROFILE, SavedPlaceKind.HOME).orElseThrow().label())
+                .isEqualTo("Raced");
+    }
+
+    @Test
+    void aHomeWithoutItsOwnLabelDoesNotPutTheEnglishDefaultIntoSmartReturn() {
+        SavedPlace home = service.upsertHome(AUTH, 41.01, 28.97, null, PlaceDestinationSource.MAP_PIN, null, null);
+
+        assertThat(home.isDefaultLabel()).isTrue();
+        assertThat(preferences.findByUserProfileId(PROFILE).orElseThrow().homeLabel()).isNull();
+        service.upsertHome(AUTH, 41.01, 28.97, "Ev", PlaceDestinationSource.MAP_PIN, null, null);
+        assertThat(preferences.findByUserProfileId(PROFILE).orElseThrow().homeLabel()).isEqualTo("Ev");
     }
 
     @Test
@@ -311,29 +344,36 @@ class SavedPlaceApplicationServiceTest {
         @Override
         public SavedPlace save(SavedPlace place) {
             boolean isNew = !byId.containsKey(place.id());
-            if (isNew && place.kind() == SavedPlaceKind.HOME) {
-                Optional<SavedPlace> existingHome =
-                        findByUserProfileIdAndKind(place.userProfileId(), SavedPlaceKind.HOME);
-                if (existingHome.isPresent() && !existingHome.get().id().equals(place.id())) {
-                    throw new DataIntegrityViolationException("duplicate home");
-                }
-                if (failFirstInsert && insertAttempts.getAndIncrement() == 0) {
-                    SavedPlace raced = SavedPlace.create(
-                            place.userProfileId(),
-                            SavedPlaceKind.HOME,
-                            place.label(),
-                            place.latitude(),
-                            place.longitude(),
-                            place.source(),
-                            place.placeIdentity(),
-                            place.subtitle(),
-                            place.createdAt());
-                    byId.put(raced.id(), raced);
-                    throw new DataIntegrityViolationException("race");
-                }
+            if (isNew && place.kind() != SavedPlaceKind.CUSTOM
+                    && findByUserProfileIdAndKind(place.userProfileId(), place.kind()).isPresent()) {
+                throw new DataIntegrityViolationException("duplicate " + place.kind());
             }
             byId.put(place.id(), place);
             return place;
+        }
+
+        /** As the database's ON CONFLICT DO NOTHING; with failFirstInsert another request inserts first. */
+        @Override
+        public boolean insertIfAbsent(SavedPlace place) {
+            if (failFirstInsert && insertAttempts.getAndIncrement() == 0) {
+                SavedPlace raced = SavedPlace.create(
+                        place.userProfileId(),
+                        place.kind(),
+                        "Raced",
+                        place.latitude() + 0.01,
+                        place.longitude() + 0.01,
+                        place.source(),
+                        null,
+                        null,
+                        place.createdAt());
+                byId.put(raced.id(), raced);
+            }
+            if (place.kind() != SavedPlaceKind.CUSTOM
+                    && findByUserProfileIdAndKind(place.userProfileId(), place.kind()).isPresent()) {
+                return false;
+            }
+            byId.put(place.id(), place);
+            return true;
         }
 
         @Override
