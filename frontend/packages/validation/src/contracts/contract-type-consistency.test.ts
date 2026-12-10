@@ -27,6 +27,7 @@ import type {
   CreateReportRequest,
   CreateSpotRequest,
   DailyAnalytics,
+  DailyPointsRefunds,
   Destination,
   DeviceToken,
   FieldError,
@@ -132,6 +133,7 @@ import {
   analyticsMetricResponseSchema,
   analyticsOverviewResponseSchema,
   dailyAnalyticsResponseSchema,
+  dailyPointsRefundsResponseSchema,
   parkingAnalyticsResponseSchema,
   userAnalyticsResponseSchema,
 } from './analytics';
@@ -325,6 +327,7 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof caseAboutMeResponseSchema, CaseAboutMe>>,
   Assert<SchemaMatches<typeof analyticsOverviewResponseSchema, AnalyticsOverview>>,
   Assert<SchemaMatches<typeof dailyAnalyticsResponseSchema, DailyAnalytics>>,
+  Assert<SchemaMatches<typeof dailyPointsRefundsResponseSchema, DailyPointsRefunds>>,
   Assert<SchemaMatches<typeof userAnalyticsResponseSchema, UserAnalytics>>,
   Assert<SchemaMatches<typeof parkingAnalyticsResponseSchema, ParkingAnalytics>>,
   Assert<SchemaMatches<typeof analyticsMetricResponseSchema, AnalyticsMetric>>,
