@@ -131,6 +131,48 @@ describe('client_error events', () => {
     expect((await readRecentAppErrors()).map((record) => record.source)).toEqual(['global', 'rejection']);
   });
 
+  it('take Hermes frames only after the message, even when a message line starts with "at "', async () => {
+    await setProductAnalyticsConsent('granted');
+    const message =
+      'Could not save\nat ada.lovelace@example.test\n    at leak (ada.lovelace@example.test:1:2)';
+    const error = new TypeError(message);
+    error.stack = [
+      `TypeError: ${message}`,
+      '    at saveProfile (address at index.android.bundle:7:8)',
+      '    at anonymous (index.android.bundle:9:10)',
+    ].join('\n');
+    const expected = ['saveProfile index.android.bundle:7:8', 'anonymous index.android.bundle:9:10'];
+
+    expect(reduceStackFrames(error.stack, message)).toEqual(expected);
+    // Without the message to cut at, the frame shape alone still refuses both message lines.
+    expect(reduceStackFrames(error.stack)).toEqual(expected);
+    await recordAppError(error, 'render');
+    expect(errorEvents()[0].params?.errorFrames).toBe(expected.join(' | '));
+    const payload = JSON.stringify(errorEvents()[0]);
+    for (const leak of ['@', 'example', 'lovelace', 'leak']) expect(payload).not.toContain(leak);
+  });
+
+  it('take V8 frames only after the message, even when a message line starts with "at "', () => {
+    const message =
+      'bad input\n    at ada.lovelace@example.test\n    at Object.leak (http://a/ada@example.test:1:2)';
+    const stack = [
+      `Error: ${message}`,
+      '    at Object.<anonymous> (/srv/app/dist/main.js:3:4)',
+      '    at new Widget (http://localhost:8081/index.bundle?x=1:5:6)',
+      '    at Foo.bar [as baz] (C:\\app\\src\\foo.ts:7:8)',
+      '    at main.js:9:10',
+    ].join('\n');
+    const expected = [
+      'Object.<anonymous> main.js:3:4',
+      'newWidget index.bundle:5:6',
+      'Foo.barasbaz foo.ts:7:8',
+      'anonymous main.js:9:10',
+    ];
+
+    expect(reduceStackFrames(stack, message)).toEqual(expected);
+    expect(reduceStackFrames(stack)).toEqual(expected);
+  });
+
   it('reduce JavaScriptCore stacks and ignore a message line that looks like one', () => {
     expect(
       reduceStackFrames(

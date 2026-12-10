@@ -59,28 +59,45 @@ function functionName(raw: string | undefined): string {
   return name || 'anonymous';
 }
 
+/** A frame's function as the engines print it: `name`, `a.b`, `Object.<anonymous>`, `new X`. */
+const FRAME_FUNCTION = String.raw`(?:new |async )?[A-Za-z0-9_$.<>]+(?: \[as [A-Za-z0-9_$]+\])?`;
+/** A frame's position: a path or URL without spaces, parentheses or `@`, then line and column. */
+const FRAME_POSITION = String.raw`[^\s()@]+:\d{1,7}:\d{1,7}`;
+/** V8/Hermes: `at function (position)`, `at function (native)` or `at position`. */
+const V8_FRAME = new RegExp(
+  String.raw`^\s+at (?:(${FRAME_FUNCTION}) \(((?:address at )?${FRAME_POSITION}|native)\)|(${FRAME_POSITION}))$`,
+);
+/** JavaScriptCore: `function@position` or `function@[native code]`. */
+const JSC_FRAME = new RegExp(String.raw`^([A-Za-z0-9_$.<>]*)@(${FRAME_POSITION}|\[native code\])$`);
+
 /**
- * The top frames of `stack`, reduced. Only lines in a stack frame format are read, so the message
- * line at the top of a V8/Hermes stack never becomes a frame.
+ * The stack without the message that V8 and Hermes print at its top (`Name: message`), so no line
+ * of the message, which may hold what a person typed, can be read as a frame.
  */
-export function reduceStackFrames(stack: string | undefined): string[] {
+function stackAfterMessage(stack: string, message: string | undefined): string {
+  if (!message) return stack;
+  const header = stack.indexOf(`: ${message}`);
+  const at = header !== -1 ? header + 2 : stack.indexOf(message);
+  return at === -1 ? stack : stack.slice(at + message.length);
+}
+
+/**
+ * The top frames of `stack`, reduced. Frames are read only after the error message, and a line
+ * counts only when it has an engine's frame shape (function, then file, line and column).
+ */
+export function reduceStackFrames(stack: string | undefined, message?: string): string[] {
   if (!stack) return [];
-  const lines = stack.split('\n');
-  const v8 = lines.some((line) => /^\s*at /.test(line));
   const frames: string[] = [];
-  for (const line of lines) {
+  for (const line of stackAfterMessage(stack, message).split('\n')) {
     if (frames.length >= CLIENT_ERROR_MAX_FRAMES) break;
+    const v8 = V8_FRAME.exec(line);
     if (v8) {
-      const match = /^\s*at (?:(.+?) \((.*)\)|(.*))$/.exec(line);
-      if (!match) continue;
-      const [, fn, inner, bare] = match;
+      const [, fn, inner, bare] = v8;
       frames.push(`${functionName(fn)} ${location(inner ?? bare ?? '')}`);
-    } else {
-      // JavaScriptCore: `function@location`; a frame always ends in a position or native code.
-      const match = /^([^@\s]*)@(.+:\d{1,7}:\d{1,7}|\[native code\])$/.exec(line.trim());
-      if (!match) continue;
-      frames.push(`${functionName(match[1])} ${location(match[2])}`);
+      continue;
     }
+    const jsc = JSC_FRAME.exec(line.trim());
+    if (jsc) frames.push(`${functionName(jsc[1])} ${location(jsc[2])}`);
   }
   return frames;
 }
@@ -101,7 +118,8 @@ export function describeClientError(
   fatal: boolean,
 ): ClientErrorParams {
   const name = errorName(error);
-  const frames = reduceStackFrames(error instanceof Error ? error.stack : undefined);
+  const frames =
+    error instanceof Error ? reduceStackFrames(error.stack, String(error.message ?? '')) : [];
   const screenName = currentAnalyticsScreenName() ?? undefined;
   return {
     errorName: name,
