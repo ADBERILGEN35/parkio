@@ -474,7 +474,7 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(
-      await screen.findByText(/reached today's photo upload limit.*you can upload again in 3 hours\./),
+      await screen.findByText(/^[^.]*reached today's photo upload limit.*you can upload again in 3 hours\.$/),
     ).toBeInTheDocument();
     // The draft is kept and nothing points to another photo: the same one goes up later.
     expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();

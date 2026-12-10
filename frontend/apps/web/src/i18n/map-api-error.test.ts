@@ -123,15 +123,27 @@ describe('describeLocalizedApiError with a wait', () => {
       retryAfterMs === undefined ? {} : { retryAfterMs },
     );
 
-  it('adds the seconds or minutes the server asked to wait', () => {
-    expect(describeLocalizedApiError(limited(429, 'RATE_LIMITED', 30_000), t).message).toMatch(
-      /Wait 30 seconds before trying again\.$/,
+  it('puts the seconds, minutes or hours the server asked to wait in place of the vague sentence', () => {
+    expect(describeLocalizedApiError(limited(429, 'RATE_LIMITED', 30_000), t).message).toBe(
+      'Too many attempts. Wait 30 seconds before trying again.',
     );
-    expect(describeLocalizedApiError(limited(503, 'SERVICE_UNAVAILABLE', 90_000), t).message).toMatch(
-      /Wait 2 minutes before trying again\.$/,
+    expect(describeLocalizedApiError(limited(503, '', 90_000), t).message).toBe(
+      'Service is temporarily unavailable. Wait 2 minutes before trying again.',
     );
     expect(describeLocalizedApiError(limited(429, '', 1_000), t).message).toBe(
-      `${t('errors:common.rateLimited')} Wait 1 second before trying again.`,
+      'Too many attempts. Wait 1 second before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(429, '', 9_000_000), t).message).toBe(
+      'Too many attempts. Wait 3 hours before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(429, '', 45_000), i18n.getFixedT('tr')).message).toBe(
+      'Çok fazla deneme yapıldı. 45 saniye bekleyip yeniden deneyin.',
+    );
+  });
+
+  it('keeps a message without a vague closing sentence and adds the wait after it', () => {
+    expect(describeLocalizedApiError(limited(503, 'RECOMMENDATIONS_DISABLED', 59 * 60_000), t).message).toBe(
+      'Parking recommendations are not available right now. Wait 59 minutes before trying again.',
     );
   });
 

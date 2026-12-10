@@ -168,8 +168,9 @@ describe('describeAuthError with a wait', () => {
       { code: '', message: 'Too many', traceId: 'trace-1', timestamp: '2026-11-30T10:00:00Z' },
       { retryAfterMs: 45_000 },
     );
+    // The known wait replaces the vague "bir süre bekleyip" sentence instead of following it.
     expect(describeAuthError(error, 'fallback', t).message).toBe(
-      `${t('errors:auth.rateLimited')} 45 saniye bekleyip yeniden deneyin.`,
+      'Çok fazla deneme yapıldı. 45 saniye bekleyip yeniden deneyin.',
     );
   });
 });

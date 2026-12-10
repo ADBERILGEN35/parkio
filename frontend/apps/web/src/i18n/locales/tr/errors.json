@@ -9,7 +9,11 @@
     "retryInSeconds_one": "{{count}} saniye bekleyip yeniden deneyin.",
     "retryInSeconds_other": "{{count}} saniye bekleyip yeniden deneyin.",
     "retryInMinutes_one": "{{count}} dakika bekleyip yeniden deneyin.",
-    "retryInMinutes_other": "{{count}} dakika bekleyip yeniden deneyin."
+    "retryInMinutes_other": "{{count}} dakika bekleyip yeniden deneyin.",
+    "retryInHours_one": "{{count}} saat bekleyip yeniden deneyin.",
+    "retryInHours_other": "{{count}} saat bekleyip yeniden deneyin.",
+    "vagueRetry": "Lütfen yeniden deneyin.",
+    "vagueWaitRetry": "Lütfen bir süre bekleyip yeniden deneyin."
   },
   "auth": {
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",

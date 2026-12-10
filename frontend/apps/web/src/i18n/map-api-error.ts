@@ -26,19 +26,28 @@ export function describeRetryWait(
   if (error.status !== 429 && error.status !== 503) return null;
   const seconds = error.retryAfterSeconds;
   if (seconds === undefined || seconds <= 0) return null;
-  return seconds < 60
-    ? t('errors:common.retryInSeconds', { count: seconds })
-    : t('errors:common.retryInMinutes', { count: Math.ceil(seconds / 60) });
+  if (seconds < 60) return t('errors:common.retryInSeconds', { count: seconds });
+  if (seconds < 3600) return t('errors:common.retryInMinutes', { count: Math.ceil(seconds / 60) });
+  return t('errors:common.retryInHours', { count: Math.ceil(seconds / 3600) });
 }
 
-/** The message, followed by the wait the server asked for, if any. */
+/**
+ * The message with the wait the server asked for, if any. The wait replaces the message's own
+ * vague closing sentence ("Please wait a moment and try again.") instead of following it, so the
+ * user reads one instruction, not two.
+ */
 export function withRetryWait(
   message: string,
   error: ParkioApiError,
   t: TFunction | Translate,
 ): string {
   const wait = describeRetryWait(error, t);
-  return wait ? `${message} ${wait}` : message;
+  if (!wait) return message;
+  const vague = [t('errors:common.vagueWaitRetry'), t('errors:common.vagueRetry')].find((sentence) =>
+    message.endsWith(sentence),
+  );
+  const lead = vague ? message.slice(0, -vague.length).trimEnd() : message;
+  return lead ? `${lead} ${wait}` : wait;
 }
 
 /**
