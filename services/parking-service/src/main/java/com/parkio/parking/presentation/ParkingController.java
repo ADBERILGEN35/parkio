@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.result.SpotView;
 import com.parkio.parking.application.port.MediaAccessPort;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.command.SearchNearbyQuery;
@@ -136,7 +137,9 @@ public class ParkingController {
             @RequestParam(value = "limit", required = false) Integer limit) {
         UUID searcherUserId = requireUserId(userId);
         SearchNearbyQuery query = new SearchNearbyQuery(searcherUserId, lat, lng, radius, limit);
-        return parkingService.searchNearby(query).stream().map(PublicSpotResponse::from).toList();
+        return parkingService.searchNearby(query).stream()
+                .map(spot -> PublicSpotResponse.from(parkingService.publicView(spot)))
+                .toList();
     }
 
     @Operation(summary = "Get parking spot details")
@@ -148,9 +151,9 @@ public class ParkingController {
                                       @PathVariable("spotId") UUID spotId) {
         UUID viewerUserId = requireUserId(userId);
         boolean canModerate = hasModeratorRole(roles);
-        ParkingSpot spot = parkingService.getSpotForViewer(spotId, viewerUserId, canModerate);
+        SpotView view = parkingService.viewSpot(spotId, viewerUserId, canModerate);
         // A moderator who owns the spot is its owner here, as in the rule against deciding one's own spot.
-        return PublicSpotResponse.from(spot, canModerate && !spot.isOwnedBy(viewerUserId));
+        return PublicSpotResponse.from(view, canModerate && !view.spot().isOwnedBy(viewerUserId));
     }
 
     /**
@@ -213,8 +216,8 @@ public class ParkingController {
         return idempotencyService.execute(
                 verifierUserId, "POST", path, idempotencyKey, fingerprint, PublicSpotResponse.class,
                 () -> IdempotentResponse.first(200,
-                        PublicSpotResponse.from(parkingService.verifySpot(
-                                spotId, verifierUserId, request.result()))))
+                        PublicSpotResponse.from(parkingService.publicView(parkingService.verifySpot(
+                                spotId, verifierUserId, request.result())))))
                 .body();
     }
 
@@ -315,7 +318,7 @@ public class ParkingController {
             IdempotentResponse<PublicSpotResponse> response = idempotencyService.execute(
                     claimerUserId, "POST", path, idempotencyKey, fingerprint, PublicSpotResponse.class,
                     () -> IdempotentResponse.first(200,
-                            PublicSpotResponse.from(parkingService.claimSpot(spotId, claimerUserId))));
+                            PublicSpotResponse.from(parkingService.claimSpotWithRecord(spotId, claimerUserId))));
             communityClaimMetrics.recordSuccess(spotId, response.replayed());
             return response.body();
         } catch (RuntimeException failure) {

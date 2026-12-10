@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -74,7 +75,9 @@ class ManagedParkingFlywayBaselineIT {
     private static final String RUNTIME_ROLE = "parkio_parking_it";
     private static final String RUNTIME_PASSWORD = "runtime-it-pw";
     private static final String LOCATIONS = "classpath:db/migration";
-    private static final int EXPECTED_HEAD = 47;
+    private static final int EXPECTED_HEAD = Integer.parseInt(ParkingMigrations.latestVersion());
+    /** Rows of a converged history: the V1 baseline plus every later migration (versions may have gaps). */
+    private static final int EXPECTED_ROWS = ParkingMigrations.count();
 
     /** Verbatim from the R7/R8 invite-production crash loop. */
     private static final String AZURE_GUARD_MESSAGE =
@@ -583,7 +586,7 @@ class ManagedParkingFlywayBaselineIT {
         assertThat(currentVersion(flyway)).isEqualTo(String.valueOf(EXPECTED_HEAD));
         assertThat(history.get(0)).contains("|1|BASELINE|true");
         assertThat(history).noneMatch(row -> row.contains("|1|SQL|"));
-        assertThat(history).hasSize(EXPECTED_HEAD);
+        assertThat(history).hasSize(EXPECTED_ROWS);
     }
 
     /**
@@ -782,14 +785,14 @@ class ManagedParkingFlywayBaselineIT {
     private static void assertHeadReachedWithoutV1(
             Flyway flyway, MigrateResult result, List<String> history) throws Exception {
         assertThat(result.success).isTrue();
-        assertThat(result.migrationsExecuted).isEqualTo(EXPECTED_HEAD - 1);
+        assertThat(result.migrationsExecuted).isEqualTo(EXPECTED_ROWS - 1);
         assertThat(currentVersion(flyway)).isEqualTo(String.valueOf(EXPECTED_HEAD));
         assertThat(history).noneMatch(row -> row.contains("|1|SQL|"));
         assertThat(history.get(0)).contains("|1|BASELINE|true");
         assertThat(history).anyMatch(row -> row.contains("|2|SQL|true"));
         assertThat(history).anyMatch(row -> row.contains("|" + EXPECTED_HEAD + "|SQL|true"));
         assertThat(history).allMatch(row -> row.endsWith("|true"));
-        assertThat(history).hasSize(EXPECTED_HEAD);
+        assertThat(history).hasSize(EXPECTED_ROWS);
 
         // A baselined database must still validate, so the runtime's own Flyway pass on the next
         // boot is a no-op rather than a startup failure.

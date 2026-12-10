@@ -24,7 +24,7 @@ import org.springframework.web.client.RestClient;
  * Wire-level tests for {@link MediaReadinessClient} against a local HTTP server: the
  * shared {@code X-Gateway-Auth} secret and bound {@code X-Correlation-Id} are sent,
  * a {@code READY} status passes, and every other outcome fails closed
- * (non-ready/404 → MEDIA_NOT_READY, transport failure → MEDIA_ACCESS_UNAVAILABLE).
+ * (non-ready → MEDIA_NOT_READY, 404 → MEDIA_UNAVAILABLE, transport failure → MEDIA_ACCESS_UNAVAILABLE).
  */
 class MediaReadinessClientTest {
 
@@ -96,14 +96,14 @@ class MediaReadinessClientTest {
     }
 
     @Test
-    void notFoundMapsToMediaNotReady() {
+    void notFoundMapsToMediaUnavailableSoTheClientUploadsAgain() {
         responseStatus = 404;
         responseBody = "{\"code\":\"MEDIA_NOT_FOUND\"}";
 
         assertThatThrownBy(() -> client().ensureMediaReady(UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(ParkingException.class)
                 .extracting(e -> ((ParkingException) e).errorCode())
-                .isEqualTo(ParkingErrorCode.MEDIA_NOT_READY);
+                .isEqualTo(ParkingErrorCode.MEDIA_UNAVAILABLE);
     }
 
     @Test

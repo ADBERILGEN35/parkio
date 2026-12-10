@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.SpotRuleSettings;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
@@ -7,8 +8,11 @@ import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import com.parkio.parking.infrastructure.persistence.mapper.ParkingPersistenceMapper;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -26,10 +30,13 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
     private final ParkingSpotJpaRepository jpa;
     private final JdbcTemplate jdbc;
     private final boolean postgresql;
+    /** Whether a SUSPICIOUS spot with one negative report is listed (the report rule's kill switch is off). */
+    private final boolean suspiciousListed;
 
-    public ParkingSpotRepositoryAdapter(ParkingSpotJpaRepository jpa, JdbcTemplate jdbc) {
+    public ParkingSpotRepositoryAdapter(ParkingSpotJpaRepository jpa, JdbcTemplate jdbc, SpotRuleSettings rules) {
         this.jpa = jpa;
         this.jdbc = jdbc;
+        this.suspiciousListed = !rules.singleReportHides();
         this.postgresql = Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>)
                 connection -> "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
@@ -118,13 +125,36 @@ public class ParkingSpotRepositoryAdapter implements ParkingSpotRepository {
 
     @Override
     public List<ParkingSpot> findNearby(double latitude, double longitude, double radiusMeters, int limit) {
-        return jpa.findNearby(latitude, longitude, radiusMeters, limit).stream()
+        return jpa.findNearby(latitude, longitude, radiusMeters, limit, suspiciousListed).stream()
                 .map(ParkingPersistenceMapper::toDomain)
                 .toList();
     }
 
     @Override
     public long countNearbyVisible(double latitude, double longitude, double radiusMeters) {
-        return jpa.countNearbyVisible(latitude, longitude, radiusMeters);
+        return jpa.countNearbyVisible(latitude, longitude, radiusMeters, suspiciousListed);
+    }
+
+    @Override
+    public Optional<ParkingSpot> lockById(UUID id) {
+        return jpa.lockById(id).map(ParkingPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<ParkingSpot> lockOpenOrRecentlyFilledByOwner(UUID ownerUserId, Instant filledSince) {
+        return jpa.lockOpenOrRecentlyFilledByOwner(ownerUserId, filledSince).stream()
+                .map(ParkingPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public Set<UUID> findMediaIdsInUse(Collection<UUID> mediaIds) {
+        if (mediaIds.isEmpty()) {
+            return Set.of();
+        }
+        // Read as text: the drivers return a native UUID column as different Java types.
+        Set<UUID> inUse = new LinkedHashSet<>();
+        jpa.findMediaIdsInUse(mediaIds).forEach(id -> inUse.add(UUID.fromString(id)));
+        return inUse;
     }
 }

@@ -41,7 +41,12 @@ class ParkingSessionResponseTest {
 
         assertThat(fieldNames).containsExactlyInAnyOrder(
                 "id", "status", "parkingSource", "startedAt", "endedAt",
-                "latitude", "longitude", "estimatedFee", "lastConfirmedAt", "completionType");
+                "latitude", "longitude", "estimatedFee", "lastConfirmedAt", "completionType",
+                // Additive: the claim link and its undo, null for a record that no claim started.
+                "spotId", "claimUndoableUntil", "claimUndoResult");
+        assertThat(json.path("spotId").isNull()).isTrue();
+        assertThat(json.path("claimUndoableUntil").isNull()).isTrue();
+        assertThat(json.path("claimUndoResult").isNull()).isTrue();
         assertThat(json.path("estimatedFee").asText()).isEqualTo("1.20");
         assertThat(json.path("endedAt").isNull()).isTrue();
         assertThat(json.path("lastConfirmedAt").asText()).isEqualTo("2026-07-21T09:00:00Z");
