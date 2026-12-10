@@ -59,6 +59,7 @@ import {
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -226,7 +227,7 @@ export function MapPage({
   /** Test override for VITE_SMART_PARKING_ASSISTANT_ENABLED. */
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
-  const { t } = useTranslation('map');
+  const { t, i18n } = useTranslation('map');
   const [searchParams, setSearchParams] = useSearchParams();
   const persistedMapUiState = useMemo(
     () => parseMapDiscoveryUrlState(searchParams, { municipalDiscoveryEnabled }),
@@ -308,6 +309,14 @@ export function MapPage({
       : 'label' in centerSource
         ? centerSource.label
         : t(CENTER_LABEL_KEYS[centerSource.kind]);
+  // The line about the search centre is a sentence: it starts with a capital letter, unless it
+  // starts with a place name, which keeps its own casing.
+  const centerLine = (key: 'searchingNear' | 'near') => {
+    const line = t(key, { label: centerLabel });
+    return centerSource && 'label' in centerSource
+      ? line
+      : sentenceStart(line, i18n.resolvedLanguage ?? i18n.language);
+  };
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [smartReturnBannerOpen, setSmartReturnBannerOpen] = useState(true);
 
@@ -1466,7 +1475,7 @@ export function MapPage({
             {centerLabel ? (
               <p className="mt-sm flex items-center gap-xs text-label-sm font-medium text-on-surface">
                 <Icon name="location_on" className="text-[16px] leading-none text-primary" />
-                {t('searchingNear', { label: centerLabel })}
+                {centerLine('searchingNear')}
               </p>
             ) : null}
 
@@ -1644,7 +1653,7 @@ export function MapPage({
           {centerLabel ? (
             <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
               <Icon name="location_on" className="text-[14px] leading-none text-primary" />
-              <span className="truncate">{t('near', { label: centerLabel })}</span>
+              <span className="truncate">{centerLine('near')}</span>
             </p>
           ) : null}
 

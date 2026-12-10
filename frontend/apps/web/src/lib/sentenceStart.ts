@@ -1,0 +1,8 @@
+/**
+ * The text with its first letter in upper case by the rules of `language`, so a Turkish "i"
+ * becomes "İ". The rest keeps its own casing.
+ */
+export function sentenceStart(text: string, language: string): string {
+  const [first = ''] = text;
+  return first.toLocaleUpperCase(language) + text.slice(first.length);
+}

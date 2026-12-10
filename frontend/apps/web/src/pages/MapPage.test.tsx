@@ -3245,6 +3245,24 @@ describe('MapPage searches where the user points the map', () => {
     expect(screen.getByText('Near your current location')).toBeInTheDocument();
   });
 
+  describe('the search centre line in Turkish', () => {
+    it.each([
+      ['the device position', '/map', 'Mevcut konumunuz yakını'],
+      ['a map point', '/map?lat=41.5&lng=29.5', 'Seçilen harita noktası yakını'],
+      ['a place, which keeps its own casing', '/map?lat=41.5&lng=29.5&place=%C3%A7ar%C5%9F%C4%B1', 'çarşı yakını'],
+    ])('starts with a capital letter for %s', async (_, entry, line) => {
+      serveSpotOnlyAt('41.5');
+      locateAt(41.5, 29.5);
+      await withLocale('tr');
+      try {
+        renderWithProviders(<MapPage />, { initialEntries: [entry] });
+        expect(await screen.findByText(line)).toBeInTheDocument();
+      } finally {
+        await withLocale('en');
+      }
+    });
+  });
+
   it('opens the map the URL describes, without asking for the device position', async () => {
     serveSpotOnlyAt('41.5');
     const getCurrentPosition = vi.fn();
