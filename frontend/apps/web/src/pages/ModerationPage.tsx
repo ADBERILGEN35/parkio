@@ -6,6 +6,8 @@ import {
   SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
   isClosedModerationStatus,
+  isModerationAction,
+  isModerationCaseReason,
   type AppealStatus,
   type LegalStatus,
   type ModerationAppeal,
@@ -54,13 +56,14 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
-import { DECISION_NOTE_MAX_LENGTH, caseActionsFor } from './ModerationPage.actions';
+import { DECISION_NOTE_MAX_LENGTH, accountText, caseActionsFor } from './ModerationPage.actions';
 import {
   AccountRef,
   CaseReportsSection,
   ReportsWithoutCaseCard,
   type OwnCase,
 } from './ModerationPage.reports';
+import { AdminConfirmDialog } from './admin/AdminConfirmDialog';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -765,6 +768,27 @@ function CasesCard({
   );
 }
 
+/**
+ * Whether an open case is about a spot that ended while published (expired, reported filled,
+ * taken): the case stays open and its decision still counts. An older server never says so.
+ */
+function spotEndedWhileOpen(
+  moderationCase: ModerationCase,
+): moderationCase is ModerationCase & { spotEndedAt: string } {
+  return Boolean(moderationCase.spotEndedAt) && !isClosedModerationStatus(moderationCase.status);
+}
+
+/** The ways a spot can end that this page names; parking-service may add others. */
+const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+
+/** How a case's spot ended, in words; null for a way this build does not know. */
+function spotEndReasonLabel(t: TFunction<'moderation'>, reason: string | null | undefined): string | null {
+  // A fixed list, not a lookup: i18next reads `a:b` as a namespace and finds `__proto__` on
+  // every object.
+  const known = SPOT_END_REASONS.find((value) => value === reason);
+  return known ? t(`spotEndReason.${known}`) : null;
+}
+
 function CaseListItem({
   moderationCase,
   selected,
@@ -793,6 +817,9 @@ function CaseListItem({
           <SoftBadge tone={CASE_STATUS_TONE[moderationCase.status]}>
             {moderationLabel(t, 'status', moderationCase.status)}
           </SoftBadge>
+          {spotEndedWhileOpen(moderationCase) ? (
+            <SoftBadge tone="neutral">{t('cases.spotEnded')}</SoftBadge>
+          ) : null}
         </div>
         <span className="text-label-sm text-on-surface-variant">
           {moderationLabel(t, 'targetType', moderationCase.targetType)} ·{' '}
@@ -845,24 +872,49 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) }),
     ]);
 
-  // The case closed meanwhile (its spot's review ended, #814): show it as it is now. A refusal
-  // because the spot is the caller's own closes the form.
-  const refreshIfExpired = (error: unknown) => {
-    if (isParkioApiError(error) && error.code === 'CASE_EXPIRED') void invalidateCases();
+  // The case closed meanwhile (its spot's review ended, #814) or another moderator took it a
+  // moment earlier: show it as it is now. A refusal because the spot is the caller's own closes
+  // the form.
+  const refreshAfterRefusal = (error: unknown) => {
+    if (isParkioApiError(error) && (error.code === 'CASE_EXPIRED' || error.code === 'CASE_ASSIGNED')) {
+      void invalidateCases();
+    }
     if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnCase('spot');
     if (isParkioApiError(error) && error.code === 'OWN_CASE_DECISION') noteOwnCase('account');
   };
 
+  // A case another moderator holds moves only when the moderator confirms taking it over;
+  // moderation-service refuses it otherwise (CASE_ASSIGNED). The case shown can be up to 30 s
+  // old, so the prompt names whoever holds it when read afresh, and lasts only while they do.
+  const [takeOverFrom, setTakeOverFrom] = useState<string | null>(null);
+  // The case was let go or changed hands before the prompt could open, or while it was open.
+  const [holderMoved, setHolderMoved] = useState<{ holder: string | null } | null>(null);
+  const checkingHolder = useRef(false);
+  const askToTakeOver = async (shownHolder: string) => {
+    if (checkingHolder.current) return;
+    checkingHolder.current = true;
+    try {
+      const fresh = await query.refetch();
+      // A failed read shows its error in place of the case, and a closed case shows as closed.
+      if (!fresh.isSuccess || isClosedModerationStatus(fresh.data.status)) return;
+      const heldBy = fresh.data.assignedModeratorId;
+      if (heldBy === shownHolder) setTakeOverFrom(heldBy);
+      else if (heldBy !== signedInUserId) setHolderMoved({ holder: heldBy });
+    } finally {
+      checkingHolder.current = false;
+    }
+  };
   const assignMutation = useMutation({
-    mutationFn: () => moderationApi.assignModerationCase(caseId),
+    mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
       showSuccess(t('detail.assignSuccess'));
       void invalidateCases();
     },
     onError: (error) => {
       showError(t('detail.assignError'));
-      refreshIfExpired(error);
+      refreshAfterRefusal(error);
     },
+    onSettled: () => setTakeOverFrom(null),
   });
 
   const {
@@ -876,6 +928,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     defaultValues: { note: '' },
   });
 
+  // An account decision acts on a person at once: it is sent only once the admin confirms it.
+  const [confirming, setConfirming] = useState<ResolveCaseFormValues | null>(null);
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveCaseFormValues) =>
       moderationApi.resolveModerationCase(caseId, {
@@ -889,8 +943,9 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     },
     onError: (error) => {
       showError(t('detail.resolveError'));
-      refreshIfExpired(error);
+      refreshAfterRefusal(error);
     },
+    onSettled: () => setConfirming(null),
   });
 
   if (query.isPending) {
@@ -920,16 +975,37 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
   const onResolve = handleSubmit((values) => {
-    if (!ownSpot) resolveMutation.mutate(values);
+    if (ownSpot) return;
+    if (ADMIN_MODERATION_ACTIONS.includes(values.action)) setConfirming(values);
+    else resolveMutation.mutate(values);
   });
   const resolveDescribedBy = ownSpot ? ownSpotReasonId : undefined;
   const assignedToMe =
     moderationCase.assignedModeratorId !== null &&
     moderationCase.assignedModeratorId === signedInUserId;
+  const holder = moderationCase.assignedModeratorId;
+  // Another moderator's id while one holds the case.
+  const otherHolder = assignedToMe ? null : holder;
+  // The case moved on while the prompt was open: close it for good and say why, so that it never
+  // comes back by itself about a moderator the caller was not asked about. What it says lasts only
+  // while true: once the case moves on again, the page shows it as it is.
+  if (takeOverFrom !== null && (terminal || holder !== takeOverFrom)) {
+    setTakeOverFrom(null);
+    setHolderMoved(terminal || assignedToMe ? null : { holder });
+  } else if (holderMoved !== null && (terminal || holder !== holderMoved.holder)) {
+    setHolderMoved(null);
+  }
+  const holderMovedText =
+    holderMoved === null || holderMoved.holder !== holder
+      ? null
+      : holderMoved.holder === null
+        ? t('detail.takeOverReleased')
+        : t('detail.takeOverMoved', { who: accountText(t, holderMoved.holder) });
   const selectedAction = watch('action');
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
+  const spotEndReason = spotEndReasonLabel(t, moderationCase.spotEndReason);
 
   return (
     <Card>
@@ -990,6 +1066,18 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <Field label={t('detail.updated')} value={formatInstant(moderationCase.updatedAt)} />
         </dl>
 
+        {spotEndedWhileOpen(moderationCase) ? (
+          <p className="m-0 flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface">
+            <Icon name="schedule" className="text-[16px] leading-none" />
+            <span>
+              {spotEndReason
+                ? t('detail.spotEnded', { when: formatInstant(moderationCase.spotEndedAt), reason: spotEndReason })
+                : t('detail.spotEndedNoReason', { when: formatInstant(moderationCase.spotEndedAt) })}{' '}
+              {t('detail.spotEndedDecision')}
+            </span>
+          </p>
+        ) : null}
+
         <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 
         <SpotRejectionPanel
@@ -1041,9 +1129,15 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <>
             <div className="flex flex-col items-start gap-sm">
               {assignedToMe ? null : (
+                // Not disabled while the holder is read: the button keeps focus, which the prompt
+                // gives back to it when it closes.
                 <Button
                   variant="secondary"
-                  onClick={() => assignMutation.mutate()}
+                  onClick={() => {
+                    setHolderMoved(null);
+                    if (otherHolder !== null) void askToTakeOver(otherHolder);
+                    else assignMutation.mutate(false);
+                  }}
                   disabled={pending || ownSpot}
                   aria-describedby={resolveDescribedBy}
                 >
@@ -1051,12 +1145,27 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
                 </Button>
               )}
+              {holderMovedText ? (
+                <p role="status" className="m-0 text-label-md text-on-surface">
+                  {holderMovedText}
+                </p>
+              ) : null}
               {assignMutation.isError ? (
                 <FriendlyApiErrorMessage
                   error={assignMutation.error}
                   mapper={(error) => mapModerationError(t, error)}
                 />
               ) : null}
+              <AdminConfirmDialog
+                open={takeOverFrom !== null}
+                title={t('detail.takeOverTitle')}
+                description={t('detail.takeOverDescription', { who: accountText(t, takeOverFrom ?? '') })}
+                confirmLabel={t('detail.takeOver')}
+                reasonRequired={false}
+                busy={assignMutation.isPending}
+                onCancel={() => setTakeOverFrom(null)}
+                onConfirm={() => assignMutation.mutate(true)}
+              />
             </div>
 
             <form onSubmit={onResolve}>
@@ -1134,6 +1243,18 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 </Button>
               </fieldset>
             </form>
+            {confirming ? (
+              <AdminConfirmDialog
+                open
+                title={t(`detail.confirmAction.${confirming.action}.title`)}
+                description={t(`detail.confirmAction.${confirming.action}.description`)}
+                confirmLabel={moderationLabel(t, 'action', confirming.action)}
+                reasonRequired={false}
+                busy={resolveMutation.isPending}
+                onCancel={() => setConfirming(null)}
+                onConfirm={() => resolveMutation.mutate(confirming)}
+              />
+            ) : null}
             {resolveMutation.isError ? (
               <FriendlyApiErrorMessage
                 error={resolveMutation.error}
@@ -1196,6 +1317,46 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
   );
 }
 
+/** The decision an appeal contests, as the appeal or its case names it. */
+interface AppealedDecision {
+  action: string | null;
+  reason: string | null;
+  resolvedAt: string | null;
+}
+
+/**
+ * What accepting an appeal gives back, by the contested decision: what it cost is undone once,
+ * from what was actually taken, and a spot is never restored (it would have ended minutes later).
+ */
+function appealGivesBackKey(action: string | null | undefined): string {
+  switch (action) {
+    case 'SUSPEND_USER':
+    case 'DEDUCT_POINTS':
+    case 'REDUCE_TRUST':
+      return `appeals.givesBack.${action}`;
+    case 'REJECT':
+    case 'MARK_RISKY':
+      return 'appeals.givesBack.spotRejection';
+    default:
+      return 'appeals.givesBack.unknown';
+  }
+}
+
+/**
+ * An appealed decision's action or reason in words. The appeal names them in open strings: a value
+ * this build does not know reads as unknown and is never looked up, since i18next reads `a:b` as a
+ * namespace and finds `__proto__` on every object.
+ */
+function appealedLabel(
+  t: TFunction<'moderation'>,
+  group: 'action' | 'reason',
+  value: string | null,
+  isKnown: (value: unknown) => boolean,
+): string {
+  if (!value) return '—';
+  return isKnown(value) ? moderationLabel(t, group, value) : i18n.t('common:unknownEnum');
+}
+
 function AppealItem({
   appeal,
   onOpenCase,
@@ -1207,13 +1368,29 @@ function AppealItem({
   const { t } = useTranslation('moderation');
   // Resolving an appeal reverses a sanction, so moderation-service allows it to ADMIN only.
   const admin = hasAdminRole(useAuthStore((s) => s.roles));
-  // The appeal names only its case: the case says what was decided and why it was opened.
+  // The appeal says what was decided and why the case was opened; an older server names only
+  // the case, which says the same.
+  const namedOnAppeal = appeal.caseResolutionAction !== undefined;
   const caseQuery = useQuery({
     queryKey: moderationKeys.caseDetail(appeal.caseId),
     queryFn: () => moderationApi.getModerationCase(appeal.caseId),
     retry: false,
+    enabled: !namedOnAppeal,
   });
   const appealedCase = caseQuery.data;
+  const decision: AppealedDecision | null = namedOnAppeal
+    ? {
+        action: appeal.caseResolutionAction ?? null,
+        reason: appeal.caseReason ?? null,
+        resolvedAt: appeal.caseResolvedAt ?? null,
+      }
+    : appealedCase
+      ? {
+          action: appealedCase.resolutionAction,
+          reason: appealedCase.reason,
+          resolvedAt: appealedCase.resolvedAt,
+        }
+      : null;
 
   return (
     <li className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
@@ -1225,14 +1402,17 @@ function AppealItem({
           {formatRelativeAgo(appeal.createdAt)}
         </span>
       </div>
-      {appealedCase ? (
+      {decision && (decision.action || decision.reason) ? (
         <p className="m-0 mt-sm text-body-md text-on-surface">
           {t('appeals.decision', {
-            action: appealedCase.resolutionAction
-              ? moderationLabel(t, 'action', appealedCase.resolutionAction)
-              : '—',
-            reason: moderationLabel(t, 'reason', appealedCase.reason),
+            action: appealedLabel(t, 'action', decision.action, isModerationAction),
+            reason: appealedLabel(t, 'reason', decision.reason, isModerationCaseReason),
           })}
+        </p>
+      ) : null}
+      {decision?.resolvedAt ? (
+        <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+          {t('appeals.decidedAt', { when: formatInstant(decision.resolvedAt) })}
         </p>
       ) : null}
       <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
@@ -1250,7 +1430,7 @@ function AppealItem({
       {appeal.note ? <p className="m-0 mt-xs text-body-md text-on-surface">{appeal.note}</p> : null}
       {appeal.status === 'OPEN' ? (
         admin ? (
-          <ResolveAppealForm appealId={appeal.id} />
+          <ResolveAppealForm appealId={appeal.id} givesBack={t(appealGivesBackKey(decision?.action))} />
         ) : (
           <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
             <Icon name="lock" className="text-[14px] leading-none" />
@@ -1275,7 +1455,7 @@ function AppealItem({
   );
 }
 
-function ResolveAppealForm({ appealId }: { appealId: string }) {
+function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBack: string }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -1290,6 +1470,8 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
     defaultValues: { note: '' },
   });
 
+  // Either answer is final: the admin confirms it, with what accepting gives back in view.
+  const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
@@ -1302,12 +1484,16 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: () => showError(t('appeals.resolveError')),
+    onSettled: () => setConfirming(null),
   });
 
-  const onSubmit = handleSubmit((values) => resolveMutation.mutate(values));
+  const onSubmit = handleSubmit((values) => setConfirming(values));
 
   return (
     <form onSubmit={onSubmit} className="mt-sm">
+      <p className="m-0 mb-sm text-label-md text-on-surface-variant">
+        <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
+      </p>
       <fieldset disabled={resolveMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
         <div className="flex gap-md text-body-md text-on-surface">
           <label className="flex items-center gap-xs">
@@ -1351,6 +1537,18 @@ function ResolveAppealForm({ appealId }: { appealId: string }) {
           {resolveMutation.isPending ? t('appeals.resolving') : t('appeals.resolveAppeal')}
         </Button>
       </fieldset>
+      {confirming ? (
+        <AdminConfirmDialog
+          open
+          title={confirming.accepted ? t('appeals.confirmAcceptTitle') : t('appeals.confirmRejectTitle')}
+          description={confirming.accepted ? givesBack : t('appeals.rejectKeeps')}
+          confirmLabel={confirming.accepted ? t('appeals.confirmAccept') : t('appeals.confirmReject')}
+          reasonRequired={false}
+          busy={resolveMutation.isPending}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => resolveMutation.mutate(confirming)}
+        />
+      ) : null}
       {resolveMutation.isError ? (
         <div className="mt-sm">
           <FriendlyApiErrorMessage
@@ -1413,5 +1611,7 @@ function mapModerationError(
   }
   if (error.code === 'INVALID_APPEAL_STATE') return t('errors.appealAlreadyResolved');
   if (error.code === 'INVALID_CASE_STATE') return t('errors.caseAlreadyClosed');
+  // Only an assignment that lost a race gets here: a known holder is asked about first.
+  if (error.code === 'CASE_ASSIGNED') return t('errors.caseAssigned');
   return null;
 }

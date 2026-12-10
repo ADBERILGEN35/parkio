@@ -11,6 +11,7 @@ import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { moderationKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
+import { ERASED_USER_SENTINEL } from './ModerationPage.actions';
 
 /** Reports per page in the list of reports without a case. */
 const STAFF_REPORTS_PAGE_SIZE = 50;
@@ -72,9 +73,6 @@ function isReportReadUnavailable(error: unknown): boolean {
   if (error.status === 405) return true;
   return error.status === 404 && ROUTE_MISSING_CODES.has(error.code ?? '');
 }
-
-/** moderation-service's stand-in for an erased account (`AccountErasureHandler`, #908). */
-const ERASED_USER_SENTINEL = '00000000-0000-4000-8000-000000000001';
 
 /**
  * A failed read with the way to ask again. `retryRef` lets a paging click that failed put the
