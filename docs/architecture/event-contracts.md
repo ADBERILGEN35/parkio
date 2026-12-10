@@ -1083,7 +1083,8 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 ## ModerationDecisionReversedEvent
 
 - **Producer:** `moderation-service` (topic `parkio.moderation.action`,
-  `aggregateType=ModerationCase`, `aggregateId=caseId`), once per accepted appeal (owner decision
+  `aggregateType=ModerationCase`, `aggregateId=caseId`; Kafka key = `caseId`, as for the case's
+  lifecycle events), once per accepted appeal (owner decision
   D-A4, 2026-12-10); `eventId` is derived from the appeal id, so a re-run cannot emit a second one.
   Switched off by `parkio.moderation.appeal.reversal-enabled=false` (default `true`).
 - **Consumers:** `gamification-service` (gives back, once per case, the points and trust the
@@ -1100,8 +1101,13 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | `targetId` | UUID (string) | yes | The account, or the spot id for a spot case. |
 | `resolutionAction` | string (enum) | yes | The reversed decision: `SUSPEND_USER`, `DEDUCT_POINTS`, `REDUCE_TRUST`, `REJECT` or a stored `MARK_RISKY`. |
 | `occurredAt` | timestamp (UTC) | yes | When the appeal was accepted. |
+| `caseReason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `SPAM_BEHAVIOR`, `ILLEGAL_OR_RISKY`). |
+| `caseResolvedAt` | timestamp (UTC) | yes | When the reversed decision was made. A consumer that has no record of what the decision cost uses it with `resolutionAction` and `caseReason` to give back the rule's amount. |
 
-- **Version:** 1. **Compatibility:** append-only. The spot is not restored.
+- **Version:** 1. **Compatibility:** append-only. The spot is not restored. An appeal filed
+  before this release against a spot action on an account case (the old rule allowed it) can,
+  when accepted, emit `targetType=USER` with `resolutionAction=REJECT`; it cost nothing, so
+  consumers give nothing back.
 
 ## UserSuspendedEvent / UserRestoredEvent
 

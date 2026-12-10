@@ -111,12 +111,15 @@ confidence and moves the spot to `SUSPICIOUS`, but does not reject the spot or
 penalize its owner. `REJECTED` and the associated penalty require an
 authoritative moderator action.
 
-Who pays for a rejected spot (owner decision D-B2, 2026-12-10): the owner pays the
-documented penalty when a **human moderator rejects the spot through a case**, whatever
-opened the case (a report, a community signal or the automatic check);
+Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
+owner pays the documented penalty when a **human moderator rejects, through a case, a spot
+that was published** (visible to other users at some point), whatever opened the case (a
+report, a community signal or the automatic check); parking-service reports `wasPublished`
+on the applied rejection and gamification charges only then;
 moderation-service names the owner from its own `spot_owners` copy and stores it on the
-case. An automatic rejection, a rejection in the pre-publication review queue, an expiry,
-a "filled" outcome and a failed review cost nothing.
+case either way (the owner may appeal the decision). A spot rejected before it was ever
+published, an automatic rejection, a rejection in the pre-publication review queue, an
+expiry, a "filled" outcome and a failed review cost nothing.
 
 ## Scoring
 
