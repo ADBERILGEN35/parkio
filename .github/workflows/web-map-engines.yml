@@ -7,10 +7,15 @@
 # `vite preview` and runs frontend/apps/web/acceptance/map-worker.cxf11.ts in each engine
 # (frontend/apps/web/playwright.map-engines.config.ts): tiles that only the worker asks for, the
 # tile notice for refused tiles, the colour of the fixture layer that the worker prepared on the map
-# canvas, and the "could not load" states of a browser without module workers. Each engine runs on
-# its own with a report of its own, and the report guard then fails on skipped, flaky or missing
-# tests in any of the three. The reports, the screenshots and the traces of failures are uploaded,
-# and the last step prints each engine's version and results.
+# canvas, and the "could not load" states of a browser without module workers or without WebGL 2.
+# Each engine runs on its own with a report of its own, and the report guard then fails on skipped,
+# flaky or missing tests in any of the three. The reports, the screenshots and the traces of
+# failures are uploaded, and the last step prints each engine's version, results and whether it drew.
+#
+# The runner has no GPU. Firefox runs with a window on a virtual display (xvfb-run) with Mesa's
+# software GL, since headless it gave no WebGL 2. Where it still gives none, its scenarios check the
+# "could not load" notice and list instead, and the summary says that Firefox's drawing is not
+# proven. Chromium and WebKit must give WebGL 2 and draw.
 #
 # Every API call and every fixture tile is answered with page.route, and the page refuses every
 # other host. The build's API base is the preview server and its map key is synthetic; the runner
@@ -35,7 +40,9 @@ on:
       - "frontend/pnpm-lock.yaml"
       - "frontend/apps/web/src/pages/MapPage.tsx"
       - "frontend/apps/web/src/pages/PublicExplorePage.tsx"
+      - "frontend/apps/web/src/pages/SpotDetailPage.tsx"
       - "frontend/apps/web/src/lib/chunkReload.ts"
+      - "frontend/apps/web/src/i18n/locales/en/common.json"
       - "frontend/apps/web/acceptance/map-worker.cxf11.ts"
       - "frontend/apps/web/acceptance/support.ts"
       - "frontend/apps/web/scripts/assert-playwright-report.mjs"
@@ -83,6 +90,11 @@ jobs:
       - name: Install Chromium, Firefox and WebKit
         run: pnpm --filter @parkio/web exec playwright install --with-deps chromium firefox webkit
 
+      # A virtual display and Mesa's software GL, for Firefox's window (the package lists come from
+      # the step above).
+      - name: Install the virtual display and software GL
+        run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+
       - name: Point the real API and map hosts at a closed local port
         run: echo "127.0.0.1 api.parkio.dev api.maptiler.com tile.openstreetmap.org" | sudo tee -a /etc/hosts
 
@@ -108,7 +120,9 @@ jobs:
         working-directory: frontend/apps/web
         env:
           MAP_ENGINES_DIST: dist-map-engines
-        run: pnpm e2e:map-engines
+          # Firefox only: playwright.map-engines.config.ts. Chromium and WebKit stay headless.
+          MAP_ENGINES_FIREFOX_HEADED: "1"
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" pnpm e2e:map-engines
 
       - name: Upload the map engine results
         if: ${{ !cancelled() }}
@@ -122,17 +136,26 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      # Each engine's version and what it drew, read from the reports, for the evidence.
+      # Each engine's version and what it drew, read from the reports, for the evidence. The last
+      # lines say per engine whether its drawing is proven.
       - name: Engine summary
         if: ${{ !cancelled() }}
         working-directory: frontend/apps/web
         run: |
           node -e '
             const fs = require("node:fs");
+            const NAMES = { chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" };
+            const DRAWN = "the map draws the vector tiles that its worker prepared";
+            const drawing = [];
             for (const engine of ["chromium", "firefox", "webkit"]) {
               const file = "test-results/map-engines-" + engine + "-report.json";
-              if (!fs.existsSync(file)) { console.log(engine + " | no report"); continue; }
+              if (!fs.existsSync(file)) {
+                console.log(engine + " | no report");
+                drawing.push(NAMES[engine] + " drawing: no report");
+                continue;
+              }
               const report = JSON.parse(fs.readFileSync(file, "utf8"));
+              let drawn = NAMES[engine] + " drawing: no result";
               const walk = (suite) => {
                 for (const spec of suite.specs ?? []) {
                   for (const test of spec.tests) {
@@ -140,10 +163,19 @@ jobs:
                     const notes = [...(test.annotations ?? []), ...(result.annotations ?? [])];
                     const said = [...new Set(notes.map((note) => note.type + ": " + note.description))].join(" | ");
                     console.log([test.projectName, result.status, spec.title, said].filter(Boolean).join(" | "));
+                    if (spec.title !== DRAWN) continue;
+                    const note = (type) => notes.find((entry) => entry.type === type)?.description;
+                    if (note("webgl2") === "none" && result.status === "passed") drawn = NAMES[engine] + " drawing: not proven on CI (no WebGL 2 on the runner)";
+                    else if (note("webgl2") === "none") drawn = NAMES[engine] + " drawing: failed (no WebGL 2, " + result.status + ")";
+                    else if (result.status === "passed") drawn = NAMES[engine] + " drawing: proven (fill share " + note("probe fill share") + ", " + note("webgl2") + ")";
+                    else drawn = NAMES[engine] + " drawing: failed (" + result.status + ")";
                   }
                 }
                 for (const child of suite.suites ?? []) walk(child);
               };
               report.suites.forEach(walk);
+              drawing.push(drawn);
             }
+            console.log("");
+            drawing.forEach((line) => console.log(line));
           '

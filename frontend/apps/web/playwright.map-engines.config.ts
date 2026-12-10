@@ -8,7 +8,7 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * The scenarios are `acceptance/map-worker.cxf11.ts`: tiles that only the worker asks for, the tile
  * notice for refused tiles, the colour of the fixture layer that the worker prepared on the canvas,
- * and the "could not load" states of a browser without module workers. Every API call and every
+ * and the "could not load" states of a browser without module workers or without WebGL 2. Every API call and every
  * fixture tile is answered with page.route, and requests to other hosts are refused. Service workers
  * are blocked: a request that the app's service worker answered would not reach the routes.
  *
@@ -41,10 +41,14 @@ export default defineConfig({
       outputDir: 'test-results/map-engines/firefox',
       use: {
         ...devices['Desktop Firefox'],
-        // The GitHub runner is headless and has no GPU. Firefox keeps WebGL off on such a software
-        // renderer and then reports no WebGL 2, so MapLibre 6 makes no map (run 48664058702). This
-        // test-only preference turns software WebGL on; the scenarios and thresholds are those of
-        // the other engines.
+        // The GitHub runner has no GPU. Headless there, Firefox reported no WebGL 2 even with software
+        // WebGL forced on, so MapLibre 6 made no map (runs 48664058702 and 48668350716). The workflow
+        // therefore runs Firefox with a window on a virtual display (xvfb-run, Mesa's software GL)
+        // and sets MAP_ENGINES_FIREFOX_HEADED=1; elsewhere it stays headless. The test-only
+        // preference turns software WebGL on. The scenarios and the draw threshold are those of the
+        // other engines; where Firefox still gives no WebGL 2, the scenarios check what such a
+        // browser gets instead (`mapExpected` in the spec).
+        headless: process.env.MAP_ENGINES_FIREFOX_HEADED !== '1',
         launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
       },
     },

@@ -1,4 +1,4 @@
-import { assertMapWorker } from './maplibreSetup';
+import { assertMapSupported } from './maplibreSetup';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import {
   DEFAULT_MAP_CENTER,
@@ -26,9 +26,9 @@ export function MapPicker({
   height = 280,
   fallbackCenter = DEFAULT_MAP_CENTER,
 }: MapPickerProps) {
-  // Without the map's worker the map would stay empty: its box says that it could not load and how
-  // to go on without it (D-F3a).
-  assertMapWorker();
+  // Without the map's worker or WebGL 2 the map would stay empty: its box says that it could not load
+  // and how to go on without it (D-F3a).
+  assertMapSupported();
   const mapLibreLocale = useMapLibreLocale();
   const hasMarker = isValidLatLng(latitude, longitude);
   const center = hasMarker

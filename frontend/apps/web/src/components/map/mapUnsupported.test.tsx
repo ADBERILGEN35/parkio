@@ -48,6 +48,32 @@ const withoutModuleWorkers = {
   },
 };
 
+/**
+ * D-F3a: MapLibre 6 draws with WebGL 2 only. A browser that gives no WebGL 2 context (WebGL turned
+ * off, or a GPU it refuses) gets a map that reports the failure before anything listens, and stays
+ * empty without a word. Each map shows its "could not load" state there too.
+ */
+function withoutWebgl2() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    ...args: unknown[]
+  ) {
+    return args[0] === 'webgl2' ? null : (Reflect.apply(getContext, this, args) as RenderingContext | null);
+  } as typeof getContext);
+}
+
+/** Each browser that cannot show the map, as a stub of its own. */
+const unsupportedBrowsers: Record<string, () => void> = {
+  ...Object.fromEntries(
+    Object.entries(withoutModuleWorkers).map(([behaviour, OldWorker]) => [
+      behaviour,
+      () => vi.stubGlobal('Worker', OldWorker),
+    ]),
+  ),
+  'gives no WebGL 2 context': withoutWebgl2,
+};
+
 function nearbyMap(onStyleUnavailable: () => void, onLocate: () => void = () => {}) {
   return (
     <NearbySpotsMap
@@ -68,9 +94,9 @@ afterEach(() => {
   trackProductEvent.mockClear();
 });
 
-describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behaviour, OldWorker) => {
+describe.each(Object.entries(unsupportedBrowsers))('a browser that %s', (_behaviour, stubBrowser) => {
   it("gets the map pages' notice that the map could not load, once, and no MapLibre map", () => {
-    vi.stubGlobal('Worker', OldWorker);
+    stubBrowser();
     const onStyleUnavailable = vi.fn();
     // Strict mode runs the effects twice, as the dev app does: the page is still told once.
     renderWithProviders(nearbyMap(onStyleUnavailable), { strict: true });
@@ -79,11 +105,11 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
     expect(trackProductEvent).toHaveBeenCalledOnce();
     expect(trackProductEvent).toHaveBeenCalledWith('map_init_failed', { mapErrorCode: 'load_failed' });
     expect(screen.queryByTestId('map')).toBeNull();
-    expect(screen.getByTestId('nearby-map-without-worker')).toBeInTheDocument();
+    expect(screen.getByTestId('nearby-map-unsupported')).toBeInTheDocument();
   });
 
   it('keeps the locate button, without zoom, since it moves the lists to the user', async () => {
-    vi.stubGlobal('Worker', OldWorker);
+    stubBrowser();
     const onLocate = vi.fn();
     renderWithProviders(nearbyMap(() => {}, onLocate));
 
@@ -95,7 +121,7 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
 
   it("gets the small map's box with its retry, which shows the box again", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.stubGlobal('Worker', OldWorker);
+    stubBrowser();
     render(<LazySpotMap latitude={38.42} longitude={27.14} ariaLabel="Spot location" />);
 
     expect(await screen.findByText('The map could not load. The rest of the page still works.')).toBeInTheDocument();
@@ -107,7 +133,7 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
 
   it("gets the picker's box, which says how to go on without the map", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.stubGlobal('Worker', OldWorker);
+    stubBrowser();
     render(<LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
 
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -117,7 +143,7 @@ describe.each(Object.entries(withoutModuleWorkers))('a browser that %s', (_behav
   });
 });
 
-describe('a browser with module workers', () => {
+describe('a browser with module workers and WebGL 2', () => {
   it('gets every map, and no notice', async () => {
     const onStyleUnavailable = vi.fn();
     renderWithProviders(nearbyMap(onStyleUnavailable));
@@ -127,7 +153,7 @@ describe('a browser with module workers', () => {
     expect(await screen.findAllByTestId('map')).toHaveLength(3);
     expect(onStyleUnavailable).not.toHaveBeenCalled();
     expect(trackProductEvent).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('nearby-map-without-worker')).toBeNull();
+    expect(screen.queryByTestId('nearby-map-unsupported')).toBeNull();
     expect(screen.queryByTestId('map-unavailable')).toBeNull();
     // The full rail, inside the map.
     expect(screen.getByTestId('map-floating-zoom-in')).toBeInTheDocument();

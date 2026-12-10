@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isChunkLoadError } from '@/lib/chunkReload';
-import { MapWorkerUnavailableError, assertMapWorker, canStartMapWorker } from './maplibreSetup';
+import {
+  MapUnsupportedError,
+  assertMapSupported,
+  canDrawWebgl2,
+  canStartMapWorker,
+  mapUnsupportedReason,
+} from './maplibreSetup';
 
 /** What a stubbed browser was asked for: each address, and how many workers it started. */
 const asked = { addresses: [] as string[], started: 0 };
@@ -53,8 +59,20 @@ function stubBrowser(kind: typeof ModuleWorkers | typeof TypeNotRead | typeof Mo
   vi.stubGlobal('Worker', class extends kind {});
 }
 
+/** A browser that gives no WebGL 2 context, as with WebGL turned off or a GPU it refuses. */
+function stubNoWebgl2() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    ...args: unknown[]
+  ) {
+    return args[0] === 'webgl2' ? null : (Reflect.apply(getContext, this, args) as RenderingContext | null);
+  } as typeof getContext);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   asked.addresses = [];
   asked.started = 0;
 });
@@ -67,7 +85,7 @@ describe("whether the browser can start the map's worker (D-F3a)", () => {
     expect(asked.addresses).toHaveLength(1);
     expect(parses(asked.addresses[0])).toBe(false);
     expect(asked.started).toBe(0);
-    expect(() => assertMapWorker()).not.toThrow();
+    expect(() => assertMapSupported()).not.toThrow();
   });
 
   it("says yes for a browser that reads the type and starts without looking at the address (the tests' stand-in)", () => {
@@ -105,7 +123,7 @@ describe("whether the browser can start the map's worker (D-F3a)", () => {
     const fresh = await import('./maplibreSetup');
 
     expect(fresh.canStartMapWorker()).toBe(false);
-    expect(() => fresh.assertMapWorker()).toThrow(fresh.MapWorkerUnavailableError);
+    expect(() => fresh.assertMapSupported()).toThrow(fresh.MapUnsupportedError);
     expect(canStartMapWorker()).toBe(false);
   });
 
@@ -123,13 +141,81 @@ describe("whether the browser can start the map's worker (D-F3a)", () => {
 
     let thrown: unknown;
     try {
-      assertMapWorker();
+      assertMapSupported();
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(MapWorkerUnavailableError);
-    expect(thrown).toHaveProperty('name', 'MapWorkerUnavailableError');
+    expect(thrown).toBeInstanceOf(MapUnsupportedError);
+    expect(thrown).toHaveProperty('name', 'MapUnsupportedError');
+    expect(thrown).toHaveProperty('reason', 'module-worker');
     expect(String(thrown)).toContain("This browser cannot start the map's worker, a module worker");
+    expect(isChunkLoadError(thrown)).toBe(false);
+  });
+});
+
+describe('whether the browser gives the map a WebGL 2 context (D-F3a)', () => {
+  it('says yes where it does, and releases the context it asked for at once', () => {
+    const loseContext = vi.fn();
+    const getExtension = vi.fn((name: string) => (name === 'WEBGL_lose_context' ? { loseContext } : null));
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ getExtension } as unknown as WebGL2RenderingContext);
+
+    expect(canDrawWebgl2()).toBe(true);
+    expect(getContext).toHaveBeenCalledOnce();
+    expect(getContext).toHaveBeenCalledWith('webgl2');
+    expect(loseContext).toHaveBeenCalledOnce();
+    expect(mapUnsupportedReason()).toBeNull();
+    expect(() => assertMapSupported()).not.toThrow();
+  });
+
+  it('says no where the browser gives no WebGL 2 context, and so does the check of the maps', () => {
+    stubNoWebgl2();
+
+    expect(canDrawWebgl2()).toBe(false);
+    expect(mapUnsupportedReason()).toBe('webgl2');
+  });
+
+  it('says no where asking for the context throws', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      throw new Error('context lost');
+    });
+
+    expect(canDrawWebgl2()).toBe(false);
+  });
+
+  it('asks once per page', () => {
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ getExtension: () => null } as unknown as WebGL2RenderingContext);
+
+    canDrawWebgl2();
+    canDrawWebgl2();
+    expect(canDrawWebgl2()).toBe(true);
+    expect(getContext).toHaveBeenCalledOnce();
+  });
+
+  it('is not asked where the worker cannot start: that answer costs nothing, a context does', () => {
+    stubBrowser(TypeNotRead);
+    const getContext = stubNoWebgl2();
+
+    expect(mapUnsupportedReason()).toBe('module-worker');
+    expect(getContext).not.toHaveBeenCalled();
+  });
+
+  it('gives the small maps a named error that is not taken for a missing file', () => {
+    stubNoWebgl2();
+
+    let thrown: unknown;
+    try {
+      assertMapSupported();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MapUnsupportedError);
+    expect(thrown).toHaveProperty('name', 'MapUnsupportedError');
+    expect(thrown).toHaveProperty('reason', 'webgl2');
+    expect(String(thrown)).toContain('This browser gives the map no WebGL 2 context');
     expect(isChunkLoadError(thrown)).toBe(false);
   });
 });
