@@ -51,6 +51,14 @@ class RetentionCleanupIndexPostgresIT {
         assertThat(plan).contains("idx_outbox_events_published_created_at");
     }
 
+    @Test
+    void theTrustHistoryBatchUsesAnIndexOnOccurredAt() throws Exception {
+        String plan = plan("SELECT id FROM user_trust_score_history WHERE occurred_at < now()"
+                + " ORDER BY occurred_at LIMIT 1000");
+
+        assertThat(plan).contains("idx_user_trust_score_history_occurred_at");
+    }
+
     private static String plan(String query) throws Exception {
         try (Connection connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());

@@ -2,6 +2,8 @@ package com.parkio.user.infrastructure.metrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.parkio.user.infrastructure.persistence.jpa.InboxEventJpaRepository;
@@ -9,6 +11,7 @@ import com.parkio.user.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.ref.WeakReference;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
@@ -20,6 +23,7 @@ import org.junit.jupiter.api.Test;
 class MessagingMetricsTest {
 
     private static final Instant NOW = Instant.parse("2026-06-09T12:00:00Z");
+    private static final Duration REFRESH = Duration.ofMinutes(1);
 
     private final OutboxEventJpaRepository outbox = mock(OutboxEventJpaRepository.class);
     private final InboxEventJpaRepository inbox = mock(InboxEventJpaRepository.class);
@@ -38,7 +42,7 @@ class MessagingMetricsTest {
         when(outbox.findOldestUnpublishedCreatedAt()).thenReturn(NOW.minusSeconds(90));
         when(inbox.count()).thenReturn(12L);
 
-        metrics = new MessagingMetrics(outbox, inbox, clock, registry);
+        metrics = new MessagingMetrics(outbox, inbox, clock, registry, REFRESH);
         collectGarbage();
 
         assertThat(registry.get("parkio.outbox.unpublished.count").gauge().value()).isEqualTo(4.0);
@@ -53,12 +57,53 @@ class MessagingMetricsTest {
         when(outbox.countByDeadLetteredTrue()).thenReturn(0L);
         when(outbox.findOldestUnpublishedCreatedAt()).thenReturn(null);
 
-        metrics = new MessagingMetrics(outbox, inbox, clock, registry);
+        metrics = new MessagingMetrics(outbox, inbox, clock, registry, REFRESH);
         collectGarbage();
 
         assertThat(registry.get("parkio.outbox.unpublished.count").gauge().value()).isZero();
         assertThat(registry.get("parkio.outbox.deadlettered.count").gauge().value()).isZero();
         assertThat(registry.get("parkio.outbox.oldest.unpublished.age.seconds").gauge().value()).isZero();
+    }
+
+    @Test
+    void theInboxCountIsReusedUntilTheRefreshIntervalHasPassed() {
+        MutableClock time = new MutableClock(NOW);
+        when(inbox.count()).thenReturn(12L, 15L);
+
+        metrics = new MessagingMetrics(outbox, inbox, time, registry, REFRESH);
+        double first = registry.get("parkio.inbox.processed.count").gauge().value();
+        time.now = NOW.plusSeconds(59);
+        double cached = registry.get("parkio.inbox.processed.count").gauge().value();
+        time.now = NOW.plusSeconds(60);
+        double refreshed = registry.get("parkio.inbox.processed.count").gauge().value();
+
+        assertThat(first).isEqualTo(12.0);
+        assertThat(cached).isEqualTo(12.0);
+        assertThat(refreshed).isEqualTo(15.0);
+        verify(inbox, times(2)).count();
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 
     /**
