@@ -11,6 +11,8 @@ import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -112,6 +114,31 @@ class ClaimUndoRejectionRacePostgresIT {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ParkingSpotRejectionApplied'",
                 Integer.class, spot.id())).isEqualTo(1);
+    }
+
+    /** The undo names the claim's instant exactly as the claim event did, after the record went through the database. */
+    @Test
+    void theUndoEventNamesTheClaimEventsInstantAfterTheRecordWasStored() throws Exception {
+        Instant now = Instant.now();
+        ParkingSpot spot = spots.save(new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                41.0082, 28.9784, null, null, false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING,
+                LegalStatus.LEGAL, Set.of(), ParkingSpotStatus.ACTIVE, 1.0, 0, 0,
+                now.plus(10, ChronoUnit.MINUTES), now.minusSeconds(60), now.minusSeconds(60), null,
+                now.minusSeconds(60), now.plus(Duration.ofHours(24)), 0, now.minusSeconds(60), null, null));
+        UUID claimer = UUID.randomUUID();
+        SpotView claim = parking.claimSpotWithRecord(spot.id(), claimer);
+
+        parking.cancelParkingSession(claimer, claim.parkingSessionId());
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode claimed = json.readTree(jdbc.queryForObject(
+                "SELECT payload FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ParkingSpotClaimed'",
+                String.class, spot.id()));
+        JsonNode undone = json.readTree(jdbc.queryForObject(
+                "SELECT payload FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ParkingSpotClaimUndone'",
+                String.class, spot.id()));
+        assertThat(Instant.parse(undone.get("claimedAt").asText()))
+                .isEqualTo(Instant.parse(claimed.get("occurredAt").asText()));
     }
 
     private static void await(CountDownLatch latch) {

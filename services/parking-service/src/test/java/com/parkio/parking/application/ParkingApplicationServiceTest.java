@@ -2344,6 +2344,20 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void theClaimsInstantKeepsOnlyTheMicrosecondsTheDatabaseStores() {
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        clock.set(NOW.plusNanos(1_000_300));
+        SpotView claim = service.claimSpotWithRecord(spot.id(), UUID.randomUUID());
+
+        ParkingSpotClaimedEvent claimed = outbox.events.stream()
+                .filter(e -> e instanceof ParkingSpotClaimedEvent).map(e -> (ParkingSpotClaimedEvent) e)
+                .findFirst().orElseThrow();
+        assertThat(claimed.occurredAt()).isEqualTo(NOW.plusNanos(1_000_000));
+        assertThat(claimRecords.get(claim.parkingSessionId()).getStartedAt()).isEqualTo(claimed.occurredAt());
+        assertThat(claim.claimUndoableUntil()).isEqualTo(claimed.occurredAt().plus(5, ChronoUnit.MINUTES));
+    }
+
+    @Test
     void anUndoRestoresTheStatusBeforeTheClaimWithItsWarning() {
         UUID claimer = UUID.randomUUID();
         ParkingSpot spot = createPublishedSpot(UUID.randomUUID());

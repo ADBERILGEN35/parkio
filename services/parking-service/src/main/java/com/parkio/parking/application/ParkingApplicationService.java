@@ -52,6 +52,7 @@ import com.parkio.parking.outcome.history.OutcomeEvaluationTrigger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -524,7 +525,10 @@ public class ParkingApplicationService {
                     ParkingErrorCode.FORBIDDEN, "This account cannot claim parking spots.");
         }
         ParkingSpot spot = requireSpotKnownTo(spotId, claimerUserId);
-        Instant now = clock.instant();
+        // PostgreSQL keeps microseconds: the claim's instant is cut to them here, so the stored record, the
+        // answer, ParkingSpotClaimed and a later ParkingSpotClaimUndone (read back from the record) name
+        // the same instant.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
         }
