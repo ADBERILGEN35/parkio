@@ -19,5 +19,8 @@ public interface AppealJpaRepository extends JpaRepository<AppealEntity, UUID> {
             + "ORDER BY CASE WHEN a.status = :first THEN 0 ELSE 1 END, a.createdAt DESC, a.id")
     List<AppealEntity> findStatusFirst(@Param("first") AppealStatus first, Pageable page);
 
+    /** Served by {@code idx_appeals_status (status, created_at)}. */
+    List<AppealEntity> findByStatusOrderByCreatedAtDescIdAsc(AppealStatus status, Pageable page);
+
     List<AppealEntity> findByAppealUserIdAndCaseIdIn(UUID appealUserId, Collection<UUID> caseIds);
 }

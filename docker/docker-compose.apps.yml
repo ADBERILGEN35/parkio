@@ -558,6 +558,21 @@ services:
       # before this release read neither key.
       PARKIO_MODERATION_APPEAL_WINDOW: ${PARKIO_MODERATION_APPEAL_WINDOW:-P30D}
       PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:-true}
+      # Report limits (owner decision D-P6); the same defaults as application.yml.
+      PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS: ${PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS:-30}
+      PARKIO_MODERATION_REPORT_LIMIT_WINDOW: ${PARKIO_MODERATION_REPORT_LIMIT_WINDOW:-PT24H}
+      PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW: ${PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW:-PT24H}
+      # Retention of the notes about spot owners (owner decision D-P1; recorded spot ends stay), same defaults as
+      # application.yml: on, in dry run (counts and reports, deletes nothing) until
+      # PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN=false. An image without the job ignores these variables.
+      # The retention is a duration in days (P90D); P3M is not accepted. A spot without a recorded end counts as
+      # gone the margin (ISO-8601, P1D) after its owner was noted.
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED:-true}
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN:-true}
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION:-P90D}
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN:-P1D}
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:-1000}
+      PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:-50}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]

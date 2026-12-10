@@ -325,6 +325,19 @@ YAML_PINNED = {
         "PARKIO_AI_VALIDATION_RESULT_RETENTION",
         "PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE",
     ),
+    # Owner decision D-P6: the report limit and how long an ended spot can still be reported.
+    "moderation-service": (
+        "PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS",
+        "PARKIO_MODERATION_REPORT_LIMIT_WINDOW",
+        "PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW",
+        # D-P1: retention of the spot owner notes (recorded spot ends stay), in dry run by default.
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED",
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN",
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION",
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN",
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE",
+        "PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES",
+    ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",

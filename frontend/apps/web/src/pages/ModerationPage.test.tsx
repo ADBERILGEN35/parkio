@@ -6,7 +6,7 @@ import {
   type SpotReviewQueueItem,
 } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as toast from '@/lib/toast';
@@ -312,6 +312,9 @@ describe('ModerationPage resolve actions', () => {
     await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
     await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kullanıcıyı askıya al' }),
+    );
 
     // The shared catalogue's text for the code, not the page's role copy.
     expect(await screen.findByText(/OWN_CASE_DECISION/)).toBeInTheDocument();
@@ -530,6 +533,7 @@ describe('ModerationPage resolve actions', () => {
 
     await user.click(await screen.findByLabelText('Kabul et'));
     await user.click(screen.getByRole('button', { name: 'İtirazı çöz' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'İtirazı kabul et' }));
 
     expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
     expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
@@ -557,6 +561,9 @@ describe('ModerationPage resolve actions', () => {
     await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
     await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
     await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kullanıcıyı askıya al' }),
+    );
 
     expect(await screen.findByText('Bu işlem için yönetici rolü gerekir.')).toBeInTheDocument();
     expect(screen.queryByText(/Admin role required/)).not.toBeInTheDocument();
@@ -1367,6 +1374,602 @@ describe('ModerationPage people and outcomes (E2E-WD-15, -26, -27)', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: '0b8f6c3a…' }));
 
     expect(screen.getByRole('region', { name: 'Case detail' })).toHaveFocus();
+  });
+});
+
+// moderation-service refuses to move a case another moderator holds unless the request says so.
+describe('ModerationPage taking over a case', () => {
+  /** The query string of every assignment request, in order, and the case as the server has it now. */
+  function useAssignHandlers(held: ModerationCase | null, answer?: () => Response) {
+    const served = { assigns: [] as string[], now: held ?? openCase };
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(served.now)),
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/assign`, ({ request }) => {
+        served.assigns.push(new URL(request.url).search);
+        if (answer) {
+          // Someone else got there first: the case now shows that moderator.
+          served.now = { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID };
+          return answer();
+        }
+        served.now = { ...served.now, status: 'IN_REVIEW', assignedModeratorId: SIGNED_IN_USER_ID };
+        return HttpResponse.json(served.now);
+      }),
+    );
+    return served;
+  }
+
+  const heldByOther: ModerationCase = { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID };
+  // The page shows a moderator by the first eight characters of the id: these differ from REPORTER_ID's.
+  const NEXT_HOLDER_ID = '7e57ab1e-0000-4000-8000-0000000000b7';
+  const releasedText =
+    'This case is no longer assigned to anyone. It now shows as it is; assign it to yourself if you still want it.';
+
+  it('assigns an unassigned case at once, without taking anything over', async () => {
+    const served = useAssignHandlers(null);
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    await waitFor(() => expect(served.assigns).toEqual(['']));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks before taking a case another moderator holds, and takes it over once confirmed', async () => {
+    const served = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['MODERATOR']);
+    const user = userEvent.setup();
+
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Take over this case?' });
+    expect(dialog).toHaveTextContent(
+      'This case is assigned to another moderator (0b8f6c3a…). If you take it over, it is assigned to you.',
+    );
+    expect(served.assigns).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Take over' }));
+
+    await waitFor(() => expect(served.assigns).toEqual(['?takeOver=true']));
+    expect(await within(detail).findByText('you')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sends nothing when the take-over is cancelled', async () => {
+    const served = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['ADMIN']);
+    const user = userEvent.setup();
+
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(served.assigns).toEqual([]);
+  });
+
+  // The case shown can be up to 30 s old: the prompt reads who holds it before it asks.
+  it('says the case changed hands instead of asking, and then names the moderator who holds it now', async () => {
+    const served = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['MODERATOR']);
+    const user = userEvent.setup();
+    const assign = await within(detail).findByRole('button', { name: /Assign to me/ });
+
+    served.now = { ...heldByOther, assignedModeratorId: NEXT_HOLDER_ID };
+    await user.click(assign);
+
+    expect(
+      await within(detail).findByText(
+        'This case has meanwhile been assigned to another moderator (7e57ab1e…). It now shows as it is; try again if you still want it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(within(detail).getByRole('button', { name: /Assign to me/ }));
+    expect(await screen.findByRole('dialog', { name: 'Take over this case?' })).toHaveTextContent(
+      'This case is assigned to another moderator (7e57ab1e…).',
+    );
+    expect(within(detail).queryByText(/has meanwhile been assigned/)).not.toBeInTheDocument();
+    expect(served.assigns).toEqual([]);
+  });
+
+  it('says the case is no longer held instead of asking, and then assigns it at once', async () => {
+    const served = useAssignHandlers(heldByOther);
+    const detail = await openFirstCase(['MODERATOR']);
+    const user = userEvent.setup();
+    const assign = await within(detail).findByRole('button', { name: /Assign to me/ });
+
+    served.now = { ...heldByOther, assignedModeratorId: null };
+    await user.click(assign);
+
+    expect(await within(detail).findByText(releasedText)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(served.assigns).toEqual([]);
+
+    await user.click(within(detail).getByRole('button', { name: /Assign to me/ }));
+    await waitFor(() => expect(served.assigns).toEqual(['']));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes the prompt for good when the case moves on while it is open', async () => {
+    const served = useAssignHandlers(heldByOther);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/moderation'],
+    });
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+    await screen.findByRole('dialog', { name: 'Take over this case?' });
+
+    // The moderator who held it lets it go: the prompt closes and says why.
+    served.now = { ...heldByOther, assignedModeratorId: null };
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    expect(await within(detail).findByText(releasedText)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Another moderator takes it later: the prompt does not come back by itself.
+    served.now = { ...heldByOther, assignedModeratorId: NEXT_HOLDER_ID };
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    expect(await within(detail).findByRole('link', { name: 'Open account 7e57ab1e…' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(releasedText)).not.toBeInTheDocument();
+    expect(served.assigns).toEqual([]);
+  });
+
+  it('says in Turkish that the case changed hands', async () => {
+    await withLocale('tr');
+    const served = useAssignHandlers(heldByOther);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    const assign = await screen.findByRole('button', { name: 'Bana ata' });
+
+    served.now = { ...heldByOther, assignedModeratorId: NEXT_HOLDER_ID };
+    await user.click(assign);
+
+    expect(
+      await screen.findByText(
+        'Bu vaka bu arada başka bir moderatöre atandı (7e57ab1e…). Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız yeniden deneyin.',
+      ),
+    ).toBeInTheDocument();
+    served.now = { ...heldByOther, assignedModeratorId: null };
+    await user.click(screen.getByRole('button', { name: 'Bana ata' }));
+    expect(
+      await screen.findByText(
+        'Bu vaka artık kimseye atanmış değil. Vakanın güncel hâli gösteriliyor; hâlâ almak istiyorsanız kendinize atayın.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('asks in Turkish whether to take over a case another moderator holds', async () => {
+    await withLocale('tr');
+    useAssignHandlers(heldByOther);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+    await user.click(await screen.findByRole('button', { name: 'Bana ata' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Vaka devralınsın mı?' });
+    expect(dialog).toHaveTextContent(
+      'Bu vaka başka bir moderatöre atanmış (0b8f6c3a…). Devralırsanız vaka size atanır.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Devral' })).toBeInTheDocument();
+  });
+
+  it('says that the case was just assigned to another moderator, and shows it as it is now', async () => {
+    useAssignHandlers(null, () =>
+      HttpResponse.json(apiErrorBody('CASE_ASSIGNED', 'The case was just assigned to another moderator.'), {
+        status: 409,
+      }),
+    );
+    const detail = await openFirstCase(['ADMIN']);
+
+    await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    expect(
+      await within(detail).findByText(
+        'This case was just assigned to another moderator. It now shows as it is; try again if you still want it.',
+      ),
+    ).toBeInTheDocument();
+    expect(await within(detail).findByRole('link', { name: 'Open account 0b8f6c3a…' })).toBeInTheDocument();
+  });
+});
+
+// An account decision acts on a person at once, so the admin confirms it before it is sent.
+describe('ModerationPage confirming account decisions', () => {
+  /** The body of every resolution request, in order. */
+  function useResolveHandler() {
+    const resolutions: unknown[] = [];
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, async ({ request }) => {
+        const body = (await request.json()) as { action: string };
+        resolutions.push(body);
+        return HttpResponse.json({ ...openCase, status: 'RESOLVED', resolutionAction: body.action });
+      }),
+    );
+    return resolutions;
+  }
+
+  it('asks before suspending a user, and sends nothing when cancelled', async () => {
+    useUserCaseHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Suspend this user?' });
+    expect(dialog).toHaveTextContent('The account is suspended: the user can no longer use the app.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(resolutions).toEqual([]);
+    expect(screen.getByLabelText(/Resolve with action/)).toHaveValue('SUSPEND_USER');
+  });
+
+  it.each([
+    ['SUSPEND_USER', 'Suspend this user?', 'Suspend user'],
+    ['RESTORE_USER', 'Lift this user’s suspension?', 'Restore user'],
+    ['DEDUCT_POINTS', 'Deduct points from this user?', 'Deduct points'],
+    ['REDUCE_TRUST', 'Reduce this user’s trust score?', 'Reduce trust'],
+  ])('sends %s once the admin confirms it', async (action, title, confirmLabel) => {
+    useUserCaseHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), action);
+    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Seen in three reports');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    expect(resolutions).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: confirmLabel }));
+
+    await waitFor(() => expect(resolutions).toEqual([{ action, note: 'Seen in three reports' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('sends a decision about a spot at once', async () => {
+    useModerationHandlers();
+    const resolutions = useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'REJECT');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+
+    await waitFor(() => expect(resolutions).toEqual([{ action: 'REJECT', note: null }]));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks in Turkish before suspending a user', async () => {
+    await withLocale('tr');
+    useUserCaseHandlers();
+    useResolveHandler();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /kötüye kullanım/ }));
+    await user.selectOptions(await screen.findByLabelText(/Eylemle çöz/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Vakayı çöz' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Kullanıcı askıya alınsın mı?' });
+    expect(dialog).toHaveTextContent('Hesap askıya alınır: kullanıcı uygulamayı artık kullanamaz.');
+    expect(within(dialog).getByRole('button', { name: 'Kullanıcıyı askıya al' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'İptal' })).toBeInTheDocument();
+  });
+});
+
+// The admin sees what an appeal is about and what accepting it gives back, and confirms either answer.
+describe('ModerationPage appeal decisions', () => {
+  const pointsAppeal: ModerationAppeal = {
+    ...openAppeal,
+    caseTargetType: 'USER',
+    caseTargetId: openAppeal.appealUserId,
+    caseReason: 'SPAM_BEHAVIOR',
+    caseResolutionAction: 'DEDUCT_POINTS',
+    caseResolvedAt: '2026-06-11T09:10:00Z',
+  };
+  const pointsBack = 'The points this decision took are given back.';
+
+  /** Reads of the appealed case, and the body of every resolution sent. */
+  function useAppealHandlers(appeals: ModerationAppeal[], appealedCase: ModerationCase | null = openCase) {
+    const calls = { caseReads: 0, resolutions: [] as unknown[] };
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/appeals`, () => HttpResponse.json(appeals)),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => {
+        calls.caseReads += 1;
+        return appealedCase
+          ? HttpResponse.json(appealedCase)
+          : HttpResponse.json(apiErrorBody('CASE_NOT_FOUND', 'Not found.'), { status: 404 });
+      }),
+      http.post(`${API_BASE}/moderation/appeals/${openAppeal.id}/resolve`, async ({ request }) => {
+        const body = (await request.json()) as { accepted: boolean };
+        calls.resolutions.push(body);
+        return HttpResponse.json({ ...appeals[0], status: body.accepted ? 'ACCEPTED' : 'REJECTED' });
+      }),
+    );
+    return calls;
+  }
+
+  it('shows the appealed decision from the appeal itself, and what accepting gives back', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Appealed decision: Deduct points (case opened for: Spam)')).toBeInTheDocument();
+    expect(screen.getByText(/^Decided /)).toBeInTheDocument();
+    expect(screen.getByText('If accepted:')).toBeInTheDocument();
+    expect(screen.getByText(pointsBack)).toBeInTheDocument();
+    expect(calls.caseReads).toBe(0);
+  });
+
+  it('repeats what accepting gives back, and accepts only once the admin confirms', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Accept'));
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accept this appeal?' });
+    expect(dialog).toHaveTextContent(pointsBack);
+    expect(calls.resolutions).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Accept appeal' }));
+
+    await waitFor(() => expect(calls.resolutions).toEqual([{ accepted: true, note: null }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('says that rejecting an appeal keeps the decision, and rejects only once confirmed', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Reject'));
+    await user.type(screen.getByLabelText(/Resolution note/), 'Checked twice');
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this appeal?' });
+    expect(dialog).toHaveTextContent('The decision stands and nothing is given back.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject appeal' }));
+
+    await waitFor(() => expect(calls.resolutions).toEqual([{ accepted: false, note: 'Checked twice' }]));
+  });
+
+  it('sends nothing when the admin cancels an appeal decision', async () => {
+    const calls = useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByLabelText('Accept'));
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(calls.resolutions).toEqual([]);
+  });
+
+  it.each([
+    [
+      'SUSPEND_USER',
+      'USER',
+      'Appealed decision: Suspend user (case opened for: Spam)',
+      'The suspension from this decision is lifted.',
+    ],
+    [
+      'REDUCE_TRUST',
+      'USER',
+      'Appealed decision: Reduce trust (case opened for: Spam)',
+      'The trust score this decision took is given back; a trust score never goes above 100.',
+    ],
+    [
+      'REJECT',
+      'PARKING_SPOT',
+      'Appealed decision: Reject (case opened for: Spam)',
+      'Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.',
+    ],
+    // Retired for new decisions; a stored one keeps its label and can still be appealed.
+    [
+      'MARK_RISKY',
+      'PARKING_SPOT',
+      'Appealed decision: Mark risky (case opened for: Spam)',
+      'Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.',
+    ],
+  ])('says what accepting an appeal against %s gives back', async (action, targetType, decision, givesBack) => {
+    useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: action, caseTargetType: targetType }]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText(decision)).toBeInTheDocument();
+    expect(screen.getByText(givesBack)).toBeInTheDocument();
+  });
+
+  it('reads the appealed decision from its case on an older server', async () => {
+    const calls = useAppealHandlers([openAppeal], {
+      ...userCase,
+      status: 'RESOLVED',
+      resolutionAction: 'SUSPEND_USER',
+      resolvedAt: '2026-06-11T09:10:00Z',
+    });
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText('Appealed decision: Suspend user (case opened for: Abuse or harassment)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('The suspension from this decision is lifted.')).toBeInTheDocument();
+    expect(calls.caseReads).toBeGreaterThan(0);
+  });
+
+  // The appeal names the decision in open strings: one this build does not know reads as unknown,
+  // never as the raw value or what an i18next lookup of it returns.
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])(
+    'shows an appealed action it does not know (%s) as unknown, and says in general terms what accepting gives back',
+    async (action) => {
+      useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: action }]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+      expect(await screen.findByText('Appealed decision: Unknown (case opened for: Spam)')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored.',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])(
+    'shows a case reason it does not know (%s) as unknown',
+    async (reason) => {
+      useAppealHandlers([{ ...pointsAppeal, caseReason: reason }]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+      expect(
+        await screen.findByText('Appealed decision: Deduct points (case opened for: Unknown)'),
+      ).toBeInTheDocument();
+      expect(screen.getByText(pointsBack)).toBeInTheDocument();
+    },
+  );
+
+  it('says in general terms what accepting gives back when the decision cannot be read', async () => {
+    useAppealHandlers([openAppeal], null);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText(
+        'What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Appealed decision/)).not.toBeInTheDocument();
+  });
+
+  it('shows in Turkish what accepting gives back, and asks before accepting', async () => {
+    await withLocale('tr');
+    useAppealHandlers([pointsAppeal]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(
+      await screen.findByText('İtiraz edilen karar: Puan düş (vakanın açılma nedeni: Spam)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Kabul edilirse:')).toBeInTheDocument();
+    expect(screen.getByText('Bu kararla düşülen puan geri verilir.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Kabul et'));
+    await user.click(screen.getByRole('button', { name: 'İtirazı çöz' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'İtiraz kabul edilsin mi?' });
+    expect(dialog).toHaveTextContent('Bu kararla düşülen puan geri verilir.');
+    expect(within(dialog).getByRole('button', { name: 'İtirazı kabul et' })).toBeInTheDocument();
+  });
+
+  // Only what every server lifts: whether a newer suspension stays depends on auth-service.
+  it('says in Turkish that accepting lifts the suspension from the decision', async () => {
+    await withLocale('tr');
+    useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: 'SUSPEND_USER' }]);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Bu kararın getirdiği askı kaldırılır.')).toBeInTheDocument();
+  });
+});
+
+// A case about a published spot that has since ended stays open, and its decision still counts.
+describe('ModerationPage cases about an ended spot', () => {
+  const endedCase: ModerationCase = {
+    ...openCase,
+    spotEndedAt: '2026-06-11T09:20:00Z',
+    spotEndReason: 'EXPIRED',
+  };
+
+  function useCaseHandlers(found: ModerationCase) {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([found])),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(found)),
+    );
+  }
+
+  it('marks the case in the list and says in the detail that the spot ended, still decidable', async () => {
+    useCaseHandlers(endedCase);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const item = await screen.findByRole('button', { name: /Fake photo/ });
+    expect(within(item).getByText('Spot ended')).toBeInTheDocument();
+    await userEvent.setup().click(item);
+
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    const ended = await within(detail).findByText(/^The spot ended /);
+    expect(ended).toHaveTextContent('(its time ran out)');
+    expect(ended).toHaveTextContent(
+      'The case stays open and a decision still counts: rejecting this published spot gives its owner the same penalty, which the owner can appeal. The spot itself does not change.',
+    );
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeEnabled();
+  });
+
+  it.each([
+    ['FILLED', '(it was reported filled)'],
+    ['CLAIMED', '(it was taken)'],
+    ['OWNER_SUSPENDED', '(its owner’s account was suspended)'],
+  ])('says how the spot ended: %s', async (reason, words) => {
+    useCaseHandlers({ ...endedCase, spotEndReason: reason });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByText(/^The spot ended /)).toHaveTextContent(words);
+  });
+
+  // The reason is an open string: a value that is a namespace or an object key to i18next is
+  // still only a way of ending this build does not know.
+  it.each(['SOMETHING_NEW', '__proto__', 'a:b'])('names no way of ending that it does not know: %s', async (reason) => {
+    useCaseHandlers({ ...endedCase, spotEndReason: reason });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    const ended = await within(detail).findByText(/^The spot ended /);
+    expect(ended).toHaveTextContent(/^The spot ended · .+\. The case stays open/);
+    expect(ended).not.toHaveTextContent(reason);
+    expect(ended).not.toHaveTextContent('(');
+  });
+
+  it('says nothing of an ending for a closed case', async () => {
+    useCaseHandlers({ ...endedCase, status: 'RESOLVED', resolutionAction: 'REJECT', resolvedAt: '2026-06-11T10:00:00Z' });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByText(/Reject ·/)).toBeInTheDocument();
+    expect(screen.queryByText('Spot ended')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/^The spot ended /)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of an ending against an older server', async () => {
+    useCaseHandlers(openCase);
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByRole('button', { name: 'Resolve case' })).toBeEnabled();
+    expect(screen.queryByText('Spot ended')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/^The spot ended /)).not.toBeInTheDocument();
+  });
+
+  it('says in Turkish that the spot ended', async () => {
+    await withLocale('tr');
+    useCaseHandlers(endedCase);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const item = await screen.findByRole('button', { name: /Sahte fotoğraf/ });
+    expect(within(item).getByText('Park yeri sona erdi')).toBeInTheDocument();
+    await userEvent.setup().click(item);
+
+    const detail = screen.getByRole('region', { name: 'Vaka detayı' });
+    const ended = await within(detail).findByText(/^Park yeri sona erdi ·/);
+    expect(ended).toHaveTextContent('(süresi doldu)');
+    expect(ended).toHaveTextContent(
+      'Vaka açık kalır ve karar yine sayılır: yayınlanmış bu yerin reddi, sahibine aynı cezayı getirir ve sahibi buna itiraz edebilir. Yerin kendisi değişmez.',
+    );
   });
 });
 

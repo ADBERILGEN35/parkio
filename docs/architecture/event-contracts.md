@@ -1438,6 +1438,7 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
 | `moderatorId` | UUID (string) | yes | The moderator who decided. |
 | `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. |
+| `caseReason` | string | no | Additive: the reason code of that case (`ModerationReason`, e.g. `ABUSE_REPORT`; for a restore after an accepted appeal, the reversed case's), so a consumer can record why without the free text. moderation-service sets it on every event it writes from this release; absent in older events and in auth-service's `ADMIN_PANEL` suspensions. Consumers ignore unknown fields. |
 
 - **Version:** 1. **Compatibility:** append-only.
 
