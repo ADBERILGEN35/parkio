@@ -114,6 +114,35 @@ class CasesAboutUserQueryTest {
         assertThat(found).extracting(ModerationCase::id).doesNotContain(saved.get(0).id());
     }
 
+    /**
+     * D-A5: the account's latest decision on its status is the RESOLVED {@code SUSPEND_USER} or
+     * {@code RESTORE_USER} case about the account decided last; nothing else about the account counts.
+     */
+    @Test
+    void findsTheAccountsLatestSuspensionOrRestore() {
+        UUID user = UUID.randomUUID();
+        cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.RESOLVED,
+                ModerationAction.SUSPEND_USER, DECIDED));
+        ModerationCase restore = cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.RESOLVED,
+                ModerationAction.RESTORE_USER, DECIDED.plusSeconds(60)));
+        // Decided later, but none of these is a decision on the account's status.
+        cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.RESOLVED,
+                ModerationAction.DEDUCT_POINTS, DECIDED.plusSeconds(120)));
+        cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.OPEN, null, null));
+        cases.save(caseAbout(ModerationTargetType.PARKING_SPOT, user, ModerationStatus.RESOLVED,
+                ModerationAction.SUSPEND_USER, DECIDED.plusSeconds(180)));
+        cases.save(caseAbout(ModerationTargetType.USER, UUID.randomUUID(), ModerationStatus.RESOLVED,
+                ModerationAction.SUSPEND_USER, DECIDED.plusSeconds(240)));
+
+        assertThat(cases.findLatestAccountStatusDecision(user)).map(ModerationCase::id).contains(restore.id());
+
+        ModerationCase suspension = cases.save(caseAbout(ModerationTargetType.USER, user, ModerationStatus.RESOLVED,
+                ModerationAction.SUSPEND_USER, DECIDED.plusSeconds(90)));
+
+        assertThat(cases.findLatestAccountStatusDecision(user)).map(ModerationCase::id).contains(suspension.id());
+        assertThat(cases.findLatestAccountStatusDecision(UUID.randomUUID())).isEmpty();
+    }
+
     @Test
     void findsOnlyTheUsersAppealsOnTheGivenCases() {
         UUID user = UUID.randomUUID();
