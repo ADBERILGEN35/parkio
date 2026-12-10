@@ -954,7 +954,8 @@ describe('MapPage', () => {
       return radii;
     }
 
-    it.each(['1,000', '50,000', '50.000', '1,000.5', '1.000,5', '1 000', '1.000.000'])(
+    // A pasted thousands group may hold a no-break space (U+00A0) or a narrow one (U+202F).
+    it.each(['1,000', '50,000', '50.000', '1,000.5', '1.000,5', '1 000', '1\u00a0000', '1\u202f000', '1.000.000'])(
       'refuses %s, which could mean metres or thousands',
       async (typed) => {
         const radii = await searchWithRadius(typed);
