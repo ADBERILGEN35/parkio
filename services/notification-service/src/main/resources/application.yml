@@ -161,6 +161,26 @@ parkio:
     provision-topics: true
     replication-factor: ${PARKIO_KAFKA_REPLICATION_FACTOR:1}
   notification:
+    # D-P1 (NOTIF-07): the two deleting jobs, on the retention schedule (parkio.lifecycle.retention.fixed-delay-ms).
+    # Dry run (the default) only counts and logs what a run would remove (gauges
+    # parkio_notification_notification_retention_dry_run_candidates and
+    # parkio_notification_delivery_attempt_retention_dry_run_candidates); the owner switches it off per job.
+    # Each run removes at most 20 batches of batch-size rows; the next run continues.
+    notification-retention:
+      enabled: ${PARKIO_NOTIFICATION_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_NOTIFICATION_RETENTION_DRY_RUN:true}
+      # Notifications go this long after they were created, with their delivery attempts.
+      retention: ${PARKIO_NOTIFICATION_RETENTION:P90D}
+      batch-size: ${PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE:500}
+      # A notice naming a moderation case stays at least this long, while its appeal may be open: moderation-service's
+      # appeal window, read from the same variable so one switch moves both.
+      appeal-window: ${PARKIO_MODERATION_APPEAL_WINDOW:P30D}
+    delivery-attempt-retention:
+      enabled: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN:true}
+      # Finished attempts (sent, failed, skipped) go this long after they were created; queued ones stay.
+      retention: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION:P30D}
+      batch-size: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE:500}
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}
       # Bounds of the locale lookup that renders each notification (#721). It runs mostly in the Kafka

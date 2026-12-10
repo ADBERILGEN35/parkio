@@ -1,0 +1,95 @@
+package com.parkio.notification.infrastructure.lifecycle;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/**
+ * D-P1 (NOTIF-07): removes notifications older than {@code parkio.notification.notification-retention.retention}
+ * (default 90 days after they were created), with their delivery attempts, on the retention schedule. A notice that
+ * names a moderation case ({@code caseId}, the clients' way to that decision and its appeal) is kept, whatever the
+ * retention, while its appeal may still be open: until {@code appeal-window} after it was created, which reads
+ * moderation-service's {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both. Dry run by default
+ * (gauge {@code parkio_notification_notification_retention_dry_run_candidates}).
+ */
+@Component
+public class NotificationRetentionJob extends BatchedRetentionJob {
+
+    static final String GAUGE = "parkio.notification.notification_retention.dry_run_candidates";
+
+    /**
+     * Older than the retention, and, when the notice names a case, older than the appeal window too. The metadata
+     * is JSON text; a notice naming a case holds the key {@code "caseId"}.
+     */
+    private static final String CANDIDATES = """
+            FROM notifications
+            WHERE created_at < ?
+              AND (created_at < ? OR metadata NOT LIKE '%"caseId"%')""";
+
+    private final JdbcTemplate jdbc;
+    private final Duration appealWindow;
+
+    public NotificationRetentionJob(
+            JdbcTemplate jdbc, PlatformTransactionManager transactionManager, Clock clock, MeterRegistry meterRegistry,
+            @Value("${parkio.notification.notification-retention.enabled:true}") boolean enabled,
+            @Value("${parkio.notification.notification-retention.dry-run:true}") boolean dryRun,
+            @Value("${parkio.notification.notification-retention.retention:P90D}") Duration retention,
+            @Value("${parkio.notification.notification-retention.batch-size:500}") int batchSize,
+            @Value("${parkio.notification.notification-retention.max-batches-per-run:20}") int maxBatchesPerRun,
+            @Value("${parkio.notification.notification-retention.appeal-window:P30D}") Duration appealWindow) {
+        super(GAUGE, "notifications", transactionManager, clock, meterRegistry,
+                new RetentionSettings(enabled, dryRun, retention, batchSize), maxBatchesPerRun);
+        if (appealWindow.isNegative()) {
+            throw new IllegalArgumentException("notification retention appeal-window must not be negative");
+        }
+        this.jdbc = jdbc;
+        this.appealWindow = appealWindow;
+    }
+
+    /** The appeal window a notice naming a case is kept for, at least. */
+    public Duration appealWindow() {
+        return appealWindow;
+    }
+
+    @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
+    public void scheduledRun() {
+        runIfEnabled();
+    }
+
+    @Override
+    protected long countCandidates(Instant now) {
+        Long count = jdbc.queryForObject("SELECT count(*) " + CANDIDATES, Long.class, cutoffs(now));
+        return count == null ? 0 : count;
+    }
+
+    /** The oldest candidates, then their delivery attempts and themselves, in the caller's transaction. */
+    @Override
+    protected int purgeBatch(Instant now, int limit) {
+        Object[] cutoffs = cutoffs(now);
+        List<UUID> ids = jdbc.queryForList("SELECT id " + CANDIDATES + " ORDER BY created_at, id LIMIT ?",
+                UUID.class, cutoffs[0], cutoffs[1], limit);
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        String in = String.join(",", Collections.nCopies(ids.size(), "?"));
+        Object[] args = ids.toArray();
+        jdbc.update("DELETE FROM notification_delivery_attempts WHERE notification_id IN (" + in + ")", args);
+        return jdbc.update("DELETE FROM notifications WHERE id IN (" + in + ")", args);
+    }
+
+    private Object[] cutoffs(Instant now) {
+        Instant cutoff = cutoff(now);
+        Instant caseCutoff = now.minus(appealWindow);
+        return new Object[] {Timestamp.from(cutoff), Timestamp.from(caseCutoff.isBefore(cutoff) ? caseCutoff : cutoff)};
+    }
+}
