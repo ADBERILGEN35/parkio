@@ -3,6 +3,7 @@ package com.parkio.moderation.domain;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -21,9 +22,10 @@ public final class ModerationCase {
     /**
      * The owner of the targeted entity (the spot owner for PARKING_SPOT cases, the user
      * for USER cases), when known. Nullable: cases opened from a user report or an AI/media
-     * signal don't know the owner. Lets the moderator-rejection event carry {@code ownerUserId}.
+     * signal don't know the owner until a moderator rejects the spot ({@link #recordOwner}).
+     * Lets the moderator-rejection event carry {@code ownerUserId}, and lets the owner appeal.
      */
-    private final UUID ownerUserId;
+    private UUID ownerUserId;
     private final ModerationReason reason;
     private final ModerationSeverity severity;
     private ModerationStatus status;
@@ -99,6 +101,19 @@ public final class ModerationCase {
         return UUID.nameUUIDFromBytes(("parkio:spot-review:" + spotId).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Records an admin-panel suspension (made in auth-service, outside any case) as a case about
+     * the account, already decided: {@code SUSPEND_USER}, at the time it was made. Its id is the
+     * one auth-service gave the suspension, so the case and the account's suspension reference
+     * match and a redelivery finds it. No report fed it.
+     */
+    public static ModerationCase recordAdminSuspension(UUID caseId, UUID userId, ModerationReason reason,
+                                                       Instant decidedAt) {
+        return new ModerationCase(caseId, ModerationTargetType.USER, userId, null, reason,
+                reason.defaultSeverity(), ModerationStatus.RESOLVED, null, 0, ModerationAction.SUSPEND_USER, null,
+                decidedAt, decidedAt, decidedAt, null);
+    }
+
     /** Records that another report fed into this still-open case. */
     public void registerAdditionalReport(Instant now) {
         this.reportCount++;
@@ -124,8 +139,22 @@ public final class ModerationCase {
 
     /** Assigns the case to a moderator (OPEN/IN_REVIEW only). */
     public void assignTo(UUID moderatorId, Instant now) {
+        assignTo(moderatorId, false, now);
+    }
+
+    /**
+     * Assigns the case to a moderator (OPEN/IN_REVIEW only). A case another moderator holds is
+     * refused with {@code CASE_ASSIGNED} unless the caller says {@code takeOver}: nobody loses a
+     * case without knowing it.
+     */
+    public void assignTo(UUID moderatorId, boolean takeOver, Instant now) {
         ensureNotTerminal();
-        this.assignedModeratorId = Objects.requireNonNull(moderatorId, "moderatorId");
+        Objects.requireNonNull(moderatorId, "moderatorId");
+        if (assignedModeratorId != null && !assignedModeratorId.equals(moderatorId) && !takeOver) {
+            throw new ModerationException(ModerationErrorCode.CASE_ASSIGNED,
+                    "This case is assigned to another moderator; take it over explicitly.");
+        }
+        this.assignedModeratorId = moderatorId;
         this.status = ModerationStatus.IN_REVIEW;
         this.updatedAt = now;
     }
@@ -141,6 +170,17 @@ public final class ModerationCase {
         this.resolvedAt = now;
         this.updatedAt = now;
         this.status = action == ModerationAction.APPROVE ? ModerationStatus.REJECTED : ModerationStatus.RESOLVED;
+    }
+
+    /**
+     * Records the spot's owner on a case about a spot that does not name one yet, when a moderator
+     * rejects the spot: the owner pays for the rejection and may appeal it. An owner already on
+     * the case is kept.
+     */
+    public void recordOwner(UUID ownerUserId) {
+        if (targetType == ModerationTargetType.PARKING_SPOT && this.ownerUserId == null) {
+            this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
+        }
     }
 
     /**
@@ -183,12 +223,41 @@ public final class ModerationCase {
     }
 
     /**
-     * The one rule for which decisions a user can appeal (#667): a RESOLVED case about their
-     * account, resolved with an {@link ModerationAction#isAppealable() appealable} action. The
-     * list of decisions, {@code createAppeal} and the resolution event all use it.
+     * The person this decision costs, who may appeal it: the account's user for an account
+     * penalty, the recorded owner for a spot rejection. Null for a case that is not resolved, a
+     * dismissal, a decision in the user's favour, or a spot rejection that names no owner.
      */
-    public boolean isAppealableBy(UUID userId) {
-        return targetsUser(userId) && isResolved() && resolutionAction != null && resolutionAction.isAppealable();
+    public UUID appellant() {
+        if (!isResolved() || resolutionAction == null || !resolutionAction.isAppealableOn(targetType)) {
+            return null;
+        }
+        return targetType == ModerationTargetType.USER ? targetId : ownerUserId;
+    }
+
+    /**
+     * Whether this case is a decision about {@code userId} as they see it: any case about their
+     * account, or a resolved rejection of a spot whose recorded owner they are.
+     */
+    public boolean isDecisionAbout(UUID userId) {
+        return targetsUser(userId) || (userId != null && userId.equals(appellant()));
+    }
+
+    /** Until when the decision can be appealed: {@code window} after it was made; null when nobody can. */
+    public Instant appealDeadline(Duration window) {
+        return appellant() == null ? null : resolvedAt.plus(window);
+    }
+
+    /**
+     * The one rule for which decisions a user can appeal: the decision costs them
+     * ({@link #appellant()}) and {@code now} is not past {@link #appealDeadline}. A zero or
+     * negative window closes every appeal. The list of decisions, {@code createAppeal} and the
+     * resolution event all use it; one appeal per decision is checked where appeals are stored.
+     */
+    public boolean isAppealableBy(UUID userId, Instant now, Duration window) {
+        if (userId == null || !userId.equals(appellant()) || window.isZero() || window.isNegative()) {
+            return false;
+        }
+        return !now.isAfter(appealDeadline(window));
     }
 
     public UUID id() {

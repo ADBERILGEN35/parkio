@@ -5,6 +5,9 @@ import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
+import com.parkio.moderation.application.port.SpotEndingRepository.SpotEnding;
+import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
@@ -26,6 +29,7 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -136,9 +140,7 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listCases(status, page, size).stream()
-                .map(CaseResponse::from)
-                .toList();
+        return staffView(moderationService.listCases(status, page, size));
     }
 
     @Operation(summary = "Get moderation case by id (moderator)")
@@ -149,7 +151,7 @@ public class ModerationController {
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
             @PathVariable("caseId") UUID caseId) {
         requireModerator(userId, roles);
-        return CaseResponse.from(moderationService.getCase(caseId));
+        return staffView(moderationService.getCase(caseId));
     }
 
     @Operation(summary = "List the reports behind a moderation case (moderator)",
@@ -192,15 +194,17 @@ public class ModerationController {
                 .toList();
     }
 
-    @Operation(summary = "Assign moderation case (moderator)")
+    @Operation(summary = "Assign moderation case (moderator)",
+            description = "A case another moderator holds answers 409 CASE_ASSIGNED unless takeOver=true.")
     @SecurityRequirement(name = "bearerAuth")
     @PostMapping("/cases/{caseId}/assign")
     public CaseResponse assignCase(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
-            @PathVariable("caseId") UUID caseId) {
+            @PathVariable("caseId") UUID caseId,
+            @RequestParam(value = "takeOver", required = false, defaultValue = "false") boolean takeOver) {
         UUID moderatorId = requireModerator(userId, roles);
-        return CaseResponse.from(moderationService.assignCase(caseId, moderatorId, hasSuperAdminRole(roles)));
+        return staffView(moderationService.assignCase(caseId, moderatorId, hasSuperAdminRole(roles), takeOver));
     }
 
     @Operation(summary = "Resolve moderation case (moderator)")
@@ -218,7 +222,7 @@ public class ModerationController {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
         }
-        return CaseResponse.from(moderationService.resolveCase(
+        return staffView(moderationService.resolveCase(
                 new ResolveCaseCommand(caseId, moderatorId, request.action(), request.note(), isAdmin,
                         hasSuperAdminRole(roles))));
     }
@@ -236,7 +240,7 @@ public class ModerationController {
             @PathVariable("spotId") UUID spotId,
             @Valid @RequestBody SpotReviewDecisionRequest request) {
         UUID moderatorId = requireModerator(userId, roles);
-        return CaseResponse.from(moderationService.decideSpotReview(new DecideSpotReviewCommand(
+        return staffView(moderationService.decideSpotReview(new DecideSpotReviewCommand(
                 spotId, moderatorId, request.decision().action(), request.note())));
     }
 
@@ -252,8 +256,10 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listAppeals(page, size).stream()
-                .map(AppealResponse::from)
+        List<Appeal> listed = moderationService.listAppeals(page, size);
+        Map<UUID, ModerationCase> appealed = moderationService.casesOfAppeals(listed);
+        return listed.stream()
+                .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId())))
                 .toList();
     }
 
@@ -271,6 +277,18 @@ public class ModerationController {
         return AppealResponse.from(
                 moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(), true,
                         hasSuperAdminRole(roles)));
+    }
+
+    /** Staff case views, with how each case's spot ended where it ended while published. */
+    private List<CaseResponse> staffView(List<ModerationCase> listed) {
+        Map<UUID, SpotEnding> endings = moderationService.spotEndingsOf(listed);
+        return listed.stream()
+                .map(c -> CaseResponse.from(c, endings.get(c.targetId())))
+                .toList();
+    }
+
+    private CaseResponse staffView(ModerationCase moderationCase) {
+        return staffView(List.of(moderationCase)).get(0);
     }
 
     // --- Auth helpers ---

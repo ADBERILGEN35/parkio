@@ -42,8 +42,9 @@ public interface ModerationCaseRepository {
     int CASES_ABOUT_USER_LIMIT = 50;
 
     /**
-     * The newest {@value #CASES_ABOUT_USER_LIMIT} RESOLVED cases that targeted the user's
-     * account, newest decision first.
+     * The newest {@value #CASES_ABOUT_USER_LIMIT} decisions about the user, newest decision first:
+     * the RESOLVED cases that targeted their account, and the RESOLVED cases about a spot whose
+     * recorded owner they are that rejected the spot ({@code REJECT}, or a stored {@code MARK_RISKY}).
      */
-    List<ModerationCase> findResolvedTargetingUser(UUID userId);
+    List<ModerationCase> findDecisionsAbout(UUID userId);
 }

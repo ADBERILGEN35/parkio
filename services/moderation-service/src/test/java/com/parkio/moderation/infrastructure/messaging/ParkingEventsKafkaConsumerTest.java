@@ -12,7 +12,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ParkingSpotCreatedHandler;
+import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
+import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
@@ -175,14 +177,51 @@ class ParkingEventsKafkaConsumerTest {
         payload.put("parkingSpotId", spotId.toString());
         payload.put("occurredAt", "2026-06-08T12:00:00Z");
 
-        consumer.onMessage(record(UUID.randomUUID(), spotId, "ParkingSpotExpired", payload),
-                "ParkingSpotExpired", ack);
+        consumer.onMessage(record(UUID.randomUUID(), spotId, "ParkingSpotActivated", payload),
+                "ParkingSpotActivated", ack);
 
+        verify(service, never()).handleParkingSpotEnded(any(), any());
         verify(service, never()).handleParkingSpotRejected(any());
         verify(service, never()).handleParkingSpotVerified(any());
         verify(service, never()).handleParkingSpotReviewFailed(any());
         verify(spotCreated, never()).handle(any());
         verify(ack).acknowledge();
+    }
+
+    /** A published spot's end is recorded (its case stays open); an undone claim is taken back. */
+    @Test
+    void dispatchesTheEndsOfASpotAndAnUndoneClaimAndAcks() throws Exception {
+        UUID spotId = UUID.randomUUID();
+        for (String type : java.util.List.of("ParkingSpotExpired", "ParkingSpotMarkedFilled", "ParkingSpotClaimed")) {
+            UUID eventId = UUID.randomUUID();
+            ObjectNode payload = objectMapper.createObjectNode();
+            payload.put("eventId", eventId.toString());
+            payload.put("parkingSpotId", spotId.toString());
+            payload.put("ownerUserId", UUID.randomUUID().toString());
+            payload.put("status", "EXPIRED");
+            payload.put("occurredAt", "2026-06-08T12:00:00Z");
+            if (type.equals("ParkingSpotExpired")) {
+                payload.put("reason", "OWNER_SUSPENDED");
+            }
+            consumer.onMessage(record(eventId, spotId, type, payload), type, ack);
+
+            ArgumentCaptor<ParkingSpotEndedEvent> captor = ArgumentCaptor.forClass(ParkingSpotEndedEvent.class);
+            verify(service).handleParkingSpotEnded(org.mockito.ArgumentMatchers.eq(type), captor.capture());
+            assertThat(captor.getValue()).isEqualTo(new ParkingSpotEndedEvent(eventId, spotId,
+                    type.equals("ParkingSpotExpired") ? "OWNER_SUSPENDED" : null,
+                    Instant.parse("2026-06-08T12:00:00Z")));
+        }
+        UUID undoId = UUID.randomUUID();
+        ObjectNode undo = objectMapper.createObjectNode();
+        undo.put("eventId", undoId.toString());
+        undo.put("spotId", spotId.toString());
+        undo.put("claimerUserId", UUID.randomUUID().toString());
+        undo.put("occurredAt", "2026-06-08T12:01:00Z");
+        consumer.onMessage(record(undoId, spotId, "ParkingSpotClaimUndone", undo), "ParkingSpotClaimUndone", ack);
+
+        verify(service).handleParkingSpotClaimUndone(new ParkingSpotClaimUndoneEvent(undoId, spotId,
+                Instant.parse("2026-06-08T12:01:00Z")));
+        verify(ack, org.mockito.Mockito.times(4)).acknowledge();
     }
 
     private ConsumerRecord<String, String> record(UUID eventId, UUID spotId, String eventType, ObjectNode payload)

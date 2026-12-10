@@ -155,6 +155,13 @@ parkio:
       initial-delay-ms: 60000
       fixed-delay-ms: ${PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS:900000}
       batch-size: ${PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE:200}
+    appeal:
+      # How long after a decision the person it costs may appeal it. PT0S closes new appeals.
+      # docker/docker-compose.apps.yml pins the same default.
+      window: ${PARKIO_MODERATION_APPEAL_WINDOW:P30D}
+      # An accepted appeal emits ModerationDecisionReversed, so gamification gives back the points
+      # and trust the decision took. false stops the event; suspensions are still lifted.
+      reversal-enabled: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:true}
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}

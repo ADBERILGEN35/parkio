@@ -115,7 +115,8 @@ class ModerationControllerTest {
                 ModerationReason.SPAM_BEHAVIOR, ModerationSeverity.MEDIUM, ModerationStatus.RESOLVED,
                 UUID.randomUUID(), 1, ModerationAction.DEDUCT_POINTS, "internal note", resolvedAt, resolvedAt,
                 resolvedAt, 0L);
-        when(service.getCasesAboutUser(user)).thenReturn(List.of(new CaseAboutUser(resolved, null)));
+        when(service.getCasesAboutUser(user)).thenReturn(List.of(new CaseAboutUser(resolved, null, true,
+                resolvedAt.plus(java.time.Duration.ofDays(30)))));
 
         mockMvc.perform(get("/api/v1/moderation/cases/me")
                         .header("X-User-Id", user.toString())
@@ -127,6 +128,9 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].resolvedAt").exists())
                 .andExpect(jsonPath("$[0].appealable").value(true))
                 .andExpect(jsonPath("$[0].appealStatus").value(nullValue()))
+                .andExpect(jsonPath("$[0].targetType").value("USER"))
+                .andExpect(jsonPath("$[0].spotId").value(nullValue()))
+                .andExpect(jsonPath("$[0].appealDeadline").exists())
                 // The moderator's identity and note stay internal.
                 .andExpect(jsonPath("$[0].assignedModeratorId").doesNotExist())
                 .andExpect(jsonPath("$[0].resolutionNote").doesNotExist());
@@ -457,7 +461,7 @@ class ModerationControllerTest {
 
     @Test
     void aDecisionAboutOnesOwnAccountIsForbiddenWithItsOwnCode() throws Exception {
-        when(service.assignCase(any(), any(), anyBoolean())).thenThrow(new ModerationException(
+        when(service.assignCase(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new ModerationException(
                 ModerationErrorCode.OWN_CASE_DECISION, "A moderator cannot handle a case about their own account."));
 
         mockMvc.perform(post("/api/v1/moderation/cases/" + UUID.randomUUID() + "/assign")
@@ -476,7 +480,7 @@ class ModerationControllerTest {
         ModerationCase assigned = new ModerationCase(caseId, ModerationTargetType.USER, superAdmin, null,
                 ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.IN_REVIEW, superAdmin, 1,
                 null, null, now, now, null, 1L);
-        when(service.assignCase(any(), any(), anyBoolean())).thenReturn(assigned);
+        when(service.assignCase(any(), any(), anyBoolean(), anyBoolean())).thenReturn(assigned);
 
         mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
                         .header("X-User-Id", superAdmin.toString())
@@ -487,8 +491,8 @@ class ModerationControllerTest {
                         .header("X-User-Roles", "ADMIN,MODERATOR"))
                 .andExpect(status().isOk());
 
-        verify(service).assignCase(caseId, superAdmin, true);
-        verify(service).assignCase(caseId, admin, false);
+        verify(service).assignCase(caseId, superAdmin, true, false);
+        verify(service).assignCase(caseId, admin, false, false);
     }
 
     @Test
@@ -729,5 +733,100 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verify(service, never()).listCaseReports(any(), any(), anyBoolean(), any(), any());
         verify(service, never()).listReports(anyBoolean(), any(), anyBoolean(), any(), any());
+    }
+
+    // --- owner decisions 2026-12-10 ---
+
+    @Test
+    void aTakeOverIsPassedOnAndACaseHeldByAnotherModeratorIsAConflict() throws Exception {
+        UUID caseId = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        when(service.assignCase(caseId, moderator, false, false)).thenThrow(new ModerationException(
+                ModerationErrorCode.CASE_ASSIGNED, "assigned to another moderator"));
+        Instant now = CLOCK.instant();
+        when(service.assignCase(caseId, moderator, false, true)).thenReturn(new ModerationCase(caseId,
+                ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), null, ModerationReason.ABUSE_REPORT,
+                ModerationSeverity.HIGH, ModerationStatus.IN_REVIEW, moderator, 1, null, null, now, now, null, 1L));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign")
+                        .header("X-User-Id", moderator.toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CASE_ASSIGNED"));
+        mockMvc.perform(post("/api/v1/moderation/cases/" + caseId + "/assign").param("takeOver", "true")
+                        .header("X-User-Id", moderator.toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedModeratorId").value(moderator.toString()));
+    }
+
+    @Test
+    void staffSeeOnTheCaseThatItsSpotEnded() throws Exception {
+        UUID spot = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase open = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, spot, null,
+                ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.CRITICAL, ModerationStatus.OPEN, null, 1, null,
+                null, now, now, null, 0L);
+        when(service.getCase(open.id())).thenReturn(open);
+        when(service.spotEndingsOf(List.of(open))).thenReturn(java.util.Map.of(spot,
+                new com.parkio.moderation.application.port.SpotEndingRepository.SpotEnding(spot, "EXPIRED", now)));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/" + open.id())
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.spotEndReason").value("EXPIRED"))
+                .andExpect(jsonPath("$.spotEndedAt").exists());
+    }
+
+    @Test
+    void staffReadTheAppealedDecisionWithEachAppeal() throws Exception {
+        Instant now = CLOCK.instant();
+        UUID user = UUID.randomUUID();
+        ModerationCase decided = new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, user, null,
+                ModerationReason.SPAM_BEHAVIOR, ModerationSeverity.MEDIUM, ModerationStatus.RESOLVED, null, 1,
+                ModerationAction.DEDUCT_POINTS, null, now, now, now, 0L);
+        Appeal appeal = Appeal.create(user, decided.id(), "unfair", now);
+        when(service.listAppeals(null, null)).thenReturn(List.of(appeal));
+        when(service.casesOfAppeals(List.of(appeal))).thenReturn(java.util.Map.of(decided.id(), decided));
+
+        mockMvc.perform(get("/api/v1/moderation/appeals")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseTargetType").value("USER"))
+                .andExpect(jsonPath("$[0].caseReason").value("SPAM_BEHAVIOR"))
+                .andExpect(jsonPath("$[0].caseResolutionAction").value("DEDUCT_POINTS"))
+                .andExpect(jsonPath("$[0].caseResolvedAt").exists());
+    }
+
+    /** The restricted appeal session forwards a user id and no roles: the two appeal routes work with that. */
+    @Test
+    void aCallerWithOnlyAUserIdListsTheDecisionsAndAppealsButReachesNoStaffRoute() throws Exception {
+        UUID user = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        Instant now = CLOCK.instant();
+        ModerationCase rejected = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, spot, user,
+                ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.CRITICAL, ModerationStatus.RESOLVED, null, 1,
+                ModerationAction.REJECT, null, now, now, now, 0L);
+        when(service.getCasesAboutUser(user)).thenReturn(List.of(new CaseAboutUser(rejected, null, true,
+                now.plus(java.time.Duration.ofDays(30)))));
+        when(service.createAppeal(user, rejected.id(), "legal"))
+                .thenReturn(Appeal.create(user, rejected.id(), "legal", now));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/me").header("X-User-Id", user.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].targetType").value("PARKING_SPOT"))
+                .andExpect(jsonPath("$[0].spotId").value(spot.toString()))
+                .andExpect(jsonPath("$[0].appealable").value(true));
+        mockMvc.perform(post("/api/v1/moderation/appeals").header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + rejected.id() + "\",\"note\":\"legal\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/v1/moderation/appeals").header("X-User-Id", user.toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/moderation/cases").header("X-User-Id", user.toString()))
+                .andExpect(status().isForbidden());
     }
 }
