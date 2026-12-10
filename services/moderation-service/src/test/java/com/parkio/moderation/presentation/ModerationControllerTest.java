@@ -19,6 +19,7 @@ import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationReason;
@@ -90,7 +91,7 @@ class ModerationControllerTest {
     @Test
     void staffListsTakeOptionalPagingAndStayPlainArrays() throws Exception {
         when(service.listCases(ModerationStatus.RESOLVED, 1, 50)).thenReturn(List.of());
-        when(service.listAppeals(2, 10)).thenReturn(List.of());
+        when(service.listAppeals(null, 2, 10)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/moderation/cases").param("status", "RESOLVED").param("page", "1")
                         .param("size", "50")
@@ -104,7 +105,28 @@ class ModerationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
         verify(service).listCases(ModerationStatus.RESOLVED, 1, 50);
-        verify(service).listAppeals(2, 10);
+        verify(service).listAppeals(null, 2, 10);
+    }
+
+    /** Additive: the appeal list takes an optional status; an unknown one is a bad request. */
+    @Test
+    void staffPickTheAppealsWithOneStatus() throws Exception {
+        when(service.listAppeals(AppealStatus.OPEN, 0, 50)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("status", "OPEN").param("page", "0")
+                        .param("size", "50")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("status", "WITHDRAWN")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        // Only the first request reached the service.
+        verify(service, org.mockito.Mockito.times(1)).listAppeals(any(), any(), any());
+        verify(service).listAppeals(AppealStatus.OPEN, 0, 50);
     }
 
     // --- #667: the decisions about the caller are user-facing ---
@@ -596,7 +618,7 @@ class ModerationControllerTest {
                     .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         }
         verify(service, never()).listCases(any(), any(), any());
-        verify(service, never()).listAppeals(any(), any());
+        verify(service, never()).listAppeals(any(), any(), any());
     }
 
     @Test
@@ -860,7 +882,7 @@ class ModerationControllerTest {
                 ModerationReason.SPAM_BEHAVIOR, ModerationSeverity.MEDIUM, ModerationStatus.RESOLVED, null, 1,
                 ModerationAction.DEDUCT_POINTS, null, now, now, now, 0L);
         Appeal appeal = Appeal.create(user, decided.id(), "unfair", now);
-        when(service.listAppeals(null, null)).thenReturn(List.of(appeal));
+        when(service.listAppeals(null, null, null)).thenReturn(List.of(appeal));
         when(service.casesOfAppeals(List.of(appeal))).thenReturn(java.util.Map.of(decided.id(), decided));
 
         mockMvc.perform(get("/api/v1/moderation/appeals")

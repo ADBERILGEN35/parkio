@@ -7,6 +7,7 @@ import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.port.SpotEndingRepository.SpotEnding;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.UserReport;
@@ -255,18 +256,19 @@ public class ModerationController {
     }
 
     @Operation(summary = "List appeals (moderator)",
-            description = "OPEN appeals first, then the rest, newest first. Paged: page from 0, size 1-200 "
-                    + "(default 200).")
+            description = "Without status: OPEN appeals first, then the rest, newest first. With status: only "
+                    + "the appeals with that status, newest first. Paged: page from 0, size 1-200 (default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/appeals")
     public List<AppealResponse> listAppeals(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "status", required = false) AppealStatus status,
             @RequestParam(value = "page", required = false) Integer page,
             @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
         requireValidPage(page);
-        List<Appeal> listed = moderationService.listAppeals(page, size);
+        List<Appeal> listed = moderationService.listAppeals(status, page, size);
         Map<UUID, ModerationCase> appealed = moderationService.casesOfAppeals(listed);
         return listed.stream()
                 .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId())))

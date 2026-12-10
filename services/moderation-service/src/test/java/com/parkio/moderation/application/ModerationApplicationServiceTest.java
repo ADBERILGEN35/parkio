@@ -794,6 +794,24 @@ class ModerationApplicationServiceTest {
         assertThat(service.lateApprovalsOf(List.of(late, published, rejected))).containsExactly(late.id());
     }
 
+    /** Staff can pick one appeal status; the page stays bounded as without one. */
+    @Test
+    void staffListTheAppealsWithOneStatus() {
+        UUID user = UUID.randomUUID();
+        UUID decided = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(decided, UUID.randomUUID(), ModerationAction.DEDUCT_POINTS, null,
+                true));
+        Appeal open = service.createAppeal(user, decided, "please");
+
+        assertThat(service.listAppeals(AppealStatus.OPEN, -3, 5000)).containsExactly(open);
+        assertThat(appeals.lastByStatus)
+                .containsExactly(AppealStatus.OPEN, 0, ModerationCaseRepository.STAFF_LIST_DEFAULT_SIZE);
+        assertThat(service.listAppeals(AppealStatus.REJECTED, 2, 10)).isEmpty();
+        assertThat(appeals.lastByStatus).containsExactly(AppealStatus.REJECTED, 2, 10);
+        // Without a status, today's list: every appeal, OPEN first.
+        assertThat(service.listAppeals(null, null, null)).containsExactly(open);
+    }
+
     @Test
     void userAppealsOwnResolvedCase() {
         UUID targetUser = UUID.randomUUID();
@@ -2814,6 +2832,15 @@ class ModerationApplicationServiceTest {
         @Override
         public List<Appeal> findRecent(int page, int size) {
             return new ArrayList<>(byId.values());
+        }
+
+        /** The last status-filtered page asked for: status, page, size. */
+        private List<Object> lastByStatus = List.of();
+
+        @Override
+        public List<Appeal> findByStatus(AppealStatus status, int page, int size) {
+            lastByStatus = List.of(status, page, size);
+            return byId.values().stream().filter(a -> a.status() == status).toList();
         }
 
         @Override

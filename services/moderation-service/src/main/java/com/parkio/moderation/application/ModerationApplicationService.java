@@ -26,6 +26,7 @@ import com.parkio.moderation.application.port.SpotSubmitterCheck;
 import com.parkio.moderation.application.port.UserReportRepository;
 import com.parkio.moderation.application.port.UserViolationRepository;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationDecision;
@@ -596,10 +597,15 @@ public class ModerationApplicationService {
         return moderationCase;
     }
 
-    /** A page of appeals for staff: the OPEN ones first, then the rest, newest first within each. */
+    /**
+     * A page of appeals for staff: without a status, the OPEN ones first, then the rest, newest first within
+     * each; with a status, only the appeals with it, newest first.
+     */
     @Transactional(readOnly = true)
-    public List<Appeal> listAppeals(Integer page, Integer size) {
-        return appeals.findRecent(pageIndex(page), pageSize(size));
+    public List<Appeal> listAppeals(AppealStatus status, Integer page, Integer size) {
+        return status == null
+                ? appeals.findRecent(pageIndex(page), pageSize(size))
+                : appeals.findByStatus(status, pageIndex(page), pageSize(size));
     }
 
     private static int pageIndex(Integer page) {
