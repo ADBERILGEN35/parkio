@@ -87,7 +87,9 @@ class AuthApplicationServiceTest {
     private FakeAuthUserRepository authUsers;
     private FakeRefreshTokenRepository refreshTokens;
     private FakePasswordResetRepository passwordResetTokens;
-    private FakeRegistrationInviteRepository registrationInvites;
+    private InMemoryRegistrationInviteRepository registrationInvites;
+    private FakeRegistrationMailLimiter registrationMailLimiter;
+    private FakeAccountExistsNoticeSender noticeSender;
     private FakeOutboxEventAppender outbox;
     private FakeInboxEventRepository inbox;
     private FakePasswordHasher passwordHasher;
@@ -112,7 +114,9 @@ class AuthApplicationServiceTest {
         authUsers = new FakeAuthUserRepository();
         refreshTokens = new FakeRefreshTokenRepository();
         passwordResetTokens = new FakePasswordResetRepository();
-        registrationInvites = new FakeRegistrationInviteRepository();
+        registrationInvites = new InMemoryRegistrationInviteRepository();
+        registrationMailLimiter = new FakeRegistrationMailLimiter();
+        noticeSender = new FakeAccountExistsNoticeSender();
         outbox = new FakeOutboxEventAppender();
         inbox = new FakeInboxEventRepository();
         passwordHasher = new FakePasswordHasher();
@@ -136,6 +140,11 @@ class AuthApplicationServiceTest {
     }
 
     private AuthApplicationService buildService(RegistrationMode mode, boolean priv001Bypass) {
+        return buildService(mode, priv001Bypass, true);
+    }
+
+    private AuthApplicationService buildService(RegistrationMode mode, boolean priv001Bypass,
+                                                boolean enumerationSafe) {
         RegistrationProperties registrationProperties = new RegistrationProperties();
         registrationProperties.setMode(mode);
         registrationProperties.setPriv001aSyntheticBypass(priv001Bypass);
@@ -149,7 +158,9 @@ class AuthApplicationServiceTest {
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
                 new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
-                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE, meters);
+                Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE, meters,
+                registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT,
+                enumerationSafe);
     }
 
     @Test
@@ -178,14 +189,137 @@ class AuthApplicationServiceTest {
                 .isEqualTo("en");
     }
 
+    /** D-D1 (this test said 409 EMAIL_ALREADY_EXISTS before): the undo switch still answers that way. */
     @Test
-    void registerRejectsDuplicateEmail() {
+    void registerRejectsDuplicateEmailWhenEnumerationSafetyIsOff() {
+        service = buildService(RegistrationMode.OPEN, false, false);
         service.register(new RegisterCommand("dup@example.com", VALID_PASSWORD));
 
         assertThatThrownBy(() -> service.register(new RegisterCommand("DUP@example.com", VALID_PASSWORD)))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.EMAIL_ALREADY_EXISTS);
+    }
+
+    /**
+     * D-D1: registering a verified account's address answers like a new registration (same shape, a random id),
+     * changes nothing, and mails the owner a notice in the account's language instead of a link.
+     */
+    @Test
+    void registeringAVerifiedAddressLooksLikeANewRegistrationAndNotifiesTheOwner() {
+        registerVerified("owner@example.com");
+        AuthUser before = authUsers.findByEmail("owner@example.com").orElseThrow();
+        String passwordHash = before.passwordHash();
+        int events = outbox.events.size();
+
+        RegisterResult existing = service.register(
+                new RegisterCommand("Owner@Example.com", NEW_PASSWORD, EmailLocale.EN));
+        RegisterResult fresh = service.register(
+                new RegisterCommand("newcomer@example.com", NEW_PASSWORD, EmailLocale.EN));
+
+        assertThat(existing.user().id()).isNotEqualTo(before.id());
+        assertThat(authUsers.findById(existing.user().id())).isEmpty();
+        assertThat(UserView.of(existing)).isEqualTo(UserView.of(fresh).withEmail("owner@example.com"));
+        assertThat(existing.verificationExpiresAt()).isEqualTo(fresh.verificationExpiresAt());
+        assertThat(authUsers.findByEmail("owner@example.com").orElseThrow().passwordHash()).isEqualTo(passwordHash);
+        assertThat(outbox.events).hasSize(events + 1);
+        assertThat(noticeSender.sendCount("owner@example.com")).isEqualTo(1);
+        assertThat(noticeSender.locales.get("owner@example.com")).isEqualTo(EmailLocale.TR);
+        assertThat(emailVerificationSender.sendCount("owner@example.com")).isEqualTo(1); // the original link only
+    }
+
+    /** The parts of the answer a caller sees (UserResponse) plus whether the answer is a stored account. */
+    private record UserView(String email, String status, List<String> roles) {
+        static UserView of(RegisterResult result) {
+            return new UserView(result.user().email(), result.user().status().name(),
+                    result.user().roles().stream().map(role -> role.name().name()).toList());
+        }
+
+        UserView withEmail(String other) {
+            return new UserView(other, status, roles);
+        }
+    }
+
+    /** D-D1: within the cooldown a repeated registration of an address mails nothing, whichever path it takes. */
+    @Test
+    void theRegistrationCooldownHoldsEveryMailOfAnAddress() {
+        registerVerified("cooled@example.com");
+        registrationMailLimiter.blocked.add("cooled@example.com");
+        registrationMailLimiter.blocked.add("cooled-new@example.com");
+
+        service.register(new RegisterCommand("cooled@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("cooled-new@example.com", VALID_PASSWORD));
+
+        assertThat(noticeSender.sendCount("cooled@example.com")).isZero();
+        assertThat(emailVerificationSender.sendCount("cooled-new@example.com")).isZero();
+        assertThat(authUsers.findByEmail("cooled-new@example.com")).isPresent();
+    }
+
+    /** D-D1: an account being erased gets no mail and keeps its state. */
+    @Test
+    void registeringTheAddressOfAnAccountBeingErasedSendsNothing() {
+        AuthUser erasing = new AuthUser(UUID.randomUUID(), "erasing@example.com", passwordHasher.hash(VALID_PASSWORD),
+                AuthUserStatus.ERASURE_IN_PROGRESS, null, Set.of(USER_ROLE), NOW, 0L);
+        authUsers.save(erasing);
+
+        RegisterResult result = service.register(new RegisterCommand("erasing@example.com", VALID_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        assertThat(result.user().id()).isNotEqualTo(erasing.id());
+        assertThat(noticeSender.sendCount("erasing@example.com")).isZero();
+        assertThat(emailVerificationSender.sendCount("erasing@example.com")).isZero();
+        assertThat(authUsers.findById(erasing.id()).orElseThrow().status())
+                .isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
+    }
+
+    /** D-D3: with a live link a repeated registration only sends a fresh link; password and id stay. */
+    @Test
+    void registeringAnUnverifiedAddressWithALiveLinkSendsAFreshLinkOnly() {
+        RegisterResult first = service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        String firstLink = emailVerificationSender.tokenFor("pending@example.com");
+        String hash = authUsers.findById(first.user().id()).orElseThrow().passwordHash();
+
+        RegisterResult second = service.register(new RegisterCommand("pending@example.com", NEW_PASSWORD));
+
+        String secondLink = emailVerificationSender.tokenFor("pending@example.com");
+        assertThat(secondLink).isNotEqualTo(firstLink);
+        assertThat(second.user().id()).isNotEqualTo(first.user().id());
+        AuthUser stored = authUsers.findById(first.user().id()).orElseThrow();
+        assertThat(stored.passwordHash()).isEqualTo(hash);
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(firstLink)))
+                .isInstanceOf(AuthException.class);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(secondLink)).id()).isEqualTo(first.user().id());
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    /** D-D3: once the link has expired, a new registration takes the account over: new password and link, same id. */
+    @Test
+    void registeringAnUnverifiedAddressWhoseLinkExpiredTakesTheAccountOver() {
+        RegisterResult first = service.register(new RegisterCommand("lapsed@example.com", VALID_PASSWORD));
+        clock.advance(Duration.ofHours(25));
+
+        RegisterResult second = service.register(
+                new RegisterCommand("lapsed@example.com", NEW_PASSWORD, EmailLocale.EN));
+
+        AuthUser stored = authUsers.findByEmail("lapsed@example.com").orElseThrow();
+        assertThat(stored.id()).isEqualTo(first.user().id());
+        assertThat(second.user().id()).isNotEqualTo(first.user().id()); // the answer shows no stored id
+        assertThat(passwordHasher.matches(NEW_PASSWORD, stored.passwordHash())).isTrue();
+        assertThat(stored.preferredLocale()).isEqualTo(EmailLocale.EN);
+        assertThat(emailVerificationSender.sendCount("lapsed@example.com")).isEqualTo(2);
+        service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("lapsed@example.com")));
+        assertThat(service.login(new LoginCommand("lapsed@example.com", NEW_PASSWORD, CLIENT)).user().id())
+                .isEqualTo(first.user().id());
+        assertThat(outbox.events).hasSize(1);
+    }
+
+    /** D-D5: the optional display name travels in UserRegistered. */
+    @Test
+    void theDisplayNameGivenAtRegistrationIsInTheEvent() {
+        service.register(new RegisterCommand("named@example.com", VALID_PASSWORD, EmailLocale.TR, null, "  Ada  "));
+        service.register(new RegisterCommand("unnamed@example.com", VALID_PASSWORD, EmailLocale.TR, null, " "));
+
+        assertThat(outbox.events).extracting(UserRegisteredEvent::displayName).containsExactly("Ada", null);
     }
 
     @Test
@@ -226,18 +360,104 @@ class AuthApplicationServiceTest {
                 .isEqualTo(AuthErrorCode.REGISTRATION_INVITE_INVALID);
     }
 
+    /** D-D4 (this test said the invite was spent at registration): reserved now, spent at verification. */
     @Test
-    void registerSucceedsWithValidInviteToken() {
+    void anInviteIsReservedAtRegistrationAndSpentAtVerification() {
         service = buildService(RegistrationMode.INVITE, false);
         String rawInvite = "invite-token-1";
-        registrationInvites.save(RegistrationInvite.issue(
-                refreshTokenHasher.hash(rawInvite), NOW.plus(Duration.ofDays(7)), NOW, "operator"));
+        seedInvite(rawInvite);
 
         RegisterResult result = service.register(
                 new RegisterCommand("invite@example.com", VALID_PASSWORD, EmailLocale.TR, rawInvite));
 
         assertThat(result.user().email()).isEqualTo("invite@example.com");
-        assertThat(registrationInvites.consumeCount(rawInvite)).isEqualTo(1);
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash(rawInvite))).isEqualTo(result.user().id());
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash(rawInvite))).isFalse();
+
+        service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("invite@example.com")));
+
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash(rawInvite))).isTrue();
+        assertThatThrownBy(() -> service.register(
+                        new RegisterCommand("second@example.com", VALID_PASSWORD, EmailLocale.TR, rawInvite)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.REGISTRATION_INVITE_INVALID);
+    }
+
+    /**
+     * D-D4: "one invite admits at most one verified account". A second registration with the invite takes it
+     * from the first, unverified account, whose link stops working; the second account verifies and spends it.
+     */
+    @Test
+    void oneInviteAdmitsAtMostOneVerifiedAccount() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-shared");
+        service.register(new RegisterCommand("first@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-shared"));
+        String firstLink = emailVerificationSender.tokenFor("first@example.com");
+
+        RegisterResult second = service.register(
+                new RegisterCommand("second@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-shared"));
+
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(firstLink)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_VERIFICATION_TOKEN);
+        service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("second@example.com")));
+        assertThat(authUsers.findById(second.user().id()).orElseThrow().emailVerified()).isTrue();
+        assertThat(authUsers.findByEmail("first@example.com").orElseThrow().emailVerified()).isFalse();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-shared"))).isTrue();
+    }
+
+    /**
+     * D-D4: "registering an existing address leaves the invite untouched": not spent, not reserved for the
+     * existing account. And the caller cannot tell the paths apart: in both the caller's own earlier registration
+     * with the invite loses it, the answer has the same shape, and the invite stays usable.
+     */
+    @Test
+    void registeringAnExistingAddressWithAnInviteIsIndistinguishableFromANewOne() {
+        service = buildService(RegistrationMode.OPEN, false);
+        registerVerified("member@example.com");
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-a");
+        seedInvite("invite-b");
+        service.register(new RegisterCommand("probe-a@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-a"));
+        service.register(new RegisterCommand("probe-b@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-b"));
+        String probeA = emailVerificationSender.tokenFor("probe-a@example.com");
+        String probeB = emailVerificationSender.tokenFor("probe-b@example.com");
+
+        RegisterResult existing = service.register(
+                new RegisterCommand("member@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-a"));
+        RegisterResult fresh = service.register(
+                new RegisterCommand("stranger@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-b"));
+
+        assertThat(UserView.of(existing)).isEqualTo(UserView.of(fresh).withEmail("member@example.com"));
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-a"))).isFalse();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-b"))).isFalse();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-a"))).isNull();
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(probeA))).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(probeB))).isInstanceOf(AuthException.class);
+        assertThat(noticeSender.sendCount("member@example.com")).isEqualTo(1);
+        assertThat(emailVerificationSender.sendCount("stranger@example.com")).isEqualTo(1);
+        // Both invites can still be used by someone else.
+        service.register(new RegisterCommand("later-a@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-a"));
+        service.register(new RegisterCommand("later-b@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-b"));
+    }
+
+    /** D-D4: an account registered before invites were reserved (no invite recorded) still verifies. */
+    @Test
+    void anAccountRegisteredBeforeReservationsStillVerifies() {
+        service = buildService(RegistrationMode.INVITE, false);
+        AuthUser legacy = AuthUser.register("legacy@example.com", passwordHasher.hash(VALID_PASSWORD),
+                refreshTokenHasher.hash("legacy-link"), NOW.plus(Duration.ofHours(24)), NOW, EmailLocale.TR,
+                Set.of(USER_ROLE), NOW);
+        authUsers.save(legacy);
+
+        assertThat(service.verifyEmail(new VerifyEmailCommand("legacy-link")).emailVerified()).isTrue();
+    }
+
+    private void seedInvite(String rawInvite) {
+        registrationInvites.save(RegistrationInvite.issue(
+                refreshTokenHasher.hash(rawInvite), NOW.plus(Duration.ofDays(7)), NOW, "operator"));
     }
 
     @Test
@@ -770,12 +990,13 @@ class AuthApplicationServiceTest {
     }
 
     @Test
-    void pendingVerificationAccountDoesNotReceivePasswordResetToken() {
+    void pendingVerificationAccountReceivesAPasswordResetLink() {
         service.register(new RegisterCommand("pending-reset@example.com", VALID_PASSWORD));
 
         service.forgotPassword(new ForgotPasswordCommand("pending-reset@example.com"));
 
-        assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
+        // D-D3 (AUTHAPI-07): an unverified account is no longer a dead end for "forgot password".
+        assertThat(passwordResetEmailSender.sentEmails()).containsExactly("pending-reset@example.com");
     }
 
     /** A mail the provider refused went nowhere: the cooldown is given back, or the next request would be dropped. */
@@ -885,6 +1106,75 @@ class AuthApplicationServiceTest {
         assertThat(refresh.revokedReason()).isEqualTo(RefreshTokenRevocationReason.PASSWORD_CHANGED);
         assertThat(token.consumedAt()).isEqualTo(NOW);
         assertThat(service.sessionEpoch(userId)).isEqualTo(before + 1);
+    }
+
+    /** D-D3: an unverified account gets a reset link, and completing the reset verifies the address. */
+    @Test
+    void aResetOfAnUnverifiedAccountVerifiesItsAddress() {
+        RegisterResult registered = service.register(new RegisterCommand("unverified@example.com", VALID_PASSWORD));
+
+        service.forgotPassword(new ForgotPasswordCommand("unverified@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("unverified@example.com");
+        service.checkResetToken(rawToken);
+        service.resetPassword(new ResetPasswordCommand(rawToken, NEW_PASSWORD));
+
+        AuthUser user = authUsers.findById(registered.user().id()).orElseThrow();
+        assertThat(user.emailVerified()).isTrue();
+        assertThat(user.status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(service.login(new LoginCommand("unverified@example.com", NEW_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /** D-D3 with D-D4: the reset of an invited, unverified account spends its invite like the link would. */
+    @Test
+    void aResetOfAnInvitedUnverifiedAccountSpendsItsInvite() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-reset");
+        service.register(new RegisterCommand("invited@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-reset"));
+
+        service.forgotPassword(new ForgotPasswordCommand("invited@example.com"));
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.tokenFor("invited@example.com"), NEW_PASSWORD));
+
+        assertThat(authUsers.findByEmail("invited@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-reset"))).isTrue();
+    }
+
+    /** E2E-WA-22: the current password is refused as the new one, and the link stays usable. */
+    @Test
+    void aResetToTheCurrentPasswordIsRefusedAndKeepsTheLink() {
+        registerVerified("same@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("same@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("same@example.com");
+
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.PASSWORD_UNCHANGED);
+
+        service.checkResetToken(rawToken);
+        service.resetPassword(new ResetPasswordCommand(rawToken, NEW_PASSWORD));
+    }
+
+    /** C12: the check answers like the reset would, without using the link. */
+    @Test
+    void theResetLinkCheckAcceptsOnlyAUsableLink() {
+        registerVerified("check@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("check@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("check@example.com");
+
+        service.checkResetToken(rawToken);
+        service.checkResetToken(rawToken);
+        for (String unusable : new String[] {"unknown-token", "", null}) {
+            assertThatThrownBy(() -> service.checkResetToken(unusable))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        }
+        clock.advance(Duration.ofMinutes(61));
+        assertThatThrownBy(() -> service.checkResetToken(rawToken))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
     }
 
     @Test
@@ -1300,7 +1590,8 @@ class AuthApplicationServiceTest {
                 emailVerificationSender, passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
                 clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
-                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO, new SimpleMeterRegistry());
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ZERO, new SimpleMeterRegistry(),
+                registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT, true);
         AuthResult initial = registerVerifiedAndLogin("grace-off@example.com");
         UUID userId = initial.user().id();
         service.refresh(new RefreshTokenCommand(initial.refreshToken()));
@@ -1318,7 +1609,8 @@ class AuthApplicationServiceTest {
                 passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
                 clock, transactions, Duration.ofDays(30), Duration.ofDays(90), Duration.ofHours(24),
-                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61), new SimpleMeterRegistry()))
+                Duration.ofHours(1), raw -> "next-" + raw, Duration.ofSeconds(61), new SimpleMeterRegistry(),
+                registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT, true))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -1932,33 +2224,6 @@ class AuthApplicationServiceTest {
         }
     }
 
-    private static final class FakeRegistrationInviteRepository implements RegistrationInviteRepository {
-        private final Map<String, RegistrationInvite> byHash = new HashMap<>();
-        private final Map<String, Integer> consumeCounts = new HashMap<>();
-
-        @Override
-        public RegistrationInvite save(RegistrationInvite invite) {
-            byHash.put(invite.tokenHash(), invite);
-            return invite;
-        }
-
-        @Override
-        public boolean consumeIfValid(String tokenHash, Instant now) {
-            RegistrationInvite invite = byHash.get(tokenHash);
-            if (invite == null || !invite.isActive(now)) {
-                return false;
-            }
-            invite.consume(now);
-            consumeCounts.merge(tokenHash, 1, Integer::sum);
-            return true;
-        }
-
-        int consumeCount(String rawToken) {
-            FakeRefreshTokenHasher hasher = new FakeRefreshTokenHasher();
-            return consumeCounts.getOrDefault(hasher.hash(rawToken), 0);
-        }
-    }
-
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserRegisteredEvent> events = new ArrayList<>();
         private final List<com.parkio.auth.application.event.UserSuspendedEvent> suspended = new ArrayList<>();
@@ -1985,6 +2250,11 @@ class AuthApplicationServiceTest {
 
         @Override
         public void append(com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent event) {
+        }
+
+        @Override
+        public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {
+            return 0;
         }
     }
 
@@ -2020,6 +2290,32 @@ class AuthApplicationServiceTest {
         @Override
         public String hash(String rawToken) {
             return "rh:" + rawToken;
+        }
+    }
+
+    /** Every address may be mailed unless {@link #blocked} names it (the registration cooldown is running). */
+    private static final class FakeRegistrationMailLimiter implements RegistrationMailLimiter {
+        private final java.util.Set<String> blocked = new java.util.HashSet<>();
+
+        @Override
+        public boolean tryAcquire(String normalizedEmail) {
+            return !blocked.contains(normalizedEmail);
+        }
+    }
+
+    private static final class FakeAccountExistsNoticeSender
+            implements com.parkio.auth.application.port.AccountExistsNoticeSender {
+        private final List<String> sent = new ArrayList<>();
+        private final Map<String, EmailLocale> locales = new HashMap<>();
+
+        @Override
+        public void sendAccountExistsNotice(String email, EmailLocale locale) {
+            sent.add(email);
+            locales.put(email, locale);
+        }
+
+        int sendCount(String email) {
+            return (int) sent.stream().filter(email::equals).count();
         }
     }
 

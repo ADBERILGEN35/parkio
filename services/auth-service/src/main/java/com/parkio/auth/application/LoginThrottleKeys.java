@@ -84,6 +84,15 @@ public final class LoginThrottleKeys {
         return hmacHex(current, value == null ? "" : value, 16);
     }
 
+    /**
+     * A pseudonym for logs (AUTHINF-11): 12 hex characters of a keyed digest, domain-separated from the throttle
+     * keys. Lines about one address can be correlated, but without the secret the address cannot be recovered or
+     * confirmed by hashing guesses, as it could from {@code String.hashCode()}.
+     */
+    public String logPseudonym(String value) {
+        return hmacHex(current, "log:" + (value == null ? "" : value), 6);
+    }
+
     /** The same digest under the previous secret; null outside a rotation overlap. */
     public String previousDigest(String value) {
         return previous == null ? null : hmacHex(previous, value == null ? "" : value, 16);

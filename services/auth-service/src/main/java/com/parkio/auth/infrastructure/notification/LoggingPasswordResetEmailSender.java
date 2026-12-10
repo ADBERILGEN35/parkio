@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.notification;
 
+import com.parkio.auth.application.LoginThrottleKeys;
 import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.domain.EmailLocale;
 import java.net.URLEncoder;
@@ -23,11 +24,20 @@ public class LoggingPasswordResetEmailSender implements PasswordResetEmailSender
     private final String resetUrl;
     private final boolean logRawToken;
     private final EmailDeliveryMetrics metrics;
+    private final LoginThrottleKeys keys;
 
+    /** With a per-process log pseudonym key (tests). */
+    public LoggingPasswordResetEmailSender(String url, boolean logRawToken, EmailDeliveryMetrics metrics) {
+        this(url, logRawToken, metrics, LoginThrottleKeys.ephemeral());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public LoggingPasswordResetEmailSender(
             @Value("${parkio.security.password-reset.url:http://localhost:5173/reset-password}") String resetUrl,
             @Value("${parkio.security.password-reset.log-token:false}") boolean logRawToken,
-            EmailDeliveryMetrics metrics) {
+            EmailDeliveryMetrics metrics,
+            LoginThrottleKeys keys) {
+        this.keys = keys;
         this.resetUrl = resetUrl;
         this.logRawToken = logRawToken;
         this.metrics = metrics;
@@ -37,8 +47,8 @@ public class LoggingPasswordResetEmailSender implements PasswordResetEmailSender
     public void sendResetLink(String email, String rawToken, EmailLocale locale) {
         metrics.emailSent();
         if (!logRawToken) {
-            log.info("Password reset requested; emailHash={}, locale={}",
-                    Integer.toHexString(email.hashCode()), locale.code());
+            log.info("Password reset requested; emailRef={}, locale={}",
+                    keys.logPseudonym(email), locale.code());
             return;
         }
         String separator = resetUrl.contains("?") ? "&" : "?";

@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.notification;
 
+import com.parkio.auth.application.LoginThrottleKeys;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.domain.EmailLocale;
 import org.slf4j.Logger;
@@ -21,11 +22,20 @@ public class LoggingEmailVerificationSender implements EmailVerificationSender {
     private final String verificationUrl;
     private final boolean logRawToken;
     private final EmailDeliveryMetrics metrics;
+    private final LoginThrottleKeys keys;
 
+    /** With a per-process log pseudonym key (tests). */
+    public LoggingEmailVerificationSender(String url, boolean logRawToken, EmailDeliveryMetrics metrics) {
+        this(url, logRawToken, metrics, LoginThrottleKeys.ephemeral());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public LoggingEmailVerificationSender(
             @Value("${parkio.security.email-verification.url:http://localhost:5173/verify-email}") String verificationUrl,
             @Value("${parkio.security.email-verification.log-token:false}") boolean logRawToken,
-            EmailDeliveryMetrics metrics) {
+            EmailDeliveryMetrics metrics,
+            LoginThrottleKeys keys) {
+        this.keys = keys;
         this.verificationUrl = verificationUrl;
         this.logRawToken = logRawToken;
         this.metrics = metrics;
@@ -36,8 +46,8 @@ public class LoggingEmailVerificationSender implements EmailVerificationSender {
         metrics.emailSent();
         metrics.verificationSent();
         if (!logRawToken) {
-            log.info("Email verification requested; emailHash={}, locale={}",
-                    Integer.toHexString(email.hashCode()), locale.code());
+            log.info("Email verification requested; emailRef={}, locale={}",
+                    keys.logPseudonym(email), locale.code());
             return;
         }
         String link = AuthTransactionalEmailTemplates.pageUrl(verificationUrl, rawToken, locale);

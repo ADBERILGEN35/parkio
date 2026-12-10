@@ -1,6 +1,7 @@
 package com.parkio.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -125,7 +126,7 @@ class AccountErasureApplicationServiceTest {
         assertThatThrownBy(() -> service.requestDeletion(user.id(), "bad"))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         verify(outbox, never()).append(any(UserErasureRequestedEvent.class));
     }
 
@@ -142,7 +143,7 @@ class AccountErasureApplicationServiceTest {
         assertThatThrownBy(user::ensureCanAuthenticate)
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.USER_NOT_ACTIVE);
+                .isEqualTo(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS);
         verify(refreshTokens).revokeAllActiveForUser(
                 eq(user.id()), eq(RefreshTokenRevocationReason.ACCOUNT_ERASURE), eq(NOW));
         verify(outbox).append(any(UserErasureRequestedEvent.class));
@@ -249,7 +250,7 @@ class AccountErasureApplicationServiceTest {
     /**
      * #563: wrong passwords on a deletion request meet the login throttle of the account and client, as a failed
      * login and a wrong current password on change-password do (H-06). From the fifth failure the pair waits,
-     * answered with the same generic error as a wrong password, and no erasure starts while it waits.
+     * told how long to wait (D-D2; the exception carries the wait), and no erasure starts while it waits.
      */
     @Test
     void wrongPasswordsOnADeletionRequestMeetTheLoginThrottle() {
@@ -264,19 +265,22 @@ class AccountErasureApplicationServiceTest {
                     .isInstanceOf(AuthException.class)
                     .isNotInstanceOf(LoginLockedException.class)
                     .extracting(e -> ((AuthException) e).errorCode())
-                    .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                    .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         }
         assertThatThrownBy(() -> service.requestDeletion(user.id(), "bad", CLIENT))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage())
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage())
                 .extracting(e -> ((AuthException) e).errorCode())
-                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+                .isEqualTo(AuthErrorCode.CURRENT_PASSWORD_INCORRECT);
         assertThat(loginFailures.retryAfter(user.email(), CLIENT, clock.instant())).isEqualTo(Duration.ofSeconds(30));
+        assertThatThrownBy(() -> service.requestDeletion(user.id(), "pw", CLIENT))
+                .isInstanceOfSatisfying(LoginLockedException.class,
+                        locked -> assertThat(locked.retryAfter()).isEqualTo(Duration.ofSeconds(30)));
 
         // While the pair waits even the right password is refused and not counted; no erasure starts.
         assertThatThrownBy(() -> service.requestDeletion(user.id(), "pw", CLIENT))
                 .isInstanceOf(LoginLockedException.class)
-                .hasMessage(AuthErrorCode.INVALID_CREDENTIALS.defaultMessage());
+                .hasMessage(AuthErrorCode.CURRENT_PASSWORD_INCORRECT.defaultMessage());
         assertThat(failureCount(CLIENT)).isEqualTo(5);
         assertThat(user.status()).isEqualTo(AuthUserStatus.ACTIVE);
         verify(outbox, never()).append(any(UserErasureRequestedEvent.class));
@@ -573,6 +577,55 @@ class AccountErasureApplicationServiceTest {
                 UUID.randomUUID(), view.erasureRequestId(), user.id(), "user", "SUCCESS", NOW));
         assertThat(row.getStatus()).isEqualTo("COMPLETE");
         assertThat(user.status().name()).isEqualTo("ERASED");
+        // AUTHINF-11: the stored registration event keeps no address or name.
+        verify(outbox).forgetRegistrationDetails(user.id(), "erased-" + user.id() + "@invalid.localhost");
+    }
+
+    /**
+     * AUTHINF-09: the last ACK arrives while the evidence store is down. The ACK is kept (no exception, so the
+     * consumer commits it instead of retrying it into the dead-letter topic) and the request stays in progress;
+     * once the store answers again a later completion attempt finishes it.
+     */
+    @Test
+    void theLastAckIsKeptWhenTheEvidenceStoreIsDown() {
+        InMemoryDurableErasureRecordStore records = new InMemoryDurableErasureRecordStore();
+        boolean[] storeDown = {false};
+        DurableErasureRecordStore store = new DurableErasureRecordStore() {
+            @Override
+            public com.parkio.auth.application.port.DurableErasurePutResult putIfAbsent(DurableErasureRecord record) {
+                return records.putIfAbsent(record);
+            }
+
+            @Override
+            public Optional<DurableErasureRecord> findByRequestId(UUID erasureRequestId) {
+                if (storeDown[0]) {
+                    throw new IllegalStateException("evidence store unreachable");
+                }
+                return records.findByRequestId(erasureRequestId);
+            }
+        };
+        service = durableService(store);
+        stubRequestPersistence();
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.matches("pw", "hash")).thenReturn(true);
+        when(passwordHasher.hash(any())).thenReturn("replacement-hash");
+        when(inbox.tryClaim(any(), eq(UserErasureAcknowledgedEvent.TYPE), eq(NOW))).thenReturn(true);
+        var view = service.requestDeletion(user.id(), "pw");
+        ErasureRequestEntity row = requestRows.get(view.erasureRequestId());
+        assertThat(row.getStatus()).isEqualTo("IN_PROGRESS");
+        when(acks.countByErasureRequestIdAndStatus(any(), eq("SUCCESS"))).thenReturn(1L);
+        storeDown[0] = true;
+
+        assertThatCode(() -> service.handleAcknowledgement(new UserErasureAcknowledgedEvent(
+                UUID.randomUUID(), view.erasureRequestId(), user.id(), "user", "SUCCESS", NOW)))
+                .doesNotThrowAnyException();
+
+        verify(acks).save(any());
+        assertThat(row.getStatus()).isEqualTo("IN_PROGRESS");
+        storeDown[0] = false;
+        service.handleAcknowledgement(new UserErasureAcknowledgedEvent(
+                UUID.randomUUID(), view.erasureRequestId(), user.id(), "user", "SUCCESS", NOW));
+        assertThat(row.getStatus()).isEqualTo("COMPLETE");
     }
 
     @Test
