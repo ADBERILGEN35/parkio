@@ -83,6 +83,25 @@ pnpm lint        # ESLint across packages that define it
 pnpm test        # Vitest across packages that define it
 ```
 
+## Supported browsers
+
+The web app supports **Chromium 93, Safari 15.4 and Firefox 114** and newer (Chrome, Edge,
+Samsung Internet and other Chromium browsers by their Chromium version; Safari on iOS and iPadOS
+by its Safari version).
+
+- MapLibre 6 draws with WebGL 2 and uses `Object.hasOwn`: Chromium 93, Safari 15.4, Firefox 92.
+- The map's worker is a module worker that imports the code it shares with the map library
+  (`apps/web/vite-plugins/mapWorker.ts`): Chromium 80, Safari 15, Firefox 114.
+
+Below that floor the rest of the app keeps working, and a map says that it could not load instead
+of staying empty: each map first asks whether the browser can start its worker
+(`canStartMapWorker` in `apps/web/src/components/map/maplibreSetup.ts`). The Map and Explore pages
+keep their lists; a spot's map and the location picker show their own box with a retry.
+
+The built map is checked in Chromium, Firefox and WebKit by
+`.github/workflows/web-map-engines.yml` (`pnpm --filter @parkio/web e2e:map-engines` after a
+production build; see `apps/web/playwright.map-engines.config.ts`).
+
 ## Design system
 
 The visual foundation implements the **Parkio V2** tokens documented in

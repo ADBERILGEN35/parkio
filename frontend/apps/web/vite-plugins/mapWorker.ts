@@ -23,8 +23,10 @@ type OutputChunk = Rollup.OutputChunk;
  * A module worker that imports a file needs a browser with module workers: Chromium 80, Safari 15,
  * Firefox 114. MapLibre 6 itself needs WebGL 2 and `Object.hasOwn` (Chromium 93, Safari 15.4,
  * Firefox 92), so the map was out of reach below those already. That leaves Firefox 92 to 113:
- * there the self-contained file ran as a classic worker, and this worker does not start, so the
- * map stays empty.
+ * there the self-contained file ran as a classic worker, and this worker does not start. MapLibre
+ * reports nothing then, so the maps ask the browser first (`canStartMapWorker` in maplibreSetup.ts)
+ * and say that the map could not load instead of staying empty (D-F3a). frontend/README.md names
+ * the supported browsers.
  *
  * The worker runs without a document and must load nothing but itself and the shared code. The
  * plugin fails the build when the worker's file or a file it imports holds anything else (say

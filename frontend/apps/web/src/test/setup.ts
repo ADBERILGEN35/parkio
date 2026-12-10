@@ -27,6 +27,22 @@ globalThis.Request = class Request extends OriginalRequest {
   }
 } as typeof OriginalRequest;
 
+/**
+ * jsdom has no Worker. A map asks first whether the browser can start the map's module worker
+ * (components/map/maplibreSetup.ts); this stand-in answers as a browser that can: it reads the
+ * worker's `type` option and starts nothing. A test of a browser that cannot stubs `Worker` itself.
+ */
+if (typeof globalThis.Worker === 'undefined') {
+  globalThis.Worker = class TestWorker extends EventTarget {
+    constructor(_url: string | URL, options?: WorkerOptions) {
+      super();
+      void options?.type;
+    }
+    postMessage() {}
+    terminate() {}
+  } as unknown as typeof Worker;
+}
+
 beforeAll(async () => {
   // Keep English strings in assertions (readable); app default remains Turkish.
   await initI18n('en');

@@ -1,4 +1,4 @@
-import './maplibreSetup';
+import { assertMapWorker } from './maplibreSetup';
 import { Icon, cn } from '@parkio/ui';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import { DETAIL_ZOOM, getMapStyle } from './mapConfig';
@@ -28,6 +28,8 @@ export function SpotMap({
   markerPresentation = 'default',
   onError,
 }: SpotMapProps) {
+  // Without the map's worker the map would stay empty: its box says that it could not load (D-F3a).
+  assertMapWorker();
   const mapLibreLocale = useMapLibreLocale();
   return (
     <div
