@@ -228,6 +228,18 @@ configured so the contracts above hold and evolve safely:
 - **Version:** 1.
 - **Compatibility:** append-only.
 
+## UserRegistered: user-service consumer
+
+- **Name typed at registration (`displayName`, optional).** user-service gives the new profile this name
+  when it is valid by the profile's own name rule (2 to 50 characters once trimmed, no control character of
+  Unicode category Cc; stored trimmed). When it is missing (an auth-service before the field) or invalid, the profile gets the default name in the
+  registration language (`Sürücü XXXX` / `Driver XXXX`, the first four characters of the account id). An
+  invalid name never fails or dead-letters the event.
+- **Redelivery.** The profile is created once: a redelivered or replayed event finds it and changes nothing,
+  so a name the user changed afterwards stays.
+- **Tests:** `UserApplicationServiceTest` (name used, invalid or missing name, redelivery),
+  `UserRegisteredKafkaConsumerTest` (the payload field is read).
+
 ---
 
 # Media

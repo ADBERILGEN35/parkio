@@ -1,5 +1,6 @@
 package com.parkio.user.domain;
 
+import com.parkio.user.domain.exception.InvalidFieldException;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -39,7 +40,9 @@ public final class UserProfile {
         this.id = Objects.requireNonNull(id, "id");
         this.authUserId = Objects.requireNonNull(authUserId, "authUserId");
         this.email = email;
-        this.displayName = requireValidDisplayName(displayName);
+        // Stored rows load under the length rule they were saved with; the control-character rule applies only
+        // where a name enters (create, and an update that sets it), so an older name never locks its user out.
+        this.displayName = requireStoredDisplayName(displayName);
         this.phoneNumber = normalize(phoneNumber);
         this.city = normalize(city);
         this.status = Objects.requireNonNull(status, "status");
@@ -59,8 +62,8 @@ public final class UserProfile {
                 UUID.randomUUID(),
                 authUserId,
                 normalize(email),
-                displayName,
-                phoneNumber,
+                requireValidDisplayName(displayName),
+                phoneNumber == null ? null : ContactFormat.acceptPhoneNumber(phoneNumber, null),
                 city,
                 UserStatus.ACTIVE,
                 null,
@@ -68,16 +71,23 @@ public final class UserProfile {
                 null);
     }
 
-    /** Applies a partial profile update; {@code null} fields are left unchanged. */
+    /**
+     * Applies a partial profile update; {@code null} fields are left unchanged. A phone number follows
+     * {@link ContactFormat}: one equal to the stored value stays as it is, a changed one is normalised or refused.
+     */
     public void update(String displayName, String phoneNumber, String city) {
-        if (displayName != null) {
-            this.displayName = requireValidDisplayName(displayName);
-        }
-        if (phoneNumber != null) {
-            this.phoneNumber = normalize(phoneNumber);
-        }
+        // Check every field before changing any, so a refused update leaves the profile as it was.
+        // A name sent back as stored (a form that sends every field) keeps the stored name, as C15 does for a phone.
+        String newDisplayName = displayName == null || displayName.strip().equals(this.displayName.strip())
+                ? this.displayName
+                : requireValidDisplayName(displayName);
+        String newPhoneNumber = phoneNumber == null
+                ? this.phoneNumber
+                : ContactFormat.acceptPhoneNumber(phoneNumber, this.phoneNumber);
+        this.displayName = newDisplayName;
+        this.phoneNumber = newPhoneNumber;
         if (city != null) {
-            this.city = normalize(city);
+            this.city = normalize(TextRules.requireNoNul(city, "city"));
         }
     }
 
@@ -114,7 +124,18 @@ public final class UserProfile {
         return true;
     }
 
+    /** A name entering the profile: {@link #isValidDisplayName}, stored stripped. */
     private static String requireValidDisplayName(String displayName) {
+        Objects.requireNonNull(displayName, "displayName");
+        if (!isValidDisplayName(displayName)) {
+            throw new InvalidFieldException("displayName", "displayName must be between " + DISPLAY_NAME_MIN
+                    + " and " + DISPLAY_NAME_MAX + " characters and contain no control character");
+        }
+        return displayName.strip();
+    }
+
+    /** A stored name: only the length rule it was saved under, so loading never refuses an older name. */
+    private static String requireStoredDisplayName(String displayName) {
         Objects.requireNonNull(displayName, "displayName");
         String trimmed = displayName.trim();
         if (trimmed.length() < DISPLAY_NAME_MIN || trimmed.length() > DISPLAY_NAME_MAX) {
@@ -122,6 +143,19 @@ public final class UserProfile {
                     "displayName must be between " + DISPLAY_NAME_MIN + " and " + DISPLAY_NAME_MAX + " characters");
         }
         return trimmed;
+    }
+
+    /**
+     * Whether {@code displayName} may enter a profile, in the order auth-service checks a registration name
+     * (C22): a name holding a control character (Unicode category Cc, U+0000 included) is refused as sent, also
+     * at an edge; otherwise it must be 2 to 50 characters once stripped.
+     */
+    public static boolean isValidDisplayName(String displayName) {
+        if (displayName == null || TextRules.containsControlCharacter(displayName)) {
+            return false;
+        }
+        int length = displayName.strip().length();
+        return length >= DISPLAY_NAME_MIN && length <= DISPLAY_NAME_MAX;
     }
 
     private static String normalize(String value) {

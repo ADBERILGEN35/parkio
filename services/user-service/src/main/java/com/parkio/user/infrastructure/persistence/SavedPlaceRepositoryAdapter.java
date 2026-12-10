@@ -14,9 +14,16 @@ import org.springframework.stereotype.Repository;
 public class SavedPlaceRepositoryAdapter implements SavedPlaceRepository {
 
     private final SavedPlaceJpaRepository jpa;
+    private final PlaceRowInserts inserts;
 
-    public SavedPlaceRepositoryAdapter(SavedPlaceJpaRepository jpa) {
+    public SavedPlaceRepositoryAdapter(SavedPlaceJpaRepository jpa, PlaceRowInserts inserts) {
         this.jpa = jpa;
+        this.inserts = inserts;
+    }
+
+    @Override
+    public boolean insertIfAbsent(SavedPlace place) {
+        return inserts.savedPlace(place);
     }
 
     @Override

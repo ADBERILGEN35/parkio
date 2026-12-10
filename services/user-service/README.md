@@ -28,9 +28,28 @@ This service follows clean architecture. Source lives under
 - `GET /api/v1/users/{userId}/public-profile` resolves `{userId}` as the
   `authUserId`, and the response `userId` echoes that same `authUserId`.
 - **`user_profiles.id` is internal** to user-service (its database primary key). It
-  is never accepted as input. `GET /api/v1/users/me` still returns it as `id`
-  because the published client contract requires that field; clients must not use it
-  to reference a user (use `authUserId`).
+  is never accepted as input and never in a public profile. In the API it appears in one
+  place: `GET /api/v1/users/me` returns it as `id`,
+  because installed web and mobile builds validate that answer with a schema that
+  requires the field. No client reads it and clients must not use it to reference a user
+  (use `authUserId`). It can be removed once the shared schema no longer requires it and
+  the builds that do are no longer in use (after the next mobile release has been
+  adopted); `ProfileResponseContractTest` pins it until then.
+
+## Profile text rules
+
+- **Phone number and plate** follow the rule shared with web and mobile (contract C15,
+  `domain/ContactFormat`): White_Space and separators are removed, a plate is upper-cased
+  with `Locale.ROOT`, then the result is checked. A value equal to the stored one is kept as
+  it is. A refused value answers 400 `VALIDATION_FAILED` with a field error naming the field.
+  The Java runtime's Unicode tables can be older than the clients': a letter added to Unicode
+  since then passes the client rule and is refused by the server.
+- **Display name**: 2 to 50 characters once trimmed and no control character (Unicode
+  category Cc). In `UserRegistered` an invalid name counts as absent (default name); on a
+  profile update it is a field error on `displayName`. A name stored before this rule is
+  not re-checked: it loads and stays until the user sets a new one.
+- **Other free text** (city, place labels and subtitles, place identity, Smart Return home
+  label) refuses U+0000, which PostgreSQL cannot store, with a field error instead of a 500.
 
 ## Internal endpoints (service-to-service only)
 

@@ -18,9 +18,16 @@ import org.springframework.stereotype.Repository;
 public class FavouriteParkingRepositoryAdapter implements FavouriteParkingRepository {
 
     private final FavouriteParkingJpaRepository jpa;
+    private final PlaceRowInserts inserts;
 
-    public FavouriteParkingRepositoryAdapter(FavouriteParkingJpaRepository jpa) {
+    public FavouriteParkingRepositoryAdapter(FavouriteParkingJpaRepository jpa, PlaceRowInserts inserts) {
         this.jpa = jpa;
+        this.inserts = inserts;
+    }
+
+    @Override
+    public boolean insertIfAbsent(FavouriteParking favourite) {
+        return inserts.favouriteParking(favourite);
     }
 
     @Override

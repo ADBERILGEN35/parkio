@@ -10,7 +10,6 @@ import com.parkio.user.domain.place.PlaceIdentity;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,12 +57,10 @@ public class FavouriteDestinationApplicationService {
         if (favourites.countByUserProfileId(profileId) >= FavouriteDestination.MAX_PER_USER) {
             throw new UserException(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
         }
-        try {
-            return favourites.save(candidate);
-        } catch (DataIntegrityViolationException ex) {
-            return favourites.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey())
-                    .orElseThrow(() -> new UserException(UserErrorCode.FAVOURITE_CONFLICT));
-        }
+        // A concurrent identical request (double tap, two devices) may insert it first: then this one returns it.
+        favourites.insertIfAbsent(candidate);
+        return favourites.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey())
+                .orElseThrow(() -> new UserException(UserErrorCode.FAVOURITE_CONFLICT));
     }
 
     public FavouriteDestination updateDisplay(UUID authUserId, UUID favouriteId, String label, String subtitle) {

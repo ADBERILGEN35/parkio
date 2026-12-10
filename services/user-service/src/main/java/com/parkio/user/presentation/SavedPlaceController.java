@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -130,6 +131,15 @@ public class SavedPlaceController {
     public void clearHome(@RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
         requireEnabled();
         savedPlaces.clearHome(requireUserId(userId));
+    }
+
+    /**
+     * Runs before any argument is read, so while the switch is off every endpoint here answers the same 404 and
+     * error code, whatever the request carries: clients rely on it to hide the feature.
+     */
+    @ModelAttribute
+    public void refuseWhileSwitchedOff() {
+        requireEnabled();
     }
 
     private void requireEnabled() {

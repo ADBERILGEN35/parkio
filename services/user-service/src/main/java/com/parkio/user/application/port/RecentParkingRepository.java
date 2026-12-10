@@ -10,6 +10,12 @@ public interface RecentParkingRepository {
 
     RecentParking save(RecentParking recent);
 
+    /**
+     * Inserts the row now unless a row with the same unique key exists (waiting for a concurrent transaction
+     * that holds that key); true when this call inserted it. The caller re-reads the row either way.
+     */
+    boolean insertIfAbsent(RecentParking recent);
+
     Optional<RecentParking> findByIdAndUserProfileId(UUID id, UUID userProfileId);
 
     Optional<RecentParking> findByUserProfileIdAndTarget(

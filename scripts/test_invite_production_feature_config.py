@@ -68,6 +68,23 @@ class InviteProductionFeatureConfigTest(unittest.TestCase):
         del model["services"]["user-service"]
         self.assertNotEqual(self.run_assertion(model).returncode, 0)
 
+    def test_evidence_states_both_sides_of_the_places_feature(self) -> None:
+        model = valid_model()
+        model["services"]["web"]["build"]["args"]["VITE_SMART_PARKING_ASSISTANT_ENABLED"] = "true"
+        result = self.run_assertion(model)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        places = json.loads(result.stdout)["placesFeature"]
+        self.assertEqual(places["serverSwitches"], "off")
+        self.assertEqual(places["webAssistantFlag"], "true")
+        self.assertEqual(
+            places["clientsTreatAsNotOffered"]["/api/v1/places/favourites/**"],
+            "404 FAVOURITES_DISABLED",
+        )
+        # The client flag is recorded, never required.
+        result = self.run_assertion(valid_model())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["placesFeature"]["webAssistantFlag"], "absent")
+
     def test_ranking_favourites_without_user_favourites_fails(self) -> None:
         model = valid_model()
         model["services"]["parking-service"]["environment"]["PARKIO_SPA_RANKING_FAVOURITES_ENABLED"] = "true"

@@ -12,8 +12,9 @@ import java.util.UUID;
  * {@code UserApplicationService.handleUserRegistered}.
  *
  * <p>{@code locale} is optional: the UI language chosen at registration ({@code tr} or {@code en}). Events
- * without it, or with another value, keep the product default. Fields this reader does not know are ignored,
- * so the producer may add fields before this reader knows them.
+ * without it, or with another value, keep the product default. {@code displayName} is optional: the name typed at
+ * registration; when it is missing or not a valid profile name the profile gets the default name. Fields this
+ * reader does not know are ignored, so the producer may add fields before this reader knows them.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record UserRegisteredEvent(
@@ -21,11 +22,16 @@ public record UserRegisteredEvent(
         UUID userId,
         String email,
         Instant occurredAt,
-        String locale) {
+        String locale,
+        String displayName) {
 
     public static final String TYPE = "UserRegistered";
 
     public UserRegisteredEvent(UUID eventId, UUID userId, String email, Instant occurredAt) {
-        this(eventId, userId, email, occurredAt, null);
+        this(eventId, userId, email, occurredAt, null, null);
+    }
+
+    public UserRegisteredEvent(UUID eventId, UUID userId, String email, Instant occurredAt, String locale) {
+        this(eventId, userId, email, occurredAt, locale, null);
     }
 }
