@@ -13,17 +13,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import {
-  MarkReadButton,
-  NotificationItemCard,
-  isModerationNotification,
-} from '@/components/product/NotificationItemCard';
+import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
 import { notificationsKeys } from '@/data/keys';
 import {
   myNotificationsQueryOptions,
   unreadNotificationCountQueryOptions,
 } from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
+import { isModerationNotification } from '@/lib/localizeNotification';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
 import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
 import { useAuthStore } from '@/auth/store';

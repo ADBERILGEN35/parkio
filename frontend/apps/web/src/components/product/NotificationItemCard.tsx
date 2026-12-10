@@ -3,7 +3,7 @@ import { Button, Icon, SoftBadge, cn, type BadgeTone } from '@parkio/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { enumLabel, formatInstant, formatRelativeAgo } from '@/lib/format';
-import { localizeNotification } from '@/lib/localizeNotification';
+import { isModerationNotification, localizeNotification } from '@/lib/localizeNotification';
 
 export const NOTIFICATION_TYPE_VISUALS: Record<NotificationType, { icon: string; tone: BadgeTone }> = {
   NEARBY_PARKING: { icon: 'local_parking', tone: 'primary' },
@@ -14,23 +14,6 @@ export const NOTIFICATION_TYPE_VISUALS: Record<NotificationType, { icon: string;
   SMART_RETURN_PROMPT: { icon: 'directions_car', tone: 'primary' },
   SMART_RETURN_AVAILABLE: { icon: 'home_pin', tone: 'success' },
 };
-
-/** System rows about a decision on the user's own share or account (their type stays SYSTEM). */
-const MODERATION_SYSTEM_KEYS = new Set([
-  'spotRejected',
-  'spotReviewFailed',
-  'moderationCaseResolved',
-  'appealResolved',
-  'accountRestored',
-]);
-
-/** Rows the "Moderation" filter finds; each of them is labelled "Moderation" too. */
-export function isModerationNotification(notification: AppNotification): boolean {
-  return (
-    notification.type === 'WARNING' ||
-    (notification.type === 'SYSTEM' && MODERATION_SYSTEM_KEYS.has(notification.metadata?.messageKey ?? ''))
-  );
-}
 
 function typeVisual(type: NotificationType) {
   return NOTIFICATION_TYPE_VISUALS[type] ?? { icon: 'notifications', tone: 'neutral' as BadgeTone };
