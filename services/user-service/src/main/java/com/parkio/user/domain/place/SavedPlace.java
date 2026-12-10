@@ -1,5 +1,6 @@
 package com.parkio.user.domain.place;
 
+import com.parkio.user.domain.TextRules;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -156,7 +157,7 @@ public final class SavedPlace {
         if (raw == null) {
             throw new IllegalArgumentException(field + " must not be null");
         }
-        String collapsed = WHITESPACE.matcher(raw.trim()).replaceAll(" ");
+        String collapsed = WHITESPACE.matcher(TextRules.requireNoNul(raw, field).trim()).replaceAll(" ");
         if (collapsed.length() > maxLength) {
             throw new IllegalArgumentException(field + " exceeds max length " + maxLength);
         }
@@ -167,7 +168,7 @@ public final class SavedPlace {
         if (raw == null) {
             return null;
         }
-        String collapsed = WHITESPACE.matcher(raw.trim()).replaceAll(" ");
+        String collapsed = WHITESPACE.matcher(TextRules.requireNoNul(raw, field).trim()).replaceAll(" ");
         if (collapsed.isEmpty()) {
             return null;
         }

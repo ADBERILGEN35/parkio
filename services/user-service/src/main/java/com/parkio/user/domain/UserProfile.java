@@ -1,5 +1,6 @@
 package com.parkio.user.domain;
 
+import com.parkio.user.domain.exception.InvalidFieldException;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -81,7 +82,7 @@ public final class UserProfile {
         this.displayName = newDisplayName;
         this.phoneNumber = newPhoneNumber;
         if (city != null) {
-            this.city = normalize(city);
+            this.city = normalize(TextRules.requireNoNul(city, "city"));
         }
     }
 
@@ -120,17 +121,19 @@ public final class UserProfile {
 
     private static String requireValidDisplayName(String displayName) {
         Objects.requireNonNull(displayName, "displayName");
-        String trimmed = displayName.trim();
-        if (!isValidDisplayName(trimmed)) {
-            throw new IllegalArgumentException(
-                    "displayName must be between " + DISPLAY_NAME_MIN + " and " + DISPLAY_NAME_MAX + " characters");
+        if (!isValidDisplayName(displayName)) {
+            throw new InvalidFieldException("displayName", "displayName must be between " + DISPLAY_NAME_MIN
+                    + " and " + DISPLAY_NAME_MAX + " characters and contain no control character");
         }
-        return trimmed;
+        return displayName.trim();
     }
 
-    /** Whether {@code displayName}, once trimmed, is a name a profile keeps. */
+    /**
+     * Whether {@code displayName} is a name a profile keeps: no control character (Unicode category Cc, checked
+     * before trimming, U+0000 included) and 2 to 50 characters once trimmed.
+     */
     public static boolean isValidDisplayName(String displayName) {
-        if (displayName == null) {
+        if (displayName == null || TextRules.containsControlCharacter(displayName)) {
             return false;
         }
         int length = displayName.trim().length();

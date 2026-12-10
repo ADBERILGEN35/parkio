@@ -202,6 +202,21 @@ class UserApplicationServiceTest {
     }
 
     @Test
+    void aRegistrationNameWithAControlCharacterCountsAsAbsentAndTheProfileIsStillCreated() {
+        List<String> names = List.of("\u0000Ali Veli", "Ali Veli\u0007", "\u001fAli Veli", "Ali \u007fVeli",
+                "Ali Veli\u0085", "Ali\u0000Veli");
+        for (String name : names) {
+            UUID authUserId = UUID.randomUUID();
+            service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), authUserId,
+                    "control@example.com", NOW, "en", name));
+
+            // The profile exists and carries the default name, as if no name had been sent.
+            assertThat(service.getMyProfile(authUserId).displayName()).as(name)
+                    .isEqualTo(UserApplicationService.defaultDisplayName(authUserId, PreferredLocale.EN));
+        }
+    }
+
+    @Test
     void aRedeliveredRegistrationDoesNotOverwriteANameTheUserChangedLater() {
         UUID authUserId = UUID.randomUUID();
         UserRegisteredEvent registered = new UserRegisteredEvent(

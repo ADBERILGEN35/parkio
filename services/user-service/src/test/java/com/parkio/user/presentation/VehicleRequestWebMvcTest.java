@@ -18,6 +18,7 @@ import com.parkio.user.domain.UserVehicleProfile;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -121,5 +122,31 @@ class VehicleRequestWebMvcTest {
                         .content("{\"phoneNumber\":\"0 (532) 111-22-33\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phoneNumber").value("05321112233"));
+    }
+
+    @Test
+    void aNameOrCityWithAControlCharacterIsAFieldErrorNotAServerError() throws Exception {
+        UserProfile stored = UserProfile.create(USER_ID, null, "Synthetic Driver", null, null,
+                Instant.parse("2026-12-01T10:00:00Z"));
+        when(userService.updateMyProfile(eq(USER_ID), any())).thenAnswer(invocation -> {
+            UpdateProfileCommand command = invocation.getArgument(1);
+            stored.update(command.displayName(), command.phoneNumber(), command.city());
+            return stored;
+        });
+
+        for (String body : List.of("{\"displayName\":\"Ali\\u0000Veli\"}", "{\"displayName\":\"Ali Veli\\u0007\"}",
+                "{\"city\":\"Iz\\u0000mir\"}")) {
+            String field = body.contains("city") ? "city" : "displayName";
+            mvc.perform(patch("/api/v1/users/me")
+                            .header("X-Gateway-Auth", gatewaySecret)
+                            .header("X-User-Id", USER_ID.toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value(field));
+        }
+        assertThat(stored.displayName()).isEqualTo("Synthetic Driver");
+        assertThat(stored.city()).isNull();
     }
 }

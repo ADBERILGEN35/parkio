@@ -1,5 +1,6 @@
 package com.parkio.user.domain.place;
 
+import com.parkio.user.domain.TextRules;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -36,7 +37,7 @@ public record PlaceIdentity(String provider, String providerPlaceId) {
         if (value == null) {
             throw new IllegalArgumentException(field + " must not be null");
         }
-        String trimmed = value.trim();
+        String trimmed = TextRules.requireNoNul(value, field).trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException(field + " must not be blank");
         }
