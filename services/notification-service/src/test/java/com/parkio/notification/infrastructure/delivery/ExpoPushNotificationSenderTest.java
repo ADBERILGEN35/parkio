@@ -14,6 +14,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -104,5 +106,69 @@ class ExpoPushNotificationSenderTest {
         assertThat(result.delivered()).isFalse();
         assertThat(result.failureReason()).isEqualTo(ExpoPushNotificationSender.FAILURE_PROVIDER_REJECTED);
         assertThat(registry.counter("parkio.notification.push.failed.count").count()).isEqualTo(1.0);
+    }
+
+    /** NOTIF-12: the same payload is as big at every retry, so a too-big message ends at once. */
+    @Test
+    void aTooBigMessageFailsForGood() {
+        server.expect(requestTo("https://exp.host/--/api/v2/push/send"))
+                .andRespond(withSuccess(
+                        "{\"data\":[{\"status\":\"error\",\"message\":\"too big\","
+                                + "\"details\":{\"error\":\"MessageTooBig\"}}]}",
+                        MediaType.APPLICATION_JSON));
+
+        PushSendResult result = sender.send(new PushMessage(
+                SECRET_TOKEN, DevicePlatform.ANDROID, "Title", "Body"));
+
+        assertThat(result.delivered()).isFalse();
+        assertThat(result.failureReason()).isEqualTo(ExpoPushNotificationSender.FAILURE_MESSAGE_TOO_BIG);
+        assertThat(registry.counter("parkio.notification.push.failed.count").count()).isEqualTo(1.0);
+    }
+
+    /**
+     * NOTIF-11: a push the user acts on now goes out at high priority (delivered while an Android phone dozes),
+     * with a sound on iOS, and expires when it is no longer true instead of arriving hours later.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "SMART_RETURN_AVAILABLE, smartReturnAvailable, 900",
+            "SMART_RETURN_PROMPT, smartReturnPrompt, 10800",
+            "SYSTEM, parkingSessionReminder1, 3600",
+            "SYSTEM, parkingSessionReminder2, 3600"})
+    void aPushTheUserActsOnNowIsUrgentAndShortLived(String type, String messageKey, int ttlSeconds) {
+        server.expect(requestTo("https://exp.host/--/api/v2/push/send"))
+                .andExpect(jsonPath("$.priority").value("high"))
+                .andExpect(jsonPath("$.ttl").value(ttlSeconds))
+                .andExpect(jsonPath("$.sound").value("default"))
+                .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-urgent\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        PushSendResult result = sender.send(new PushMessage(SECRET_TOKEN, DevicePlatform.IOS, "Title", "Body",
+                Map.of("notificationType", type, "messageKey", messageKey, "route", "/(main)/map")));
+
+        server.verify();
+        assertThat(result.delivered()).isTrue();
+    }
+
+    /** Every other push keeps Expo's defaults: normal priority on Android, no sound, the provider's lifetime. */
+    @ParameterizedTest
+    @CsvSource({
+            "POINT_EARNED, pointsEarned",
+            "LEVEL_UP, levelUp",
+            "WARNING, moderationPenalty",
+            "SYSTEM, spotClaimUndone"})
+    void everyOtherPushKeepsExposDefaults(String type, String messageKey) {
+        server.expect(requestTo("https://exp.host/--/api/v2/push/send"))
+                .andExpect(jsonPath("$.priority").value("default"))
+                .andExpect(jsonPath("$.ttl").doesNotExist())
+                .andExpect(jsonPath("$.sound").doesNotExist())
+                .andRespond(withSuccess("{\"data\":[{\"status\":\"ok\",\"id\":\"ticket-calm\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        PushSendResult result = sender.send(new PushMessage(SECRET_TOKEN, DevicePlatform.IOS, "Title", "Body",
+                Map.of("notificationType", type, "messageKey", messageKey, "route", "/(main)/impact")));
+
+        server.verify();
+        assertThat(result.delivered()).isTrue();
     }
 }

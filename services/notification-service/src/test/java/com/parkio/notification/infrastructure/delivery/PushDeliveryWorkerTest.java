@@ -334,6 +334,30 @@ class PushDeliveryWorkerTest {
         assertThat(saved.nextAttemptAt()).isNull();
     }
 
+    /**
+     * NOTIF-12: a message Expo refused as too big is as big at every retry, so it fails at once; a rate limit
+     * ({@code PROVIDER_REJECTED}, for example MessageRateExceeded) is still retried with backoff, as Expo asks.
+     */
+    @Test
+    void aTooBigMessageFailsAtOnceWhileARejectionIsStillRetried() {
+        var tooBig = persistPendingAttempt();
+        worker(message -> PushSendResult.failed(ExpoPushNotificationSender.FAILURE_MESSAGE_TOO_BIG), 5)
+                .processPendingBatch();
+        var savedTooBig = attempts.byId.get(tooBig.id());
+        assertThat(savedTooBig.status()).isEqualTo(DeliveryStatus.FAILED);
+        assertThat(savedTooBig.attemptCount()).isEqualTo(1);
+        assertThat(savedTooBig.nextAttemptAt()).isNull();
+        assertThat(deviceTokens.findById(savedTooBig.deviceTokenId()).orElseThrow().active()).isTrue();
+
+        var rateLimited = persistPendingAttempt();
+        worker(message -> PushSendResult.failed(ExpoPushNotificationSender.FAILURE_PROVIDER_REJECTED), 5)
+                .processPendingBatch();
+        var savedRateLimited = attempts.byId.get(rateLimited.id());
+        assertThat(savedRateLimited.status()).isEqualTo(DeliveryStatus.PENDING);
+        assertThat(savedRateLimited.attemptCount()).isEqualTo(1);
+        assertThat(savedRateLimited.nextAttemptAt()).isEqualTo(NOW.plusMillis(BASE_BACKOFF_MS));
+    }
+
     @Test
     void failureBelowMaxAttemptsStaysPendingWithBackoff() {
         NotificationDeliveryAttempt attempt = persistPendingAttempt();
