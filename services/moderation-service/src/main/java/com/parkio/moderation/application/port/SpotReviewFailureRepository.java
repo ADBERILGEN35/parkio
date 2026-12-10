@@ -1,7 +1,9 @@
 package com.parkio.moderation.application.port;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +23,9 @@ public interface SpotReviewFailureRepository {
 
     /** parking-service's reason for the spot's first recorded failure; empty if its review did not fail. */
     Optional<String> findReason(UUID parkingSpotId);
+
+    /** As {@link #findReason}, for several spots: by spot id, spots whose review did not fail are absent. */
+    Map<UUID, String> findReasons(Collection<UUID> parkingSpotIds);
 
     /**
      * Spots with a recorded failure whose own case ({@code PARKING_SPOT}) is still open

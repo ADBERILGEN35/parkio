@@ -42,7 +42,8 @@
     "unassigned": "unassigned",
     "reportCount": "{{count}} report",
     "reportCount_plural": "{{count}} reports",
-    "opened": "Opened {{when}}"
+    "opened": "Opened {{when}}",
+    "spotEnded": "Spot ended"
   },
   "detail": {
     "title": "Case detail",
@@ -59,12 +60,20 @@
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Closed without a decision · {{when}}. The spot's review ended before a moderator decided ({{reason}}), so the spot will not be published and a decision would change nothing.",
     "expiredOwnerErased": "Closed without a decision · {{when}}. The spot owner's account was deleted, so Parkio took the spot down and a decision would change nothing.",
+    "spotEnded": "The spot ended · {{when}} ({{reason}}).",
+    "spotEndedNoReason": "The spot ended · {{when}}.",
+    "spotEndedDecision": "The case stays open and a decision still counts: rejecting this published spot gives its owner the same penalty, which the owner can appeal. The spot itself does not change.",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
     "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
     "assignToMe": "Assign to me",
     "assigning": "Assigning…",
     "assignSuccess": "Case assigned to you.",
     "assignError": "Could not assign case.",
+    "takeOverTitle": "Take over this case?",
+    "takeOverDescription": "This case is assigned to another moderator ({{who}}). If you take it over, it is assigned to you.",
+    "takeOver": "Take over",
+    "takeOverMoved": "This case has meanwhile been assigned to another moderator ({{who}}). It now shows as it is; try again if you still want it.",
+    "takeOverReleased": "This case is no longer assigned to anyone. It now shows as it is; assign it to yourself if you still want it.",
     "resolveWithAction": "Resolve with action",
     "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
@@ -77,6 +86,24 @@
     "resolveSuccess": "Case resolved.",
     "resolveError": "Could not resolve case.",
     "penaltyAmountHint": "The amount comes from the server's penalty rules. This page cannot show it or the user's current balance; a balance never goes below zero.",
+    "confirmAction": {
+      "SUSPEND_USER": {
+        "title": "Suspend this user?",
+        "description": "The account is suspended: the user can no longer use the app."
+      },
+      "RESTORE_USER": {
+        "title": "Lift this user’s suspension?",
+        "description": "The suspension is lifted and the user can use their account again."
+      },
+      "DEDUCT_POINTS": {
+        "title": "Deduct points from this user?",
+        "description": "The user loses the amount of points the penalty rules set; a balance never goes below zero. The user can appeal this decision."
+      },
+      "REDUCE_TRUST": {
+        "title": "Reduce this user’s trust score?",
+        "description": "The user’s trust score drops by the amount the penalty rules set. The user can appeal this decision."
+      }
+    },
     "ownAccount": "This case is about your own account, so you cannot resolve it. Another staff member decides."
   },
   "appeals": {
@@ -98,6 +125,20 @@
     "resolvedAt": "Resolved {{when}}",
     "adminOnly": "Only an admin can resolve an appeal.",
     "decision": "Appealed decision: {{action}} (case opened for: {{reason}})",
+    "decidedAt": "Decided {{when}}",
+    "ifAccepted": "If accepted:",
+    "givesBack": {
+      "SUSPEND_USER": "The suspension from this decision is lifted.",
+      "DEDUCT_POINTS": "The points this decision took are given back.",
+      "REDUCE_TRUST": "The trust score this decision took is given back; a trust score never goes above 100.",
+      "spotRejection": "Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.",
+      "unknown": "What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored."
+    },
+    "confirmAcceptTitle": "Accept this appeal?",
+    "confirmAccept": "Accept appeal",
+    "confirmRejectTitle": "Reject this appeal?",
+    "confirmReject": "Reject appeal",
+    "rejectKeeps": "The decision stands and nothing is given back.",
     "resolverLabel": "Decided by:"
   },
   "errors": {
@@ -105,6 +146,7 @@
     "notFound": "Not found — it may have been removed.",
     "appealAlreadyResolved": "This appeal was already resolved.",
     "caseAlreadyClosed": "This case is already closed.",
+    "caseAssigned": "This case was just assigned to another moderator. It now shows as it is; try again if you still want it.",
     "adminRequired": "This action needs the admin role."
   },
   "status": {
@@ -119,6 +161,13 @@
     "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
     "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
     "OWNER_ERASED": "its owner's account was deleted"
+  },
+  "spotEndReason": {
+    "EXPIRED": "its time ran out",
+    "FILLED": "it was reported filled",
+    "CLAIMED": "it was taken",
+    "OWNER_SUSPENDED": "its owner’s account was suspended",
+    "OWNER_ERASED": "its owner’s account was deleted"
   },
   "severity": {
     "LOW": "Low",

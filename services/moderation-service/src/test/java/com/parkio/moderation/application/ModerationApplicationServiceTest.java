@@ -51,6 +51,7 @@ import com.parkio.moderation.domain.event.UserRestoredEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,6 +94,7 @@ class ModerationApplicationServiceTest {
     private FakeSpotEndings spotEndings;
     private Duration appealWindow;
     private boolean reversalEnabled;
+    private ReportSettings reportSettings;
     private Instant now;
     private ModerationApplicationService service;
     private ReportIntake intake;
@@ -116,6 +118,7 @@ class ModerationApplicationServiceTest {
         spotEndings = new FakeSpotEndings();
         appealWindow = AppealSettings.DEFAULT_WINDOW;
         reversalEnabled = true;
+        reportSettings = ReportSettings.defaults();
         now = NOW;
         buildService();
         uncheckedReports = new ArrayList<>();
@@ -133,9 +136,21 @@ class ModerationApplicationServiceTest {
                 outbox, inbox, new ModerationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
+                    @Override public Set<UUID> erasedAmong(java.util.Collection<UUID> userIds) {
+                        Set<UUID> erased = new HashSet<>(userIds);
+                        erased.retainAll(erasedUsers);
+                        return erased;
+                    }
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks,
                 (targetType, targetId) -> lockedTargets.add(targetId), spotOwners, spotEndings,
-                new AppealSettings(appealWindow, reversalEnabled), clock);
+                new AppealSettings(appealWindow, reversalEnabled), reportSettings, clock);
+    }
+
+    /** Rebuilds the service with these report limits, and the intake on it. */
+    private void useReportSettings(ReportSettings settings) {
+        reportSettings = settings;
+        buildService();
+        intake = new ReportIntake(service, spotSubmitters, spotOwners, mediaSpots, uncheckedReports::add);
     }
 
     private final Set<UUID> erasedUsers = new HashSet<>();
@@ -151,6 +166,137 @@ class ModerationApplicationServiceTest {
         assertThat(report.reporterUserId()).isEqualTo(reporter);
         assertThat(report.caseId()).isNull();
         assertThat(cases.byId).isEmpty();
+    }
+
+    // --- Report limits (owner decision D-P6) ---
+
+    /** Files a report on a fresh spot at the given time; the clock is set back to NOW afterwards. */
+    private UserReport reportAt(UUID reporter, Instant at) {
+        now = at;
+        try {
+            return service.createReport(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                    UUID.randomUUID(), ModerationReason.OLD_PHOTO, null));
+        } finally {
+            now = NOW;
+        }
+    }
+
+    @Test
+    void aUserFilesAtMostTheLimitInTheWindowAndTheNextReportSaysWhenToRetry() {
+        useReportSettings(new ReportSettings(3, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(25)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(23)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(2)));
+        reportAt(reporter, NOW.minus(Duration.ofMinutes(1)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(1)));
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class, limited -> {
+                    assertThat(limited.errorCode()).isEqualTo(ModerationErrorCode.RATE_LIMITED);
+                    // The report of 23 hours ago leaves the window in an hour; then there is room for one.
+                    assertThat(limited.retryAfter()).isEqualTo(Duration.ofHours(1));
+                });
+        assertThat(reports.findByReporterUserId(reporter)).hasSize(4);
+        // Under the reporter's lock, so two reports at once are counted one after the other.
+        assertThat(reports.lockedReporters).contains(reporter);
+    }
+
+    @Test
+    void reportsOlderThanTheWindowAndOtherUsersReportsLeaveRoom() {
+        useReportSettings(new ReportSettings(2, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(24)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(30)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(5)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(4)));
+
+        reportAt(reporter, NOW);
+        reportAt(reporter, NOW);
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class,
+                        limited -> assertThat(limited.retryAfter()).isEqualTo(Duration.ofHours(24)));
+    }
+
+    @Test
+    void theDefaultLimitIsThirtyReportsInTwentyFourHours() {
+        UUID reporter = UUID.randomUUID();
+        for (int i = 0; i < 30; i++) {
+            reportAt(reporter, NOW.minus(Duration.ofMinutes(30 - i)));
+        }
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class,
+                        limited -> assertThat(limited.retryAfter())
+                                .isEqualTo(Duration.ofHours(24).minus(Duration.ofMinutes(30))));
+    }
+
+    /** The intake refuses a user over the limit before it asks parking-service anything. */
+    @Test
+    void theIntakeRefusesAUserOverTheLimitBeforeAskingParking() {
+        useReportSettings(new ReportSettings(1, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(1)));
+        UUID spot = UUID.randomUUID();
+        Mockito.when(spotOwners.findOwner(spot)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                spot, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationRateLimitedException.class);
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+        assertThat(cases.byId).isEmpty();
+    }
+
+    /**
+     * No other service is asked about a reported account or photo: a report naming an id nobody knows opens a
+     * case that staff dismiss, and the report limit closes the flooding risk.
+     */
+    @Test
+    void aReportOnAnUnknownAccountOrPhotoIsTakenWithoutAskingAnotherService() {
+        UUID reporter = UUID.randomUUID();
+
+        UserReport aboutAccount = intake.file(new CreateReportCommand(reporter, ModerationTargetType.USER,
+                UUID.randomUUID(), ModerationReason.ABUSE_REPORT, null));
+        UserReport aboutPhoto = intake.file(new CreateReportCommand(reporter, ModerationTargetType.MEDIA,
+                UUID.randomUUID(), ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(aboutAccount.caseId()).isNotNull();
+        assertThat(aboutPhoto.caseId()).isNotNull();
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+    }
+
+    @Test
+    void aSpotThatEndedCanBeReportedInsideTheWindowAndIsRefusedAfterIt() {
+        UUID reporter = UUID.randomUUID();
+        UUID recent = UUID.randomUUID();
+        UUID atTheLimit = UUID.randomUUID();
+        UUID longAgo = UUID.randomUUID();
+        spotEndings.record(recent, "EXPIRED", NOW.minus(Duration.ofHours(23)), NOW);
+        spotEndings.record(atTheLimit, "CLAIMED", NOW.minus(Duration.ofHours(24)), NOW);
+        spotEndings.record(longAgo, "FILLED", NOW.minus(Duration.ofDays(3)), NOW);
+
+        UserReport accepted = service.createReport(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                recent, ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(accepted.caseId()).isNotNull();
+        for (UUID ended : List.of(atTheLimit, longAgo)) {
+            assertThatThrownBy(() -> service.createReport(new CreateReportCommand(reporter,
+                    ModerationTargetType.PARKING_SPOT, ended, ModerationReason.FAKE_PHOTO, null)))
+                    .isInstanceOfSatisfying(ModerationException.class, refused -> assertThat(refused.errorCode())
+                            .isEqualTo(ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED));
+        }
+        assertThat(reports.findByReporterUserId(reporter)).hasSize(1);
+    }
+
+    @Test
+    void theEndedSpotWindowIsConfigurable() {
+        useReportSettings(new ReportSettings(30, Duration.ofHours(24), Duration.ofHours(48)));
+        UUID spot = UUID.randomUUID();
+        spotEndings.record(spot, "EXPIRED", NOW.minus(Duration.ofHours(47)), NOW);
+
+        assertThat(service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                spot, ModerationReason.PRIVATE_PROPERTY, null)).caseId()).isNotNull();
     }
 
     @Test
@@ -567,6 +713,56 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.fromReviewQueue()).isFalse();
     }
 
+    /**
+     * D-P5: the rejected-spot number staff read counts, once per spot, the rejections sent here (or parking's
+     * applied rejection, whichever comes first). Every staff rejection of a spot sends exactly one, naming the
+     * spot, and its owner outside the review queue; a dismissal, an approval, an expired case, an account
+     * decision and a refused second decision send none.
+     */
+    @Test
+    void everyStaffRejectionOfASpotSendsExactlyOneRejectionAndNothingElseSendsAny() {
+        UUID owner = UUID.randomUUID();
+        UUID rejectedOnItsCase = UUID.randomUUID();
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(UUID.randomUUID(), rejectedOnItsCase, owner,
+                UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID spotCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, rejectedOnItsCase).orElseThrow()
+                .id();
+        service.resolveCase(new ResolveCaseCommand(spotCase, UUID.randomUUID(), ModerationAction.REJECT, null,
+                false));
+        UUID rejectedInTheQueue = UUID.randomUUID();
+        service.decideSpotReview(new DecideSpotReviewCommand(rejectedInTheQueue, UUID.randomUUID(),
+                ModerationAction.REJECT, null));
+        for (UUID decided : List.of(rejectedOnItsCase, rejectedInTheQueue)) {
+            assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(decided,
+                    UUID.randomUUID(), ModerationAction.REJECT, null)))
+                    .isInstanceOf(ModerationException.class);
+        }
+        service.resolveCase(new ResolveCaseCommand(openSeriousCase(ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID()), UUID.randomUUID(), ModerationAction.APPROVE, null, false));
+        service.decideSpotReview(new DecideSpotReviewCommand(UUID.randomUUID(), UUID.randomUUID(),
+                ModerationAction.APPROVE, null));
+        UUID expired = UUID.randomUUID();
+        openSeriousCase(ModerationTargetType.PARKING_SPOT, expired);
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), expired, null,
+                "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION", NOW));
+        service.resolveCase(new ResolveCaseCommand(openSeriousCase(ModerationTargetType.USER, owner),
+                UUID.randomUUID(), ModerationAction.SUSPEND_USER, null, true));
+
+        List<ParkingSpotRejectedByModeratorEvent> sent = outbox.events.stream()
+                .filter(ParkingSpotRejectedByModeratorEvent.class::isInstance)
+                .map(ParkingSpotRejectedByModeratorEvent.class::cast)
+                .toList();
+        assertThat(sent).extracting(ParkingSpotRejectedByModeratorEvent::parkingSpotId)
+                .containsExactlyInAnyOrder(rejectedOnItsCase, rejectedInTheQueue);
+        assertThat(sent).filteredOn(e -> e.parkingSpotId().equals(rejectedOnItsCase)).singleElement()
+                .satisfies(e -> {
+                    assertThat(e.ownerUserId()).isEqualTo(owner);
+                    assertThat(e.fromReviewQueue()).isFalse();
+                });
+        assertThat(sent).filteredOn(e -> e.parkingSpotId().equals(rejectedInTheQueue)).singleElement()
+                .satisfies(e -> assertThat(e.fromReviewQueue()).isTrue());
+    }
+
     @Test
     void suspendingUserRecordsViolationAndEmitsSuspendedEvent() {
         UUID targetUser = UUID.randomUUID();
@@ -580,6 +776,95 @@ class ModerationApplicationServiceTest {
         assertThat(violations.saved.get(0).userId()).isEqualTo(targetUser);
         assertThat(outbox.events).hasExactlyElementsOfTypes(
                 ModerationCaseResolvedEvent.class, UserSuspendedEvent.class);
+    }
+
+    /** A suspension or restoration through a case names the case's reason, so auth-service can record why. */
+    @Test
+    void aSuspensionAndARestorationThroughACaseCarryTheCasesReason() {
+        UUID targetUser = UUID.randomUUID();
+        UUID suspendCase = openSeriousCase(ModerationTargetType.USER, targetUser);
+        service.resolveCase(new ResolveCaseCommand(suspendCase, UUID.randomUUID(), ModerationAction.SUSPEND_USER,
+                null, true));
+        UUID restoreCase = service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.USER,
+                targetUser, ModerationReason.ILLEGAL_OR_RISKY, null)).caseId();
+        // The suspension case is closed, so this report opened a new case about the account.
+        assertThat(restoreCase).isNotEqualTo(suspendCase);
+        service.resolveCase(new ResolveCaseCommand(restoreCase, UUID.randomUUID(), ModerationAction.RESTORE_USER,
+                null, true));
+
+        assertThat(outbox.events).filteredOn(UserSuspendedEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserSuspendedEvent) e).caseReason()).isEqualTo("ABUSE_REPORT"));
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserRestoredEvent) e).caseReason()).isEqualTo("ILLEGAL_OR_RISKY"));
+    }
+
+    @Test
+    void anAcceptedAppealRestoresTheAccountWithTheReversedCasesReason() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.SUSPEND_USER, "x",
+                true));
+        Appeal appeal = service.createAppeal(user, caseId, "sorry");
+        outbox.events.clear();
+
+        service.resolveAppeal(appeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserRestoredEvent) e).caseReason()).isEqualTo("ABUSE_REPORT"));
+    }
+
+    /** Staff read who decided a case; a case nobody decided has no decider. */
+    @Test
+    void staffSeeWhoDecidedEachCase() {
+        UUID moderator = UUID.randomUUID();
+        UUID decided = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        UUID open = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(decided, moderator, ModerationAction.REDUCE_TRUST, null, true));
+
+        Map<UUID, UUID> deciders = service.decidersOf(List.of(cases.byId.get(decided), cases.byId.get(open)));
+
+        assertThat(deciders).containsExactly(Map.entry(decided, moderator));
+    }
+
+    /**
+     * An approval that reached parking-service after the spot's publishable deadline did not publish the spot:
+     * parking-service ended its review as STALE_BEFORE_PUBLICATION. The case says so.
+     */
+    @Test
+    void anApprovalThatCameTooLateIsMarkedOnItsCase() {
+        UUID lateSpot = UUID.randomUUID();
+        UUID publishedSpot = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
+        ModerationCase late = service.decideSpotReview(new DecideSpotReviewCommand(lateSpot, UUID.randomUUID(),
+                ModerationAction.APPROVE, null));
+        ModerationCase published = service.decideSpotReview(new DecideSpotReviewCommand(publishedSpot,
+                UUID.randomUUID(), ModerationAction.APPROVE, null));
+        ModerationCase rejected = service.decideSpotReview(new DecideSpotReviewCommand(rejectedSpot,
+                UUID.randomUUID(), ModerationAction.REJECT, null));
+        for (UUID spot : List.of(lateSpot, rejectedSpot)) {
+            service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot, null,
+                    "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION", NOW));
+        }
+
+        assertThat(service.lateApprovalsOf(List.of(late, published, rejected))).containsExactly(late.id());
+    }
+
+    /** Staff can pick one appeal status; the page stays bounded as without one. */
+    @Test
+    void staffListTheAppealsWithOneStatus() {
+        UUID user = UUID.randomUUID();
+        UUID decided = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(decided, UUID.randomUUID(), ModerationAction.DEDUCT_POINTS, null,
+                true));
+        Appeal open = service.createAppeal(user, decided, "please");
+
+        assertThat(service.listAppeals(AppealStatus.OPEN, -3, 5000)).containsExactly(open);
+        assertThat(appeals.lastByStatus)
+                .containsExactly(AppealStatus.OPEN, 0, ModerationCaseRepository.STAFF_LIST_DEFAULT_SIZE);
+        assertThat(service.listAppeals(AppealStatus.REJECTED, 2, 10)).isEmpty();
+        assertThat(appeals.lastByStatus).containsExactly(AppealStatus.REJECTED, 2, 10);
+        // Without a status, today's list: every appeal, OPEN first.
+        assertThat(service.listAppeals(null, null, null)).containsExactly(open);
     }
 
     @Test
@@ -2293,6 +2578,33 @@ class ModerationApplicationServiceTest {
                         .isEqualTo(ModerationAction.REDUCE_TRUST));
     }
 
+    /**
+     * A list of reports reads the states of the cases it fed at once: one read for the whole list, whatever the
+     * number of reports and cases, and none for a list without a case.
+     */
+    @Test
+    void theCaseStatusesOfAListOfReportsAreReadAtOnce() {
+        UUID openCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        UUID closedCase = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(closedCase, UUID.randomUUID(), ModerationAction.REDUCE_TRUST, "x",
+                true));
+        List<UserReport> listed = List.of(reportOnCase(openCase), reportOnCase(openCase), reportOnCase(closedCase),
+                reportOnCase(null));
+        int before = cases.findAllByIdCalls;
+
+        assertThat(service.caseStatusesOf(listed)).containsOnly(
+                Map.entry(openCase, ModerationStatus.OPEN), Map.entry(closedCase, ModerationStatus.RESOLVED));
+        assertThat(cases.findAllByIdCalls - before).isEqualTo(1);
+
+        assertThat(service.caseStatusesOf(List.of(reportOnCase(null)))).isEmpty();
+        assertThat(cases.findAllByIdCalls - before).isEqualTo(1);
+    }
+
+    private static UserReport reportOnCase(UUID caseId) {
+        return new UserReport(UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", caseId, Instant.parse("2026-06-08T12:00:00Z"));
+    }
+
     /** An admin-panel suspension is recorded as a decided case about the account. */
     @Test
     void anAdminPanelSuspensionBecomesADecidedCaseTheUserCanAppeal() {
@@ -2430,6 +2742,7 @@ class ModerationApplicationServiceTest {
 
     private static final class FakeCaseRepository implements ModerationCaseRepository {
         private final Map<UUID, ModerationCase> byId = new HashMap<>();
+        private int findAllByIdCalls;
 
         @Override
         public ModerationCase save(ModerationCase c) {
@@ -2444,6 +2757,7 @@ class ModerationApplicationServiceTest {
 
         @Override
         public List<ModerationCase> findAllById(java.util.Collection<UUID> ids) {
+            findAllByIdCalls++;
             return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
         }
 
@@ -2515,11 +2829,27 @@ class ModerationApplicationServiceTest {
 
     private static final class FakeReportRepository implements UserReportRepository {
         private final Map<UUID, UserReport> byId = new HashMap<>();
+        private final List<UUID> lockedReporters = new ArrayList<>();
 
         @Override
         public UserReport save(UserReport report) {
             byId.put(report.id(), report);
             return report;
+        }
+
+        @Override
+        public void lockReporter(UUID reporterUserId) {
+            lockedReporters.add(reporterUserId);
+        }
+
+        @Override
+        public Optional<Instant> findNthNewestReportTimeSince(UUID reporterUserId, Instant since, int n) {
+            return byId.values().stream()
+                    .filter(r -> r.reporterUserId().equals(reporterUserId) && r.createdAt().isAfter(since))
+                    .map(UserReport::createdAt)
+                    .sorted(java.util.Comparator.reverseOrder())
+                    .skip(n - 1L)
+                    .findFirst();
         }
 
         @Override
@@ -2588,6 +2918,15 @@ class ModerationApplicationServiceTest {
             return new ArrayList<>(byId.values());
         }
 
+        /** The last status-filtered page asked for: status, page, size. */
+        private List<Object> lastByStatus = List.of();
+
+        @Override
+        public List<Appeal> findByStatus(AppealStatus status, int page, int size) {
+            lastByStatus = List.of(status, page, size);
+            return byId.values().stream().filter(a -> a.status() == status).toList();
+        }
+
         @Override
         public List<Appeal> findByAppealUserIdAndCaseIdIn(UUID appealUserId, java.util.Collection<UUID> caseIds) {
             return byId.values().stream()
@@ -2613,6 +2952,16 @@ class ModerationApplicationServiceTest {
         public ModerationDecision save(ModerationDecision decision) {
             saved.add(decision);
             return decision;
+        }
+
+        @Override
+        public Map<UUID, UUID> findDeciders(java.util.Collection<UUID> caseIds) {
+            Map<UUID, UUID> deciders = new HashMap<>();
+            saved.stream()
+                    .filter(d -> caseIds.contains(d.caseId()))
+                    .sorted(java.util.Comparator.comparing(ModerationDecision::createdAt))
+                    .forEach(d -> deciders.put(d.caseId(), d.moderatorId()));
+            return deciders;
         }
     }
 
@@ -2660,6 +3009,14 @@ class ModerationApplicationServiceTest {
         @Override
         public Optional<String> findReason(UUID parkingSpotId) {
             return Optional.ofNullable(reasonBySpot.get(parkingSpotId));
+        }
+
+        @Override
+        public Map<UUID, String> findReasons(java.util.Collection<UUID> parkingSpotIds) {
+            Map<UUID, String> found = new HashMap<>();
+            parkingSpotIds.stream().filter(reasonBySpot::containsKey)
+                    .forEach(spot -> found.put(spot, reasonBySpot.get(spot)));
+            return found;
         }
 
         @Override
