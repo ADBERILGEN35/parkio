@@ -68,6 +68,9 @@
     "PARKING_SESSION_HISTORY_DELETED": "Park geçmişi silindi",
     "POINTS_EARNED": "Puan kazanıldı",
     "LEVEL_UP": "Seviye atlandı",
-    "NOTIFICATION_CREATED": "Bildirim oluşturuldu"
+    "NOTIFICATION_CREATED": "Bildirim oluşturuldu",
+    "POINTS_PENALTY_REFUNDED": "Ceza puanı iade edildi",
+    "POINTS_REWARD_REVERSED": "Ödül puanı geri alındı",
+    "PARKING_CLAIM_UNDONE": "Park talebi geri alındı"
   }
 }

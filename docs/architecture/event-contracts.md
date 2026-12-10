@@ -912,7 +912,8 @@ not an implemented restore guard.
 - **Consumers:** all on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
   `notification-service` (inform user; the upload reward of a published share joins that share's
   publication notice, see `ParkingSpotActivatedEvent`), `user-service` (points projection, see
-  Ordering), `analytics-service` (`POINTS_EARNED`).
+  Ordering), `analytics-service` (`POINTS_EARNED`; with `refund = true` a penalty refund instead,
+  see "Refunds and undone claims in analytics").
 - **Envelope:** `eventType=PointsEarned`.
 
 | Field | Type | Required | Meaning |
@@ -934,7 +935,8 @@ not an implemented restore guard.
 - **Producer:** `gamification-service`
 - **Consumers:** on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
   `notification-service` (warn the user), `user-service` (points projection, see Ordering).
-  analytics-service does not consume it.
+  analytics-service counts it only with `refund = true`, as a reward reversal (see "Refunds and
+  undone claims in analytics"); other deductions are not projected.
 - **Envelope:** `eventType=PointsDeducted`.
 
 | Field | Type | Required | Meaning |
@@ -1233,7 +1235,8 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 - **analytics-service** (`PARKING_REJECTED`): every applied event counts (both sources); a
   moderator decision counts only while it is older than the milestone or none is recorded. One
   count per spot (`spot_rejection_counts`, kept without a retention). `PARKING_REJECTED` includes
-  AI rejections from the release on, with no backfill.
+  AI rejections from the release on, with no backfill. The optional `appliedAfterEnd` and
+  `wasPublished` fields change nothing here: an applied rejection counts whatever their values.
 - **Release order.** Either order is safe: before parking-service publishes the applied event
   both services behave as before (decision penalised and counted as it arrives, now once per
   spot); after it, from the first applied event consumed. Until then a decision parking-service
@@ -1242,6 +1245,24 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   alert `GamificationRejectionPenaltiesWaiting` fires when owner-naming decisions keep waiting
   and gamification-service handled no moderator applied event for 6h
   (`parkio.gamification.rejection.applied.moderator`, a counter from 0 at startup).
+
+### Refunds and undone claims in analytics (analytics-service)
+
+- **`refund = true`** on `PointsEarned` / `PointsDeducted` (gamification-service, an accepted appeal or
+  an undone claim): not added to `POINTS_EARNED`. Counted per UTC day of `occurredAt` in
+  `daily_points_refunds`: a `PointsEarned` as a penalty refund, a `PointsDeducted` as a reward
+  reversal (count and points), served by `GET /api/v1/analytics/points-refunds`. Without the field,
+  or with `false`, an event is counted as before. Release analytics-service before
+  gamification-service starts sending the field, or the first refunds count as earned points.
+- **`ParkingSpotClaimUndone`** (`parkio.parking.spot`): takes one claim out of `PARKING_CLAIMED` of the
+  UTC day of `claimedAt` (daily row, the parking funnel and the claimer's own count), never below zero
+  and never creating a row. The count can be off by one only when the claim or its undo went through the
+  dead-letter topic (an undo before its claim takes nothing; an undo of a claim never counted takes
+  another claim of that day); normal delivery is ordered, both events sharing the topic and the spot key.
+- **Once per event id**: the inbox, then the unique `source_event_id` of the raw `analytics_events` row
+  (kinds `POINTS_PENALTY_REFUNDED`, `POINTS_REWARD_REVERSED`, `PARKING_CLAIM_UNDONE`, never reported as
+  metrics), which outlives the 30-day inbox: raw rows are kept 45 days after they were stored, longer
+  than the 30-day topics plus a 7-day segment roll.
 
 > **Other moderation events** (`UserSuspended`, `UserRestored` on `…action`;
 > `ModerationCaseOpened/Resolved`, `AppealCreated/Resolved` on `…case`) are published by

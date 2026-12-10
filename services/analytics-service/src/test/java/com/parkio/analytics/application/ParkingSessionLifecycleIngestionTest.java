@@ -54,7 +54,7 @@ class ParkingSessionLifecycleIngestionTest {
                 events, daily, users, parking, inbox, new AnalyticsOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, null, null, Clock.fixed(NOW, ZoneOffset.UTC)); // spot rejections are not reached here
+                }, null, null, null, Clock.fixed(NOW, ZoneOffset.UTC)); // spot rejections are not reached here
     }
 
     @Test
