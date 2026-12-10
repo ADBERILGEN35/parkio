@@ -51,7 +51,7 @@ class RetentionJobsPostgresIT {
 
     @BeforeEach
     void empty() {
-        jdbc.execute("TRUNCATE notification_delivery_attempts, notifications");
+        jdbc.execute("TRUNCATE notification_delivery_attempts, notifications, held_decision_facts");
         meters = new SimpleMeterRegistry();
     }
 
@@ -130,6 +130,24 @@ class RetentionJobsPostgresIT {
         assertThat(jdbc.queryForList("SELECT id FROM notifications", UUID.class)).doesNotContain(old).hasSize(1);
     }
 
+    /**
+     * C16 (V22): facts held for a decision whose notice never came, such as the claimer's points taken back, go with
+     * the notification retention and count with the notifications.
+     */
+    @Test
+    void factsHeldForANoticeThatNeverCameGoWithTheNotificationRetention() {
+        held(daysAgo(100));
+        UUID young = held(daysAgo(10));
+        notice(daysAgo(100), "{}");
+
+        assertThat(notificationJob(true, true, Duration.ofDays(90), 500).runIfEnabled()).isEqualTo(2);
+        assertThat(rows("held_decision_facts")).isEqualTo(2);
+        assertThat(notificationJob(true, false, Duration.ofDays(90), 500).runIfEnabled()).isEqualTo(2);
+
+        assertThat(jdbc.queryForList("SELECT id FROM held_decision_facts", UUID.class)).containsExactly(young);
+        assertThat(rows("notifications")).isZero();
+    }
+
     @Test
     void finishedAttemptsGoAndQueuedOnesStay() {
         attempt(null, "SENT", daysAgo(40));
@@ -202,6 +220,15 @@ class RetentionJobsPostgresIT {
                 VALUES (?, ?, ?, 'PUSH', ?, ?)
                 """, id, notification == null ? UUID.randomUUID() : notification, UUID.randomUUID(), status,
                 Timestamp.from(createdAt));
+        return id;
+    }
+
+    private static UUID held(Instant heldAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO held_decision_facts (id, decision_id, user_id, facts, held_at)
+                VALUES (?, ?, ?, '{"points":"10"}', ?)
+                """, id, UUID.randomUUID(), UUID.randomUUID(), Timestamp.from(heldAt));
         return id;
     }
 

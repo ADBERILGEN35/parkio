@@ -23,6 +23,7 @@ import com.parkio.notification.application.event.UserSessionsRevokedEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
+import com.parkio.notification.application.port.HeldDecisionFactRepository;
 import com.parkio.notification.application.port.NotificationOwnerFence;
 import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
@@ -103,6 +104,7 @@ public class NotificationApplicationService {
     private final NotificationDeliveryService delivery;
     private final UserLocalePort userLocales;
     private final NotificationOwnerFence ownerFence;
+    private final HeldDecisionFactRepository heldFacts;
     private final Clock clock;
 
     public NotificationApplicationService(NotificationRepository notifications,
@@ -114,6 +116,7 @@ public class NotificationApplicationService {
                                           NotificationDeliveryService delivery,
                                           UserLocalePort userLocales,
                                           NotificationOwnerFence ownerFence,
+                                          HeldDecisionFactRepository heldFacts,
                                           Clock clock) {
         this.notifications = notifications;
         this.deviceTokens = deviceTokens;
@@ -124,6 +127,7 @@ public class NotificationApplicationService {
         this.delivery = delivery;
         this.userLocales = userLocales;
         this.ownerFence = ownerFence;
+        this.heldFacts = heldFacts;
         this.clock = clock;
     }
 
@@ -224,7 +228,8 @@ public class NotificationApplicationService {
      * Points taken from the user. A moderator's penalty joins the notice of the decision that caused it, which
      * gamification-service names as the related event: the spot's applied rejection, or the case's decision about
      * the account (D-B8). The reward of an undone claim, taken back, joins the spot owner's notice of the undo and
-     * is told to nobody else: the claimer undid the claim. Any other deduction is a notice of its own.
+     * is told to nobody else: the claimer undid the claim. Taken back before the undo arrives, it is held until the
+     * undo's notice is created (C16). Any other deduction is a notice of its own.
      */
     public void handlePointsDeducted(PointsDeductedEvent event) {
         if (!claimEvent(event.eventId(), "PointsDeducted")) {
@@ -823,10 +828,12 @@ public class NotificationApplicationService {
      * points and trust it moved, which gamification-service sends naming the decision's event as their related
      * event, on other topics and in no fixed order. The notice's id is derived from the decision, so whichever of
      * them comes first creates it and the others add what they say to it in place: same row, same read state, no
-     * second push. An event that may not tell anything alone ({@code mayCreate} false) only adds to a notice that is
-     * there. A key per decision, claimed in the inbox, makes a concurrent first event wait for the other's commit,
-     * and the notice's row is locked while it is read and rewritten, so no event's facts are lost to another's. An
-     * event that adds nothing new, such as one replayed after its inbox rows expired, leaves the notice as it is.
+     * second push. An event that may not tell anything alone ({@code mayCreate} false) adds to a notice that is
+     * there; before the notice exists, what it says is held (C16), and the event that creates the notice folds in
+     * what was held for that user. A key per decision, claimed in the inbox, makes a concurrent first event wait for
+     * the other's commit, and the notice's row is locked while it is read and rewritten, so no event's facts are lost
+     * to another's. An event that adds nothing new, such as one replayed after its inbox rows expired, leaves the
+     * notice as it is.
      * The fence runs before the key, so an erased user leaves none.
      */
     private void noticeDecision(UUID decisionId, UUID userId, DecisionNotice kind, Map<String, String> facts,
@@ -843,8 +850,14 @@ public class NotificationApplicationService {
         Optional<Notification> notice = notifications.findByIdForUpdate(noticeId);
         if (notice.isEmpty()) {
             if (mayCreate) {
-                DecisionNotice.Content content = kind.compose(facts);
+                Map<String, String> known = new LinkedHashMap<>(heldFacts.release(decisionId, userId));
+                known.putAll(facts);
+                DecisionNotice.Content content = kind.compose(known);
                 createInAppNotification(noticeId, userId, content.type(), content.variables(), content.metadata());
+            } else {
+                // Not told alone, and no notice to join yet: held until an event of the decision creates it. Who may
+                // be told is known only then (the owner's and the claimer's points taken back look alike).
+                heldFacts.hold(decisionId, userId, facts, clock.instant());
             }
             return;
         }

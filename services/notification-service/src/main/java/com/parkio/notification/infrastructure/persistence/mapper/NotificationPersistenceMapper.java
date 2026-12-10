@@ -77,7 +77,7 @@ public final class NotificationPersistenceMapper {
                 a.attemptedAt(), a.nextAttemptAt(), a.createdAt(), a.updatedAt(), a.version());
     }
 
-    private static Map<String, String> readMetadata(String raw) {
+    public static Map<String, String> readMetadata(String raw) {
         if (raw == null || raw.isBlank()) {
             return Map.of();
         }

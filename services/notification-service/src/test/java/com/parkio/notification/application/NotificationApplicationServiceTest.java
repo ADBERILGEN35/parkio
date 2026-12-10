@@ -27,6 +27,7 @@ import com.parkio.notification.application.event.UserSessionsRevokedEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
+import com.parkio.notification.application.port.HeldDecisionFactRepository;
 import com.parkio.notification.application.port.InboxEventRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
@@ -85,6 +86,7 @@ class NotificationApplicationServiceTest {
     private FakeDeliveryAttemptRepository deliveryAttempts;
     private FakeUserLocalePort userLocales;
     private FakeOwnerFence ownerFence;
+    private FakeHeldDecisionFacts heldFacts;
     private NotificationApplicationService service;
 
     @BeforeEach
@@ -97,10 +99,11 @@ class NotificationApplicationServiceTest {
         deliveryAttempts = new FakeDeliveryAttemptRepository();
         userLocales = new FakeUserLocalePort();
         ownerFence = new FakeOwnerFence();
+        heldFacts = new FakeHeldDecisionFacts();
         NotificationDeliveryService delivery =
                 new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
-                inbox, outbox, delivery, userLocales, ownerFence, clock);
+                inbox, outbox, delivery, userLocales, ownerFence, heldFacts, clock);
     }
 
     /** user-service's event for the notifications switch (#666). */
@@ -316,7 +319,7 @@ class NotificationApplicationServiceTest {
         Clock later = Clock.fixed(at, ZoneOffset.UTC);
         return new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox,
                 outbox, new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
-                userLocales, ownerFence, later);
+                userLocales, ownerFence, heldFacts, later);
     }
 
     @Test
@@ -1834,6 +1837,98 @@ class NotificationApplicationServiceTest {
                     .satisfies(attempt -> assertThat(attempt.userId()).isEqualTo(owner));
         }
 
+        /**
+         * C16 (review of #987): the owner's points taken back before the undo arrives are held, and the undo's
+         * notice names them, as it does when the undo comes first. Either order gives the same one notice.
+         */
+        @Test
+        void theUndosNoticeNamesThePointsTakenBackInEitherOrder() {
+            UUID spotId = UUID.randomUUID();
+
+            Notification pointsFirst = undoNotice(spotId, true);
+            Notification undoFirst = undoNotice(spotId, false);
+
+            for (Notification notice : List.of(pointsFirst, undoFirst)) {
+                assertThat(notice.title()).isEqualTo("Park yeriniz yeniden listelendi");
+                assertThat(notice.body()).contains("10 puan");
+                assertThat(notice.metadata()).containsEntry("messageKey", "spotClaimUndone")
+                        .containsEntry("parkingSpotId", spotId.toString())
+                        .containsEntry("points", "10");
+            }
+            assertThat(pointsFirst.body()).isEqualTo(undoFirst.body());
+            assertThat(pointsFirst.metadata()).isEqualTo(undoFirst.metadata());
+            assertThat(outbox.events).as("one notice per undo").hasSize(2);
+            assertThat(heldFacts.held).as("nothing held once the notices exist").isEmpty();
+        }
+
+        /**
+         * Whichever event of the undo creates the owner's notice folds in what was held: here the trust taken back
+         * comes before the undo too. The claimer's points, held as well, are told to nobody and go with them.
+         */
+        @Test
+        void everythingTakenBackBeforeTheUndoJoinsTheOwnersOneNoticeAndTheClaimerHearsNothing() {
+            UUID owner = UUID.randomUUID();
+            UUID claimer = UUID.randomUUID();
+            UUID spotId = UUID.randomUUID();
+            register(owner, "ExponentPushToken[claim-owner-late]");
+            register(claimer, "ExponentPushToken[claimer-late]");
+            ParkingSpotClaimUndoneEvent undone = claimUndone(spotId, owner, claimer);
+
+            service.handlePointsDeducted(deducted(claimer, 5, "PARKING_CLAIMED", undone.eventId(), true));
+            service.handlePointsDeducted(deducted(owner, 10, "PARKING_CLAIMED", undone.eventId(), true));
+            service.handleTrustScoreUpdated(trust(owner, 61, 60, "TRUST_SPOT_CLAIMED_OWNER", undone.eventId(),
+                    true));
+            service.handleParkingSpotClaimUndone(undone);
+            service.handleParkingSpotClaimUndone(undone); // redelivery
+
+            assertThat(notifications.findRecentByUserId(claimer, 10)).isEmpty();
+            assertThat(onlyNoticeOf(owner)).satisfies(n -> {
+                assertThat(n.body()).contains("10 puan", "61", "60");
+                assertThat(n.metadata()).containsEntry("messageKey", "spotClaimUndone")
+                        .containsEntry("parkingSpotId", spotId.toString())
+                        .containsEntry("points", "10")
+                        .containsEntry("newScore", "60")
+                        .containsEntry("deeplink", "/spots/" + spotId);
+            });
+            assertThat(outbox.events).hasSize(1);
+            assertThat(deliveryAttempts.byId.values()).singleElement()
+                    .satisfies(attempt -> assertThat(attempt.userId()).isEqualTo(owner));
+            assertThat(heldFacts.held).isEmpty();
+        }
+
+        /** Points taken back whose undo never comes tell nobody; they stay held until the retention removes them. */
+        @Test
+        void pointsTakenBackWithoutAnUndoAreHeldAndToldToNobody() {
+            UUID owner = UUID.randomUUID();
+            UUID decision = UUID.randomUUID();
+
+            service.handlePointsDeducted(deducted(owner, 10, "PARKING_CLAIMED", decision, true));
+
+            assertThat(notifications.byId).isEmpty();
+            assertThat(outbox.events).isEmpty();
+            assertThat(heldFacts.held).singleElement().satisfies(held -> {
+                assertThat(held.decisionId()).isEqualTo(decision);
+                assertThat(held.userId()).isEqualTo(owner);
+                assertThat(held.facts()).containsExactly(Map.entry("points", "10"));
+            });
+        }
+
+        /** The owner's notice of an undo, with the owner's points taken back before or after the undo arrived. */
+        private Notification undoNotice(UUID spotId, boolean pointsFirst) {
+            UUID owner = UUID.randomUUID();
+            UUID claimer = UUID.randomUUID();
+            ParkingSpotClaimUndoneEvent undone = claimUndone(spotId, owner, claimer);
+            PointsDeductedEvent points = deducted(owner, 10, "PARKING_CLAIMED", undone.eventId(), true);
+            if (pointsFirst) {
+                service.handlePointsDeducted(points);
+                service.handleParkingSpotClaimUndone(undone);
+            } else {
+                service.handleParkingSpotClaimUndone(undone);
+                service.handlePointsDeducted(points);
+            }
+            return onlyNoticeOf(owner);
+        }
+
         @Test
         void theOwnersTrustTakenBackBeforeTheUndoJoinsTheSameNotice() {
             UUID owner = UUID.randomUUID();
@@ -2141,6 +2236,28 @@ class NotificationApplicationServiceTest {
         @Override
         public boolean tryClaim(UUID eventId, String eventType, Instant processedAt) {
             return claimed.add(eventId);
+        }
+    }
+
+    private static final class FakeHeldDecisionFacts implements HeldDecisionFactRepository {
+        private final List<Held> held = new ArrayList<>();
+
+        @Override
+        public void hold(UUID decisionId, UUID userId, Map<String, String> facts, Instant heldAt) {
+            held.add(new Held(decisionId, userId, Map.copyOf(facts)));
+        }
+
+        @Override
+        public Map<String, String> release(UUID decisionId, UUID userId) {
+            Map<String, String> facts = new java.util.LinkedHashMap<>();
+            held.stream()
+                    .filter(fact -> fact.decisionId().equals(decisionId) && fact.userId().equals(userId))
+                    .forEach(fact -> facts.putAll(fact.facts()));
+            held.removeIf(fact -> fact.decisionId().equals(decisionId));
+            return facts;
+        }
+
+        private record Held(UUID decisionId, UUID userId, Map<String, String> facts) {
         }
     }
 

@@ -446,6 +446,11 @@ class AccountErasureAckOutboxPostgresIT {
                 VALUES (?, ?, ?, 'PUSH', ?, 'PENDING')
                 """, UUID.randomUUID(), notification, user, token);
         jdbc.update("INSERT INTO notification_preferences (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING", user);
+        // C16 (V22): points taken back before the undo of a claim, held for the user.
+        jdbc.update("""
+                INSERT INTO held_decision_facts (id, decision_id, user_id, facts, held_at)
+                VALUES (?, ?, ?, '{"points":"10"}', now())
+                """, UUID.randomUUID(), UUID.randomUUID(), user);
     }
 
     /** The sign-in session the seeded device token was registered from (C23): erased with the token. */
@@ -462,6 +467,7 @@ class AccountErasureAckOutboxPostgresIT {
         counts.put("notifications.user_id", count("SELECT COUNT(*) FROM notifications WHERE user_id = ?", user));
         counts.put("notification_delivery_attempts.user_id", count("SELECT COUNT(*) FROM notification_delivery_attempts WHERE user_id = ?", user));
         counts.put("notification_preferences.user_id", count("SELECT COUNT(*) FROM notification_preferences WHERE user_id = ?", user));
+        counts.put("held_decision_facts.user_id", count("SELECT COUNT(*) FROM held_decision_facts WHERE user_id = ?", user));
         return counts;
     }
 

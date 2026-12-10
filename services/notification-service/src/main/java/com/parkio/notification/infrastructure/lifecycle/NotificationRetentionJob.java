@@ -47,6 +47,14 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
             WHERE created_at < ?
               AND (created_at < ? OR metadata NOT LIKE '%"caseId"%')""";
 
+    /**
+     * C16 (V22): facts held for a decision whose notice never came, such as the claimer's points taken back when the
+     * owner's undo was never told. They go with the notices they could have joined, counted with them.
+     */
+    private static final String HELD_FACTS = """
+            FROM held_decision_facts
+            WHERE held_at < ?""";
+
     private final JdbcTemplate jdbc;
     private final Duration appealWindow;
 
@@ -84,23 +92,29 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
 
     @Override
     protected long countCandidates(Instant now) {
-        Long count = jdbc.queryForObject("SELECT count(*) " + CANDIDATES, Long.class, cutoffs(now));
-        return count == null ? 0 : count;
+        Long notices = jdbc.queryForObject("SELECT count(*) " + CANDIDATES, Long.class, cutoffs(now));
+        Long held = jdbc.queryForObject("SELECT count(*) " + HELD_FACTS, Long.class, Timestamp.from(cutoff(now)));
+        return (notices == null ? 0 : notices) + (held == null ? 0 : held);
     }
 
-    /** The oldest candidates, then their delivery attempts and themselves, in the caller's transaction. */
+    /**
+     * The oldest candidates, then their delivery attempts and themselves, and as many of the oldest held facts, in
+     * the caller's transaction.
+     */
     @Override
     protected int purgeBatch(Instant now, int limit) {
+        int held = jdbc.update("DELETE FROM held_decision_facts WHERE id IN (SELECT id " + HELD_FACTS
+                + " ORDER BY held_at, id LIMIT ?)", Timestamp.from(cutoff(now)), limit);
         Object[] cutoffs = cutoffs(now);
         List<UUID> ids = jdbc.queryForList("SELECT id " + CANDIDATES + " ORDER BY created_at, id LIMIT ?",
                 UUID.class, cutoffs[0], cutoffs[1], limit);
         if (ids.isEmpty()) {
-            return 0;
+            return held;
         }
         String in = String.join(",", Collections.nCopies(ids.size(), "?"));
         Object[] args = ids.toArray();
         jdbc.update("DELETE FROM notification_delivery_attempts WHERE notification_id IN (" + in + ")", args);
-        return jdbc.update("DELETE FROM notifications WHERE id IN (" + in + ")", args);
+        return held + jdbc.update("DELETE FROM notifications WHERE id IN (" + in + ")", args);
     }
 
     private Object[] cutoffs(Instant now) {
