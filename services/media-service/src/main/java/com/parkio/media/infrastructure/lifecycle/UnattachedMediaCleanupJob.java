@@ -28,7 +28,7 @@ import org.springframework.transaction.PlatformTransactionManager;
  * with the outbox relay and must keep publishing), never two runs at once, and stops after the current
  * photo on shutdown. On by default in dry-run: it counts and logs the candidates and the photos
  * parking-service reports unused (gauges {@code parkio.media.unattached.candidates} and
- * {@code parkio.media.unattached.not_in_use}) and deletes nothing until
+ * {@code parkio_media_unattached_cleanup_dry_run_candidates}) and deletes nothing until
  * {@code parkio.media.unattached-cleanup.dry-run=false}.
  */
 @Component
@@ -67,8 +67,9 @@ public class UnattachedMediaCleanupJob implements DisposableBean {
         Gauge.builder("parkio.media.unattached.candidates", lastCandidates, AtomicInteger::get)
                 .description("Ready photos no spot is known to use, older than the retention (last run)")
                 .register(meterRegistry);
-        Gauge.builder("parkio.media.unattached.not_in_use", lastNotInUse, AtomicInteger::get)
-                .description("Of those, the photos parking-service reported as used by no spot (last run)")
+        Gauge.builder("parkio.media.unattached_cleanup.dry_run_candidates", lastNotInUse, AtomicInteger::get)
+                .description("Of those, the photos parking-service reported as used by no spot: what a run with"
+                        + " dry run off would delete (last run)")
                 .register(meterRegistry);
         this.removed = Counter.builder("parkio.media.unattached.removed")
                 .description("Unattached photos removed with every stored version").register(meterRegistry);

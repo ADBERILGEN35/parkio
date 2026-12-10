@@ -149,12 +149,6 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
-      # Validation results (with their findings and vehicle-fit rows) older than results-retention are
-      # removed in batches. Off until the owner confirms the period (legal confirmation pending); a removed
-      # result only means an identical later photo is checked again.
-      results-enabled: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED:false}
-      results-retention: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION:P180D}
-      results-batch-size: 200
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
@@ -166,6 +160,16 @@ parkio:
     # gateway always sends `internal-secret`; downstream accepts that plus these so the
     # old and new secret overlap with no downtime. Empty when no rotation is in progress.
     internal-accepted-secrets: ${PARKIO_GATEWAY_INTERNAL_ACCEPTED_SECRETS:}
+  ai-validation:
+    # Validation results (with their findings and vehicle-fit rows) older than the retention are removed
+    # in batches, on the retention run (fixed-delay-ms). Dry run (the default) only counts and logs them
+    # (gauge parkio_ai_validation_result_retention_dry_run_candidates); the owner switches it off.
+    # A removed result only means an identical later photo is checked again.
+    result-retention:
+      enabled: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_AI_VALIDATION_RESULT_RETENTION:P90D}
+      batch-size: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE:200}
   ai:
     vision:
       # Which classifier backs the AI gate. `heuristic` is the fail-closed placeholder

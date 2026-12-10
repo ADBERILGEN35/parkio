@@ -108,10 +108,12 @@ rejection reason, assessments and moderation decision.
 Each completed validation appends an `AiValidationCompletedEvent` to the outbox
 (published atomically with the result; payload documented in the event registry).
 
-Results older than `parkio.lifecycle.retention.results-retention` (default `P180D`) are
+Results older than `parkio.ai-validation.result-retention.retention` (default `P90D`) are
 removed with their findings and vehicle-fit rows in batches by `ValidationResultRetentionJob`,
-once `PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED=true` (off by default: the period
-needs the owner's confirmation). Findings and vehicle-fit rows are inserted in JDBC batches.
+on the existing retention run. It starts in **dry run** (`...dry-run=true`,
+`PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN`): it logs the count and exposes it as
+`parkio_ai_validation_result_retention_dry_run_candidates`, and removes nothing until switched
+off. Findings and vehicle-fit rows are inserted in JDBC batches.
 
 ## Backlog (not yet implemented)
 

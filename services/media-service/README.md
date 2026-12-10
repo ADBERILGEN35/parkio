@@ -371,7 +371,8 @@ erasure fence; it asks again before removing every stored version of the photo a
 small copy, and then the row. No answer, an unclear answer, an erased owner or a
 parking-service without the endpoint keeps the photo. On by default in **dry-run**
 (`parkio.media.unattached-cleanup.dry-run=true`): it counts and logs (gauges
-`parkio.media.unattached.candidates` / `.not_in_use`) and deletes nothing.
+`parkio.media.unattached.candidates` and
+`parkio_media_unattached_cleanup_dry_run_candidates`) and deletes nothing.
 
 | Setting (`parkio.media.unattached-cleanup.*`) | Env | Default |
 |---|---|---|

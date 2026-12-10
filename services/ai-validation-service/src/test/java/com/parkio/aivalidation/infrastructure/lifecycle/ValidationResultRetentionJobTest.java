@@ -8,13 +8,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Old results go with their child rows, in batches; younger results and their rows stay. */
+/** Old results go with their child rows, in batches; younger results stay; dry run removes nothing. */
 class ValidationResultRetentionJobTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -32,19 +33,36 @@ class ValidationResultRetentionJobTest {
                 + " REFERENCES ai_validation_results (id))");
     }
 
-    private ValidationResultRetentionJob job(int batchSize, int maxBatches) {
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+    private ValidationResultRetentionJob job(boolean dryRun, int batchSize, int maxBatches) {
         return new ValidationResultRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
-                Clock.fixed(NOW, ZoneOffset.UTC), true, Duration.ofDays(180), batchSize, maxBatches);
+                Clock.fixed(NOW, ZoneOffset.UTC), meters, true, dryRun, Duration.ofDays(90), batchSize, maxBatches);
+    }
+
+    @Test
+    void dryRunCountsAndRemovesNothing() {
+        for (int i = 0; i < 3; i++) {
+            result(NOW.minus(Duration.ofDays(100)).plusSeconds(i));
+        }
+        result(NOW.minus(Duration.ofDays(89)));
+
+        job(true, 2, 50).runIfEnabled();
+
+        assertThat(meters.get("parkio.ai_validation.result_retention.dry_run_candidates").gauge().value())
+                .isEqualTo(3.0);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_validation_results", Integer.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_validation_findings", Integer.class)).isEqualTo(8);
     }
 
     @Test
     void oldResultsGoWithTheirRowsAndYoungerOnesStay() {
         for (int i = 0; i < 5; i++) {
-            result(NOW.minus(Duration.ofDays(200)).plusSeconds(i));
+            result(NOW.minus(Duration.ofDays(100)).plusSeconds(i));
         }
-        UUID young = result(NOW.minus(Duration.ofDays(179)));
+        UUID young = result(NOW.minus(Duration.ofDays(89)));
 
-        int removed = job(2, 50).purge();
+        int removed = job(false, 2, 50).purge();
 
         assertThat(removed).isEqualTo(5);
         assertThat(jdbc.queryForList("SELECT id FROM ai_validation_results", UUID.class)).containsExactly(young);
@@ -55,10 +73,10 @@ class ValidationResultRetentionJobTest {
     @Test
     void aRunStopsAfterItsBatches() {
         for (int i = 0; i < 5; i++) {
-            result(NOW.minus(Duration.ofDays(200)).plusSeconds(i));
+            result(NOW.minus(Duration.ofDays(100)).plusSeconds(i));
         }
 
-        assertThat(job(2, 1).purge()).isEqualTo(2);
+        assertThat(job(false, 2, 1).purge()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_validation_results", Integer.class)).isEqualTo(3);
     }
 

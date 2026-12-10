@@ -209,7 +209,8 @@ parkio:
     # POST /internal/parking/media-usage that no spot uses it (asked again just before the objects
     # are removed). No answer, an unclear answer, or a parking-service without the endpoint: the
     # photo is kept. dry-run (the default) only counts and logs them (gauges
-    # parkio.media.unattached.candidates / .not_in_use) and deletes nothing. retention: the 24-hour
+    # parkio.media.unattached.candidates and
+    # parkio_media_unattached_cleanup_dry_run_candidates) and deletes nothing. retention: the 24-hour
     # mobile draft plus a margin for an outage.
     unattached-cleanup:
       enabled: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:true}

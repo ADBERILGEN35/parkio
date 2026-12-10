@@ -23,8 +23,10 @@ class ResultRetentionComposeDefaultsTest {
 
     @ParameterizedTest
     @CsvSource({
-            "PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED, false",
-            "PARKIO_AI_VALIDATION_RESULTS_RETENTION, P180D",
+            "PARKIO_AI_VALIDATION_RESULT_RETENTION_ENABLED, true",
+            "PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN, true",
+            "PARKIO_AI_VALIDATION_RESULT_RETENTION, P90D",
+            "PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE, 200",
     })
     void composeMapsTheSettingWithTheApplicationDefault(String key, String expectedDefault) throws IOException {
         assertThat(defaultIn(APPLICATION_YML, "\\$\\{" + key + ":([^}]*)}")).isEqualTo(expectedDefault);
