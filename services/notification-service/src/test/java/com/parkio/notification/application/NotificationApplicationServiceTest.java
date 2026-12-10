@@ -909,6 +909,34 @@ class NotificationApplicationServiceTest {
                 .satisfies(n -> assertThat(n.metadata()).containsEntry("messageKey", "spotRejected"));
     }
 
+    /**
+     * The per-spot key expires with the inbox rows and the notice does not. A rejection replayed after that (a
+     * dead-letter replay, an offset reset) finds the notice by its id and leaves it as it is, instead of inserting
+     * it again under the same id, which the table refuses, so the record would be dead-lettered.
+     */
+    @Test
+    void aRejectionReplayedAfterItsInboxRowsExpiredKeepsTheOneNotice() {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        register(owner, "ExponentPushToken[replayed-rejection]");
+        ParkingSpotRejectionAppliedEvent applied = rejectionApplied(spotId, owner, "AI", "IMAGE_TOO_DARK");
+        service.handleParkingSpotRejectionApplied(applied);
+        Notification notice = notifications.findRecentByUserId(owner, 10).get(0);
+        service.markRead(owner, notice.id());
+        inbox.claimed.clear();
+
+        service.handleParkingSpotRejectionApplied(applied);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(notice.id());
+            assertThat(n.status()).as("the notice is not written again").isEqualTo(NotificationStatus.READ);
+            assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
+                    .containsEntry("reasonCode", "IMAGE_TOO_DARK");
+        });
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(1);
+    }
+
     private ParkingSpotActivatedEvent activated(UUID spotId, UUID owner) {
         return new ParkingSpotActivatedEvent(UUID.randomUUID(), spotId, owner, NOW);
     }

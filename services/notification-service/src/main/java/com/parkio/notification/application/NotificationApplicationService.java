@@ -594,6 +594,8 @@ public class NotificationApplicationService {
      * add nothing. The notice has an id derived from the spot, so the applied rejection, which parking-service writes
      * only after it has applied moderation's decision, can find the notice that decision created and rewrite it in
      * place: same row, same read state, no second push. The fence runs first, so an erased owner leaves no key.
+     * The key expires with the inbox rows and the notice does not, so a notice that is already there counts as
+     * much as a claimed key: a rejection replayed after that finds it and does not insert it again.
      */
     private void noticeSpotRejection(UUID ownerUserId, UUID parkingSpotId, NotificationType type,
                                      Map<String, String> variables, Map<String, String> metadata,
@@ -606,15 +608,16 @@ public class NotificationApplicationService {
             return;
         }
         UUID noticeId = spotRejectionNoticeId(parkingSpotId);
-        if (claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE)) {
+        boolean first = claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE);
+        Optional<Notification> notice = notifications.findById(noticeId);
+        if (first && notice.isEmpty()) {
             createInAppNotification(noticeId, ownerUserId, type, variables, metadata);
             return;
         }
         if (!supersedesEarlierNotice) {
             return;
         }
-        notifications.findById(noticeId)
-                .filter(existing -> existing.isOwnedBy(ownerUserId))
+        notice.filter(existing -> existing.isOwnedBy(ownerUserId))
                 .filter(existing -> !variables.get("messageKey").equals(existing.metadata().get("messageKey")))
                 .ifPresent(existing -> rewriteNotification(noticeId, ownerUserId, type, variables, metadata));
     }
