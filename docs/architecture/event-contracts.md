@@ -1069,7 +1069,8 @@ moderation-service and parking-service.
     row with the penalty's source type); without the two fields, nothing (logged).
   - `USER` with `REDUCE_TRUST`: the trust loss recorded for the case; with none and
     `caseResolvedAt` before the ledger start, the rule's +15.
-  - `SUSPEND_USER`: nothing here; auth-service restores the account from `UserRestored`.
+  - `SUSPEND_USER`: nothing here; auth-service restores the account from `UserRestored`, which the
+    accepted appeal sends when the suspension is the one in force (D-A5).
   Trust never goes above 100. An erased appellant is fenced. The ledger start is the moment the
   ledger migration ran, recorded by gamification-service's own migration (`trust_ledger_start`).
 - **`ParkingSpotClaimUndone`** (topic `parkio.parking.spot`, producer parking-service, fields
@@ -1325,8 +1326,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   D-A4, 2026-12-10); `eventId` is derived from the appeal id, so a re-run cannot emit a second one.
   Switched off by `parkio.moderation.appeal.reversal-enabled=false` (default `true`).
 - **Consumers:** `gamification-service` (gives back, once per case, the points and trust the
-  decision actually took). A `SUSPEND_USER` reversal needs no consumer action: the accepted appeal
-  also emits `UserRestored` with the case id.
+  decision actually took). A `SUSPEND_USER` reversal needs no consumer action: when the suspension is
+  the one in force, the accepted appeal also emits `UserRestored` with the case id, and otherwise the
+  account stays as it is (D-A5, see `UserRestored` below).
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
@@ -1372,6 +1374,19 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   RESOLVED `SUSPEND_USER` case about the account with the event's `caseId`, decided by
   `moderatorId` at `occurredAt`; idempotent, no event emitted; the user can then appeal it.
   moderation-service's own events carry no `origin` and are ignored.
+- **When moderation-service sends `UserRestored` (D-A5):** a moderator's `RESTORE_USER` decision is an
+  explicit restore of the account and names no case: `caseId` is the all-zero id, as on an admin-panel
+  restore, so it lifts the suspension in force whatever decision set it (`caseReason` is the restore
+  case's). An accepted appeal sends `UserRestored` with the appealed case's id only when that case is the
+  suspension in force on moderation-service's record: of the account's RESOLVED `SUSPEND_USER` and
+  `RESTORE_USER` cases, admin-panel suspensions recorded as cases included, the one decided last.
+  Otherwise it sends none: a newer suspension stands, and the appeal gives back only the decision's other
+  effects (`ModerationDecisionReversed`, D-A4). Suspending, restoring, recording an admin-panel suspension
+  and accepting a suspension's appeal take the account's lock, so the check sees every such decision
+  recorded before it (an admin-panel suspension is recorded when moderation-service consumes its event).
+  moderation-service does not record admin-panel restores: an appeal accepted after one sends
+  `UserRestored` for an account that is already active (it stays active; the user can get the restore
+  notice again).
 - **Ordering:** consumers apply a status event only when
   `occurredAt >= ` the last applied status event's `occurredAt`
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /

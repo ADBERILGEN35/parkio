@@ -72,8 +72,10 @@ Privilege boundaries / enforcement notes:
 - **Appeals**: moderators may read the queue, but *resolving* an appeal is ADMIN-only
   because acceptance reverses a sanction: moderation-service emits
   `ModerationDecisionReversed` once (gamification gives back the points and trust taken)
-  and, for a suspension, `UserRestored` with the case id (auth-service lifts only the
-  suspension that case caused).
+  and, for the suspension in force on moderation's record, `UserRestored` with the case id
+  (auth-service lifts only the suspension that case caused); an older suspension's appeal
+  lifts nothing. A moderator's `RESTORE_USER` sends the all-zero case id and lifts the
+  suspension in force (D-A5).
 - **`MARK_FILLED` is refused for every role** (`409 INVALID_CASE_STATE`): a filled spot
   is reported through community verification and claims. The clients offer each role
   only the actions it may apply (`moderationActionsFor` in `@parkio/types`).
