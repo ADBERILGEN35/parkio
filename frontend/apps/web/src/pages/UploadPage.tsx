@@ -902,7 +902,15 @@ export function UploadPage() {
                   <FriendlyApiErrorMessage error={submitError} mapper={mapUploadError} />
                 )}
                 {needsAnotherPhoto(submitError) ? (
-                  <Button type="button" variant="secondary" onClick={() => setStep(STEP_PHOTO)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    // The refused photo (and media it may have become) is dropped: the step needs a new one.
+                    onClick={() => {
+                      clearFile();
+                      setStep(STEP_PHOTO);
+                    }}
+                  >
                     <Icon name="add_a_photo" className="text-[16px] leading-none" />
                     {t('upload.chooseAnotherPhoto')}
                   </Button>

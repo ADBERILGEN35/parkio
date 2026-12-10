@@ -451,6 +451,34 @@ describe('UploadPage', () => {
     expect(screen.queryByText(/Your photo was uploaded successfully/)).not.toBeInTheDocument();
   });
 
+  it('drops a used photo, so the wizard goes on only with a new one and creates the spot with it', async () => {
+    vi.mocked(mediaApi.uploadMedia)
+      .mockResolvedValueOnce(uploadedMedia())
+      .mockResolvedValueOnce({ ...uploadedMedia(), mediaId: 'media-new' });
+    vi.mocked(parkingApi.createParkingSpot)
+      .mockRejectedValueOnce(new ParkioApiError(409, apiErrorBody('MEDIA_ALREADY_USED', 'Media already used')))
+      .mockResolvedValueOnce(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Choose another photo' }));
+
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    expect(screen.getByText('Choose a photo to upload')).toBeInTheDocument();
+
+    await completePhotoStep(user, imageFile('new.jpg'));
+    await clickNext(user);
+    await clickNext(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[1]![0].mediaId).toBe('media-new');
+  });
+
   it('adds no check-the-details toast to an outage the page already names', async () => {
     vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
     vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(
