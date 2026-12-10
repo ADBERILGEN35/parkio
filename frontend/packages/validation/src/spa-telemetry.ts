@@ -4,7 +4,12 @@ import type {
   SpaTelemetryEventName,
   SpaTelemetryParams,
 } from '@parkio/types';
-import { SPA_TELEMETRY_EVENT_NAMES } from '@parkio/types';
+import {
+  CLIENT_ERROR_FRAME_SEPARATOR,
+  CLIENT_ERROR_MAX_FRAMES,
+  CLIENT_ERROR_NAME_MAX_LENGTH,
+  SPA_TELEMETRY_EVENT_NAMES,
+} from '@parkio/types';
 
 /** Forbidden analytics property names (case-insensitive match on keys). */
 export const SPA_TELEMETRY_FORBIDDEN_KEYS = [
@@ -84,7 +89,46 @@ const ALLOWED_PARAM_KEYS = new Set<string>([
   'incomplete',
   'deferred',
   'checkpointSeq',
+  // client_error
+  'errorName',
+  'errorFingerprint',
+  'errorFatal',
+  'errorSource',
+  'errorFrames',
 ]);
+
+const ERROR_NAME = new RegExp(`^[A-Za-z0-9_$]{1,${CLIENT_ERROR_NAME_MAX_LENGTH}}$`);
+const ERROR_FINGERPRINT = /^[0-9a-f]{8}$/;
+const ERROR_SOURCES = new Set(['boundary', 'global_handler', 'unhandled_rejection']);
+/** `function file:line:column` or `function ?`: no directory, no query string, no free text. */
+const ERROR_FRAME = /^[A-Za-z0-9_$.<>]{1,60} (?:[A-Za-z0-9_.-]{1,80}:\d{1,7}:\d{1,7}|\?)$/;
+
+/** The client_error fields carry only the shapes their contract allows; anything else is refused. */
+function assertClientErrorParams(params: SpaTelemetryParams): void {
+  if (params.errorName !== undefined && !ERROR_NAME.test(params.errorName)) {
+    throw new Error('Invalid analytics parameter: errorName');
+  }
+  if (params.errorFingerprint !== undefined && !ERROR_FINGERPRINT.test(params.errorFingerprint)) {
+    throw new Error('Invalid analytics parameter: errorFingerprint');
+  }
+  if (params.errorSource !== undefined && !ERROR_SOURCES.has(params.errorSource)) {
+    throw new Error('Invalid analytics parameter: errorSource');
+  }
+  if (params.errorFatal !== undefined && typeof params.errorFatal !== 'boolean') {
+    throw new Error('Invalid analytics parameter: errorFatal');
+  }
+  if (params.errorFrames !== undefined) {
+    const frames =
+      typeof params.errorFrames === 'string' ? params.errorFrames.split(CLIENT_ERROR_FRAME_SEPARATOR) : [];
+    if (
+      frames.length === 0 ||
+      frames.length > CLIENT_ERROR_MAX_FRAMES ||
+      !frames.every((frame) => ERROR_FRAME.test(frame))
+    ) {
+      throw new Error('Invalid analytics parameter: errorFrames');
+    }
+  }
+}
 
 export function isSpaTelemetryEventName(value: unknown): value is SpaTelemetryEventName {
   return (
@@ -161,6 +205,7 @@ export function assertSpaTelemetryParams(params?: SpaTelemetryParams | null): vo
     if (value === undefined) continue;
     assertNoForbiddenValue(value);
   }
+  assertClientErrorParams(params);
 }
 
 export function sanitizeSpaTelemetryParams(

@@ -1,5 +1,6 @@
 import {
   CLIENT_ANALYTICS_SCHEMA_VERSION,
+  type AnalyticsScreenName,
   type SpaTelemetryEventName,
   type SpaTelemetryParams,
 } from '@parkio/types';
@@ -300,6 +301,11 @@ export class ProductAnalyticsClient {
       schemaVersion: CLIENT_ANALYTICS_SCHEMA_VERSION,
     });
     this.previousScreenName = screenName;
+  }
+
+  /** The normalised name of the screen shown now, or null before the first one. */
+  getCurrentScreenName(): AnalyticsScreenName | null {
+    return this.activeTime.getCurrentScreen();
   }
 
   noteInteraction(): void {
