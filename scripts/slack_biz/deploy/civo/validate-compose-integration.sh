@@ -191,6 +191,10 @@ GAMIFICATION_REMOVED_ENV = ("SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", 
 # AIV-05: kafka-exporter keeps the services' real consumer groups (every listener sets parkio.<...>).
 # Only this exact filter change is compared away; the check below pins the new filter.
 KAFKA_EXPORTER_GROUP_FILTER = ("--group.filter=^.*-service", r"--group.filter=^parkio\..*")
+# AUTHINF-03 (D-F5): redis-server gets a memory limit below the container's, with noeviction, in both
+# branches of its start script. Only this exact addition after a base's `--appendonly yes` is compared
+# away; the check below pins both branches to the default limit of the synthetic env.
+REDIS_MEMORY_LIMIT = ("--appendonly yes", "--appendonly yes --maxmemory 256mb --maxmemory-policy noeviction")
 # #808: before moderation-service records a review-queue decision, or a decision on a spot case that does
 # not carry the owner's id, it asks parking-service whether the moderator submitted the spot (a moderator
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
@@ -336,6 +340,13 @@ def strip_allowlisted_env(model, from_base=False):
         command = m["services"]["kafka-exporter"].get("command") or []
         m["services"]["kafka-exporter"]["command"] = [
             KAFKA_EXPORTER_GROUP_FILTER[1] if arg == KAFKA_EXPORTER_GROUP_FILTER[0] else arg for arg in command
+        ]
+    if from_base and "redis" in m["services"]:
+        command = m["services"]["redis"].get("command") or []
+        m["services"]["redis"]["command"] = [
+            arg if "--maxmemory" in arg
+            else re.sub(re.escape(REDIS_MEMORY_LIMIT[0]) + r"(?=\n|$)", REDIS_MEMORY_LIMIT[1], arg)
+            for arg in command
         ]
     if from_base and "gamification-service" in m["services"]:
         gam = m["services"]["gamification-service"]
@@ -538,6 +549,10 @@ if "redis" in gam_svc.get("depends_on", {}):
     gam_left.append("depends_on redis")
 check("kafka-exporter keeps the parkio.* consumer groups",
       KAFKA_EXPORTER_GROUP_FILTER[1] in (dis["services"].get("kafka-exporter", {}).get("command") or []))
+redis_script = "\n".join(str(a) for a in (dis["services"].get("redis", {}).get("command") or []))
+check("redis keeps keys under a 256mb limit (noeviction) in both start branches",
+      redis_script.count(REDIS_MEMORY_LIMIT[1]) == 2 and redis_script.count("--maxmemory ") == 2 and redis_script.count("--maxmemory-policy ") == 2,
+      str(redis_script.count(REDIS_MEMORY_LIMIT[1])))
 check("gamification-service neither gets Redis settings nor waits for Redis",
       not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
