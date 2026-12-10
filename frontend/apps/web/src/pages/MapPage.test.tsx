@@ -2731,6 +2731,12 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     // taller than the room above the sheet; opened at its top, the card's last button lay out of view.
     const scrollHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
     try {
+      const first = makeMunicipalFacility({
+        id: 'fac-first',
+        displayName: 'First Lot',
+        latitude: 38.421,
+        longitude: 27.141,
+      });
       const facility = makeMunicipalFacility({
         id: 'fac-url',
         displayName: 'Linked Lot',
@@ -2739,15 +2745,23 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
       });
       server.use(
         http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
-        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([facility])),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([first, facility])),
       );
-      renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
         initialEntries: ['/map?lat=38.42&lng=27.14&facility=fac-url'],
       });
+      const user = userEvent.setup();
 
       expect(await screen.findByTestId('municipal-facility-view-details')).toBeInTheDocument();
-      const scroller = screen.getByTestId('map-phone-card-stack').firstElementChild as HTMLElement;
-      expect(scroller.scrollTop).toBe(900);
+      const scroller = () => screen.getByTestId('map-phone-card-stack').firstElementChild as HTMLElement;
+      expect(scroller().scrollTop).toBe(900);
+
+      // The user scrolls the cards up, then picks another place on the map: its card opens at the end
+      // of the stack again.
+      scroller().scrollTop = 0;
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+      await waitFor(() => expect(router.state.location.search).toContain('facility=fac-first'));
+      expect(scroller().scrollTop).toBe(900);
     } finally {
       scrollHeight.mockRestore();
     }

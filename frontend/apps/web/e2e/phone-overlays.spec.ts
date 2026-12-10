@@ -210,12 +210,23 @@ test.describe('floating parts at 360x740', () => {
     await expect(page.getByTestId('map-search-this-area')).toBeVisible();
 
     const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
+    // The cards' room follows the top controls as they settle, so the boxes are read until the link
+    // lies inside the scrolled cards (or the time runs out with where it lay last).
+    await expect
+      .poll(
+        async () => {
+          const view = await scroller.boundingBox();
+          const link = await details.boundingBox();
+          if (!view || !link) return 'no boxes';
+          if (link.y < view.y - 0.5) return `link top ${link.y} above the cards' top ${view.y}`;
+          const bottom = view.y + view.height;
+          if (link.y + link.height > bottom + 0.5) return `link bottom ${link.y + link.height} below the cards' bottom ${bottom}`;
+          return 'inside';
+        },
+        { message: 'the details link inside the scrolled cards', timeout: 5_000 },
+      )
+      .toBe('inside');
     expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight), 'the cards scroll').toBe(true);
-    const view = await scroller.boundingBox();
-    const link = await details.boundingBox();
-    expect(view && link, 'boxes').toBeTruthy();
-    expect(link!.y, 'the link below the top of the scrolled cards').toBeGreaterThanOrEqual(view!.y - 0.5);
-    expect(link!.y + link!.height, 'the link above the bottom of the scrolled cards').toBeLessThanOrEqual(view!.y + view!.height + 0.5);
   });
 
   for (const path of ['/profile', '/upload']) {
