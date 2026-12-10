@@ -30,7 +30,17 @@ public interface ModerationCaseJpaRepository extends JpaRepository<ModerationCas
 
     List<ModerationCaseEntity> findByStatusOrderByOpenedAtDescIdAsc(ModerationStatus status, Pageable page);
 
-    /** Top 50: {@code ModerationCaseRepository.CASES_ABOUT_USER_LIMIT}. */
-    List<ModerationCaseEntity> findTop50ByTargetTypeAndTargetIdAndStatusOrderByResolvedAtDesc(
-            ModerationTargetType targetType, UUID targetId, ModerationStatus status);
+    /**
+     * Cases with {@code status} about the user's account, or about a spot they own and resolved with
+     * one of {@code spotRejections}; newest decision first. Served by the target and owner indexes.
+     */
+    @Query("SELECT c FROM ModerationCaseEntity c WHERE c.status = :status AND ("
+            + "(c.targetType = com.parkio.moderation.domain.ModerationTargetType.USER AND c.targetId = :userId)"
+            + " OR (c.targetType = com.parkio.moderation.domain.ModerationTargetType.PARKING_SPOT"
+            + " AND c.ownerUserId = :userId AND c.resolutionAction IN :spotRejections))"
+            + " ORDER BY c.resolvedAt DESC, c.id")
+    List<ModerationCaseEntity> findDecisionsAbout(@Param("userId") UUID userId,
+                                                  @Param("status") ModerationStatus status,
+                                                  @Param("spotRejections") List<ModerationAction> spotRejections,
+                                                  Pageable page);
 }

@@ -75,8 +75,10 @@ function routeFor(notification: AppNotification): string {
     case 'WARNING':
       return '/(main)/reports';
     case 'SYSTEM':
-      return deeplink.includes('parkingSession')
-        ? '/(main)/(tabs)/map'
+      if (deeplink.includes('parkingSession')) return '/(main)/(tabs)/map';
+      // A published share whose link this build cannot use still leads to the owner's spots.
+      return notification.metadata?.messageKey === 'spotPublished'
+        ? '/(main)/(tabs)/my-spots'
         : '/(main)/reports';
   }
 }

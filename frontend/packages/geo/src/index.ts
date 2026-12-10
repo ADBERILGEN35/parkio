@@ -77,6 +77,12 @@ export {
 } from './municipalOccupancyPresentation';
 export { occupancyPresentationKind } from './occupancyPresentationKind';
 export {
+  RECOMMENDATION_REASON_KEYS,
+  recommendationCommunityStatusKey,
+  recommendationReasonKey,
+  recommendationTitleKey,
+} from './recommendationPresentation';
+export {
   type Availability,
   type ConfidenceTier,
   type SpotPresentation,

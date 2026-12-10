@@ -105,6 +105,7 @@ class WaitlistResendConcurrencyPostgresIT {
         }).when(emailSender).sendConfirmation(anyString(), anyString(), anyString(), anyString());
         WaitlistRateLimiter rateLimiter = mock(WaitlistRateLimiter.class);
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         WaitlistOpsNotifier opsNotifier = mock(WaitlistOpsNotifier.class);
         TransactionTemplate tx = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
         service = new WaitlistApplicationService(
@@ -243,6 +244,29 @@ class WaitlistResendConcurrencyPostgresIT {
         assertThat(afterSuccess.resendCount()).isEqualTo(1);
         assertThat(afterSuccess.verificationSentAt()).isEqualTo(FIXED_NOW);
         assertThat(afterSuccess.verificationClaimedAt()).isEqualTo(FIXED_NOW);
+    }
+
+    /** The link the person already has keeps working when the next mail could not be sent. */
+    @Test
+    void aFailedResendLeavesTheDeliveredLinkWorking() {
+        String deliveredVerification = "delivered-verification-token-y05a";
+        String deliveredWithdraw = "delivered-withdraw-token-y05b";
+        insertPending(EMAIL, deliveredVerification, deliveredWithdraw, FIXED_NOW.minus(Duration.ofHours(1)), 0);
+        WaitlistInterest before = realRepository.findByEmailHash(hasher.hash(EMAIL)).orElseThrow();
+        doThrow(new RuntimeException("synthetic provider failure"))
+                .when(emailSender)
+                .sendConfirmation(anyString(), anyString(), anyString(), anyString());
+
+        service.resend(EMAIL, "127.0.0.1").block();
+
+        WaitlistInterest afterFailure = realRepository.findByEmailHash(hasher.hash(EMAIL)).orElseThrow();
+        assertThat(afterFailure.verificationTokenHash()).isEqualTo(before.verificationTokenHash());
+        assertThat(afterFailure.withdrawTokenHash()).isEqualTo(before.withdrawTokenHash());
+        assertThat(afterFailure.verificationExpiresAt()).isEqualTo(before.verificationExpiresAt());
+        assertThat(afterFailure.verificationClaimedAt()).isNull();
+        service.confirm(deliveredVerification).block();
+        assertThat(realRepository.findByEmailHash(hasher.hash(EMAIL)).orElseThrow().status())
+                .isEqualTo(WaitlistStatus.CONFIRMED);
     }
 
     @Test

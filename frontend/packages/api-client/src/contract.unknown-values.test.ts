@@ -1,3 +1,4 @@
+import { isCommunityWarning } from '@parkio/types';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -196,6 +197,43 @@ describe('responses with an enum value this build does not know', () => {
 
     expect(history.items.map((item) => item.id)).toEqual([session.id, third]);
     expect(history.items[0]).toMatchObject({ parkingSource: 'MANUAL', completionType: null });
+  });
+
+  it('passes a community warning it does not know through as it is, keeping every spot', async () => {
+    const spot = (id: string, communityWarning?: string | null) => ({
+      id,
+      mediaId: FACILITY_B,
+      latitude: 38.45,
+      longitude: 27.2,
+      addressText: null,
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      violationReasons: [],
+      status: 'SUSPICIOUS',
+      expiresAt: '2026-08-06T12:20:00Z',
+      createdAt: '2026-08-06T12:00:00Z',
+      updatedAt: '2026-08-06T12:00:00Z',
+      ...(communityWarning === undefined ? {} : { communityWarning }),
+    });
+    serve('get', '/parking/spots/nearby', [
+      spot(FACILITY_A, 'CROWDED'),
+      spot(FACILITY_B, 'MAYBE_TAKEN'),
+      spot(session.id, null),
+      spot('00000000-0000-4000-8000-0000000000c3'),
+    ]);
+    serve('get', `/parking/spots/${FACILITY_A}`, spot(FACILITY_A, 'CROWDED'));
+    const parking = createParkingApi(client());
+
+    const nearby = await parking.getNearbySpots({ lat: 38.45, lng: 27.2 });
+    const detail = await parking.getSpot(FACILITY_A);
+
+    expect(nearby.map((item) => item.communityWarning)).toEqual(['CROWDED', 'MAYBE_TAKEN', null, undefined]);
+    expect(detail).toMatchObject({ id: FACILITY_A, communityWarning: 'CROWDED' });
+    // The screens read it through the typed helper, which takes an unknown value as no warning.
+    expect(nearby.map((item) => isCommunityWarning(item.communityWarning))).toEqual([false, true, false, false]);
   });
 
   it('still rejects an active session whose status it does not know', async () => {

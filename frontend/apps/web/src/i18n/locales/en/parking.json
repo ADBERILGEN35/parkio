@@ -397,6 +397,11 @@
           "title": "Update",
           "body": "A moderation case about your account was resolved."
         },
+        "spotPublished": {
+          "title": "Your shared spot is live",
+          "body": "The parking spot you shared was published.",
+          "bodyEarned": "The parking spot you shared was published. Points earned: {{points}}."
+        },
         "spotRejected": {
           "title": "Your shared spot was rejected",
           "bodyAi": "The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.",

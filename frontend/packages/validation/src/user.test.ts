@@ -4,8 +4,16 @@ import {
   SMART_RETURN_FORM_MESSAGES_EN,
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
+  canonicalPlate,
+  isAcceptableFieldValue,
+  isValidDisplayName,
+  isValidPhoneNumber,
+  isValidPlate,
   localDayKey,
+  normalizePhoneNumber,
   normalizePlate,
+  PHONE_NUMBER_PATTERN,
+  PLATE_PATTERN,
   preferencesUpdateSchema,
   profileUpdateSchema,
   smartReturnSettingsOnDay,
@@ -93,7 +101,7 @@ describe('vehicleUpsertSchema', () => {
   });
 });
 
-describe('normalizePlate', () => {
+describe('normalizePlate (the stored form before the phone and plate rule, kept for existing screens)', () => {
   const realToLocaleUpperCase = String.prototype.toLocaleUpperCase;
 
   it('upper-cases the dotless and the dotted i to "I" under a Turkish default locale', () => {
@@ -123,6 +131,130 @@ describe('normalizePlate', () => {
 
   it('keeps an empty plate empty', () => {
     expect(normalizePlate('   ')).toBe('');
+  });
+});
+
+describe('canonicalPlate', () => {
+  const realToLocaleUpperCase = String.prototype.toLocaleUpperCase;
+
+  it('upper-cases the dotless and the dotted i to "I" under a Turkish default locale', () => {
+    // Simulates a device whose language is Turkish: a locale-sensitive rule would give "İ".
+    String.prototype.toLocaleUpperCase = function toTurkishUpperCase(this: string) {
+      return realToLocaleUpperCase.call(this, 'tr-TR');
+    };
+    try {
+      expect(canonicalPlate('34 ıi 123')).toBe('34II123');
+      expect(canonicalPlate('izmir')).toBe('IZMIR');
+    } finally {
+      String.prototype.toLocaleUpperCase = realToLocaleUpperCase;
+    }
+  });
+
+  it('keeps an empty plate empty', () => {
+    expect(canonicalPlate('   ')).toBe('');
+  });
+});
+
+/*
+ * The phone and plate rule shared with user-service: each row is (input, normalised form, valid).
+ * A server implementation can copy the table; escapes name the characters that are hard to see.
+ */
+describe('phone and plate rule', () => {
+  const nbsp = '\u00a0';
+  const ideographicSpace = '\u3000';
+
+  const phones: ReadonlyArray<readonly [string, string, boolean]> = [
+    ['0 (532) 111-22-33', '05321112233', true],
+    ['+90 532 111 22 33', '+905321112233', true],
+    ['0532.111.22.33', '05321112233', true],
+    [`  0532${nbsp}111${ideographicSpace}22\t33  `, '05321112233', true],
+    ['', '', true],
+    ['   ', '', true],
+    ['1234567', '1234567', false],
+    ['12345678', '12345678', true],
+    ['+12345678', '+12345678', true],
+    ['123456789012345', '123456789012345', true],
+    ['1234567890123456', '1234567890123456', false],
+    ['+1234567', '+1234567', false],
+    ['++905321112233', '++905321112233', false],
+    ['90+5321112233', '90+5321112233', false],
+    ['\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', '\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', false],
+    ['telefon yok', 'telefonyok', false],
+    ['<b>05321112233</b>', '<b>05321112233</b>', false],
+    // Every White_Space character goes; a control or format character that is not one stays.
+    ['05321112233 ', '05321112233', true],
+    ['05321112233', '05321112233', false],
+    ['0532​1112233', '0532​1112233', false],
+    ['05321112233', '05321112233', false],
+  ];
+
+  const plates: ReadonlyArray<readonly [string, string, boolean]> = [
+    ['34 abc 123', '34ABC123', true],
+    ['35-a-1', '35A1', true],
+    ['M-AB.123', 'MAB123', true],
+    [`34${nbsp}AB${ideographicSpace}12`, '34AB12', true],
+    ['ı', 'I', false],
+    ['ıi', 'II', true],
+    ['İzmir 35', 'İZMIR35', true],
+    ['straße', 'STRASSE', true],
+    ['ßßßßß', 'SSSSSSSSSS', true],
+    ['ßßßßßß', 'SSSSSSSSSSSS', false],
+    ['A', 'A', false],
+    ['AB', 'AB', true],
+    ['1234567890', '1234567890', true],
+    ['12345678901', '12345678901', false],
+    ['\uff13\uff14\uff41\uff42\uff11\uff12', '\uff13\uff14\uff21\uff22\uff11\uff12', true],
+    ['<b>35A1</b>', '<B>35A1</B>', false],
+    ['34_AB', '34_AB', false],
+    ['', '', true],
+    ['  ', '', true],
+    ['34ab12 ', '34AB12', true],
+    ['34AB12', '34AB12', false],
+    ['34​AB12', '34​AB12', false],
+    ['­34AB12', '­34AB12', false],
+  ];
+
+  it.each(phones)('phone %j normalises to %j (valid: %s)', (input, normalized, valid) => {
+    expect(normalizePhoneNumber(input)).toBe(normalized);
+    expect(isValidPhoneNumber(input)).toBe(valid);
+    expect(normalized === '' || PHONE_NUMBER_PATTERN.test(normalized)).toBe(valid);
+  });
+
+  it.each(plates)('plate %j normalises to %j (valid: %s)', (input, normalized, valid) => {
+    expect(canonicalPlate(input)).toBe(normalized);
+    expect(isValidPlate(input)).toBe(valid);
+    expect(normalized === '' || PLATE_PATTERN.test(normalized)).toBe(valid);
+  });
+
+  it('accepts a stored value saved before the rule as it is, and checks a changed one', () => {
+    expect(isAcceptableFieldValue(' telefon yok ', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue('telefon yok!', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('0 (532) 111-22-33', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue('<b>35A1</b>', '<b>35A1</b>', isValidPlate)).toBe(true);
+    expect(isAcceptableFieldValue('<i>35A1</i>', null, isValidPlate)).toBe(false);
+    expect(isAcceptableFieldValue('', null, isValidPlate)).toBe(true);
+  });
+
+  it('compares with the stored value after removing leading and trailing whitespace only', () => {
+    expect(isAcceptableFieldValue('telefon yok', `${nbsp}telefon yok${ideographicSpace}`, isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue(' telefon yok', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    // Inner whitespace and other characters count: these differ from the stored value.
+    expect(isAcceptableFieldValue('telefon  yok', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('telefon yok', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('<b>35a1</b>', '<b>35A1</b>', isValidPlate)).toBe(false);
+  });
+});
+
+describe('display name rule', () => {
+  it.each([
+    ['A', false],
+    [' A ', false],
+    ['Ad', true],
+    ['  Ada  ', true],
+    ['a'.repeat(50), true],
+    ['a'.repeat(51), false],
+  ])('%j -> valid=%s', (value, valid) => {
+    expect(isValidDisplayName(value)).toBe(valid);
   });
 });
 

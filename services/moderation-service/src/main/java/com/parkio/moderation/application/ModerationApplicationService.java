@@ -3,8 +3,11 @@ package com.parkio.moderation.application;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
+import com.parkio.moderation.application.event.AccountSuspendedEvent;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.MediaRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
+import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
@@ -16,6 +19,7 @@ import com.parkio.moderation.application.port.ModerationOwnerFence;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.OutboxEventAppender;
+import com.parkio.moderation.application.port.SpotEndingRepository;
 import com.parkio.moderation.application.port.SpotModerationLock;
 import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.application.port.SpotSubmitterCheck;
@@ -35,6 +39,7 @@ import com.parkio.moderation.domain.event.AppealCreatedEvent;
 import com.parkio.moderation.domain.event.AppealResolvedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseOpenedEvent;
 import com.parkio.moderation.domain.event.ModerationCaseResolvedEvent;
+import com.parkio.moderation.domain.event.ModerationDecisionReversedEvent;
 import com.parkio.moderation.domain.event.ParkingSpotApprovedByModeratorEvent;
 import com.parkio.moderation.domain.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.moderation.domain.event.UserRestoredEvent;
@@ -43,6 +48,7 @@ import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -82,6 +88,15 @@ public class ModerationApplicationService {
             "FIRE_HYDRANT", "SIDEWALK", "TRAFFIC_FLOW_BLOCKING", "PRIVATE_PROPERTY");
     private static final int LEGAL_RISK_MEDIUM_AT = 50;
     private static final int LEGAL_RISK_HIGH_AT = 75;
+    /**
+     * The closest existing reason for an admin-panel suspension, whose own reason is free text kept
+     * in auth-service's audit (no new value: older images and released clients must read the case).
+     */
+    static final ModerationReason ADMIN_PANEL_SUSPENSION_REASON = ModerationReason.ABUSE_REPORT;
+    /** parking-service's events for a published spot that ended while it lived. */
+    public static final String SPOT_EXPIRED = "ParkingSpotExpired";
+    public static final String SPOT_MARKED_FILLED = "ParkingSpotMarkedFilled";
+    public static final String SPOT_CLAIMED = "ParkingSpotClaimed";
     /** Length of spot_review_failures.reason and moderation_cases.expiry_reason (V17). */
     private static final int REVIEW_FAILURE_REASON_MAX_LENGTH = 64;
 
@@ -99,6 +114,8 @@ public class ModerationApplicationService {
     private final SpotModerationLock spotLock;
     private final CaseTargetLock targetLock;
     private final SpotOwners spotOwners;
+    private final SpotEndingRepository spotEndings;
+    private final AppealSettings appealSettings;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -115,6 +132,8 @@ public class ModerationApplicationService {
                                         SpotModerationLock spotLock,
                                         CaseTargetLock targetLock,
                                         SpotOwners spotOwners,
+                                        SpotEndingRepository spotEndings,
+                                        AppealSettings appealSettings,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -130,6 +149,8 @@ public class ModerationApplicationService {
         this.spotLock = spotLock;
         this.targetLock = targetLock;
         this.spotOwners = spotOwners;
+        this.spotEndings = spotEndings;
+        this.appealSettings = appealSettings;
         this.clock = clock;
     }
 
@@ -200,22 +221,27 @@ public class ModerationApplicationService {
         return reports.findByReporterUserId(reporterUserId);
     }
 
-    /** Files an appeal — only for a RESOLVED case that targeted the appealing user. */
+    /**
+     * Files an appeal against a decision that costs the appellant: a penalty on their account, or
+     * the rejection of a spot whose recorded owner they are, within the appeal window
+     * ({@link ModerationCase#isAppealableBy}, the rule the list of decisions applies). A case that
+     * is not a decision about them is not found.
+     */
     public Appeal createAppeal(UUID appealUserId, UUID caseId, String note) {
         if (!ownerFence.admitWrite(appealUserId)) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Appellant is erased; appeal refused.");
         }
         ModerationCase moderationCase = cases.findById(caseId)
-                .filter(c -> c.targetsUser(appealUserId))
+                .filter(c -> c.isDecisionAbout(appealUserId))
                 .orElseThrow(() -> new ModerationException(ModerationErrorCode.CASE_NOT_FOUND));
         if (!moderationCase.isResolved()) {
             throw new ModerationException(ModerationErrorCode.CASE_NOT_RESOLVED,
                     "Only a resolved case can be appealed.");
         }
-        if (!moderationCase.isAppealableBy(appealUserId)) {
+        if (!moderationCase.isAppealableBy(appealUserId, clock.instant(), appealSettings.window())) {
             throw new ModerationException(ModerationErrorCode.CASE_NOT_APPEALABLE,
-                    "Only a decision against you can be appealed.");
+                    "Only a decision against you can be appealed, within the appeal window.");
         }
         if (appeals.existsByCaseIdAndAppealUserId(caseId, appealUserId)) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_APPEAL,
@@ -228,15 +254,16 @@ public class ModerationApplicationService {
     }
 
     /**
-     * The decisions about the user: the newest RESOLVED cases that targeted them (at most
-     * {@link ModerationCaseRepository#CASES_ABOUT_USER_LIMIT}), each with the appeal the user
-     * already filed against it, if any. Whether one can still be appealed follows
+     * The decisions about the user (at most {@link ModerationCaseRepository#CASES_ABOUT_USER_LIMIT},
+     * newest first): the RESOLVED cases about their account, and the rejections of spots whose
+     * recorded owner they are. Each comes with the appeal the user already filed against it, if any,
+     * and its appeal deadline. Whether one can still be appealed follows
      * {@link ModerationCase#isAppealableBy}, the rule {@link #createAppeal} applies.
      */
     @Transactional(readOnly = true)
     public List<CaseAboutUser> getCasesAboutUser(UUID userId) {
-        List<ModerationCase> decisions = cases.findResolvedTargetingUser(userId).stream()
-                .filter(c -> c.targetsUser(userId) && c.isResolved())
+        List<ModerationCase> decisions = cases.findDecisionsAbout(userId).stream()
+                .filter(c -> c.isResolved() && c.isDecisionAbout(userId))
                 .toList();
         if (decisions.isEmpty()) {
             return List.of();
@@ -245,8 +272,13 @@ public class ModerationApplicationService {
                 .findByAppealUserIdAndCaseIdIn(userId, decisions.stream().map(ModerationCase::id).toList())
                 .stream()
                 .collect(Collectors.toMap(Appeal::caseId, Function.identity(), (first, second) -> first));
+        Instant now = clock.instant();
         return decisions.stream()
-                .map(c -> new CaseAboutUser(c, appealByCase.get(c.id())))
+                .map(c -> {
+                    Appeal appeal = appealByCase.get(c.id());
+                    boolean appealable = appeal == null && c.isAppealableBy(userId, now, appealSettings.window());
+                    return new CaseAboutUser(c, appeal, appealable, c.appealDeadline(appealSettings.window()));
+                })
                 .toList();
     }
 
@@ -312,12 +344,18 @@ public class ModerationApplicationService {
         return assignCase(caseId, moderatorId, false);
     }
 
+    public ModerationCase assignCase(UUID caseId, UUID moderatorId, boolean callerIsSuperAdmin) {
+        return assignCase(caseId, moderatorId, callerIsSuperAdmin, false);
+    }
+
     /**
      * Assigns the case to the moderator. A case about their own account is refused unless the caller
      * is a super admin, and one about their own spot or a photo of it is refused when its owner can
      * be told; when parking-service cannot answer, the take goes through and the decision checks.
+     * A case another moderator holds is refused with {@code CASE_ASSIGNED} unless {@code takeOver}.
      */
-    public ModerationCase assignCase(UUID caseId, UUID moderatorId, boolean callerIsSuperAdmin) {
+    public ModerationCase assignCase(UUID caseId, UUID moderatorId, boolean callerIsSuperAdmin,
+                                     boolean takeOver) {
         if (!ownerFence.admitWrite(moderatorId)) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Moderator is erased; assignment refused.");
@@ -327,7 +365,7 @@ public class ModerationApplicationService {
         if (concernsOwnSpot(moderationCase, moderatorId, true)) {
             throw ownSpotDecision();
         }
-        moderationCase.assignTo(moderatorId, clock.instant());
+        moderationCase.assignTo(moderatorId, takeOver, clock.instant());
         return cases.save(moderationCase);
     }
 
@@ -339,9 +377,10 @@ public class ModerationApplicationService {
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
-        if (action == ModerationAction.MARK_FILLED) {
-            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
-                    "MARK_FILLED is not supported; use community verification or claim flows instead.");
+        if (action.isRetired()) {
+            // Stored decisions with these actions still load, are listed and stay appealable.
+            throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE, action
+                    + " is not supported; reject the spot, or use community verification or claim flows instead.");
         }
         // Defense in depth: account sanctions / trust-score overrides are ADMIN-only,
         // re-checked here independently of the presentation-layer gate. Fail closed.
@@ -453,15 +492,25 @@ public class ModerationApplicationService {
                                            ModerationAction action, String note, Instant now,
                                            boolean fromReviewQueue) {
         moderationCase.resolve(action, note, now);
+        boolean spotRejection = moderationCase.targetType() == ModerationTargetType.PARKING_SPOT
+                && action.isSpotRejection();
+        if (spotRejection && !fromReviewQueue && moderationCase.ownerUserId() == null) {
+            // The owner pays for a moderator's rejection through a case, whatever opened it, and
+            // may appeal it: name them from parking-service's ParkingSpotCreated copy.
+            spotOwners.findOwner(moderationCase.targetId()).ifPresent(moderationCase::recordOwner);
+        }
         cases.save(moderationCase);
         decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
-        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now));
+        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now,
+                moderationCase.isAppealableBy(moderationCase.appellant(), now, appealSettings.window())));
 
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
-            if (action == ModerationAction.REJECT || action == ModerationAction.MARK_RISKY) {
+            if (spotRejection) {
+                // A rejection in the review queue is a quality gate on an unpublished spot: it names
+                // no owner, so it costs nobody anything.
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
-                        moderationCase.reason().name(), now, fromReviewQueue));
+                        moderationCase.targetId(), fromReviewQueue ? null : moderationCase.ownerUserId(),
+                        moderatorId, moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
                 // in PENDING_REVIEW awaiting exactly this decision, and AI emits only one verdict
@@ -507,7 +556,11 @@ public class ModerationApplicationService {
     }
 
     /**
-     * Resolves an appeal; accepting a suspension appeal restores the user. Reserved to
+     * Resolves an appeal. Accepting one reverses the decision: {@code ModerationDecisionReversed}
+     * tells the services that applied its cost to give it back (unless
+     * {@code parkio.moderation.appeal.reversal-enabled=false}), and a suspension is lifted through
+     * {@code UserRestored} with the case id, which auth-service applies only while that decision is
+     * the account's current suspension. Reserved to
      * ADMIN: resolving an appeal is the binding reversal of a moderation sanction and
      * can restore a suspended account, so it is an account-level (ADMIN) action, not a
      * moderator content decision. {@code callerIsAdmin} is re-checked here (defense in
@@ -539,16 +592,123 @@ public class ModerationApplicationService {
         outbox.append(AppealResolvedEvent.of(appeal, now));
 
         if (appeal.isAccepted()) {
-            cases.findById(appeal.caseId())
-                    .filter(c -> c.targetType() == ModerationTargetType.USER
-                            && c.resolutionAction() == ModerationAction.SUSPEND_USER)
-                    .ifPresent(c -> outbox.append(
-                            UserRestoredEvent.of(c.id(), c.targetId(), adminId, now)));
+            cases.findById(appeal.caseId()).ifPresent(reversed -> {
+                // An appeal is stored only against a decision that cost its appellant something.
+                if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
+                    outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
+                }
+                if (reversed.targetType() == ModerationTargetType.USER
+                        && reversed.resolutionAction() == ModerationAction.SUSPEND_USER) {
+                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now));
+                }
+            });
         }
         return appeal;
     }
 
+    /** The cases the appeals are about, by case id, so staff decide an appeal with the decision in view. */
+    @Transactional(readOnly = true)
+    public Map<UUID, ModerationCase> casesOfAppeals(Collection<Appeal> listed) {
+        List<UUID> ids = listed.stream().map(Appeal::caseId).distinct().toList();
+        return cases.findAllById(ids).stream()
+                .collect(Collectors.toMap(ModerationCase::id, Function.identity()));
+    }
+
+    /**
+     * How the spots of the given cases ended, by spot id, for the spot cases among them whose spot
+     * ended while it was published: such a case stays open and decidable.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, SpotEndingRepository.SpotEnding> spotEndingsOf(Collection<ModerationCase> listed) {
+        List<UUID> spots = listed.stream()
+                .filter(c -> c.targetType() == ModerationTargetType.PARKING_SPOT)
+                .map(ModerationCase::targetId)
+                .distinct()
+                .toList();
+        return spots.isEmpty() ? Map.of() : spotEndings.findBySpotIds(spots);
+    }
+
     // --- Event handlers (called by the Kafka consumers in infrastructure/messaging) ---
+
+    /**
+     * An account suspended in the admin panel (auth-service) becomes a decided case about the
+     * account, so the user can read and appeal it like any other decision: {@code SUSPEND_USER},
+     * decided by the admin at the time of the suspension, with the id auth-service gave it. Only
+     * events with {@code origin = ADMIN_PANEL} count; this service's own {@code UserSuspended},
+     * read back from the same topic, carries no origin and is ignored. Nothing is emitted: the
+     * suspension already happened. Idempotent by the inbox and by the case id; an erased user gets
+     * no case.
+     */
+    public void handleAccountSuspended(AccountSuspendedEvent event) {
+        if (!event.fromAdminPanel()) {
+            return;
+        }
+        if (event.caseId() == null || event.userId() == null || event.occurredAt() == null
+                || isAllZero(event.caseId())) {
+            log.warn("Admin-panel UserSuspended without a case id, user or time is ignored eventId={}",
+                    event.eventId());
+            return;
+        }
+        if (!claimEvent(event.eventId(), AccountSuspendedEvent.TYPE)) {
+            return;
+        }
+        if (!ownerFence.admitWrite(event.userId())) {
+            return;
+        }
+        lockTarget(ModerationTargetType.USER, event.userId());
+        if (cases.findById(event.caseId()).isPresent()) {
+            return;
+        }
+        ModerationCase recorded = cases.save(ModerationCase.recordAdminSuspension(event.caseId(), event.userId(),
+                ADMIN_PANEL_SUSPENSION_REASON, event.occurredAt()));
+        // An all-zero moderator id means auth-service did not say who decided: record no decider.
+        if (event.moderatorId() != null && !isAllZero(event.moderatorId())) {
+            decisions.save(ModerationDecision.record(recorded.id(), event.moderatorId(), ModerationAction.SUSPEND_USER,
+                    null, event.occurredAt()));
+        }
+        violations.save(UserViolation.record(event.userId(), recorded.id(), recorded.reason(), recorded.severity(),
+                ModerationAction.SUSPEND_USER, event.occurredAt()));
+    }
+
+    private static boolean isAllZero(UUID id) {
+        return id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0;
+    }
+
+    /**
+     * A published spot ended in parking-service while it lived (expired, reported filled, claimed).
+     * Its case is not closed: a moderator's rejection still counts, and parking-service
+     * confirms it without changing the spot. The end is recorded so staff see it on the case. The
+     * first end of a spot is kept.
+     */
+    public void handleParkingSpotEnded(String eventType, ParkingSpotEndedEvent event) {
+        String endReason = switch (eventType) {
+            case SPOT_EXPIRED -> "EXPIRED";
+            case SPOT_MARKED_FILLED -> "FILLED";
+            case SPOT_CLAIMED -> "CLAIMED";
+            default -> throw new IllegalArgumentException("Not a spot end: " + eventType);
+        };
+        if (!claimEvent(event.eventId(), eventType)) {
+            return;
+        }
+        if (event.parkingSpotId() == null) {
+            log.warn("A spot end without a spot id is ignored eventId={}", event.eventId());
+            return;
+        }
+        String reason = event.reason() != null && !event.reason().isBlank()
+                ? reviewFailureReason(event.reason()) : endReason;
+        Instant now = clock.instant();
+        spotEndings.record(event.parkingSpotId(), reason, event.occurredAt() != null ? event.occurredAt() : now, now);
+    }
+
+    /** A claim of the spot was undone inside its window: the spot lives again, so its claim is forgotten. */
+    public void handleParkingSpotClaimUndone(ParkingSpotClaimUndoneEvent event) {
+        if (!claimEvent(event.eventId(), "ParkingSpotClaimUndone")) {
+            return;
+        }
+        if (event.spotId() != null) {
+            spotEndings.forgetClaim(event.spotId());
+        }
+    }
 
     /** A community-rejected spot opens a case for moderator review/audit. */
     public void handleParkingSpotRejected(ParkingSpotRejectedEvent event) {

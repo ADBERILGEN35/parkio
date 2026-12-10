@@ -120,6 +120,7 @@ class WaitlistOpsNotificationPostgresIT {
     @BeforeEach
     void setUp() {
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         doAnswer(invocation -> {
             token.set(invocation.getArgument(1));
             return null;

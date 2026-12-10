@@ -25,6 +25,11 @@ import reactor.core.publisher.Mono;
  *       headers for downstream services.</li>
  * </ol>
  *
+ * <p>An appeal session (the restricted token of a suspended account) is refused with
+ * {@code 403} on every route but {@link AppealSessionRoutes}; where it is allowed only the user
+ * id is forwarded, with no roles, and the exchange is marked so the account-status check
+ * requires a suspended account.
+ *
  * <p>{@code CorrelationIdWebFilter} has already set the correlation id, so error responses
  * carry it. Runs well before the routing filter.
  */
@@ -84,6 +89,9 @@ public class AuthenticationGlobalFilter implements GlobalFilter, Ordered {
 
     private Mono<Void> forwardWithIdentity(ServerWebExchange exchange, GatewayFilterChain chain,
                                            ServerHttpRequest.Builder builder, AuthenticatedUser user) {
+        if (user.appealSession()) {
+            return forwardAppealSession(exchange, chain, builder, user);
+        }
         builder.header(GatewayHeaders.USER_ID, user.userId());
         if (user.email() != null) {
             builder.header(GatewayHeaders.USER_EMAIL, user.email());
@@ -96,6 +104,22 @@ public class AuthenticationGlobalFilter implements GlobalFilter, Ordered {
             exchange.getAttributes()
                     .put(GatewayHeaders.TOKEN_SESSION_EPOCH_ATTRIBUTE, user.sessionEpoch());
         }
+        return chain.filter(exchange.mutate().request(builder.build()).build());
+    }
+
+    private Mono<Void> forwardAppealSession(ServerWebExchange exchange, GatewayFilterChain chain,
+                                            ServerHttpRequest.Builder builder, AuthenticatedUser user) {
+        ServerHttpRequest request = exchange.getRequest();
+        if (!AppealSessionRoutes.allows(request.getMethod(), request.getPath().pathWithinApplication())) {
+            return errorWriter.write(exchange, HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "You do not have permission to access this resource.");
+        }
+        builder.header(GatewayHeaders.USER_ID, user.userId());
+        builder.header(GatewayHeaders.USER_ROLES, "");
+        exchange.getAttributes().put(GatewayHeaders.APPEAL_SESSION_ATTRIBUTE, Boolean.TRUE);
+        // A missing claim is epoch 0, as for any token; the epoch check then decides.
+        exchange.getAttributes().put(GatewayHeaders.TOKEN_SESSION_EPOCH_ATTRIBUTE,
+                user.sessionEpoch() == null ? 0L : user.sessionEpoch());
         return chain.filter(exchange.mutate().request(builder.build()).build());
     }
 
