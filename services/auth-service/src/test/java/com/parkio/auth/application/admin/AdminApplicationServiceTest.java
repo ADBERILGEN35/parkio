@@ -812,6 +812,11 @@ class AdminApplicationServiceTest {
         public boolean spendReservedFor(UUID inviteId, UUID userId, Instant now) {
             return false;
         }
+
+        @Override
+        public boolean isReservedUnspentFor(UUID inviteId, UUID userId) {
+            return false;
+        }
     }
 
     private static final class FakePasswordResetRepository implements PasswordResetRepository {
@@ -828,6 +833,11 @@ class AdminApplicationServiceTest {
         @Override
         public int consumeActiveForUser(UUID userId, Instant consumedAt) {
             return 0;
+        }
+
+        @Override
+        public boolean recordUnchangedPasswordAnswer(String tokenHash, int maxAnswers, Instant now) {
+            return false;
         }
     }
 

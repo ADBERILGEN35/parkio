@@ -8,6 +8,8 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.PasswordResetLimiter;
+import com.parkio.auth.application.RegistrationMailLimiter;
+import com.parkio.auth.application.port.AccountExistsNoticeSender;
 import com.parkio.auth.application.VerificationResendLimiter;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.EmailVerificationSender;
@@ -28,7 +30,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +45,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -60,6 +65,9 @@ import org.testcontainers.utility.DockerImageName;
  * takes 25 ms per message, like a real provider call, and every message must still be delivered.
  * Synthetic accounts only; the lockout tracker and the cooldown limiters are stubbed open so every
  * sample is comparable.
+ *
+ * <p>D-D1 / S5: registration is measured the same way for each path an existing address can take (verified,
+ * unverified with a live link, inside the registration mail cooldown, being erased) against a new address.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -98,6 +106,8 @@ class AccountExistenceTimingPostgresIT {
         registry.add("management.tracing.export.enabled", () -> "false");
         registry.add("parkio.security.email-verification.log-token", () -> "false");
         registry.add("parkio.security.password-reset.log-token", () -> "false");
+        // S5: registration mail goes out after the response, as in production (tests send it inline otherwise).
+        registry.add("parkio.test.registration-mail-after-response", () -> "true");
     }
 
     @Autowired private MockMvc mockMvc;
@@ -110,6 +120,11 @@ class AccountExistenceTimingPostgresIT {
     @MockitoBean private PasswordResetLimiter passwordResetLimiter;
     @MockitoBean private EmailVerificationSender emailVerificationSender;
     @MockitoBean private PasswordResetEmailSender passwordResetEmailSender;
+    @MockitoBean private AccountExistsNoticeSender accountExistsNoticeSender;
+    @MockitoBean private RegistrationMailLimiter registrationMailLimiter;
+    @Autowired private JdbcTemplate jdbc;
+
+    private final AtomicInteger noticesDelivered = new AtomicInteger();
 
     private final AtomicInteger verificationsDelivered = new AtomicInteger();
     private final AtomicInteger resetsDelivered = new AtomicInteger();
@@ -135,6 +150,61 @@ class AccountExistenceTimingPostgresIT {
             resetsDelivered.incrementAndGet();
             return null;
         }).when(passwordResetEmailSender).sendResetLink(anyString(), anyString(), any(EmailLocale.class));
+        doAnswer(invocation -> {
+            Thread.sleep(PROVIDER_LATENCY_MS);
+            noticesDelivered.incrementAndGet();
+            return null;
+        }).when(accountExistsNoticeSender).sendAccountExistsNotice(anyString(), any(EmailLocale.class));
+        // Addresses seeded as "inside the cooldown" have had a registration mail within the period.
+        when(registrationMailLimiter.tryAcquire(anyString()))
+                .thenAnswer(invocation -> !invocation.<String>getArgument(0).contains("-cooldown-"));
+    }
+
+    /**
+     * S5: a new address and each path of an existing one take the same time. One sample of every kind per round,
+     * in random order; each kind's median is compared with the new address's.
+     */
+    @Test
+    void registrationTakesTheSameTimeOnEveryPath() throws Exception {
+        Map<String, List<String>> existing = new LinkedHashMap<>();
+        existing.put("verified", seed("timing-reg-verified", true));
+        existing.put("pending", seed("timing-reg-pending", false));
+        existing.put("cooldown", seed("timing-reg-cooldown-", true));
+        List<String> erased = seed("timing-reg-erased", true);
+        erased.forEach(email -> jdbc.update("UPDATE auth_users SET status = 'ERASURE_IN_PROGRESS' WHERE email = ?",
+                email));
+        existing.put("erasure", erased);
+        verificationsDelivered.set(0);
+        noticesDelivered.set(0);
+        RequestFor register = email -> post("/api/v1/auth/register",
+                "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}".formatted(email, CORRECT_PASSWORD));
+
+        Map<String, Timings> timings = new LinkedHashMap<>();
+        existing.keySet().forEach(kind -> timings.put(kind, new Timings()));
+        List<String> kinds = new ArrayList<>(existing.keySet());
+        kinds.add("new");
+        for (int i = 0; i < WARMUP + SAMPLES; i++) {
+            Collections.shuffle(kinds, order);
+            Map<String, Long> round = new LinkedHashMap<>();
+            for (String kind : kinds) {
+                String email = kind.equals("new")
+                        ? "timing-reg-new-" + UUID.randomUUID() + "@timing.parkio.test"
+                        : existing.get(kind).get(i);
+                round.put(kind, time(register, email));
+            }
+            if (i >= WARMUP) {
+                for (String kind : existing.keySet()) {
+                    timings.get(kind).existing.add(round.get(kind));
+                    timings.get(kind).unknown.add(round.get("new"));
+                }
+            }
+        }
+
+        timings.forEach((kind, measured) -> measured.assertMediansWithinThreshold("register-" + kind));
+        // Every new address and every unverified one got its link, every verified one its notice, after the
+        // response; the cooldown and the erasure paths mailed nothing.
+        awaitDeliveries(verificationsDelivered, 2 * (WARMUP + SAMPLES));
+        awaitDeliveries(noticesDelivered, WARMUP + SAMPLES);
     }
 
     @Test
@@ -209,7 +279,7 @@ class AccountExistenceTimingPostgresIT {
         long started = System.nanoTime();
         int status = mockMvc.perform(request.build(email)).andReturn().getResponse().getStatus();
         long elapsed = System.nanoTime() - started;
-        assertThat(status).as("uniform status").isIn(200, 202, 401);
+        assertThat(status).as("uniform status").isIn(200, 201, 202, 401);
         return elapsed;
     }
 

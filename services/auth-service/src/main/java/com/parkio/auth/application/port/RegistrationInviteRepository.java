@@ -28,6 +28,9 @@ public interface RegistrationInviteRepository {
      */
     boolean spendReservedFor(UUID inviteId, UUID userId, Instant now);
 
+    /** Whether the invite is still reserved for {@code userId} and unspent, i.e. that account could still spend it. */
+    boolean isReservedUnspentFor(UUID inviteId, UUID userId);
+
     /** A usable invite and the account it is reserved for (null when none). */
     record HeldInvite(UUID id, UUID reservedByUserId) {
     }

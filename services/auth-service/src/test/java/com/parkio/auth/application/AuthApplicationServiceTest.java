@@ -1155,6 +1155,140 @@ class AuthApplicationServiceTest {
         service.resetPassword(new ResetPasswordCommand(rawToken, NEW_PASSWORD));
     }
 
+    /** D-P22 (S1): three "choose a different password" answers per link; the third uses the link up. */
+    @Test
+    void aResetLinkAnswersPasswordUnchangedAtMostThreeTimes() {
+        registerVerified("probe@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("probe@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("probe@example.com");
+
+        for (int answer = 1; answer <= 3; answer++) {
+            assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.PASSWORD_UNCHANGED);
+        }
+
+        // The link is used up: it answers as any dead link does, to a guess, a new password and the C12 check.
+        for (String password : new String[] {VALID_PASSWORD, NEW_PASSWORD}) {
+            assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, password)))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        }
+        assertThatThrownBy(() -> service.checkResetToken(rawToken))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        assertThat(service.login(new LoginCommand("probe@example.com", VALID_PASSWORD, CLIENT)).accessToken())
+                .isNotBlank();
+    }
+
+    /** D-P22 (S1): answers below the limit leave a successful reset unaffected. */
+    @Test
+    void aResetAfterTwoUnchangedAnswersStillSucceeds() {
+        registerVerified("second-try@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("second-try@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("second-try@example.com");
+        for (int answer = 1; answer <= 2; answer++) {
+            assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.PASSWORD_UNCHANGED);
+        }
+
+        service.resetPassword(new ResetPasswordCommand(rawToken, NEW_PASSWORD));
+
+        assertThat(service.login(new LoginCommand("second-try@example.com", NEW_PASSWORD, CLIENT)).accessToken())
+                .isNotBlank();
+    }
+
+    @Test
+    void theUnchangedAnswerLimitIsAtLeastOne() {
+        assertThatThrownBy(() -> service.configureResetLinks(0)).isInstanceOf(IllegalArgumentException.class);
+        service.configureResetLinks(1);
+        registerVerified("once@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("once@example.com"));
+        String rawToken = passwordResetEmailSender.tokenFor("once@example.com");
+
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.PASSWORD_UNCHANGED);
+        assertThatThrownBy(() -> service.checkResetToken(rawToken))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+    }
+
+    /**
+     * C21 (S2): an unverified account whose invite a later registration took cannot complete a reset, so its link
+     * fails the C12 check as the reset would, and it gets no new reset mail.
+     */
+    @Test
+    void anAccountWhoseInviteMovedGetsNoResetAndItsLinkFailsTheCheck() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-moved");
+        service.register(new RegisterCommand("first-holder@example.com", VALID_PASSWORD, EmailLocale.TR,
+                "invite-moved"));
+        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"));
+        String earlierLink = passwordResetEmailSender.tokenFor("first-holder@example.com");
+        service.checkResetToken(earlierLink);
+
+        service.register(new RegisterCommand("second-holder@example.com", VALID_PASSWORD, EmailLocale.TR,
+                "invite-moved"));
+
+        assertThatThrownBy(() -> service.checkResetToken(earlierLink))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(earlierLink, NEW_PASSWORD)))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"));
+        assertThat(passwordResetEmailSender.tokenFor("first-holder@example.com")).isEqualTo(earlierLink);
+    }
+
+    /**
+     * S3: an invite reserved for an account that verified without spending it (under an older image, after a
+     * rollback) was used: the next registration with it is refused, and the invite is spent for good.
+     */
+    @Test
+    void anInviteHeldByAnAccountThatVerifiedUnderAnOlderImageAdmitsNoOneElse() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-rolled-back");
+        service.register(new RegisterCommand("old-image@example.com", VALID_PASSWORD, EmailLocale.TR,
+                "invite-rolled-back"));
+        AuthUser verifiedByOldImage = authUsers.findByEmail("old-image@example.com").orElseThrow();
+        verifiedByOldImage.verifyEmail(clock.instant());
+        authUsers.save(verifiedByOldImage);
+
+        for (String email : new String[] {"newcomer-a@example.com", "newcomer-b@example.com"}) {
+            assertThatThrownBy(() -> service.register(
+                    new RegisterCommand(email, VALID_PASSWORD, EmailLocale.TR, "invite-rolled-back")))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.REGISTRATION_INVITE_INVALID);
+            assertThat(authUsers.findByEmail(email)).isEmpty();
+        }
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-rolled-back"))).isTrue();
+    }
+
+    /** S5: every registration path hands its mail to the dispatch executor; none calls the provider itself. */
+    @Test
+    void everyRegistrationPathHandsItsMailToTheDispatchExecutor() {
+        registerVerified("dispatch-known@example.com");
+        List<Runnable> handedOver = new ArrayList<>();
+        service.useRegistrationMailDispatch(handedOver::add);
+
+        service.register(new RegisterCommand("dispatch-new@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("dispatch-known@example.com", VALID_PASSWORD));
+
+        assertThat(handedOver).hasSize(2);
+        assertThat(emailVerificationSender.sendCount("dispatch-new@example.com")).isZero();
+        assertThat(noticeSender.sent).isEmpty();
+        handedOver.forEach(Runnable::run);
+        assertThat(emailVerificationSender.sendCount("dispatch-new@example.com")).isEqualTo(1);
+        assertThat(emailVerificationSender.sendCount("dispatch-known@example.com")).isEqualTo(1);
+        assertThat(noticeSender.sent).containsExactly("dispatch-known@example.com");
+    }
+
     /** C12: the check answers like the reset would, without using the link. */
     @Test
     void theResetLinkCheckAcceptsOnlyAUsableLink() {
@@ -2221,6 +2355,22 @@ class AuthApplicationServiceTest {
                 }
             }
             return consumed;
+        }
+
+        private final Map<String, Integer> unchangedAnswers = new HashMap<>();
+
+        @Override
+        public synchronized boolean recordUnchangedPasswordAnswer(String tokenHash, int maxAnswers, Instant now) {
+            PasswordResetToken token = byHash.get(tokenHash);
+            int answered = unchangedAnswers.getOrDefault(tokenHash, 0);
+            if (token == null || !token.isActive(now) || answered >= maxAnswers) {
+                return false;
+            }
+            unchangedAnswers.put(tokenHash, answered + 1);
+            if (answered + 1 >= maxAnswers) {
+                token.consume(now);
+            }
+            return true;
         }
     }
 

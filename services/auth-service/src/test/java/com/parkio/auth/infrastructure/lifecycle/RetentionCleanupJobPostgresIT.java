@@ -122,75 +122,7 @@ class RetentionCleanupJobPostgresIT {
     private RetentionCleanupJob job(int batchSize) {
         return new RetentionCleanupJob(
                 jdbc, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
-                Duration.ofDays(7), Duration.ofDays(30), batchSize, true, Duration.ofDays(30),
-                true, Duration.ofDays(30), true, Duration.ofDays(30));
-    }
-
-    /** AUTHAPI-14: reset links are deleted 30 days after they expired, oldest first, one batch per run. */
-    @Test
-    void resetLinksLongExpiredAreDeletedInBatches() {
-        UUID user = insertUser("ACTIVE", true);
-        UUID oldest = insertResetToken(user, NOW.minus(Duration.ofDays(40)), NOW.minus(Duration.ofDays(41)));
-        UUID old = insertResetToken(user, NOW.minus(Duration.ofDays(35)), null);
-        UUID recent = insertResetToken(user, NOW.minus(Duration.ofDays(29)), NOW.minus(Duration.ofDays(29)));
-        UUID live = insertResetToken(user, NOW.plus(Duration.ofMinutes(30)), null);
-
-        assertThat(job(1).cleanupPasswordResetTokens()).isEqualTo(1);
-        assertThat(job(10).cleanupPasswordResetTokens()).isEqualTo(1);
-
-        assertThat(jdbc.queryForList("SELECT id FROM password_reset_tokens WHERE user_id = ?", UUID.class, user))
-                .containsExactlyInAnyOrder(recent, live)
-                .doesNotContain(oldest, old);
-    }
-
-    /**
-     * AUTHINF-05: expired invites are deleted 30 days after expiry, spent or not; an unspent one reserved for an
-     * account that has not verified its address is kept (D-D4: it verifies by spending it).
-     */
-    @Test
-    void expiredInvitesAreDeletedExceptOneAnUnverifiedAccountStillHolds() {
-        jdbc.update("DELETE FROM registration_invites");
-        UUID pending = insertUser("PENDING_VERIFICATION", false);
-        UUID verified = insertUser("ACTIVE", true);
-        UUID unused = insertInvite(NOW.minus(Duration.ofDays(31)), null, null);
-        UUID spent = insertInvite(NOW.minus(Duration.ofDays(31)), NOW.minus(Duration.ofDays(40)), verified);
-        UUID heldByPending = insertInvite(NOW.minus(Duration.ofDays(31)), null, pending);
-        UUID heldByVerified = insertInvite(NOW.minus(Duration.ofDays(31)), null, verified);
-        UUID recentlyExpired = insertInvite(NOW.minus(Duration.ofDays(29)), null, null);
-
-        int deleted = job(10).cleanupRegistrationInvites();
-
-        assertThat(deleted).isEqualTo(3);
-        assertThat(jdbc.queryForList("SELECT id FROM registration_invites", UUID.class))
-                .containsExactlyInAnyOrder(heldByPending, recentlyExpired)
-                .doesNotContain(unused, spent, heldByVerified);
-    }
-
-    private UUID insertUser(String status, boolean verified) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO auth_users (id, email, password_hash, status, email_verified)"
-                        + " VALUES (?, ?, 'synthetic-hash', ?, ?)",
-                id, "retention-" + id + "@example.test", status, verified);
-        return id;
-    }
-
-    private UUID insertResetToken(UUID user, Instant expiresAt, Instant consumedAt) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, consumed_at, created_at)"
-                        + " VALUES (?, ?, ?, ?, ?, ?)",
-                id, user, "reset-hash-" + id, Timestamp.from(expiresAt),
-                consumedAt == null ? null : Timestamp.from(consumedAt), Timestamp.from(expiresAt.minusSeconds(3600)));
-        return id;
-    }
-
-    private UUID insertInvite(Instant expiresAt, Instant consumedAt, UUID reservedBy) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO registration_invites (id, token_hash, expires_at, consumed_at, created_at,"
-                        + " created_by, reserved_by_user_id) VALUES (?, ?, ?, ?, ?, 'retention-test', ?)",
-                id, "invite-hash-" + id, Timestamp.from(expiresAt),
-                consumedAt == null ? null : Timestamp.from(consumedAt),
-                Timestamp.from(expiresAt.minus(Duration.ofDays(7))), reservedBy);
-        return id;
+                Duration.ofDays(7), Duration.ofDays(30), batchSize, true, Duration.ofDays(30));
     }
 
     private UUID insertOutbox(boolean published, boolean deadLettered, Instant createdAt) {

@@ -52,4 +52,9 @@ public class RegistrationInviteRepositoryAdapter implements RegistrationInviteRe
     public boolean spendReservedFor(UUID inviteId, UUID userId, Instant now) {
         return jpa.spendReservedFor(inviteId, userId, now) == 1;
     }
+
+    @Override
+    public boolean isReservedUnspentFor(UUID inviteId, UUID userId) {
+        return jpa.existsByIdAndReservedByUserIdAndConsumedAtIsNull(inviteId, userId);
+    }
 }

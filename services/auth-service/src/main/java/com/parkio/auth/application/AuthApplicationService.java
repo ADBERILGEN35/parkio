@@ -49,10 +49,13 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -189,6 +192,30 @@ public class AuthApplicationService {
         this.enumerationSafeRegistration = enumerationSafeRegistration;
     }
 
+    /** D-P22: how many PASSWORD_UNCHANGED answers one reset link gives; the last uses it up. */
+    private int maxUnchangedPasswordAnswers = 3;
+
+    /** S5: where registration mail goes after the commit; the caller's thread in tests built without Spring. */
+    private Executor registrationMailDispatch = Runnable::run;
+
+    @Autowired
+    public void configureResetLinks(
+            @Value("${parkio.security.password-reset.max-unchanged-answers:3}") int maxUnchangedPasswordAnswers) {
+        if (maxUnchangedPasswordAnswers < 1) {
+            throw new IllegalArgumentException("parkio.security.password-reset.max-unchanged-answers must be at least 1");
+        }
+        this.maxUnchangedPasswordAnswers = maxUnchangedPasswordAnswers;
+    }
+
+    /**
+     * S5 (D-D1 pace): registration mail of every path is handed to the executor that already sends the public
+     * recovery mail after the response, so no path waits for the provider on the request thread.
+     */
+    @Autowired
+    public void useRegistrationMailDispatch(@Qualifier("authRecoveryDispatchExecutor") Executor dispatch) {
+        this.registrationMailDispatch = dispatch;
+    }
+
     /**
      * D-D1: every registration answers 201 in the same shape, whether or not the address has an account, and
      * every path does the same work: one password hash, one transaction, and one mail or none. Which mail goes
@@ -232,6 +259,10 @@ public class AuthApplicationService {
         Registration registration;
         try {
             registration = transactions.execute(status -> registerInTransaction(email, command, passwordHash, link));
+            if (registration.path() == RegistrationPath.INVITE_USED) {
+                // S3: committed first, so the invite stays spent.
+                throw new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID);
+            }
         } catch (DataIntegrityViolationException ex) {
             // Two registrations of one new address passed the check together; the unique index refused this one.
             if (!Boolean.TRUE.equals(transactions.execute(status -> authUsers.existsByEmail(email)))) {
@@ -250,7 +281,7 @@ public class AuthApplicationService {
         return new RegisterResult(answered, verificationExpiresAt);
     }
 
-    private enum RegistrationPath { CREATED, TAKEN_OVER, FRESH_LINK, NOTICE, NOTHING }
+    private enum RegistrationPath { CREATED, TAKEN_OVER, FRESH_LINK, NOTICE, NOTHING, INVITE_USED }
 
     private record Registration(RegistrationPath path, AuthUser account, Role userRole, boolean mayMail) {
     }
@@ -280,6 +311,9 @@ public class AuthApplicationService {
         // INVITE mode: the invite is checked before the address (CL-F14.1) and taken from its earlier holder.
         Optional<RegistrationInviteRepository.HeldInvite> invite =
                 registrationGate.holdInviteIfRequired(email, command.inviteToken());
+        if (invite.isPresent() && heldByVerifiedAccount(invite.get(), now)) {
+            return new Registration(RegistrationPath.INVITE_USED, null, null, false);
+        }
         // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
         boolean mayMail = takeRegistrationMailSlot(email);
         Role userRole = roles.findByName(RoleName.USER)
@@ -315,6 +349,7 @@ public class AuthApplicationService {
             throw new AuthException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
         }
         if (existing.status().isErasureLocked()) {
+            authUsers.touchForRegistration(existing.id());
             return new Registration(RegistrationPath.NOTHING, existing, userRole, mayMail);
         }
         if (pending) {
@@ -322,10 +357,32 @@ public class AuthApplicationService {
                 // Only the link changes: the account keeps its password, language and invite.
                 existing.issueEmailVerificationToken(link.tokenHash(), link.expiresAt(), now);
                 authUsers.save(existing);
+            } else {
+                authUsers.touchForRegistration(existing.id());
             }
             return new Registration(RegistrationPath.FRESH_LINK, existing, userRole, mayMail);
         }
+        // S5: one row write on this path as on the others, so a known address costs what a new one does.
+        authUsers.touchForRegistration(existing.id());
         return new Registration(RegistrationPath.NOTICE, existing, userRole, mayMail);
+    }
+
+    /**
+     * S3: an invite reserved for an account that has verified its address was used, even when it was not spent
+     * (that account verified under an older image, which did not spend reserved invites). It is spent now and
+     * admits no one else. Decided under the invite's lock.
+     */
+    private boolean heldByVerifiedAccount(RegistrationInviteRepository.HeldInvite invite, Instant now) {
+        UUID holder = invite.reservedByUserId();
+        if (holder == null) {
+            return false;
+        }
+        boolean verified = authUsers.findById(holder).map(AuthUser::emailVerified).orElse(false);
+        if (verified) {
+            registrationInvites.spendReservedFor(invite.id(), holder, now);
+            log.info("Invite reserved for a verified account refused and spent; inviteId={}", invite.id());
+        }
+        return verified;
     }
 
     /**
@@ -346,7 +403,15 @@ public class AuthApplicationService {
                 });
     }
 
+    /**
+     * Handed to the dispatch executor on every path, mail or none, so the request thread does the same on each
+     * (S5); the provider call happens after the response.
+     */
     private void sendRegistrationMail(Registration registration, String email, String rawVerificationToken) {
+        registrationMailDispatch.execute(() -> deliverRegistrationMail(registration, email, rawVerificationToken));
+    }
+
+    private void deliverRegistrationMail(Registration registration, String email, String rawVerificationToken) {
         if (!registration.mayMail() || registration.path() == RegistrationPath.NOTHING) {
             return;
         }
@@ -540,7 +605,7 @@ public class AuthApplicationService {
         }
         // Written in the account's language, like the verification link: the page asking may be anyone's.
         releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
-                .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::mayResetPassword))
+                .execute(status -> authUsers.findByEmail(email).filter(this::canReset))
                 .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale())));
     }
 
@@ -554,13 +619,27 @@ public class AuthApplicationService {
                 : user.status() == AuthUserStatus.PENDING_VERIFICATION;
     }
 
+    /**
+     * C12/C21: the one test of "can this account complete a reset", shared by the reset mail, the link check and
+     * the reset itself. An unverified account that registered with an invite verifies by spending it, so it can
+     * reset only while the invite is still reserved for it (D-D4: a later registration may have taken it).
+     */
+    private boolean canReset(AuthUser user) {
+        if (!mayResetPassword(user)) {
+            return false;
+        }
+        return user.emailVerified()
+                || user.registrationInviteId() == null
+                || registrationInvites.isReservedUnspentFor(user.registrationInviteId(), user.id());
+    }
+
     /** Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. */
     private void sendThenStoreResetToken(AuthUser user, EmailLocale locale) {
         Instant now = clock.instant();
         String rawResetToken = tokenGenerator.generate();
         passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, locale);
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
-                .filter(AuthApplicationService::mayResetPassword)
+                .filter(this::canReset)
                 .ifPresent(current -> {
                     passwordResetTokens.consumeActiveForUser(current.id(), now);
                     PasswordResetToken resetToken = PasswordResetToken.issue(
@@ -580,9 +659,12 @@ public class AuthApplicationService {
         // An unusable link is refused before any hashing; the write repeats the check under the account lock.
         AuthUser current = transactions.execute(status -> resettableAccount(usableResetToken(tokenHash, now)));
         UUID userId = current.id();
-        // E2E-WA-22: the current password is not a new one; the link stays usable for a different choice.
+        // E2E-WA-22 / D-P22: the current password is not a new one. The link allows this answer a few times (the
+        // last uses it up), so a link cannot be used to test guesses of the current password without limit.
         if (passwordHasher.matches(command.newPassword(), current.passwordHash())) {
-            throw new AuthException(AuthErrorCode.PASSWORD_UNCHANGED);
+            boolean counted = Boolean.TRUE.equals(transactions.execute(status -> passwordResetTokens
+                    .recordUnchangedPasswordAnswer(tokenHash, maxUnchangedPasswordAnswers, now)));
+            throw new AuthException(counted ? AuthErrorCode.PASSWORD_UNCHANGED : AuthErrorCode.INVALID_RESET_TOKEN);
         }
         String newPasswordHash = passwordHasher.hash(command.newPassword());
         AuthUser user = transactions.execute(status -> storeResetPassword(userId, tokenHash, newPasswordHash, now));
@@ -617,7 +699,7 @@ public class AuthApplicationService {
 
     private AuthUser resettableAccount(PasswordResetToken resetToken) {
         return authUsers.findById(resetToken.userId())
-                .filter(AuthApplicationService::mayResetPassword)
+                .filter(this::canReset)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
     }
 
@@ -625,7 +707,7 @@ public class AuthApplicationService {
         AuthUser user = authUsers.findByIdForUpdate(userId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
         PasswordResetToken resetToken = usableResetToken(tokenHash, now);
-        if (!mayResetPassword(user)) {
+        if (!canReset(user)) {
             throw new AuthException(AuthErrorCode.INVALID_RESET_TOKEN);
         }
         if (!user.emailVerified()) {

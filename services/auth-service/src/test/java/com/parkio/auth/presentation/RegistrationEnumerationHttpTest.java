@@ -115,9 +115,38 @@ class RegistrationEnumerationHttpTest {
         Map<String, Object> fine = new HashMap<>(Map.of("email", email("fine"), "password", PASSWORD));
         fine.put("displayName", "Ada Lovelace");
 
+        // N2: the name is trimmed before it is checked, so padding does not carry a one-letter name through.
+        Map<String, Object> paddedShort = new HashMap<>(Map.of("email", email("padded"), "password", PASSWORD));
+        paddedShort.put("displayName", "   A   ");
+        assertThat(register(paddedShort).getStatus()).isEqualTo(400);
         assertThat(register(tooShort).getStatus()).isEqualTo(400);
         assertThat(register(tooLong).getStatus()).isEqualTo(400);
         assertThat(register(fine).getStatus()).isEqualTo(201);
+    }
+
+    /**
+     * C22: a display name with a control character (Unicode Cc) is refused with VALIDATION_FAILED on displayName,
+     * before the address is looked up: a registered address and a new one get the same answer. Ordinary names
+     * (non-ASCII letters, an apostrophe, a hyphen, inner spaces) are accepted.
+     */
+    @Test
+    void aDisplayNameWithAControlCharacterIsRefusedForAnyAddress() throws Exception {
+        String registered = registerAndVerify(email("cc-member"));
+        for (int codePoint : new int[] {0x0000, 0x0007, 0x007F, 0x0085, 0x0009}) {
+            String name = "Ada" + Character.toString(codePoint) + "Lovelace";
+            for (String address : new String[] {registered, email("cc-new")}) {
+                Map<String, Object> body = new HashMap<>(Map.of("email", address, "password", PASSWORD));
+                body.put("displayName", name);
+                MockHttpServletResponse response = register(body);
+                JsonNode error = objectMapper.readTree(response.getContentAsString());
+                assertThat(response.getStatus()).as("U+%04X", codePoint).isEqualTo(400);
+                assertThat(error.path("code").asText()).isEqualTo("VALIDATION_FAILED");
+                assertThat(error.path("fieldErrors").toString()).contains("displayName");
+            }
+        }
+        Map<String, Object> ordinary = new HashMap<>(Map.of("email", email("cc-ordinary"), "password", PASSWORD));
+        ordinary.put("displayName", "Şükrü O'Brien-Çelik Öz");
+        assertThat(register(ordinary).getStatus()).isEqualTo(201);
     }
 
     @Test

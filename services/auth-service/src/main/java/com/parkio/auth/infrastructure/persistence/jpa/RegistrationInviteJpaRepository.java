@@ -79,4 +79,6 @@ public interface RegistrationInviteJpaRepository extends JpaRepository<Registrat
     int spendReservedFor(@Param("inviteId") UUID inviteId,
                          @Param("userId") UUID userId,
                          @Param("consumedAt") Instant consumedAt);
+
+    boolean existsByIdAndReservedByUserIdAndConsumedAtIsNull(UUID id, UUID reservedByUserId);
 }

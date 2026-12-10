@@ -59,6 +59,12 @@ public final class InMemoryRegistrationInviteRepository implements RegistrationI
         return true;
     }
 
+    @Override
+    public boolean isReservedUnspentFor(UUID inviteId, UUID userId) {
+        RegistrationInvite invite = byId(inviteId);
+        return invite != null && invite.consumedAt() == null && userId.equals(reservedBy.get(inviteId));
+    }
+
     /** The account the invite is reserved for, or null. */
     public UUID reservedFor(String tokenHash) {
         RegistrationInvite invite = byHash.get(tokenHash);
