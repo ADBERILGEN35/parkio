@@ -261,6 +261,12 @@ YAML_PINNED = {
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
     ),
+    # Owner decision D-P6: the report limit and how long an ended spot can still be reported.
+    "moderation-service": (
+        "PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS",
+        "PARKIO_MODERATION_REPORT_LIMIT_WINDOW",
+        "PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW",
+    ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",

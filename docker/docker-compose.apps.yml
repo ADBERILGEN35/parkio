@@ -491,6 +491,10 @@ services:
       # before this release read neither key.
       PARKIO_MODERATION_APPEAL_WINDOW: ${PARKIO_MODERATION_APPEAL_WINDOW:-P30D}
       PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:-true}
+      # Report limits (owner decision D-P6); the same defaults as application.yml.
+      PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS: ${PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS:-30}
+      PARKIO_MODERATION_REPORT_LIMIT_WINDOW: ${PARKIO_MODERATION_REPORT_LIMIT_WINDOW:-PT24H}
+      PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW: ${PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW:-PT24H}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]

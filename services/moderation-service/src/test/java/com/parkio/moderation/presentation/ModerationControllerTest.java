@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,6 +27,7 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import org.springframework.http.MediaType;
 import java.time.Clock;
 import java.time.Instant;
@@ -457,6 +459,37 @@ class ModerationControllerTest {
                         .header("X-User-Roles", "MODERATOR"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    /** The report limit answers like every other throttle: 429 RATE_LIMITED with Retry-After in whole seconds. */
+    @Test
+    void aReporterOverTheLimitGets429WithRetryAfter() throws Exception {
+        when(reportIntake.file(any())).thenThrow(new ModerationRateLimitedException(
+                "You filed the most reports allowed in 24 hours.", java.time.Duration.ofMillis(90_500)));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"ABUSE_REPORT\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "91"))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+    }
+
+    @Test
+    void aReportOnASpotThatEndedTooLongAgoIsAConflictWithItsOwnCode() throws Exception {
+        when(reportIntake.file(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED, "The spot ended too long ago to be reported."));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"PARKING_SPOT\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"FAKE_PHOTO\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("SPOT_REPORT_WINDOW_CLOSED"));
     }
 
     @Test

@@ -46,7 +46,9 @@ import com.parkio.moderation.domain.event.UserRestoredEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -116,6 +118,7 @@ public class ModerationApplicationService {
     private final SpotOwners spotOwners;
     private final SpotEndingRepository spotEndings;
     private final AppealSettings appealSettings;
+    private final ReportSettings reportSettings;
     private final Clock clock;
 
     public ModerationApplicationService(ModerationCaseRepository cases,
@@ -134,6 +137,7 @@ public class ModerationApplicationService {
                                         SpotOwners spotOwners,
                                         SpotEndingRepository spotEndings,
                                         AppealSettings appealSettings,
+                                        ReportSettings reportSettings,
                                         Clock clock) {
         this.cases = cases;
         this.reports = reports;
@@ -151,6 +155,7 @@ public class ModerationApplicationService {
         this.spotOwners = spotOwners;
         this.spotEndings = spotEndings;
         this.appealSettings = appealSettings;
+        this.reportSettings = reportSettings;
         this.clock = clock;
     }
 
@@ -159,6 +164,13 @@ public class ModerationApplicationService {
     /**
      * Files a report. Serious reasons open (or feed) a moderation case immediately. Users file through
      * {@link ReportIntake}, which checks a reported spot with parking-service before this runs.
+     *
+     * <p>Owner decision D-P6: a user files at most {@link ReportSettings#maxReports()} reports in
+     * {@link ReportSettings#window()} ({@code 429 RATE_LIMITED} with the wait), and a spot that ended can be
+     * reported for {@link ReportSettings#endedSpotWindow()} after its recorded end
+     * ({@code SPOT_REPORT_WINDOW_CLOSED} later). No other service is asked whether a reported account or photo
+     * exists: a report naming an id nobody knows opens a case that staff dismiss, and the limit bounds how
+     * many one user can open.
      */
     public UserReport createReport(CreateReportCommand command) {
         if (!ownerFence.admitWrite(command.reporterUserId())) {
@@ -174,6 +186,11 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "This reason is recorded by moderation only and cannot be reported.");
         }
+        // Counted under the reporter's lock, so reports of one user at once are counted one after the other.
+        // Taken before any case target lock, and only here, so the two kinds of lock never wait on each other.
+        reports.lockReporter(command.reporterUserId());
+        Instant now = clock.instant();
+        refuseOverReportLimit(command.reporterUserId(), now);
         if (command.targetType() == ModerationTargetType.USER
                 && command.targetId().equals(command.reporterUserId())) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN, "You cannot report your own account.");
@@ -187,12 +204,14 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "You cannot report a photo of a spot you shared.");
         }
+        if (command.targetType() == ModerationTargetType.PARKING_SPOT) {
+            refuseLongEndedSpot(command.targetId(), now);
+        }
         if (reports.existsByReporterAndTargetAndReason(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason())) {
             throw new ModerationException(ModerationErrorCode.DUPLICATE_REPORT,
                     "You have already reported this target for this reason.");
         }
-        Instant now = clock.instant();
         UserReport report = UserReport.create(command.reporterUserId(), command.targetType(),
                 command.targetId(), command.reason(), command.description(), now);
 
@@ -215,6 +234,41 @@ public class ModerationApplicationService {
         }
         // Non-serious reports are recorded only; threshold-based opening is backlog.
         return reports.save(report);
+    }
+
+    /**
+     * Refuses a user who already filed the most reports the report window allows, before anyone is asked
+     * anything about the report. Reads only; {@link #createReport} counts again under the reporter's lock.
+     */
+    @Transactional(readOnly = true)
+    public void refuseOverReportLimit(UUID reporterUserId) {
+        refuseOverReportLimit(reporterUserId, clock.instant());
+    }
+
+    /**
+     * At most {@link ReportSettings#maxReports()} reports in {@link ReportSettings#window()} (owner decision
+     * D-P6). The answer says when the oldest of those reports leaves the window, which makes room for one.
+     */
+    private void refuseOverReportLimit(UUID reporterUserId, Instant now) {
+        reports.findNthNewestReportTimeSince(reporterUserId, now.minus(reportSettings.window()),
+                        reportSettings.maxReports())
+                .ifPresent(oldestCounted -> {
+                    throw new ModerationRateLimitedException("You filed " + reportSettings.maxReports()
+                            + " reports in " + reportSettings.window() + "; try again later.",
+                            Duration.between(now, oldestCounted.plus(reportSettings.window())));
+                });
+    }
+
+    /**
+     * A spot that ended can still be reported for {@link ReportSettings#endedSpotWindow()} after it ended, so a
+     * driver who finds a fake spot that just expired can say so (owner decision D-P6); later it cannot.
+     */
+    private void refuseLongEndedSpot(UUID parkingSpotId, Instant now) {
+        SpotEndingRepository.SpotEnding ending = spotEndings.findBySpotIds(List.of(parkingSpotId)).get(parkingSpotId);
+        if (ending != null && !now.isBefore(ending.endedAt().plus(reportSettings.endedSpotWindow()))) {
+            throw new ModerationException(ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED,
+                    "The spot ended too long ago to be reported.");
+        }
     }
 
     public List<UserReport> getMyReports(UUID reporterUserId) {

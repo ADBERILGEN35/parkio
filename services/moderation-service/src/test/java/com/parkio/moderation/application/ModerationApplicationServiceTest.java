@@ -51,6 +51,7 @@ import com.parkio.moderation.domain.event.UserRestoredEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,6 +94,7 @@ class ModerationApplicationServiceTest {
     private FakeSpotEndings spotEndings;
     private Duration appealWindow;
     private boolean reversalEnabled;
+    private ReportSettings reportSettings;
     private Instant now;
     private ModerationApplicationService service;
     private ReportIntake intake;
@@ -116,6 +118,7 @@ class ModerationApplicationServiceTest {
         spotEndings = new FakeSpotEndings();
         appealWindow = AppealSettings.DEFAULT_WINDOW;
         reversalEnabled = true;
+        reportSettings = ReportSettings.defaults();
         now = NOW;
         buildService();
         uncheckedReports = new ArrayList<>();
@@ -135,7 +138,14 @@ class ModerationApplicationServiceTest {
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks,
                 (targetType, targetId) -> lockedTargets.add(targetId), spotOwners, spotEndings,
-                new AppealSettings(appealWindow, reversalEnabled), clock);
+                new AppealSettings(appealWindow, reversalEnabled), reportSettings, clock);
+    }
+
+    /** Rebuilds the service with these report limits, and the intake on it. */
+    private void useReportSettings(ReportSettings settings) {
+        reportSettings = settings;
+        buildService();
+        intake = new ReportIntake(service, spotSubmitters, spotOwners, mediaSpots, uncheckedReports::add);
     }
 
     private final Set<UUID> erasedUsers = new HashSet<>();
@@ -151,6 +161,137 @@ class ModerationApplicationServiceTest {
         assertThat(report.reporterUserId()).isEqualTo(reporter);
         assertThat(report.caseId()).isNull();
         assertThat(cases.byId).isEmpty();
+    }
+
+    // --- Report limits (owner decision D-P6) ---
+
+    /** Files a report on a fresh spot at the given time; the clock is set back to NOW afterwards. */
+    private UserReport reportAt(UUID reporter, Instant at) {
+        now = at;
+        try {
+            return service.createReport(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                    UUID.randomUUID(), ModerationReason.OLD_PHOTO, null));
+        } finally {
+            now = NOW;
+        }
+    }
+
+    @Test
+    void aUserFilesAtMostTheLimitInTheWindowAndTheNextReportSaysWhenToRetry() {
+        useReportSettings(new ReportSettings(3, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(25)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(23)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(2)));
+        reportAt(reporter, NOW.minus(Duration.ofMinutes(1)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(1)));
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class, limited -> {
+                    assertThat(limited.errorCode()).isEqualTo(ModerationErrorCode.RATE_LIMITED);
+                    // The report of 23 hours ago leaves the window in an hour; then there is room for one.
+                    assertThat(limited.retryAfter()).isEqualTo(Duration.ofHours(1));
+                });
+        assertThat(reports.findByReporterUserId(reporter)).hasSize(4);
+        // Under the reporter's lock, so two reports at once are counted one after the other.
+        assertThat(reports.lockedReporters).contains(reporter);
+    }
+
+    @Test
+    void reportsOlderThanTheWindowAndOtherUsersReportsLeaveRoom() {
+        useReportSettings(new ReportSettings(2, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(24)));
+        reportAt(reporter, NOW.minus(Duration.ofHours(30)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(5)));
+        reportAt(UUID.randomUUID(), NOW.minus(Duration.ofMinutes(4)));
+
+        reportAt(reporter, NOW);
+        reportAt(reporter, NOW);
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class,
+                        limited -> assertThat(limited.retryAfter()).isEqualTo(Duration.ofHours(24)));
+    }
+
+    @Test
+    void theDefaultLimitIsThirtyReportsInTwentyFourHours() {
+        UUID reporter = UUID.randomUUID();
+        for (int i = 0; i < 30; i++) {
+            reportAt(reporter, NOW.minus(Duration.ofMinutes(30 - i)));
+        }
+
+        assertThatThrownBy(() -> reportAt(reporter, NOW))
+                .isInstanceOfSatisfying(ModerationRateLimitedException.class,
+                        limited -> assertThat(limited.retryAfter())
+                                .isEqualTo(Duration.ofHours(24).minus(Duration.ofMinutes(30))));
+    }
+
+    /** The intake refuses a user over the limit before it asks parking-service anything. */
+    @Test
+    void theIntakeRefusesAUserOverTheLimitBeforeAskingParking() {
+        useReportSettings(new ReportSettings(1, Duration.ofHours(24), Duration.ofHours(24)));
+        UUID reporter = UUID.randomUUID();
+        reportAt(reporter, NOW.minus(Duration.ofHours(1)));
+        UUID spot = UUID.randomUUID();
+        Mockito.when(spotOwners.findOwner(spot)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> intake.file(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                spot, ModerationReason.FAKE_PHOTO, null)))
+                .isInstanceOf(ModerationRateLimitedException.class);
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+        assertThat(cases.byId).isEmpty();
+    }
+
+    /**
+     * No other service is asked about a reported account or photo: a report naming an id nobody knows opens a
+     * case that staff dismiss, and the report limit closes the flooding risk.
+     */
+    @Test
+    void aReportOnAnUnknownAccountOrPhotoIsTakenWithoutAskingAnotherService() {
+        UUID reporter = UUID.randomUUID();
+
+        UserReport aboutAccount = intake.file(new CreateReportCommand(reporter, ModerationTargetType.USER,
+                UUID.randomUUID(), ModerationReason.ABUSE_REPORT, null));
+        UserReport aboutPhoto = intake.file(new CreateReportCommand(reporter, ModerationTargetType.MEDIA,
+                UUID.randomUUID(), ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(aboutAccount.caseId()).isNotNull();
+        assertThat(aboutPhoto.caseId()).isNotNull();
+        assertThat(spotSubmitters.askedAbout).isEmpty();
+    }
+
+    @Test
+    void aSpotThatEndedCanBeReportedInsideTheWindowAndIsRefusedAfterIt() {
+        UUID reporter = UUID.randomUUID();
+        UUID recent = UUID.randomUUID();
+        UUID atTheLimit = UUID.randomUUID();
+        UUID longAgo = UUID.randomUUID();
+        spotEndings.record(recent, "EXPIRED", NOW.minus(Duration.ofHours(23)), NOW);
+        spotEndings.record(atTheLimit, "CLAIMED", NOW.minus(Duration.ofHours(24)), NOW);
+        spotEndings.record(longAgo, "FILLED", NOW.minus(Duration.ofDays(3)), NOW);
+
+        UserReport accepted = service.createReport(new CreateReportCommand(reporter, ModerationTargetType.PARKING_SPOT,
+                recent, ModerationReason.FAKE_PHOTO, null));
+
+        assertThat(accepted.caseId()).isNotNull();
+        for (UUID ended : List.of(atTheLimit, longAgo)) {
+            assertThatThrownBy(() -> service.createReport(new CreateReportCommand(reporter,
+                    ModerationTargetType.PARKING_SPOT, ended, ModerationReason.FAKE_PHOTO, null)))
+                    .isInstanceOfSatisfying(ModerationException.class, refused -> assertThat(refused.errorCode())
+                            .isEqualTo(ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED));
+        }
+        assertThat(reports.findByReporterUserId(reporter)).hasSize(1);
+    }
+
+    @Test
+    void theEndedSpotWindowIsConfigurable() {
+        useReportSettings(new ReportSettings(30, Duration.ofHours(24), Duration.ofHours(48)));
+        UUID spot = UUID.randomUUID();
+        spotEndings.record(spot, "EXPIRED", NOW.minus(Duration.ofHours(47)), NOW);
+
+        assertThat(service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                spot, ModerationReason.PRIVATE_PROPERTY, null)).caseId()).isNotNull();
     }
 
     @Test
@@ -2515,11 +2656,27 @@ class ModerationApplicationServiceTest {
 
     private static final class FakeReportRepository implements UserReportRepository {
         private final Map<UUID, UserReport> byId = new HashMap<>();
+        private final List<UUID> lockedReporters = new ArrayList<>();
 
         @Override
         public UserReport save(UserReport report) {
             byId.put(report.id(), report);
             return report;
+        }
+
+        @Override
+        public void lockReporter(UUID reporterUserId) {
+            lockedReporters.add(reporterUserId);
+        }
+
+        @Override
+        public Optional<Instant> findNthNewestReportTimeSince(UUID reporterUserId, Instant since, int n) {
+            return byId.values().stream()
+                    .filter(r -> r.reporterUserId().equals(reporterUserId) && r.createdAt().isAfter(since))
+                    .map(UserReport::createdAt)
+                    .sorted(java.util.Comparator.reverseOrder())
+                    .skip(n - 1L)
+                    .findFirst();
         }
 
         @Override

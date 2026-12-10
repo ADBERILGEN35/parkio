@@ -162,6 +162,14 @@ parkio:
       # An accepted appeal emits ModerationDecisionReversed, so gamification gives back the points
       # and trust the decision took. false stops the event; suspensions are still lifted.
       reversal-enabled: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:true}
+    # Owner decision D-P6. One user files at most max-reports reports in window; the next is refused
+    # with 429 RATE_LIMITED and Retry-After. docker/docker-compose.apps.yml pins the same defaults.
+    report-limit:
+      max-reports: ${PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS:30}
+      window: ${PARKIO_MODERATION_REPORT_LIMIT_WINDOW:PT24H}
+    # How long after a spot ended it can still be reported; later reports are refused with 409
+    # SPOT_REPORT_WINDOW_CLOSED. PT0S refuses every report on an ended spot.
+    ended-spot-report-window: ${PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW:PT24H}
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
