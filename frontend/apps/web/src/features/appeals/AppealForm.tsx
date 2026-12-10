@@ -3,7 +3,7 @@ import { APPEAL_NOTE_MAX_LENGTH, type CreateAppealRequest, type ModerationAppeal
 import { Button, Input } from '@parkio/ui';
 import { createAppealSchema, type CreateAppealFormValues } from '@parkio/validation';
 import { useMutation } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -57,9 +57,16 @@ export function AppealForm({
     defaultValues: { caseId, note: initialNote },
   });
 
+  // Set before the request goes: two presses in one moment, before the disabled form shows, send one.
+  const inFlight = useRef(false);
   const appealMutation = useMutation({
     mutationFn: (values: CreateAppealFormValues) =>
       submit({ caseId: values.caseId, note: values.note === '' ? null : values.note }),
+    // Its result is read only by this form: nothing of it stays in the client once the form is gone.
+    gcTime: 0,
+    onSettled: () => {
+      inFlight.current = false;
+    },
     onSuccess: (appeal) => {
       showSuccess(t('parking:reports.appealSuccess'));
       onSubmitted(appeal);
@@ -84,6 +91,8 @@ export function AppealForm({
       setAskedAboutEmptyNote(true);
       return;
     }
+    if (inFlight.current) return;
+    inFlight.current = true;
     setAskedAboutEmptyNote(false);
     setFailureLeftToOwner(false);
     appealMutation.mutate(values);

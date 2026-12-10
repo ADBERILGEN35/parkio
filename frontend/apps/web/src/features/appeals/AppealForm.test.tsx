@@ -1,6 +1,6 @@
-import { UnauthorizedError } from '@parkio/api-client';
+import { NotFoundError, UnauthorizedError } from '@parkio/api-client';
 import type { CreateAppealRequest, ModerationAppeal } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { apiErrorBody } from '@/test/server';
@@ -101,6 +101,32 @@ describe('AppealForm', () => {
     await user.type(note, '!');
 
     expect(onNoteChange).toHaveBeenLastCalledWith('Typed before!');
+  });
+
+  it('sends one appeal when the button is pressed twice before the form can react', async () => {
+    const user = userEvent.setup();
+    const { submit, onSubmitted } = renderForm();
+    await user.type(screen.getByLabelText(NOTE_LABEL), 'Please look again');
+
+    const button = screen.getByRole('button', { name: 'Submit appeal' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a missing decision may also be one about a shared spot', async () => {
+    const user = userEvent.setup();
+    const missing = new NotFoundError(apiErrorBody('CASE_NOT_FOUND', 'Case not found.'));
+    renderForm({ submit: vi.fn(async () => Promise.reject(missing)) });
+
+    await user.type(screen.getByLabelText(NOTE_LABEL), 'Please look again');
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    expect(
+      await screen.findByText('Case not found, or it is not about you or a spot you shared.'),
+    ).toBeInTheDocument();
   });
 
   it('leaves a failure of its session to the owner of the form', async () => {

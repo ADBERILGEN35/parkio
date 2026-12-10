@@ -120,7 +120,7 @@ describe('ReportsPage', () => {
       initialEntries: ['/reports'],
     });
 
-    expect(await screen.findByText('No decisions about your account')).toBeInTheDocument();
+    expect(await screen.findByText('No decisions about you')).toBeInTheDocument();
     // Decisions about shared spots are listed and can be appealed too.
     expect(
       screen.getByText(
@@ -325,7 +325,7 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
-    expect(screen.queryByText('No decisions about your account')).not.toBeInTheDocument();
+    expect(screen.queryByText('No decisions about you')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
   });
 });
@@ -403,7 +403,7 @@ describe('from a sanction notification to a submitted appeal', () => {
 describe('ReportsPage after a failed read (E2E-WE-41)', () => {
   it.each([
     ['/moderation/reports/me', 'Fake photo'],
-    ['/moderation/cases/me', 'No decisions about your account'],
+    ['/moderation/cases/me', 'No decisions about you'],
   ])('offers a retry for %s that refetches it', async (path, shown) => {
     useReportsHandlers([report]);
     failNextRead(path);

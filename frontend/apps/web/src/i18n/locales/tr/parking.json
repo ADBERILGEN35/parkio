@@ -216,11 +216,11 @@
     "emptyNoteWarning": "Not eklemediniz. Kısa bir açıklama, kararın yeniden değerlendirilmesine yardımcı olur.",
     "sendWithoutNote": "Notsuz gönder",
     "appealSubmittedPrefix": "İtiraz gönderildi —",
-    "caseNotFound": "Vaka bulunamadı — yalnızca kendi hesabınıza açılan vakalar için itiraz mümkün.",
+    "caseNotFound": "Vaka bulunamadı ya da size ait değil.",
     "duplicateAppeal": "Bu vakaya zaten itiraz ettiniz.",
     "caseNotResolved": "Bu vaka henüz çözülmedi — yalnızca çözülmüş bir vakaya itiraz edilebilir.",
     "casesTitle": "Hakkınızdaki kararlar",
-    "casesEmptyTitle": "Hesabınız hakkında bir karar yok",
+    "casesEmptyTitle": "Hakkınızda bir karar yok",
     "casesEmptyDescription": "Hesabınız veya paylaştığınız park yerleri hakkında bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz.",
     "decision": {
       "APPROVE": "Kapatıldı, ihlal bulunmadı",
@@ -236,6 +236,7 @@
       "REJECT": "Paylaştığınız bir park yeri reddedildi",
       "MARK_RISKY": "Paylaştığınız bir park yeri riskli olarak işaretlendi"
     },
+    "otherDecision": "Bir karar verildi",
     "caseReason": {
       "ABUSE_REPORT": "Kurallara aykırı kullanım"
     },
