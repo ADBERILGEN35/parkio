@@ -32,8 +32,8 @@ content; only admins touch user accounts.
   appeals, manage roles, or view platform analytics.
 - **ADMIN** — everything a moderator can do, plus account-level / destructive actions:
   resolve cases with sanctions/overrides (`SUSPEND_USER`, `RESTORE_USER`,
-  `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (reverses sanctions / restores
-  accounts), view platform analytics, and role management (when built).
+  `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (accepting one gives back what the
+  decision cost, once, and restores an account whose current suspension it was), view platform analytics, and role management (when built).
 
 | Capability | USER | MODERATOR | ADMIN |
 |---|---|---|---|
@@ -70,7 +70,10 @@ Privilege boundaries / enforcement notes:
   `AnalyticsController`; a user's own analytics (`/api/v1/analytics/users/{id}`) is
   carved out for the owner only.
 - **Appeals**: moderators may read the queue, but *resolving* an appeal is ADMIN-only
-  because acceptance reverses a sanction (can restore a suspended account).
+  because acceptance reverses a sanction: moderation-service emits
+  `ModerationDecisionReversed` once (gamification gives back the points and trust taken)
+  and, for a suspension, `UserRestored` with the case id (auth-service lifts only the
+  suspension that case caused).
 - **`MARK_FILLED` is refused for every role** (`409 INVALID_CASE_STATE`): a filled spot
   is reported through community verification and claims. The clients offer each role
   only the actions it may apply (`moderationActionsFor` in `@parkio/types`).

@@ -28,5 +28,7 @@ public enum ModerationErrorCode {
      */
     CASE_EXPIRED,
     /** parking-service does not know the spot a review decision names. */
-    SPOT_NOT_FOUND
+    SPOT_NOT_FOUND,
+    /** Another moderator holds the case; assigning it needs an explicit take-over. */
+    CASE_ASSIGNED
 }
