@@ -92,6 +92,8 @@ export function RetryableErrorAlert({ error, mapper, fallback, onRetry, retrying
   const [pending, setPending] = useState(false);
   // Presses so far: each one starts the wait limit again.
   const [presses, setPresses] = useState(0);
+  // Only the last press's promise ends the wait: an earlier one settling late changes nothing.
+  const lastPress = useRef(0);
   const [overdue, setOverdue] = useState(false);
   const waiting = retrying || pending;
   const busy = waiting && !overdue;
@@ -112,6 +114,7 @@ export function RetryableErrorAlert({ error, mapper, fallback, onRetry, retrying
   const retry = () => {
     if (busy) return;
     setPresses((count) => count + 1);
+    const press = ++lastPress.current;
     let result: unknown;
     try {
       result = onRetry();
@@ -124,7 +127,9 @@ export function RetryableErrorAlert({ error, mapper, fallback, onRetry, retrying
     // A rejection ends the wait like a failed read: the alert stays and is announced again.
     Promise.resolve(result)
       .catch(() => undefined)
-      .finally(() => setPending(false));
+      .finally(() => {
+        if (lastPress.current === press) setPending(false);
+      });
   };
 
   useLayoutEffect(() => {

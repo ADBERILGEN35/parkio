@@ -231,4 +231,33 @@ describe('RetryableErrorAlert with a retry that misbehaves', () => {
       vi.useRealTimers();
     }
   });
+
+  it('waits for the last press only: an earlier promise settling late does not end it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let settleFirst!: () => void;
+      const first = new Promise<void>((resolve) => {
+        settleFirst = resolve;
+      });
+      const second = new Promise<void>(() => {});
+      const onRetry = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+      renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} />);
+      const retry = screen.getByRole('button', { name: 'Try again' });
+
+      await user.click(retry);
+      act(() => vi.advanceTimersByTime(RETRY_WAIT_LIMIT_MS));
+      await user.click(retry);
+      expect(onRetry).toHaveBeenCalledTimes(2);
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+
+      await act(async () => {
+        settleFirst();
+        await first;
+      });
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
