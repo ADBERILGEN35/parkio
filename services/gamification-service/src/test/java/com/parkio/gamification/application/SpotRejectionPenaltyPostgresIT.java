@@ -66,6 +66,7 @@ class SpotRejectionPenaltyPostgresIT {
         jdbc.update("DELETE FROM spot_rejection_penalties");
         jdbc.update("DELETE FROM event_producer_milestones");
         jdbc.update("DELETE FROM point_transactions");
+        jdbc.update("DELETE FROM trust_adjustments");
         jdbc.update("DELETE FROM trust_scores");
         jdbc.update("DELETE FROM user_level_progress");
     }
@@ -235,6 +236,6 @@ class SpotRejectionPenaltyPostgresIT {
 
     private static ParkingSpotRejectionAppliedEvent applied(UUID spot, UUID owner, String source, Instant at) {
         return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot, owner, source,
-                "MANUAL_MODERATOR_REJECTION", at);
+                "MANUAL_MODERATOR_REJECTION", null, at);
     }
 }
