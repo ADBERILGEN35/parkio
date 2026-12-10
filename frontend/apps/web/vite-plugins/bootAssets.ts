@@ -272,7 +272,8 @@ const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 
 export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
   const boot = bootChunks(bundle, entry);
   const assets = Object.values(bundle).filter((item) => item.type === 'asset');
-  // Workers are emitted as assets.
+  // A worker bundled by Vite (`?worker`) is emitted as an asset. The map's worker is a chunk
+  // (vite-plugins/mapWorker.ts).
   const jsSizes = [
     ...Object.values(bundle).filter(isChunk).map((chunk) => gzipSize(chunk.code)),
     ...assets.filter((asset) => asset.fileName.endsWith('.js')).map((asset) => gzipSize(asset.source)),
