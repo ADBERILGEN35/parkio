@@ -109,18 +109,26 @@ the model to prefer UNCERTAIN when in doubt. No chain-of-thought is requested, s
 or exposed; the model returns only `{verdict, confidence, reasonCode}` constrained by a
 `responseSchema` enum.
 
-Confidence thresholds (`parkio.ai.vision.*`, defaults):
+The rule (owner decision 2026-12-10, D-B4, matching the running policy in
+`ModerationDecisionPolicy`, thresholds under `parkio.ai.vision.decision.*`):
 
-| Provider verdict | Condition | Domain verdict | Parking outcome |
+| Model answer | Condition | Decision | Parking outcome |
 | --- | --- | --- | --- |
-| LIKELY_PARKING | confidence ≥ 0.70 (`accept-confidence`) | LIKELY_PARKING | PASSED → ACTIVE |
-| LIKELY_PARKING | confidence < 0.70 | UNCERTAIN | WARNING → PENDING_REVIEW |
-| NOT_A_PARKING_SPOT | confidence ≥ 0.70 (`reject-confidence`) | NOT_A_PARKING_SPOT | FAILED → REJECTED |
-| NOT_A_PARKING_SPOT | confidence < 0.70 | UNCERTAIN | WARNING → PENDING_REVIEW |
-| UNCERTAIN | always | UNCERTAIN | WARNING → PENDING_REVIEW |
+| clearly not a parking scene, or an unusable frame | confidence ≥ 0.95 (`clearly-irrelevant-reject-confidence`, `unusable-image-reject-confidence`) | AUTO_REJECT | FAILED → REJECTED |
+| unusable-frame reason below 0.95, or a possible safety/legality concern | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| parking (or parking-related) context | context confidence ≥ 0.45 (`parking-context-accept-confidence`) and irrelevance < 0.25 | AUTO_ACCEPT | PASSED → ACTIVE |
+| anything else, including every UNCERTAIN | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
 
-Weak rejections go to human review instead of auto-rejecting; weak acceptances never
-publish. Uncertainty is never converted into acceptance.
+- The check **may publish** a spot, and **may refuse** a photo only when it is clearly not a
+  parking scene or unusable, at confidence 0.95 or more. Everything uncertain goes to a person.
+- A spot that nobody reviews within 30 minutes of sharing ends as `REVIEW_FAILED`
+  (parking `max-publishable-age`, owner decisions 2026-12-02 and 2026-12-03).
+- An automatic refusal is **never a sanction**: it costs no points and no Trust Score, it is
+  not recorded against the user, and the owner is told to share again with a new photo.
+- The photo of a refused spot stays single-use, like every shared photo: the same photo
+  would be refused again, and checking it again would only spend provider credit.
+- The heuristic placeholder (no model; local runs and tests) answers UNCERTAIN unless a test
+  overrides it, so every share goes to a person.
 
 ## Transaction boundary (production-critical)
 
@@ -324,7 +332,6 @@ committed validation.
 | `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS` | 1 | vision poll batch |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS` | 180000 | poll interval |
-| `PARKIO_AI_VISION_ACCEPT_CONFIDENCE` / `REJECT_CONFIDENCE` | 0.70 | threshold policy |
 | `PARKIO_AI_VISION_GEMINI_CONNECT_TIMEOUT` / `READ_TIMEOUT` | 3s / 15s | |
 | `PARKIO_AI_VISION_GEMINI_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | |
 | `PARKIO_MEDIA_SERVICE_URI` | `http://media-service:8084` (compose) | internal content endpoint |

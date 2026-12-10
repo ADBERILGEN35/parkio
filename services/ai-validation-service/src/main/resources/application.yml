@@ -69,6 +69,9 @@
       ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
+      # One validation writes about 25 finding and vehicle-fit rows: send them in batches.
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -146,6 +149,12 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
+      # Validation results (with their findings and vehicle-fit rows) older than results-retention are
+      # removed in batches. Off until the owner confirms the period (legal confirmation pending); a removed
+      # result only means an identical later photo is checked again.
+      results-enabled: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION_ENABLED:false}
+      results-retention: ${PARKIO_AI_VALIDATION_RESULTS_RETENTION:P180D}
+      results-batch-size: 200
   auth:
     client:
       base-url: ${PARKIO_AUTH_SERVICE_URI:http://localhost:8081}
@@ -173,8 +182,6 @@ parkio:
       target-longest-edge: ${PARKIO_AI_VISION_TARGET_LONGEST_EDGE:1536}
       jpeg-quality: ${PARKIO_AI_VISION_JPEG_QUALITY:0.85}
       semantic-uncertain-reuse-ttl: ${PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL:24h}
-      accept-confidence: ${PARKIO_AI_VISION_ACCEPT_CONFIDENCE:0.70}
-      reject-confidence: ${PARKIO_AI_VISION_REJECT_CONFIDENCE:0.70}
       media-client:
         # Internal media-content endpoint (GET /internal/media/{id}/content). Bytes
         # stay on the private service network; no presigned/public URL is created.
