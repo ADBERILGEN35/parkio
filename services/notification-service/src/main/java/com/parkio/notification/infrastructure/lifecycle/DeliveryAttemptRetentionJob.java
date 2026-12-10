@@ -15,12 +15,21 @@ import org.springframework.transaction.PlatformTransactionManager;
  * D-P1 (NOTIF-07): removes finished push delivery attempts (sent, failed or skipped) older than
  * {@code parkio.notification.delivery-attempt-retention.retention} (default 30 days after they were created), on the
  * retention schedule. A queued attempt ({@code PENDING}) is the delivery worker's and stays, whatever its age. Dry
- * run by default (gauge {@code parkio_notification_delivery_attempt_retention_dry_run_candidates}).
+ * run by default (gauge {@code parkio_notification_delivery_attempt_retention_dry_run_candidates}). A retention under
+ * two days removes nothing ({@link #RECEIPT_FLOOR}).
  */
 @Component
 public class DeliveryAttemptRetentionJob extends BatchedRetentionJob {
 
     static final String GAUGE = "parkio.notification.delivery_attempt_retention.dry_run_candidates";
+
+    /**
+     * A sent attempt's receipt is read up to a day after the send (NOTIF-05, {@code ExpoPushReceiptJob}), and the send
+     * comes up to the push max-age (60 minutes by default) after the attempt was created. A retention shorter than
+     * that could remove an attempt before its receipt is read, so below two days a run removes nothing and reports
+     * as in dry run.
+     */
+    static final Duration RECEIPT_FLOOR = Duration.ofDays(2);
 
     private static final String CANDIDATES = """
             FROM notification_delivery_attempts
@@ -39,6 +48,11 @@ public class DeliveryAttemptRetentionJob extends BatchedRetentionJob {
         super(GAUGE, "delivery attempts", transactionManager, clock, meterRegistry,
                 new RetentionSettings(enabled, dryRun, retention, batchSize), maxBatchesPerRun);
         this.jdbc = jdbc;
+    }
+
+    @Override
+    protected Duration retentionFloor() {
+        return RECEIPT_FLOOR;
     }
 
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")

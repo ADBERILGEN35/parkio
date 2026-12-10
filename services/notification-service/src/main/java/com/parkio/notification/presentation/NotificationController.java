@@ -149,7 +149,6 @@ public class NotificationController {
         return PreferencesResponse.from(notificationService.updateMyPreferences(requireUserId(userId), command));
     }
 
-    /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */
     /** Never refuses a registration: a session that cannot be read only leaves the token without one. */
     private static UUID sessionIdOrNull(String headerValue) {
         if (headerValue == null || headerValue.isBlank()) {
@@ -162,6 +161,7 @@ public class NotificationController {
         }
     }
 
+    /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */
     private static UUID requireUserId(String headerValue) {
         if (headerValue == null || headerValue.isBlank()) {
             throw new NotificationException(NotificationErrorCode.MISSING_USER_ID, "Missing authenticated user id.");

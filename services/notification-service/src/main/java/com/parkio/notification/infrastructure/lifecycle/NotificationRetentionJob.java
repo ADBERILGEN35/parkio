@@ -35,6 +35,12 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
      * days, and up to a 7-day segment roll longer, so a consumer offset reset can bring back an event up to 37 days
      * old. A notice younger than that must stay, or the replay would notify again. Below this floor a run removes
      * nothing and reports as in dry run, as analytics-service's purge of its raw events does.
+     *
+     * <p>The floor counts from the notice's creation, the topics' 37 days from each event's append: it assumes that
+     * the events of one decision are appended within about a day of the first, as gamification-service appends the
+     * points and trust a decision moves when it handles the decision. A later event, or a dead-letter re-drive (14
+     * days and a 7-day roll after the record was dead-lettered), can come back later than 38 days after the notice;
+     * the default retention (90 days) leaves 52 days for that. Only a retention set near the floor is exposed.
      */
     static final Duration REDELIVERY_FLOOR = Duration.ofDays(38);
 

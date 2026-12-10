@@ -16,7 +16,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * batch is one short transaction and a run stops after {@code maxBatchesPerRun} batches, so a stopped or limited
  * run continues at the next one, and a row already gone is simply not found again. It starts in dry run: a run
  * counts what it would remove, logs the number in one line and exposes it as the job's
- * {@code ..._dry_run_candidates} gauge, and removes nothing until dry run is switched off.
+ * {@code ..._dry_run_candidates} gauge, and removes nothing until dry run is switched off. A run that removes sets
+ * the gauge to 0, so it never shows a count from a mode no longer in force.
  */
 abstract class BatchedRetentionJob {
 
@@ -80,6 +81,7 @@ abstract class BatchedRetentionJob {
                     settings.retention());
             return candidates;
         }
+        dryRunCandidates.set(0);
         long removed = 0;
         for (int batch = 0; batch < maxBatchesPerRun; batch++) {
             Integer count = tx.execute(status -> purgeBatch(now, settings.batchSize()));

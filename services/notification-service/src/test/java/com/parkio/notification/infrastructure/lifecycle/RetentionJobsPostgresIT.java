@@ -131,6 +131,24 @@ class RetentionJobsPostgresIT {
     }
 
     /**
+     * Review of #987: an attempt is sent up to the max-age (60 minutes) after it was created, and its receipt is read
+     * up to a day after the send (NOTIF-05). A delivery-attempt retention under two days removes nothing and reports
+     * as a dry run would, so no attempt goes before its receipt could be read.
+     */
+    @Test
+    void anAttemptRetentionShorterThanTheReceiptWindowRemovesNothing() {
+        attempt(null, "SENT", daysAgo(40));
+        attempt(null, "SENT", NOW.minus(Duration.ofHours(20)));
+
+        assertThat(attemptJob(true, false, Duration.ofHours(1), 500).runIfEnabled())
+                .as("counted as a dry run").isEqualTo(2);
+        assertThat(rows("notification_delivery_attempts")).isEqualTo(2);
+
+        assertThat(attemptJob(true, false, Duration.ofDays(2), 500).runIfEnabled()).isEqualTo(1);
+        assertThat(rows("notification_delivery_attempts")).isEqualTo(1);
+    }
+
+    /**
      * C16 (V22): facts held for a decision whose notice never came, such as the claimer's points taken back, go with
      * the notification retention and count with the notifications.
      */
