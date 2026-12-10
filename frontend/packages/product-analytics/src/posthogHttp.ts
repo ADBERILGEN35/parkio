@@ -54,22 +54,6 @@ export class PostHogSendError extends Error {
   }
 }
 
-/** UTF-8 size of a string: the body limit is in bytes, and one character can take up to four. */
-function utf8ByteLength(value: string): number {
-  let bytes = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      // A surrogate pair is one four-byte character.
-      bytes += 4;
-      i += 1;
-    } else bytes += 3;
-  }
-  return bytes;
-}
-
 /** Parse Retry-After as delta-seconds or HTTP-date. Returns undefined when absent/invalid. */
 export function parseRetryAfterMs(
   header: string | null,
@@ -206,7 +190,8 @@ export class PostHogHttpTransport implements AnalyticsTransport {
       };
 
       const serialized = JSON.stringify(body);
-      if (utf8ByteLength(serialized) > this.maxBodyBytes) {
+      // The limit is in bytes: one character can take up to four in UTF-8.
+      if (new TextEncoder().encode(serialized).length > this.maxBodyBytes) {
         oversized += slice.length;
         continue;
       }
