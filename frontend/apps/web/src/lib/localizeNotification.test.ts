@@ -147,6 +147,16 @@ describe('localizeNotification', () => {
     );
   });
 
+  it.each(['many', '-3', '1e9'])(
+    'keeps the server text of a published share whose points (%s) it cannot read',
+    (points) => {
+      expect(localizeNotification(stored('SYSTEM', { messageKey: 'spotPublished', points }))).toEqual({
+        title: 'Stored title',
+        body: 'Stored body.',
+      });
+    },
+  );
+
   it('re-renders a rejected share with who decided and the reason', () => {
     const copy = localizeNotification(
       stored('SYSTEM', {

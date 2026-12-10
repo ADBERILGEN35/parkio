@@ -116,6 +116,20 @@ describe('notification links', () => {
 
     expect(mockPush).toHaveBeenCalledWith(`/(main)/spots/${SPOT_ID}`);
   });
+
+  it.each<[string, Record<string, string>]>([
+    ['no link', {}],
+    ['a link that is not a spot of the app', { deeplink: '/spots/../reports' }],
+  ])('opens the owner spots from a published share with %s', async (_case, link) => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({ metadata: { messageKey: 'spotPublished', parkingSpotId: SPOT_ID, ...link } }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await screen.findByLabelText('Paylaşımınız yayında'));
+
+    expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/my-spots');
+  });
 });
 
 describe('notification text in the app language', () => {

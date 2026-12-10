@@ -149,6 +149,8 @@ function localizeSystem(
       return localizeSpotRejected(meta, t);
     case 'spotPublished':
       // The share's reward joins the notice a moment after the publication, so the points can be absent.
+      // Points this build cannot read keep the server's text, as in the mobile app.
+      if (meta.points && !/^\d{1,9}$/.test(meta.points)) return null;
       return {
         title: t('parking:notifications.content.system.spotPublished.title'),
         body: t(
