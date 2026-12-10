@@ -53,6 +53,7 @@ public final class AuthPersistenceMapper {
                 entity.getCreatedAt(),
                 entity.getVersion());
         user.assignRegistrationInvite(entity.getRegistrationInviteId());
+        user.assignSuspensionCase(entity.getSuspensionCaseId());
         return user;
     }
 
@@ -77,6 +78,7 @@ public final class AuthPersistenceMapper {
                 user.createdAt(),
                 user.version());
         entity.setRegistrationInviteId(user.registrationInviteId());
+        entity.setSuspensionCaseId(user.suspensionCaseId());
         return entity;
     }
 

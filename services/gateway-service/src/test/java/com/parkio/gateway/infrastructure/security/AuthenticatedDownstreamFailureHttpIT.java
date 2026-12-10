@@ -380,7 +380,7 @@ class AuthenticatedDownstreamFailureHttpIT {
                 "synthetic-hash", AuthUserStatus.ACTIVE, null, true, now,
                 null, null, null, EmailLocale.TR, epoch,
                 Set.of(new Role(UUID.randomUUID(), role)), now, null);
-        return issuer.issue(user).token();
+        return issuer.issue(user, null).token();
     }
 
     private static void handle(HttpExchange exchange) throws IOException {

@@ -15,6 +15,10 @@
     "tr": "Hesabınız askıya alındı.",
     "en": "Your account is suspended."
   },
+  "ACCOUNT_NOT_SUSPENDED": {
+    "tr": "Hesabınız askıda değil. Giriş yaparak devam edebilirsiniz.",
+    "en": "Your account is not suspended. Sign in to continue."
+  },
   "ACCOUNT_NOT_VERIFIED": {
     "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
     "en": "Please verify your email before signing in."

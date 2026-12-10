@@ -152,7 +152,7 @@ class RefreshReuseGracePostgresIT {
         doAnswer(invocation -> {
             gate.pass();
             return invocation.callRealMethod();
-        }).when(accessTokenIssuer).issue(any());
+        }).when(accessTokenIssuer).issue(any(), any());
         return gate;
     }
 

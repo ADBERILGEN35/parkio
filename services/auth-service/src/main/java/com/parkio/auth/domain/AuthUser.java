@@ -32,6 +32,11 @@ public final class AuthUser {
     private long sessionEpoch;
     /** The invite this account registered with (D-D4); null in open registration and for older accounts. */
     private UUID registrationInviteId;
+    /**
+     * The decision (moderation case id) behind the current suspension (D-A5); null when the account is not
+     * suspended or the decision is not known (suspended before it was recorded).
+     */
+    private UUID suspensionCaseId;
     private final Set<Role> roles;
     private final Instant createdAt;
     private final Long version;
@@ -138,6 +143,25 @@ public final class AuthUser {
         }
     }
 
+    /**
+     * The status check of an appeal session (C1), in the order of {@link #ensureCanAuthenticate}: only a suspended
+     * account gets one. An account being erased has nothing left to appeal and is refused like a banned one.
+     */
+    public void ensureCanAppeal() {
+        if (status.isErasureLocked()) {
+            throw new AuthException(AuthErrorCode.USER_NOT_ACTIVE);
+        }
+        if (status == AuthUserStatus.PENDING_VERIFICATION || !emailVerified) {
+            throw new AuthException(AuthErrorCode.ACCOUNT_NOT_VERIFIED);
+        }
+        if (status == AuthUserStatus.ACTIVE) {
+            throw new AuthException(AuthErrorCode.ACCOUNT_NOT_SUSPENDED);
+        }
+        if (status != AuthUserStatus.SUSPENDED) {
+            throw new AuthException(AuthErrorCode.USER_NOT_ACTIVE);
+        }
+    }
+
     public void issueEmailVerificationToken(String tokenHash, Instant expiresAt, Instant sentAt) {
         if (emailVerified) {
             return;
@@ -201,6 +225,15 @@ public final class AuthUser {
         return registrationInviteId;
     }
 
+    /** Loads the stored suspension decision (persistence only; {@link #suspend} records it). */
+    public void assignSuspensionCase(UUID caseId) {
+        this.suspensionCaseId = caseId;
+    }
+
+    public UUID suspensionCaseId() {
+        return suspensionCaseId;
+    }
+
     public boolean emailVerificationTokenExpired(Instant now) {
         return emailVerificationExpiresAt == null || !emailVerificationExpiresAt.isAfter(now);
     }
@@ -227,19 +260,42 @@ public final class AuthUser {
     }
 
     /**
-     * Suspends the account (moderation-driven). Returns {@code false} when the event
-     * is stale — older than the last applied status event — and was ignored.
+     * Suspends the account (moderation-driven) and records the decision behind it ({@code caseId}; null or the
+     * all-zero id when none is known). Returns {@code false} when the event is stale — older than the last
+     * applied status event — and was ignored.
      */
-    public boolean suspend(Instant occurredAt) {
-        return applyModerationStatus(AuthUserStatus.SUSPENDED, occurredAt);
+    public boolean suspend(Instant occurredAt, UUID caseId) {
+        if (!applyModerationStatus(AuthUserStatus.SUSPENDED, occurredAt)) {
+            return false;
+        }
+        this.suspensionCaseId = namesNoCase(caseId) ? null : caseId;
+        return true;
     }
 
     /**
-     * Restores a suspended account to active (moderation-driven). Returns
-     * {@code false} when the event is stale and was ignored.
+     * Restores a suspended account to active (moderation-driven) and forgets the decision behind the
+     * suspension. Returns {@code false} when the event is stale and was ignored.
      */
     public boolean restore(Instant occurredAt) {
-        return applyModerationStatus(AuthUserStatus.ACTIVE, occurredAt);
+        if (!applyModerationStatus(AuthUserStatus.ACTIVE, occurredAt)) {
+            return false;
+        }
+        this.suspensionCaseId = null;
+        return true;
+    }
+
+    /**
+     * D-A5: whether a restore naming {@code caseId} may lift the current suspension. A restore that names no
+     * decision (null or the all-zero id: the admin panel) always may; one that names a decision only when it is
+     * the decision behind the suspension, so an accepted appeal of an older decision leaves a newer suspension
+     * in place. When that decision is not known (a suspension recorded before it was kept), it may.
+     */
+    public boolean suspensionLiftableBy(UUID caseId) {
+        return namesNoCase(caseId) || suspensionCaseId == null || suspensionCaseId.equals(caseId);
+    }
+
+    private static boolean namesNoCase(UUID caseId) {
+        return caseId == null || (caseId.getMostSignificantBits() == 0 && caseId.getLeastSignificantBits() == 0);
     }
 
     /**
@@ -293,6 +349,7 @@ public final class AuthUser {
         this.emailVerificationTokenHash = null;
         this.emailVerificationExpiresAt = null;
         this.emailVerificationSentAt = null;
+        this.suspensionCaseId = null;
         bumpSessionEpoch();
     }
 

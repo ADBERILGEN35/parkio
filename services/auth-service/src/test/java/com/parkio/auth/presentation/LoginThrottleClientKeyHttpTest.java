@@ -254,7 +254,7 @@ class LoginThrottleClientKeyHttpTest {
     }
 
     private String accessToken(String email) {
-        return jwtService.issue(authUsers.findByEmail(email).orElseThrow()).token();
+        return jwtService.issue(authUsers.findByEmail(email).orElseThrow(), null).token();
     }
 
     /** The error body without its per-request fields (trace id, timestamp). */

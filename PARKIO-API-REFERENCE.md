@@ -104,9 +104,10 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 |---|---|---|
 | Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en'}` → `AuthResponse` (account starts `PENDING_VERIFICATION`) |
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
+| Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
-| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}` → void |
-| Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch) |
+| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
+| Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; keeps a refresh cookie of another account) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
 | Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |
 | Forgot password | `POST /auth/forgot-password` | `{email, locale?}` → void |

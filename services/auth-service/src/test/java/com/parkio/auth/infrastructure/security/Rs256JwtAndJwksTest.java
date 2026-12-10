@@ -56,7 +56,7 @@ class Rs256JwtAndJwksTest {
         user.bumpSessionEpoch();
         user.bumpSessionEpoch();
 
-        String token = jwtService.issue(user).token();
+        String token = jwtService.issue(user, null).token();
         JsonNode header = decodeSegment(token, 0);
         assertThat(header.path("alg").asText()).isEqualTo("RS256");
         assertThat(header.path("kid").asText()).isEqualTo("auth-test-key");
