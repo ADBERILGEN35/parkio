@@ -7,6 +7,16 @@ export const PREFERRED_RADIUS_MAX_METERS = 50_000;
 export const SMART_RETURN_LEAD_MINUTES_MIN = 5;
 export const SMART_RETURN_LEAD_MINUTES_MAX = 120;
 
+/** Mirrors user-service's display name: 2 to 50 characters once trimmed. */
+export const DISPLAY_NAME_MIN_LENGTH = 2;
+export const DISPLAY_NAME_MAX_LENGTH = 50;
+
+/** Whether `value`, once trimmed, is a display name user-service keeps (the profile's rule). */
+export function isValidDisplayName(value: string): boolean {
+  const length = value.trim().length;
+  return length >= DISPLAY_NAME_MIN_LENGTH && length <= DISPLAY_NAME_MAX_LENGTH;
+}
+
 /**
  * Profile edit form. Empty strings mean "not provided" — the app omits them
  * from the PATCH body (backend treats null/absent as "leave unchanged").
@@ -15,8 +25,11 @@ export const profileUpdateSchema = z.object({
   displayName: z
     .string()
     .trim()
-    .max(50, 'Display name must be at most 50 characters')
-    .refine((v) => v === '' || v.length >= 2, 'Display name must be at least 2 characters'),
+    .max(DISPLAY_NAME_MAX_LENGTH, 'Display name must be at most 50 characters')
+    .refine(
+      (v) => v === '' || v.length >= DISPLAY_NAME_MIN_LENGTH,
+      'Display name must be at least 2 characters',
+    ),
   phoneNumber: z.string().trim().max(32, 'Phone number must be at most 32 characters'),
   city: z.string().trim().max(100, 'City must be at most 100 characters'),
 });
@@ -34,19 +47,67 @@ export const preferencesUpdateSchema = z.object({
 /** Mirrors user-service `UserVehicleProfile.PLATE_MAX_LENGTH`, counted on the stored form. */
 export const PLATE_MAX_LENGTH = 16;
 
+/*
+ * One phone and plate rule for user-service, web and mobile. "Whitespace" is the Unicode
+ * White_Space property (`\p{White_Space}` here, `\p{IsWhite_Space}` in Java), so a no-break or an
+ * ideographic space is removed too. A phone number takes ASCII digits only; a plate takes any
+ * Unicode letter or decimal digit, so foreign plates pass and markup does not.
+ */
+const PHONE_SEPARATORS = /[\p{White_Space}\-.()]/gu;
+const PLATE_SEPARATORS = /[\p{White_Space}\-.]/gu;
+
+/** A normalised phone number: an optional leading `+` and 8 to 15 digits. */
+export const PHONE_NUMBER_PATTERN = /^\+?[0-9]{8,15}$/;
+export const PHONE_NUMBER_MIN_DIGITS = 8;
+export const PHONE_NUMBER_MAX_DIGITS = 15;
+
+/** A normalised plate: 2 to 10 letters or decimal digits. */
+export const PLATE_PATTERN = /^[\p{L}\p{Nd}]{2,10}$/u;
+export const PLATE_MIN_CHARACTERS = 2;
+export const PLATE_MAX_CHARACTERS = 10;
+
 /**
- * The form user-service stores a plate in: trimmed, then upper-cased with the locale-independent
- * Unicode mapping (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become "I" whatever the
- * device language is, and "ß" becomes "SS". Use it to show the saved value after a save.
+ * The form a phone number is sent and stored in: every whitespace character, `-`, `.`, `(` and
+ * `)` removed. An empty result means "no phone" (send null).
+ */
+export function normalizePhoneNumber(phone: string): string {
+  return phone.replace(PHONE_SEPARATORS, '');
+}
+
+/** Whether `phone` is empty ("no phone") or a phone number once normalised. */
+export function isValidPhoneNumber(phone: string): boolean {
+  const normalized = normalizePhoneNumber(phone);
+  return normalized === '' || PHONE_NUMBER_PATTERN.test(normalized);
+}
+
+/**
+ * The form a plate is sent and stored in: upper-cased with the locale-independent Unicode mapping
+ * (Java `toUpperCase(Locale.ROOT)`), so "ı" and "i" both become "I" whatever the device language
+ * is and "ß" becomes "SS", then every whitespace character, `-` and `.` removed. An empty result
+ * means "no plate" (send null).
  */
 export function normalizePlate(plate: string): string {
-  // Java String#trim removes only U+0000 to U+0020, so a no-break space stays, as on the server.
   // String#toUpperCase is locale-independent by specification, unlike toLocaleUpperCase.
-  let start = 0;
-  let end = plate.length;
-  while (start < end && plate.charCodeAt(start) <= 0x20) start += 1;
-  while (end > start && plate.charCodeAt(end - 1) <= 0x20) end -= 1;
-  return plate.slice(start, end).toUpperCase();
+  return plate.toUpperCase().replace(PLATE_SEPARATORS, '');
+}
+
+/** Whether `plate` is empty ("no plate") or a plate once normalised. */
+export function isValidPlate(plate: string): boolean {
+  const normalized = normalizePlate(plate);
+  return normalized === '' || PLATE_PATTERN.test(normalized);
+}
+
+/**
+ * Whether a phone or plate field may be saved: a value the user did not change (equal to the
+ * stored one once trimmed) is accepted as it is, so a value stored before the rule never blocks
+ * saving other fields; a changed one must pass `isValid` (`isValidPhoneNumber`, `isValidPlate`).
+ */
+export function isAcceptableFieldValue(
+  submitted: string,
+  stored: string | null | undefined,
+  isValid: (value: string) => boolean,
+): boolean {
+  return submitted.trim() === (stored ?? '').trim() || isValid(submitted);
 }
 
 /** Vehicle upsert form. Empty vehicle type / plate clear the stored value (PUT replaces). */

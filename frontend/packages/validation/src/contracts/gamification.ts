@@ -28,6 +28,7 @@ export const pointTransactionEntryResponseSchema = z
     points: integerSchema,
     relatedSpotId: uuidSchema.nullable(),
     createdAt: instantSchema,
+    refund: z.boolean().optional(),
   })
   .strip() satisfies z.ZodType<PointTransactionEntry>;
 

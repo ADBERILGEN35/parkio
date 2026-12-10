@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  COMMUNITY_WARNINGS,
   LEGAL_STATUSES,
   PARKING_CONTEXTS,
   PARKING_SESSION_COMPLETION_TYPES,
@@ -123,8 +124,15 @@ export const publicSpotResponseSchema = z
     createdAt: instantSchema,
     updatedAt: instantSchema,
     rejection: spotRejectionSchema.nullable().optional(),
+    communityWarning: z.enum(COMMUNITY_WARNINGS).nullable().optional(),
   })
   .strip() satisfies z.ZodType<PublicSpotResponse>;
+
+/** A community warning this build does not know reads as no warning. */
+export const publicSpotResponseFallbacks: UnknownEnumFallbacks = { communityWarning: null };
+
+/** The same for each item of a spot list. */
+export const publicSpotListResponseFallbacks: UnknownEnumFallbacks = { '*.communityWarning': null };
 
 export const spotResponseSchema = publicSpotResponseSchema
   .extend({

@@ -4,8 +4,15 @@ import {
   SMART_RETURN_FORM_MESSAGES_EN,
   buildSmartReturnSettingsSchema,
   buildSmartReturnTodaySchema,
+  isAcceptableFieldValue,
+  isValidDisplayName,
+  isValidPhoneNumber,
+  isValidPlate,
   localDayKey,
+  normalizePhoneNumber,
   normalizePlate,
+  PHONE_NUMBER_PATTERN,
+  PLATE_PATTERN,
   preferencesUpdateSchema,
   profileUpdateSchema,
   smartReturnSettingsOnDay,
@@ -102,27 +109,100 @@ describe('normalizePlate', () => {
       return realToLocaleUpperCase.call(this, 'tr-TR');
     };
     try {
-      expect(normalizePlate('34 ıi 123')).toBe('34 II 123');
+      expect(normalizePlate('34 ıi 123')).toBe('34II123');
       expect(normalizePlate('izmir')).toBe('IZMIR');
     } finally {
       String.prototype.toLocaleUpperCase = realToLocaleUpperCase;
     }
   });
 
-  it('maps the sharp s to "SS" and trims surrounding spaces', () => {
-    expect(normalizePlate('  straße 1 ')).toBe('STRASSE 1');
-  });
-
-  it('keeps a leading or trailing no-break space, as Java trim does, and counts it', () => {
-    const nbsp = String.fromCharCode(0xa0);
-    expect(normalizePlate(`${nbsp}34 ab 12 `)).toBe(`${nbsp}34 AB 12`);
-    expect(normalizePlate(` 34 ab 12${nbsp}`)).toBe(`34 AB 12${nbsp}`);
-    expect(normalizePlate(`${nbsp}${'P'.repeat(16)}`)).toHaveLength(17);
-    expect(normalizePlate('\t 34 ab 12 \n')).toBe('34 AB 12');
-  });
-
   it('keeps an empty plate empty', () => {
     expect(normalizePlate('   ')).toBe('');
+  });
+});
+
+/*
+ * The phone and plate rule shared with user-service: each row is (input, normalised form, valid).
+ * A server implementation can copy the table; escapes name the characters that are hard to see.
+ */
+describe('phone and plate rule', () => {
+  const nbsp = '\u00a0';
+  const ideographicSpace = '\u3000';
+
+  const phones: ReadonlyArray<readonly [string, string, boolean]> = [
+    ['0 (532) 111-22-33', '05321112233', true],
+    ['+90 532 111 22 33', '+905321112233', true],
+    ['0532.111.22.33', '05321112233', true],
+    [`  0532${nbsp}111${ideographicSpace}22\t33  `, '05321112233', true],
+    ['', '', true],
+    ['   ', '', true],
+    ['1234567', '1234567', false],
+    ['12345678', '12345678', true],
+    ['+12345678', '+12345678', true],
+    ['123456789012345', '123456789012345', true],
+    ['1234567890123456', '1234567890123456', false],
+    ['+1234567', '+1234567', false],
+    ['++905321112233', '++905321112233', false],
+    ['90+5321112233', '90+5321112233', false],
+    ['\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', '\uff10\uff15\uff13\uff12\uff11\uff11\uff11\uff12\uff12\uff13\uff13', false],
+    ['telefon yok', 'telefonyok', false],
+    ['<b>05321112233</b>', '<b>05321112233</b>', false],
+  ];
+
+  const plates: ReadonlyArray<readonly [string, string, boolean]> = [
+    ['34 abc 123', '34ABC123', true],
+    ['35-a-1', '35A1', true],
+    ['M-AB.123', 'MAB123', true],
+    [`34${nbsp}AB${ideographicSpace}12`, '34AB12', true],
+    ['ı', 'I', false],
+    ['ıi', 'II', true],
+    ['İzmir 35', 'İZMIR35', true],
+    ['straße', 'STRASSE', true],
+    ['ßßßßß', 'SSSSSSSSSS', true],
+    ['ßßßßßß', 'SSSSSSSSSSSS', false],
+    ['A', 'A', false],
+    ['AB', 'AB', true],
+    ['1234567890', '1234567890', true],
+    ['12345678901', '12345678901', false],
+    ['\uff13\uff14\uff41\uff42\uff11\uff12', '\uff13\uff14\uff21\uff22\uff11\uff12', true],
+    ['<b>35A1</b>', '<B>35A1</B>', false],
+    ['34_AB', '34_AB', false],
+    ['', '', true],
+    ['  ', '', true],
+  ];
+
+  it.each(phones)('phone %j normalises to %j (valid: %s)', (input, normalized, valid) => {
+    expect(normalizePhoneNumber(input)).toBe(normalized);
+    expect(isValidPhoneNumber(input)).toBe(valid);
+    expect(normalized === '' || PHONE_NUMBER_PATTERN.test(normalized)).toBe(valid);
+  });
+
+  it.each(plates)('plate %j normalises to %j (valid: %s)', (input, normalized, valid) => {
+    expect(normalizePlate(input)).toBe(normalized);
+    expect(isValidPlate(input)).toBe(valid);
+    expect(normalized === '' || PLATE_PATTERN.test(normalized)).toBe(valid);
+  });
+
+  it('accepts a stored value saved before the rule as it is, and checks a changed one', () => {
+    expect(isAcceptableFieldValue(' telefon yok ', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue('telefon yok!', 'telefon yok', isValidPhoneNumber)).toBe(false);
+    expect(isAcceptableFieldValue('0 (532) 111-22-33', 'telefon yok', isValidPhoneNumber)).toBe(true);
+    expect(isAcceptableFieldValue('<b>35A1</b>', '<b>35A1</b>', isValidPlate)).toBe(true);
+    expect(isAcceptableFieldValue('<i>35A1</i>', null, isValidPlate)).toBe(false);
+    expect(isAcceptableFieldValue('', null, isValidPlate)).toBe(true);
+  });
+});
+
+describe('display name rule', () => {
+  it.each([
+    ['A', false],
+    [' A ', false],
+    ['Ad', true],
+    ['  Ada  ', true],
+    ['a'.repeat(50), true],
+    ['a'.repeat(51), false],
+  ])('%j -> valid=%s', (value, valid) => {
+    expect(isValidDisplayName(value)).toBe(valid);
   });
 });
 

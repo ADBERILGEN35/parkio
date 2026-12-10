@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  APPEALED_CASE_TARGET_TYPES,
   APPEAL_NOTE_MAX_LENGTH,
   APPEAL_STATUSES,
   MODERATION_ACTIONS,
@@ -86,6 +87,11 @@ export const moderationAppealResponseSchema = z
     resolutionNote: z.string().nullable(),
     createdAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
+    caseTargetType: z.enum(APPEALED_CASE_TARGET_TYPES).nullable().optional(),
+    caseTargetId: uuidSchema.nullable().optional(),
+    caseReason: z.enum(MODERATION_CASE_REASONS).nullable().optional(),
+    caseResolutionAction: z.enum(MODERATION_ACTIONS).nullable().optional(),
+    caseResolvedAt: instantSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationAppeal>;
 
@@ -105,6 +111,9 @@ export const moderationCaseResponseSchema = z
     updatedAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
     expiryReason: z.string().nullable().optional(),
+    spotEndedAt: instantSchema.nullable().optional(),
+    // An open string: parking-service can add end reasons.
+    spotEndReason: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationCase>;
 
@@ -116,6 +125,9 @@ export const caseAboutMeResponseSchema = z
     resolvedAt: instantSchema,
     appealable: z.boolean(),
     appealStatus: z.enum(APPEAL_STATUSES).nullable(),
+    targetType: z.enum(APPEALED_CASE_TARGET_TYPES).nullable().optional(),
+    spotId: uuidSchema.nullable().optional(),
+    appealDeadline: instantSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<CaseAboutMe>;
 

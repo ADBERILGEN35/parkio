@@ -99,10 +99,12 @@ export const ADMIN_MODERATION_ACTIONS: readonly ModerationAction[] = [
 ];
 
 /**
- * Actions moderation-service refuses for every role (409 INVALID_CASE_STATE): a filled spot is
- * reported through community verification and claims, not by a moderator.
+ * Retired actions moderation-service refuses for every new decision (409 INVALID_CASE_STATE): a
+ * filled spot is reported through community verification and claims, and a doubtful spot gets the
+ * community warning, while a moderator who wants a spot gone rejects it. They stay in
+ * {@link MODERATION_ACTIONS} so stored decisions still load, show and can be appealed.
  */
-export const UNSUPPORTED_MODERATION_ACTIONS: readonly ModerationAction[] = ['MARK_FILLED'];
+export const UNSUPPORTED_MODERATION_ACTIONS: readonly ModerationAction[] = ['MARK_FILLED', 'MARK_RISKY'];
 
 /**
  * Report description and appeal/resolution notes: moderation-service stores them in VARCHAR(1000)
@@ -156,15 +158,31 @@ export interface ModerationAppeal {
   resolutionNote: string | null;
   createdAt: string;
   resolvedAt: string | null;
+  /**
+   * The appealed decision, for staff (all optional: an older server does not send them, and each
+   * is null when the case is not known): what the case was about, why, what was decided and when.
+   */
+  caseTargetType?: AppealedCaseTargetType | null;
+  caseTargetId?: string | null;
+  caseReason?: ModerationCaseReason | null;
+  caseResolutionAction?: ModerationAction | null;
+  caseResolvedAt?: string | null;
 }
 
 /** Backend DTO name alias. */
 export type AppealResponse = ModerationAppeal;
 
+/** What an appealable decision is about: the caller's account, or the caller's spot. */
+export const APPEALED_CASE_TARGET_TYPES = ['USER', 'PARKING_SPOT'] as const;
+
+export type AppealedCaseTargetType = (typeof APPEALED_CASE_TARGET_TYPES)[number];
+
 /**
- * Mirrors `CaseAboutMeResponse` (`GET /moderation/cases/me`): a RESOLVED case that
- * targeted the caller's account. `appealable` is true until the caller appeals it;
- * `appealStatus` is null until then. The moderator and their note are not exposed.
+ * Mirrors `CaseAboutMeResponse` (`GET /moderation/cases/me`): a RESOLVED case about the caller's
+ * account, or a rejection of a spot the caller owns. `appealable` is true while the caller can
+ * still appeal it (once, until `appealDeadline`); `appealStatus` is null until they appeal. The
+ * moderator and their note are not exposed. `targetType`, `spotId` and `appealDeadline` are
+ * optional: an older server does not send them, and its cases are all about the account.
  */
 export interface CaseAboutMe {
   id: string;
@@ -173,6 +191,11 @@ export interface CaseAboutMe {
   resolvedAt: string;
   appealable: boolean;
   appealStatus: AppealStatus | null;
+  targetType?: AppealedCaseTargetType | null;
+  /** The rejected spot for a spot decision; null for a decision about the account. */
+  spotId?: string | null;
+  /** Until when an appeal is accepted; null when the decision cannot be appealed. */
+  appealDeadline?: string | null;
 }
 
 /**
@@ -198,6 +221,16 @@ export interface ModerationCase {
    * e.g. `STALE_BEFORE_PUBLICATION`. Optional so a response from an earlier backend still parses.
    */
   expiryReason?: string | null;
+  /**
+   * For a case about a spot that ended in parking-service while it was published: when it ended.
+   * The case stays open and decidable. Null otherwise; optional for an older server.
+   */
+  spotEndedAt?: string | null;
+  /**
+   * How that spot ended: today `EXPIRED`, `FILLED`, `CLAIMED` or parking-service's expiry reason.
+   * An open string: show a value this build does not know as a generic "the spot has ended".
+   */
+  spotEndReason?: string | null;
 }
 
 /** Backend DTO name alias. */
