@@ -707,6 +707,15 @@ public class ModerationApplicationService {
         return spots.isEmpty() ? Map.of() : spotEndings.findBySpotIds(spots);
     }
 
+    /**
+     * The given user ids whose account was erased, read at once: staff answers show them as the erased-account
+     * sentinel (owner decision D-P7), also where an erasure before that rule left a staff id stored.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> erasedAmong(Collection<UUID> userIds) {
+        return userIds.isEmpty() ? Set.of() : ownerFence.erasedAmong(userIds);
+    }
+
     /** Who decided each of the given cases, by case id, for staff; cases nobody decided are absent. */
     @Transactional(readOnly = true)
     public Map<UUID, UUID> decidersOf(Collection<ModerationCase> listed) {

@@ -136,6 +136,11 @@ class ModerationApplicationServiceTest {
                 outbox, inbox, new ModerationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
+                    @Override public Set<UUID> erasedAmong(java.util.Collection<UUID> userIds) {
+                        Set<UUID> erased = new HashSet<>(userIds);
+                        erased.retainAll(erasedUsers);
+                        return erased;
+                    }
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks,
                 (targetType, targetId) -> lockedTargets.add(targetId), spotOwners, spotEndings,
                 new AppealSettings(appealWindow, reversalEnabled), reportSettings, clock);

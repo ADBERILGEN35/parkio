@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
@@ -21,6 +22,10 @@ import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.infrastructure.lifecycle.SpotReviewFailureExpiryJob;
+import com.parkio.moderation.presentation.ModerationController;
+import com.parkio.moderation.presentation.dto.AppealResponse;
+import com.parkio.moderation.presentation.dto.CaseResponse;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +39,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -101,6 +107,12 @@ class SpotReviewFailurePostgresIT {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private ModerationController controller;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     void aSpotKeepsItsFirstReviewFailure() {
         UUID spot = UUID.randomUUID();
@@ -137,6 +149,41 @@ class SpotReviewFailurePostgresIT {
         // The third case has no stored decision (as if the record were missing): it shows no decider.
         assertThat(service.decidersOf(listed))
                 .containsOnly(Map.entry(lateApproval.id(), approver), Map.entry(rejection.id(), rejecter));
+    }
+
+    /**
+     * Owner decision D-P7 for staff erased before their ids were replaced on erasure: the id stayed on the
+     * decision, the assignment and the appeal resolution, and every staff answer shows it as the sentinel.
+     */
+    @Test
+    void aStaffMemberErasedBeforeTheirIdsWereReplacedIsAnsweredAsTheSentinel() {
+        UUID erasedStaff = UUID.randomUUID();
+        UUID keptStaff = UUID.randomUUID();
+        String viewer = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, ?)", erasedStaff,
+                Timestamp.from(NOW));
+        ModerationCase byErased = cases.save(decidedUserCase(erasedStaff));
+        ModerationCase byKept = cases.save(decidedUserCase(keptStaff));
+        decisions.save(ModerationDecision.record(byErased.id(), erasedStaff, ModerationAction.DEDUCT_POINTS, null,
+                NOW));
+        decisions.save(ModerationDecision.record(byKept.id(), keptStaff, ModerationAction.DEDUCT_POINTS, null, NOW));
+        UUID appealId = UUID.randomUUID();
+        jdbc.update("INSERT INTO appeals (id, appeal_user_id, case_id, status, resolver_moderator_id, created_at, "
+                + "resolved_at) VALUES (?, ?, ?, 'REJECTED', ?, ?, ?)", appealId, byErased.targetId(), byErased.id(),
+                erasedStaff, Timestamp.from(NOW), Timestamp.from(NOW));
+
+        CaseResponse erased = controller.getCase(viewer, "MODERATOR", byErased.id());
+        CaseResponse kept = controller.getCase(viewer, "MODERATOR", byKept.id());
+        AppealResponse appeal = controller.listAppeals(viewer, "ADMIN", null, null, null).stream()
+                .filter(a -> a.id().equals(appealId))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(erased.resolvedBy()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(erased.assignedModeratorId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(appeal.resolverModeratorId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL);
+        assertThat(kept.resolvedBy()).isEqualTo(keptStaff);
+        assertThat(kept.assignedModeratorId()).isEqualTo(keptStaff);
     }
 
     @Test
@@ -268,6 +315,12 @@ class SpotReviewFailurePostgresIT {
         return new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), null,
                 ModerationReason.AI_UNCERTAIN, ModerationSeverity.LOW, status, null, 0, action, null, NOW, NOW, NOW,
                 null);
+    }
+
+    private static ModerationCase decidedUserCase(UUID staff) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(), null,
+                ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.RESOLVED, staff, 1,
+                ModerationAction.DEDUCT_POINTS, "repeated abuse", NOW, NOW, NOW, null);
     }
 
     private void inTransaction(Runnable work) {

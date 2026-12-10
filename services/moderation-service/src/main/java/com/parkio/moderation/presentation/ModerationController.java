@@ -1,5 +1,6 @@
 package com.parkio.moderation.presentation;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.StaffListedReport;
@@ -32,9 +33,12 @@ import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -284,8 +288,9 @@ public class ModerationController {
         requireValidPage(page);
         List<Appeal> listed = moderationService.listAppeals(status, page, size);
         Map<UUID, ModerationCase> appealed = moderationService.casesOfAppeals(listed);
+        UnaryOperator<UUID> staffShown = staffIdsShown(listed.stream().map(Appeal::resolverModeratorId));
         return listed.stream()
-                .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId())))
+                .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId()), staffShown))
                 .toList();
     }
 
@@ -300,9 +305,9 @@ public class ModerationController {
         // Resolving an appeal reverses a moderation sanction (can restore a suspended
         // account), so it is reserved to ADMIN — moderators may review the queue only.
         UUID adminId = requireAdmin(userId, roles);
-        return AppealResponse.from(
-                moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(), true,
-                        hasSuperAdminRole(roles)));
+        Appeal resolved = moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(),
+                true, hasSuperAdminRole(roles));
+        return AppealResponse.from(resolved, null, staffIdsShown(Stream.of(resolved.resolverModeratorId())));
     }
 
     /**
@@ -313,10 +318,22 @@ public class ModerationController {
         Map<UUID, SpotEnding> endings = moderationService.spotEndingsOf(listed);
         Map<UUID, UUID> deciders = moderationService.decidersOf(listed);
         Set<UUID> lateApprovals = moderationService.lateApprovalsOf(listed);
+        UnaryOperator<UUID> staffShown = staffIdsShown(Stream.concat(
+                listed.stream().map(ModerationCase::assignedModeratorId), deciders.values().stream()));
         return listed.stream()
                 .map(c -> CaseResponse.from(c, endings.get(c.targetId()), deciders.get(c.id()),
-                        lateApprovals.contains(c.id())))
+                        lateApprovals.contains(c.id()), staffShown))
                 .toList();
+    }
+
+    /**
+     * How a staff answer shows the given staff ids: one whose account was erased as the erased-account sentinel
+     * (owner decision D-P7), also where an erasure before that rule left it stored. One read per answer.
+     */
+    private UnaryOperator<UUID> staffIdsShown(Stream<UUID> staffIds) {
+        Set<UUID> erased = moderationService.erasedAmong(
+                staffIds.filter(Objects::nonNull).collect(Collectors.toSet()));
+        return id -> id != null && erased.contains(id) ? AccountErasureHandler.ERASED_USER_SENTINEL : id;
     }
 
     private CaseResponse staffView(ModerationCase moderationCase) {

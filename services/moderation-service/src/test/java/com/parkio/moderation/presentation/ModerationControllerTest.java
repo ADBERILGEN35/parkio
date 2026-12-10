@@ -161,7 +161,9 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].appealDeadline").exists())
                 // The moderator's identity and note stay internal.
                 .andExpect(jsonPath("$[0].assignedModeratorId").doesNotExist())
+                .andExpect(jsonPath("$[0].resolvedBy").doesNotExist())
                 .andExpect(jsonPath("$[0].resolutionNote").doesNotExist());
+        verify(service, never()).decidersOf(any());
     }
 
     @Test
@@ -246,6 +248,26 @@ class ModerationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accepted\":true,\"note\":\"ok\"}"))
                 .andExpect(status().isOk());
+    }
+
+    /** D-P7: the resolve answer shows a resolver whose account was erased as the sentinel, like every staff answer. */
+    @Test
+    void theResolveAnswerShowsAnErasedResolverAsTheSentinel() throws Exception {
+        UUID admin = UUID.randomUUID();
+        Appeal resolved = Appeal.create(UUID.randomUUID(), UUID.randomUUID(), "unfair", CLOCK.instant());
+        resolved.resolve(false, admin, "stands", CLOCK.instant());
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(resolved);
+        when(service.erasedAmong(java.util.Set.of(admin))).thenReturn(java.util.Set.of(admin));
+
+        mockMvc.perform(post("/api/v1/moderation/appeals/" + resolved.id() + "/resolve")
+                        .header("X-User-Id", admin.toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accepted\":false,\"note\":\"stands\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolverModeratorId")
+                        .value(AccountErasureHandler.ERASED_USER_SENTINEL.toString()));
     }
 
     // --- #808: deciding a spot waiting in the review queue ---
@@ -1059,6 +1081,24 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].appealUserId").value(AccountErasureHandler.ERASED_USER_SENTINEL.toString()))
                 .andExpect(jsonPath("$[0].note").value(nullValue()))
                 .andExpect(jsonPath("$[1].note").value("unfair"));
+    }
+
+    /** The answer to an appeal the user files names no staff member: no decider, no resolver. */
+    @Test
+    void anAppealTheUserFilesNamesNoStaff() throws Exception {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        when(service.createAppeal(user, caseId, "unfair"))
+                .thenReturn(Appeal.create(user, caseId, "unfair", CLOCK.instant()));
+
+        mockMvc.perform(post("/api/v1/moderation/appeals").header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + caseId + "\",\"note\":\"unfair\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resolvedBy").doesNotExist())
+                .andExpect(jsonPath("$.resolverModeratorId").value(nullValue()));
+        verify(service, never()).decidersOf(any());
+        verify(service, never()).erasedAmong(any());
     }
 
     /** The restricted appeal session forwards a user id and no roles: the two appeal routes work with that. */
