@@ -190,3 +190,48 @@ test.describe('floating parts at 360x740', () => {
     });
   }
 });
+
+test.describe('the offline banner on signed-out pages at 360x740', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.addInitScript(() => {
+      localStorage.setItem('parkio.locale', 'en');
+    });
+    await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
+      route.abort(),
+    );
+    await page.route('**/api/v1/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/public/explore/facilities')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            facilities: [],
+            municipalTotalInScope: 0,
+            municipalHiddenCount: 0,
+            communitySpotCountInScope: null,
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'INVALID_TOKEN', message: 'No session' }),
+      });
+    });
+  });
+
+  for (const path of ['/explore', '/login', '/register', '/privacy', '/terms']) {
+    test(`leaves the controls of ${path} uncovered`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('h1').first()).toBeAttached({ timeout: 15_000 });
+      await page.waitForLoadState('networkidle');
+
+      await goOffline(page);
+      await expect(page.getByTestId('offline-banner')).toBeVisible();
+      expect(await controlsUnderBanner(page)).toEqual([]);
+    });
+  }
+});
