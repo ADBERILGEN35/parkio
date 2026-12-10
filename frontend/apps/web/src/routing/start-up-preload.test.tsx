@@ -68,6 +68,15 @@ describe('the page module loaded with the session restore', () => {
     expect(loads).toMatchObject({ adminShell: 0, adminUsers: 0 });
   });
 
+  // The router matches without regard to case and with each part decoded, and so does this choice.
+  it.each(['/Map', '/m%61p', '/Admin/users'])(
+    'is not a protected page at %s, which the router shows as one, for a browser that holds no session',
+    async (path) => {
+      await openPage(path, 'none');
+      expect(loads).toMatchObject({ map: 0, adminShell: 0, adminUsers: 0 });
+    },
+  );
+
   it('is not a protected page while the browser has never said whether it holds one', async () => {
     // A first visit, or storage that was cleared or is blocked.
     await openPage('/profile', null);

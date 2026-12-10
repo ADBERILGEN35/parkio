@@ -11,7 +11,6 @@ import {
 import { readSessionHint } from '@/auth/sessionHint';
 import {
   ROUTE_MANIFEST,
-  classifyRoutePath,
   getRoutePath,
   type RouteId,
   type RouteManifestEntry,
@@ -129,16 +128,20 @@ const LAZY_ROUTE_IDS: ReadonlySet<string> = new Set(
   ROUTE_MANIFEST.filter((entry) => entry.load === 'lazy').map((entry) => entry.id),
 );
 
-/** Starts loading the page modules of the routes that match a path. */
+/**
+ * Starts loading the page modules of the routes that match a path, as the router matches it. With
+ * `protectedPages: false` the modules of protected pages are left out.
+ */
 export function preloadRouteModules(
   routes: RouteObject[],
   pathname: string,
+  { protectedPages = true }: { protectedPages?: boolean } = {},
 ): void {
   for (const { route } of matchRoutes(routes, pathname) ?? []) {
     const entry = route.id && LAZY_ROUTE_IDS.has(route.id)
       ? ROUTE_MANIFEST.find((candidate) => candidate.id === route.id)
       : undefined;
-    if (entry) {
+    if (entry && (protectedPages || entry.access !== 'protected')) {
       ROUTE_ELEMENT_REGISTRY[entry.componentKey].preload?.();
     }
   }
@@ -170,12 +173,12 @@ export function createAppRouter(
 ): AppRouter {
   const routes = compileAppRoutes();
   // The page module loads alongside the session restore instead of after it. A protected page's
-  // module waits unless this browser is known to hold a session: the restore sends any other
-  // visitor on to the sign-in page, and the module would be downloaded for nothing (WX-29).
-  const { pathname } = window.location;
-  if (classifyRoutePath(pathname) !== 'protected' || readSessionHint() === 'session') {
-    preloadRouteModules(routes, pathname);
-  }
+  // module waits unless this browser is known to hold a session: without one, the restore sends the
+  // visitor on to the sign-in page and the module would be downloaded for nothing (WX-29). A browser
+  // that holds a session but has no hint yet loads the page after the restore instead.
+  preloadRouteModules(routes, window.location.pathname, {
+    protectedPages: readSessionHint() === 'session',
+  });
   preloadOnLinkIntent(routes);
   return createBrowserRouter(routes, options);
 }
