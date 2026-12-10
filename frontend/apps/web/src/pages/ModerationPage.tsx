@@ -778,10 +778,8 @@ function spotEndedWhileOpen(
 
 /** How a case's spot ended, in words; null for a way this build does not know. */
 function spotEndReasonLabel(t: TFunction<'moderation'>, reason: string | null | undefined): string | null {
-  if (!reason) return null;
-  const key = `spotEndReason.${reason}`;
-  const translated = t(key);
-  return translated === key ? null : translated;
+  if (!reason || !i18n.exists(`moderation:spotEndReason.${reason}`)) return null;
+  return t(`spotEndReason.${reason}`);
 }
 
 function CaseListItem({
