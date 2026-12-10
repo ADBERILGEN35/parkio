@@ -563,7 +563,13 @@ class ModerationLifecyclePostgisIT {
         String stored = (String) row.get("payload");
         JsonNode payload = new ObjectMapper().readTree(stored);
         assertThat(payload.fieldNames()).toIterable().containsExactly(
-                "eventId", "parkingSpotId", "ownerUserId", "source", "reasonCode", "occurredAt");
+                "eventId", "parkingSpotId", "ownerUserId", "source", "reasonCode", "occurredAt",
+                "appliedAfterEnd", "wasPublished");
+        // A published spot rejected while it was live: charged (wasPublished), not a late confirmation.
+        assertThat(payload.get("wasPublished").asBoolean()).isTrue();
+        assertThat(payload.get("appliedAfterEnd").asBoolean()).isFalse();
+        assertThat(payload.get("wasPublished").isBoolean()).isTrue();
+        assertThat(payload.get("appliedAfterEnd").isBoolean()).isTrue();
         assertThat(payload.get("parkingSpotId").asText()).isEqualTo(created.id().toString());
         assertThat(payload.get("ownerUserId").asText()).isEqualTo(created.ownerUserId().toString());
         assertThat(payload.get("source").asText()).isEqualTo("MODERATOR");

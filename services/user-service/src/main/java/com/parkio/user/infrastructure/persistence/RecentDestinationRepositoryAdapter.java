@@ -13,9 +13,16 @@ import org.springframework.stereotype.Repository;
 public class RecentDestinationRepositoryAdapter implements RecentDestinationRepository {
 
     private final RecentDestinationJpaRepository jpa;
+    private final PlaceRowInserts inserts;
 
-    public RecentDestinationRepositoryAdapter(RecentDestinationJpaRepository jpa) {
+    public RecentDestinationRepositoryAdapter(RecentDestinationJpaRepository jpa, PlaceRowInserts inserts) {
         this.jpa = jpa;
+        this.inserts = inserts;
+    }
+
+    @Override
+    public boolean insertIfAbsent(RecentDestination recent) {
+        return inserts.recentDestination(recent);
     }
 
     @Override

@@ -202,18 +202,22 @@ if [ -n "${ACCESS}" ]; then
   # media_metadata / upload (optional if media down)
   started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   SYNTH_PNG="${JOURNEY_DIR}/bodies/synthetic.png"
-  # Unique 1x1 PNG per run (media-service dedupes identical content as DUPLICATE_MEDIA).
+  # Unique 640x480 PNG per run (media-service dedupes identical content as DUPLICATE_MEDIA and refuses
+  # photos whose shorter side is under 480 px; older media images accept it too).
   python3 - <<'PY' "${SYNTH_PNG}"
-import base64, os, struct, sys, zlib, time
-# Build a minimal unique PNG: vary a tEXt chunk with timestamp/random
+import os, struct, sys, zlib, time
+WIDTH, HEIGHT = 640, 480
 signature = b"\x89PNG\r\n\x1a\n"
 def chunk(tag, data):
     return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-ihdr = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+ihdr = chunk(b"IHDR", struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0))
 uniq = f"wp062a1-{time.time_ns()}-{os.urandom(4).hex()}".encode()
 text = chunk(b"tEXt", b"Comment\x00" + uniq)
-# raw filter+RGB pixel
-raw = b"\x00" + os.urandom(3)
+# Rows of filter byte 0 and RGB pixels: a random colour and a random first row keep the pixels unique too.
+colour = os.urandom(3)
+first = b"\x00" + os.urandom(3 * WIDTH)
+row = b"\x00" + colour * WIDTH
+raw = first + row * (HEIGHT - 1)
 idat = chunk(b"IDAT", zlib.compress(raw))
 iend = chunk(b"IEND", b"")
 open(sys.argv[1], "wb").write(signature + ihdr + text + idat + iend)

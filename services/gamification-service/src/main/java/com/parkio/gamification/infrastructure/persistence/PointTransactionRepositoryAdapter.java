@@ -1,6 +1,7 @@
 package com.parkio.gamification.infrastructure.persistence;
 
 import com.parkio.gamification.application.port.PointTransactionRepository;
+import com.parkio.gamification.domain.PointDirection;
 import com.parkio.gamification.domain.PointSourceType;
 import com.parkio.gamification.domain.PointTransaction;
 import com.parkio.gamification.infrastructure.persistence.jpa.PointTransactionJpaRepository;
@@ -22,7 +23,9 @@ public class PointTransactionRepositoryAdapter implements PointTransactionReposi
 
     @Override
     public PointTransaction save(PointTransaction transaction) {
-        return GamificationPersistenceMapper.toDomain(jpa.save(GamificationPersistenceMapper.toEntity(transaction)));
+        // Flushed so a second refund of the same entry fails here, inside the handler, on the unique index.
+        return GamificationPersistenceMapper.toDomain(
+                jpa.saveAndFlush(GamificationPersistenceMapper.toEntity(transaction)));
     }
 
     @Override
@@ -40,5 +43,25 @@ public class PointTransactionRepositoryAdapter implements PointTransactionReposi
         return jpa.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream()
                 .map(GamificationPersistenceMapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public List<PointTransaction> findUnreversedForSpot(UUID userId, UUID spotId, PointSourceType sourceType,
+                                                        PointDirection direction) {
+        return jpa.findUnreversedForSpot(userId, spotId, sourceType, direction).stream()
+                .map(GamificationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<PointTransaction> findUnreversedDeductionsForCase(UUID userId, UUID caseId) {
+        return jpa.findUnreversedDeductionsForCase(userId, caseId).stream()
+                .map(GamificationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public boolean existsRefundCausedBy(UUID eventId) {
+        return jpa.existsByRelatedEventIdAndReversesTransactionIdIsNotNull(eventId);
     }
 }

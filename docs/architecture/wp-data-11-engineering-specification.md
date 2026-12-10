@@ -5,8 +5,10 @@
 
 ## 1. Status
 
-**Implementation complete (this package).** DATA-WP-11A (hosted-beta leave-on gate) is
-**not started** and must not be started by this commit.
+**Implementation complete (this package).** Running state (owner decision D-F1, 2026-12-10):
+publication is **on** in the running production deployment (Compose `:-true`); the
+DATA-WP-11A observation step is **still open** and owned by the owner. The `prod` Spring
+profile pins false but is not active in any deployment.
 
 ## 2. Executive summary
 
@@ -20,8 +22,8 @@ semantics, DTO shape, allow-list, or storage.
 | Surface | Publication default | Notes |
 |---------|---------------------|-------|
 | Canonical `application.yml` | **true** (`PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED:true`) | Local / generic runtime |
-| `application-prod.yml` (`prod` profile) | **false** (env default re-pinned) | Production remains explicit false until separate approval |
-| Azure hosted-beta Compose | **true** (`:-true`) | Prepares leave-on gate; DATA-WP-11A validates |
+| `application-prod.yml` (`prod` profile) | **false** (env default re-pinned) | Not active in any deployment today; template of a stricter future production environment |
+| Production Compose (hosted-beta / Azure overlay) | **true** (`:-true`) | The running production value; DATA-WP-11A observation still open |
 | Test `src/test/resources/application.yml` | **false** | Isolates non-provenance SpringBootTests |
 
 Property: `parkio.municipal.registry.provenance-publication-enabled`  
@@ -70,9 +72,11 @@ None.
 ## 9. Hosted-beta
 
 **DATA-WP-11A** (separate): deploy with publication left on; DTO/metrics/mutation/smoke.
-Not started here.
+Publication is on in the running deployment; the observation step is still open (owner).
 
-## 10. Production warning
+## 10. Production note
 
-Do **not** enable publication in production without a separate rollout approval.
-`application-prod.yml` keeps the env default **false** when the `prod` profile is active.
+The running production deployment publishes provenance (Compose `:-true`); the preflight
+prints the effective value at every deploy and `false` is the kill switch.
+`application-prod.yml` keeps the env default **false** for the `prod` profile, which no
+deployment activates today (owner decision D-F1, 2026-12-10).

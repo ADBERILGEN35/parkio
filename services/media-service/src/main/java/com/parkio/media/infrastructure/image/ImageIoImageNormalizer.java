@@ -4,6 +4,7 @@ import com.parkio.media.application.MediaUploadConstraints;
 import com.parkio.media.application.port.ImageDecodeLimitException;
 import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.application.port.ImageNormalizer;
+import com.parkio.media.application.port.ImageTooSmallException;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -160,6 +161,10 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
                 int height = reader.getHeight(0);
                 if (constraints.exceedsImageLimits(width, height)) {
                     throw new ImageNormalizationException("Image dimensions exceed configured limits");
+                }
+                // The decoded photo has these dimensions; its orientation only swaps them.
+                if (constraints.belowMinimumShortEdge(width, height)) {
+                    throw new ImageTooSmallException("Image is smaller than the minimum size");
                 }
                 if ("image/jpeg".equals(detectedContentType)
                         && JpegCoefficientBuffer.bytes(content) > COEFFICIENT_BUDGET_BYTES) {

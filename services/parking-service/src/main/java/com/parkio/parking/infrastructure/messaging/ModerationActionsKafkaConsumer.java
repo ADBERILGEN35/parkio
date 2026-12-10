@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.ParkingApplicationService;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
@@ -27,6 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
  * and applies only to a spot still in {@code PENDING_REVIEW}; a decision on a case applies as
  * before. An event without the field is a decision on a case. Either decision is ignored when
  * its {@code moderatorUserId} submitted the spot.
+ *
+ * <p>{@code UserSuspended} ends the suspended owner's open spots (reason {@code OWNER_SUSPENDED});
+ * {@code UserRestored} brings nothing back and is ignored.
  */
 @Component
 @ConditionalOnProperty(
@@ -40,6 +44,7 @@ public class ModerationActionsKafkaConsumer {
 
     private static final String REJECTED_BY_MODERATOR = "ParkingSpotRejectedByModerator";
     private static final String APPROVED_BY_MODERATOR = "ParkingSpotApprovedByModerator";
+    private static final String USER_SUSPENDED = "UserSuspended";
     private static final Logger log = LoggerFactory.getLogger(ModerationActionsKafkaConsumer.class);
 
     private final ParkingApplicationService parking;
@@ -114,6 +119,11 @@ public class ModerationActionsKafkaConsumer {
                                 event.moderatorUserId());
                     }
                 }
+            } else if (USER_SUSPENDED.equals(eventType)) {
+                UserSuspended event = objectMapper.treeToValue(envelope.payload(), UserSuspended.class);
+                if (event.eventId() != null && event.userId() != null && markProcessing(event.eventId(), eventType)) {
+                    parking.endOpenSpotsOfSuspendedOwner(event.userId(), event.occurredAt());
+                }
             } else {
                 log.debug("Ignoring unsupported event type {} on {}", eventType, TOPIC);
             }
@@ -139,6 +149,10 @@ public class ModerationActionsKafkaConsumer {
      * Shared shape of the moderator approve/reject payloads (both are spot-targeted).
      * {@code fromReviewQueue} is optional: events written before #808 do not carry it.
      */
+    /** The fields of {@code UserSuspended} this service reads. */
+    private record UserSuspended(UUID eventId, UUID userId, Instant occurredAt) {
+    }
+
     private record ModeratorDecision(
             UUID eventId, UUID parkingSpotId, UUID moderatorUserId, Boolean fromReviewQueue) {
 

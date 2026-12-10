@@ -197,7 +197,10 @@ describe('ProductAnalyticsClient consent and isolation', () => {
     expect(client.getDistinctId()).toBeNull();
     expect(client.getAnalyticsSessionId()).not.toBe(sessionA);
     expect(client.getQueuedForTests()).toHaveLength(0);
+    // A's consent does not cover B: B is asked again before anything is collected.
+    expect(client.getConsent()).toBe('unset');
 
+    await client.setConsent('granted');
     await client.identify('pseudo_user_b');
     client.track('screen_viewed', { screenName: 'profile' });
     const bEvents = capture.events.filter(

@@ -58,8 +58,8 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.kayseri.max-response-size` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.kayseri.max-response-time` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME` | 30s |
 | `parkio.municipal.registry.provenance-ingest-write-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED` | true |
-| `parkio.municipal.registry.provenance-publication-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` | true (prod profile: false) |
-| `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | true (prod profile: false) |
+| `parkio.municipal.registry.provenance-publication-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` | true (on in the running deployment; the inactive `prod` profile: false) |
+| `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | true (on in the running deployment; the inactive `prod` profile: false) |
 | `parkio.municipal.ops.quality-report-enabled` | `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED` | false |
 | `parkio.municipal.ops.source-mode-sla-enabled` | `PARKIO_MUNICIPAL_OPS_SOURCE_MODE_SLA_ENABLED` | false |
 | `parkio.municipal.ops.district-coverage-enabled` | `PARKIO_MUNICIPAL_OPS_DISTRICT_COVERAGE_ENABLED` | false |
@@ -719,9 +719,10 @@ export PARKIO_OSM_REAL_IZMIR_GEOJSON=/path/to/izmir-parking-parkio.geojson
 
 ## Nearby duplicate-presentation (DATA-WP-07 / DATA-WP-12)
 
-Canonical and Azure hosted-beta default **true** for
-`parkio.municipal.discovery.duplicate-presentation-enabled`. Production `prod`
-profile pins **false** until separate approval.
+Canonical and production Compose default **true** for
+`parkio.municipal.discovery.duplicate-presentation-enabled`, on in the running deployment
+since DATA-WP-12A. The `prod` Spring profile pins **false**, but no deployment activates it
+today (owner decision D-F1, 2026-12-10).
 
 - Nearby may suppress strong IZUM↔OSM presentation duplicates only.
 - Detail `GET /api/v1/parking/facilities/{id}` is never suppressed.
@@ -730,14 +731,16 @@ profile pins **false** until separate approval.
 - Independent of provenance publication, linking, and İZELMAN publication.
 - Matching radius/overfetch/thresholds are unchanged by DATA-WP-12.
 
-### Hosted-beta leave-on (DATA-WP-12A — not started here)
+### Hosted-beta leave-on (DATA-WP-12A — done; duplicate presentation is on in the running deployment)
 
 1. Deploy with Compose `:-true` left on (do not force false after gate).
 2. Verify representative nearby queries; confirm detail for any suppressed IDs.
 3. Confirm linking + İZELMAN publication remain false; no DB mutation from reads.
 4. Canonical smoke; retain presentation enabled unless incident requires kill-switch.
 
-### Production warning
+### Production note
 
-Do not flip production to true without a dedicated rollout approval. `application-prod.yml`
-keeps the env default false under the `prod` profile.
+The running production deployment has duplicate presentation on (Compose `:-true`) and the
+preflight prints the effective value at every deploy; `false` is the kill switch.
+`application-prod.yml` keeps the env default false for the `prod` profile, which no deployment
+activates today (owner decision D-F1, 2026-12-10).

@@ -59,6 +59,7 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
@@ -123,8 +124,10 @@ import {
 } from '@/features/smart-parking-assistant';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 
-const NearbySpotsMap = lazy(() =>
-  import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+const NearbySpotsMap = lazy(
+  withFailedStylesheets(() =>
+    import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
+  ),
 );
 
 type GeoStatus = 'idle' | 'locating' | 'error';
@@ -640,6 +643,20 @@ export function MapPage({
     );
   }, [selectedMunicipalFacility, searchCenter]);
 
+  // A selected place's card is the last of the phone card stack, with its actions at its foot.
+  // While a place is selected, a stack taller than its room scrolls from its end, so those actions
+  // stay in view while the room above the sheet or the cards change (WMAP-27); the head of the first
+  // card is what scrolls away then. A newly selected place, or the stack shown again under a
+  // collapsed sheet, starts at that end even after the user scrolled up. Without a selected place
+  // the stack scrolls from its head, as it did before.
+  const phoneCardScrollerRef = useRef<HTMLDivElement>(null);
+  const selectedCardKey = selectedMunicipalFacility?.id ?? selectedSpot?.id ?? null;
+  useLayoutEffect(() => {
+    const scroller = phoneCardScrollerRef.current;
+    // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
+    if (scroller && selectedCardKey !== null) scroller.scrollTop = scroller.scrollHeight;
+  }, [selectedCardKey, sheetState, isDesktop]);
+
   const selectSpot = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       setSelectedId(id);
@@ -966,21 +983,41 @@ export function MapPage({
   const settledViewRef = useRef<LatLng | null>(null);
   const [viewMovedAway, setViewMovedAway] = useState(false);
   const areaKey = `${areaAnchor.lat},${areaAnchor.lng},${recenterRequest}`;
+  const areaKeyRef = useRef(areaKey);
+  areaKeyRef.current = areaKey;
   const [seenAreaKey, setSeenAreaKey] = useState(areaKey);
   if (seenAreaKey !== areaKey) {
     // The page is moving the map to a new search centre: nothing to offer until it settles again.
     setSeenAreaKey(areaKey);
     setViewMovedAway(false);
   }
+  // The search centre the map has reached: it settled near it, or the user moved the map, since
+  // the centre was set, or it stood there already (coordinates typed into the search options, which
+  // the map follows before they are searched). Until then a settle the page caused is the map on its
+  // way there, such as the fallback centre where it starts before a location fix (WMAP-26), not a
+  // move away from it.
+  const reachedAreaKeyRef = useRef<string | null>(null);
+  const lastSettleRef = useRef<{ center: LatLng; threshold: number } | null>(null);
   const handleViewCenterChange = useCallback(
-    (next: LatLng, viewWidthMeters: number) => {
+    (next: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(next);
       settledViewRef.current = next;
       const threshold = Math.max(
         SEARCH_AREA_MIN_DISTANCE_METERS,
         SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
       );
-      setViewMovedAway(haversineMeters(next, areaAnchorRef.current) > threshold);
+      const anchor = areaAnchorRef.current;
+      const away = haversineMeters(next, anchor) > threshold;
+      // The view before this one, near the centre by the stricter of the two views' measures: the
+      // map stood at the centre, and this settle is a move from there.
+      const before = lastSettleRef.current;
+      lastSettleRef.current = { center: next, threshold };
+      const stoodThere =
+        before !== null &&
+        haversineMeters(before.center, anchor) <= Math.min(before.threshold, threshold);
+      if (byUser || !away || stoodThere) reachedAreaKeyRef.current = areaKeyRef.current;
+      else if (reachedAreaKeyRef.current !== areaKeyRef.current) return;
+      setViewMovedAway(away);
     },
     [onViewCenterChange],
   );
@@ -1892,7 +1929,19 @@ export function MapPage({
               bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
             }}
           >
-            <div className="max-h-full overflow-y-auto overscroll-contain">{stack}</div>
+            {/* While a place is selected the stack scrolls from its end (WMAP-27): a reversed column of
+                one child, so only where scrolling starts changes, never the order of the cards or of
+                the focus. The stack must stay its only child. */}
+            <div
+              ref={phoneCardScrollerRef}
+              className={
+                selectedCardKey === null
+                  ? 'max-h-full overflow-y-auto overscroll-contain'
+                  : 'flex max-h-full flex-col-reverse overflow-y-auto overscroll-contain'
+              }
+            >
+              {stack}
+            </div>
           </div>
         );
       })()}

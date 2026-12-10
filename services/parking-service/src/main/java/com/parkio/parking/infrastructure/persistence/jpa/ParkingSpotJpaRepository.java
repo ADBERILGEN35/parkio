@@ -134,7 +134,11 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
      */
     @Query(value = """
             SELECT * FROM parking_spots
-            WHERE status IN ('ACTIVE', 'VERIFIED')
+            WHERE (status IN ('ACTIVE', 'VERIFIED')
+                   OR (:suspiciousListed AND status = 'SUSPICIOUS'
+                       AND filled_report_count + CASE WHEN confidence_score > 0.8 THEN 0
+                                                      WHEN confidence_score > 0.4 THEN 1
+                                                      ELSE 2 END = 1))
               AND legal_status <> 'ILLEGAL_OR_RISKY'
               AND expires_at > now()
               AND ST_DWithin(location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radiusMeters)
@@ -144,7 +148,8 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
     List<ParkingSpotEntity> findNearby(@Param("lat") double latitude,
                                        @Param("lng") double longitude,
                                        @Param("radiusMeters") double radiusMeters,
-                                       @Param("resultLimit") int resultLimit);
+                                       @Param("resultLimit") int resultLimit,
+                                       @Param("suspiciousListed") boolean suspiciousListed);
 
     /**
      * Aggregate-only count mirroring {@link #findNearby} visibility pre-filter
@@ -152,12 +157,47 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
      */
     @Query(value = """
             SELECT count(*) FROM parking_spots
-            WHERE status IN ('ACTIVE', 'VERIFIED')
+            WHERE (status IN ('ACTIVE', 'VERIFIED')
+                   OR (:suspiciousListed AND status = 'SUSPICIOUS'
+                       AND filled_report_count + CASE WHEN confidence_score > 0.8 THEN 0
+                                                      WHEN confidence_score > 0.4 THEN 1
+                                                      ELSE 2 END = 1))
               AND legal_status <> 'ILLEGAL_OR_RISKY'
               AND expires_at > now()
               AND ST_DWithin(location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radiusMeters)
             """, nativeQuery = true)
     long countNearbyVisible(@Param("lat") double latitude,
                             @Param("lng") double longitude,
-                            @Param("radiusMeters") double radiusMeters);
+                            @Param("radiusMeters") double radiusMeters,
+                            @Param("suspiciousListed") boolean suspiciousListed);
+
+    /** Locks one spot for the current transaction, waiting for another holder. */
+    @Query(value = "SELECT * FROM parking_spots WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<ParkingSpotEntity> lockById(@Param("id") UUID id);
+
+    /**
+     * The owner's open spots (pending or published), and the owner's spots that turned FILLED at or
+     * after {@code filledSince}, locked for the current transaction, oldest first.
+     */
+    @Query(value = """
+            SELECT * FROM parking_spots
+            WHERE owner_user_id = :ownerUserId
+              AND (status IN ('PENDING_VALIDATION', 'PENDING_REVIEW', 'ACTIVE', 'VERIFIED', 'SUSPICIOUS')
+                   OR (status = 'FILLED' AND updated_at >= :filledSince))
+            ORDER BY created_at, id
+            FOR UPDATE
+            """, nativeQuery = true)
+    List<ParkingSpotEntity> lockOpenOrRecentlyFilledByOwner(@Param("ownerUserId") UUID ownerUserId,
+                                                            @Param("filledSince") Instant filledSince);
+
+    /**
+     * Which of {@code mediaIds} a spot uses, whatever its status except a failed review (its photo is
+     * free again). Served by the partial index on {@code media_id}.
+     */
+    @Query(value = """
+            SELECT DISTINCT CAST(media_id AS VARCHAR) FROM parking_spots
+            WHERE media_id IN (:mediaIds)
+              AND status <> 'REVIEW_FAILED'
+            """, nativeQuery = true)
+    List<String> findMediaIdsInUse(@Param("mediaIds") Collection<UUID> mediaIds);
 }

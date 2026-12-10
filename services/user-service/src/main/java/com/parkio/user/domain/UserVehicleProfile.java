@@ -1,6 +1,5 @@
 package com.parkio.user.domain;
 
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -11,7 +10,10 @@ import java.util.UUID;
  */
 public final class UserVehicleProfile {
 
-    /** The stored plate's limit ({@code user_vehicle_profiles.plate VARCHAR(16)}), after normalisation. */
+    /**
+     * The column's limit ({@code user_vehicle_profiles.plate VARCHAR(16)}). Plates saved before the
+     * {@link ContactFormat} rule can use it; the rule itself stores at most 10 characters.
+     */
     public static final int PLATE_MAX_LENGTH = 16;
 
     private final UUID id;
@@ -28,41 +30,35 @@ public final class UserVehicleProfile {
         this.id = Objects.requireNonNull(id, "id");
         this.userProfileId = Objects.requireNonNull(userProfileId, "userProfileId");
         this.vehicleType = vehicleType;
-        this.plate = normalizePlate(plate);
+        this.plate = blankToNull(plate);
         this.version = version;
     }
 
     /** Creates a vehicle profile (used by the PUT upsert when none exists yet). */
     public static UserVehicleProfile create(UUID userProfileId, VehicleType vehicleType, String plate) {
-        return new UserVehicleProfile(UUID.randomUUID(), userProfileId, vehicleType, requireValidPlate(plate), null);
-    }
-
-    /** Replaces the vehicle details (PUT semantics — both fields are set as given). */
-    public void replace(VehicleType vehicleType, String plate) {
-        String validPlate = requireValidPlate(plate);
-        this.vehicleType = vehicleType;
-        this.plate = validPlate;
+        return new UserVehicleProfile(UUID.randomUUID(), userProfileId, vehicleType, acceptPlate(plate, null), null);
     }
 
     /**
-     * The stored form of a plate: trimmed and upper-cased, {@code null} when blank. {@link Locale#ROOT}, so a
-     * server running with a Turkish default locale does not turn "i" into a dotted capital I.
+     * Replaces the vehicle details (PUT semantics — both fields are set as given). A plate equal to the stored one
+     * stays as it is, so a plate saved before the {@link ContactFormat} rule does not block changing the type.
      */
-    public static String normalizePlate(String plate) {
+    public void replace(VehicleType vehicleType, String plate) {
+        String acceptedPlate = acceptPlate(plate, this.plate);
+        this.vehicleType = vehicleType;
+        this.plate = acceptedPlate;
+    }
+
+    private static String acceptPlate(String plate, String stored) {
+        return plate == null ? null : ContactFormat.acceptPlate(plate, stored);
+    }
+
+    private static String blankToNull(String plate) {
         if (plate == null) {
             return null;
         }
-        String normalized = plate.trim().toUpperCase(Locale.ROOT);
-        return normalized.isEmpty() ? null : normalized;
-    }
-
-    /** Upper-casing can lengthen a plate (a sharp s becomes "SS"), so the limit applies to the normalised form. */
-    private static String requireValidPlate(String plate) {
-        String normalized = normalizePlate(plate);
-        if (normalized != null && normalized.length() > PLATE_MAX_LENGTH) {
-            throw new IllegalArgumentException("plate must be at most " + PLATE_MAX_LENGTH + " characters");
-        }
-        return normalized;
+        String trimmed = plate.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     public UUID id() {

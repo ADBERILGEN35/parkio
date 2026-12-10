@@ -397,15 +397,16 @@ function escapeRegExp(value: string): string {
 async function createUniquePng(page: Page): Promise<Buffer> {
   const bytes = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
+    // At least 640x480: media-service refuses photos whose shorter side is under 480 px.
+    canvas.width = 640;
+    canvas.height = 480;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('canvas 2d unavailable');
     ctx.fillStyle = `rgb(${Math.floor(Math.random() * 255)},${Math.floor(Math.random() * 255)},${Math.floor(Math.random() * 255)})`;
-    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(0, 0, 640, 480);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '10px sans-serif';
-    ctx.fillText(String(Date.now()), 4, 20);
+    ctx.font = '24px sans-serif';
+    ctx.fillText(String(Date.now()), 8, 40);
     const dataUrl = canvas.toDataURL('image/png');
     const base64 = dataUrl.split(',')[1] ?? '';
     const binary = atob(base64);

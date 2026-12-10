@@ -97,22 +97,47 @@ class SessionEpochChangeGlobalFilterTest {
 
     /**
      * A lookup that read the epoch before the change and answers after the eviction may not
-     * store it: the old token would be accepted again for one more TTL.
+     * store it: the old token would be accepted again for one more TTL. (The change comes from
+     * an admin: a request of the same user made while the lookup runs would share that lookup
+     * and wait for it.)
      */
     @Test
     void lookupThatAnswersAfterTheEvictionDoesNotBringTheOldEpochBack() {
         Sinks.One<Long> slowLookup = Sinks.one();
         heldLookup.set(slowLookup);
-        ServerWebExchange inFlight = exchange(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me");
+        ServerWebExchange inFlight = exchange(TARGET_ID, 3L, HttpMethod.GET, "/api/v1/users/me");
         epochCheck.filter(inFlight, checked -> changes.filter(checked, answer(HttpStatus.OK))).subscribe();
 
-        assertThat(request(USER_ID, 3L, HttpMethod.POST, "/api/v1/auth/logout-all", HttpStatus.NO_CONTENT))
-                .isEqualTo(HttpStatus.NO_CONTENT);
+        String path = "/api/v1/admin/users/" + TARGET_ID + "/revoke-sessions";
+        assertThat(request(ADMIN_ID, 0L, HttpMethod.POST, path, HttpStatus.OK)).isEqualTo(HttpStatus.OK);
         slowLookup.tryEmitValue(3L);
 
-        assertThat(request(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK))
+        assertThat(request(TARGET_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK))
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
-        verify(client, times(3)).fetchCurrentEpoch(USER_ID);
+        verify(client, times(2)).fetchCurrentEpoch(TARGET_ID);
+    }
+
+    /** A request of the same user made while its lookup runs waits for that lookup's answer. */
+    @Test
+    void aRequestMadeWhileTheLookupRunsSharesIt() {
+        Sinks.One<Long> slowLookup = Sinks.one();
+        heldLookup.set(slowLookup);
+        ServerWebExchange first = exchange(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me");
+        ServerWebExchange second = exchange(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me");
+        Mono<Void> firstDone = epochCheck.filter(first, checked -> changes.filter(checked, answer(HttpStatus.OK)))
+                .cache();
+        Mono<Void> secondDone = epochCheck.filter(second, checked -> changes.filter(checked, answer(HttpStatus.OK)))
+                .cache();
+        firstDone.subscribe();
+        secondDone.subscribe();
+
+        slowLookup.tryEmitValue(3L);
+        firstDone.block();
+        secondDone.block();
+
+        assertThat(first.getResponse().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(second.getResponse().getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(client, times(1)).fetchCurrentEpoch(USER_ID);
     }
 
     /** A refused change raised nothing: the cached epoch keeps deciding, without a lookup. */

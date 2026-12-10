@@ -230,25 +230,27 @@ class FavouriteApplicationServiceTest {
 
         @Override
         public FavouriteParking save(FavouriteParking favourite) {
-            boolean isNew = !byId.containsKey(favourite.id());
-            if (isNew) {
-                Optional<FavouriteParking> existing = findByUserProfileIdAndTarget(
-                        favourite.userProfileId(), favourite.targetKind(), favourite.targetId());
-                if (existing.isPresent()) {
-                    throw new DataIntegrityViolationException("dup");
-                }
-                if (failFirstInsert && firstInsertDone.compareAndSet(false, true)) {
-                    FavouriteParking raced = FavouriteParking.create(
-                            favourite.userProfileId(),
-                            favourite.targetKind(),
-                            favourite.targetId(),
-                            favourite.createdAt());
-                    byId.put(raced.id(), raced);
-                    throw new DataIntegrityViolationException("race");
-                }
-            }
             byId.put(favourite.id(), favourite);
             return favourite;
+        }
+
+        /** As the database's ON CONFLICT DO NOTHING; with failFirstInsert another request inserts first. */
+        @Override
+        public boolean insertIfAbsent(FavouriteParking favourite) {
+            if (failFirstInsert && firstInsertDone.compareAndSet(false, true)) {
+                FavouriteParking raced = FavouriteParking.create(
+                        favourite.userProfileId(),
+                        favourite.targetKind(),
+                        favourite.targetId(),
+                        favourite.createdAt());
+                byId.put(raced.id(), raced);
+            }
+            if (findByUserProfileIdAndTarget(
+                    favourite.userProfileId(), favourite.targetKind(), favourite.targetId()).isPresent()) {
+                return false;
+            }
+            byId.put(favourite.id(), favourite);
+            return true;
         }
 
         @Override
@@ -304,6 +306,15 @@ class FavouriteApplicationServiceTest {
             }
             byId.put(favourite.id(), favourite);
             return favourite;
+        }
+
+        @Override
+        public boolean insertIfAbsent(FavouriteDestination favourite) {
+            if (findByUserProfileIdAndDuplicateKey(favourite.userProfileId(), favourite.duplicateKey()).isPresent()) {
+                return false;
+            }
+            byId.put(favourite.id(), favourite);
+            return true;
         }
 
         @Override

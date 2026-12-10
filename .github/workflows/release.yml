@@ -439,6 +439,11 @@ jobs:
           #
           # Hosted-beta feature flags come from docker/web-hosted-beta.release-bake.env
           # (steps.web_bake) so release builds cannot silently omit public Explore.
+          #
+          # Verified app links (D-G2, frontend/apps/web/scripts/render-app-links.mjs): the
+          # app signing certificate's SHA-256 fingerprint and the Apple Developer team id are
+          # public once served, so they are repository *variables*. Unset variables pass an
+          # empty value: the image then has no app link files and both paths answer 404.
           build-args: |
             IMAGE_VERSION=${{ needs.version.outputs.version }}
             IMAGE_REVISION=${{ needs.version.outputs.sha }}
@@ -455,6 +460,8 @@ jobs:
             ${{ matrix.service == 'web' && format('VITE_FRONTEND_ERROR_REPORTING={0}', steps.web_bake.outputs.vite_frontend_error_reporting || 'disabled') || '' }}
             ${{ matrix.service == 'web' && 'VERIFY_REQUIRE_PUBLIC_EXPLORE=true' || '' }}
             ${{ matrix.service == 'web' && format('VERIFY_REQUIRE_MUNICIPAL={0}', steps.web_bake.outputs.vite_web_municipal_discovery_enabled) || '' }}
+            ${{ matrix.service == 'web' && format('PARKIO_ANDROID_CERT_SHA256={0}', vars.WEB_ANDROID_CERT_SHA256) || '' }}
+            ${{ matrix.service == 'web' && format('PARKIO_APPLE_TEAM_ID={0}', vars.WEB_APPLE_TEAM_ID) || '' }}
           provenance: false # we attach our own attestations below
 
       # ---- Registry evidence: never trust the runner-local digest alone ----

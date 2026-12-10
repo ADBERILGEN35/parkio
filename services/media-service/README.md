@@ -58,7 +58,7 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
 | `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); a JPEG stored in several scans over the decoder limits → `422 PROGRESSIVE_IMAGE_TOO_LARGE`; no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 MEDIA_QUOTA_EXCEEDED` with `Retry-After`. |
 | `GET /api/v1/media/{mediaId}`                | Metadata — **owner or MODERATOR/ADMIN only**.        |
 | `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. `?variant=small` asks for the small copy (see Signed access URLs). |
-| `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. |
+| `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. `409 MEDIA_IN_USE` while a spot uses the photo (known from spot events, or parking-service says so); `503 SERVICE_UNAVAILABLE` when parking-service cannot be asked: nothing is deleted. Account erasure does not use this endpoint. |
 | `GET /api/v1/media/{mediaId}/validation-results` | Validation internals — **owner or MODERATOR/ADMIN only**. |
 
 ### Access control
@@ -159,7 +159,12 @@ internal endpoint. See the parking-service README for the full flow.
   has no WebP decoder for normalization, so it is refused up front (`415
   UNSUPPORTED_MEDIA_TYPE`) and the clients do not offer it.
 - Max file size configurable (`parkio.media.max-file-size`, default 10MB); empty
-  files rejected.
+  files rejected. A body above the container's multipart limit (12MB file, 15MB request)
+  also gets `413 FILE_TOO_LARGE`: Tomcat drops up to 32MB of a refused body
+  (`server.tomcat.max-swallow-size`) so the caller sees the answer, not a reset.
+- Minimum size: the shorter side of the upright photo (after the EXIF orientation) must
+  be at least `parkio.media.min-image-short-edge` px (default 480, `0` = off;
+  `PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE`); smaller photos get `422 IMAGE_TOO_SMALL`.
 - Object keys are **generated** (`media/{ownerUserId}/{uuid}.{ext}`) — the original
   filename and any user-controlled path are never trusted.
 - Magic-byte detection confirms the bytes match the declared image type.
@@ -349,6 +354,61 @@ They expire after `parkio.idempotency.ttl` (default `24h`). Concurrent duplicate
 serialize on the database uniqueness constraint. If a persisted request is
 unexpectedly still marked in progress, the service returns
 `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` rather than storing the upload twice.
+
+### Photos that never became a spot
+
+media-service consumes `parkio.parking.spot` (group `parkio.media.spot`):
+`ParkingSpotCreated` marks the spot's photo attached (`attached_spot_id`, `attached_at`),
+`ParkingSpotReviewFailed` of the same spot frees it (`released_at`). Events are applied once
+(inbox) and in spot-time order. The photo of a spot the automatic check refused stays
+single-use: nothing frees it for another upload of the same file.
+
+`UnattachedMediaCleanupJob` (own thread, hourly) handles ready photos no spot is known to
+use that are older than `parkio.media.unattached-cleanup.retention` (default `P3D`), in two
+steps:
+
+1. **Withdraw.** It asks parking-service (`POST /internal/parking/media-usage`, at most 200
+   ids) and withdraws only the photos it clearly reports as unused, each in a short
+   transaction behind the owner's erasure fence: the photo is no longer served, its files are
+   kept.
+2. **Remove**, no sooner than `removal-grace` (default `PT24H`, at least `PT10M`) after the
+   withdrawal: parking-service is asked again in that run. A photo now in use is restored and
+   served again. For the others the row is marked as being removed, every stored version of
+   the photo and of its small copy is deleted, then the row. A marked row is only ever
+   finished, never restored, so a crash or a storage failure cannot leave a ready row without
+   its files.
+
+No answer, an unclear answer, an erased owner or a parking-service without the endpoint keeps
+the photo. On by default in **dry run** (`parkio.media.unattached-cleanup.dry-run=true`): it
+counts and logs and deletes nothing. Gauges:
+
+- `parkio_media_unattached_cleanup_dry_run_candidates`: photos parking-service confirmed as used
+  by no spot (what a run would withdraw). A run in which parking-service gave no clear answer
+  leaves it unchanged.
+- `parkio_media_unattached_cleanup_usage_unknown`: rows skipped in the last run because
+  parking-service gave no clear answer (log line "unknown: parking-service gave no answer").
+- `parkio.media.unattached.candidates`: all candidates of the last run. A run stops after
+  `max-batches-per-run` batches per step; the log line then says the count is capped.
+
+**Owner step:** switch dry run off only when `usage_unknown` is 0 and the
+`dry_run_candidates` number was read. **Switching back:** with dry run on again, or
+`enabled=false`, rows already withdrawn stay withdrawn (not served, files kept), neither
+restored nor removed, until the job runs with dry run off again (or the owner's account is
+erased). A photo whose owner stored the same file again while it was withdrawn and that a spot
+turns out to use stays deleted with its files (counter
+`parkio_media_unattached_cleanup_restore_conflicts_total`).
+
+| Setting (`parkio.media.unattached-cleanup.*`) | Env | Default |
+|---|---|---|
+| `enabled` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED` | `true` |
+| `dry-run` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN` | `true` |
+| `retention` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION` | `P3D` |
+| `removal-grace` (≥ `PT10M`) | `PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE` | `PT24H` |
+| `batch-size` (≤ 200) | `PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE` | `100` |
+| `fixed-delay-ms` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS` | `3600000` |
+
+parking-service is reached at `parkio.parking.client.base-url` (`PARKIO_PARKING_SERVICE_URI`)
+with the internal gateway secret. Deploy parking-service with or before media-service.
 
 ### Events (outbox)
 

@@ -49,4 +49,9 @@ public interface AuthUserJpaRepository
             nativeQuery = true)
     int applyPreferredLocale(@Param("userId") UUID userId, @Param("locale") String locale,
                              @Param("occurredAt") Instant occurredAt);
+
+    /** A write that changes no value (the version stays): only the row's cost, see the port. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE auth_users SET email = email WHERE id = :userId", nativeQuery = true)
+    int touchForRegistration(@Param("userId") UUID userId);
 }

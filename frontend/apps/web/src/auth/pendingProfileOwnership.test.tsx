@@ -5,12 +5,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  clearPendingProfile,
-  getPendingProfile,
-  resetPendingProfileMemoryForTests,
-  setPendingProfile,
-} from '@/auth/pendingProfile';
+import { clearPendingProfile, getPendingProfile, setPendingProfile } from '@/auth/pendingProfile';
 import { API_BASE, server } from '@/test/server';
 import { createTestAppRuntime, createTestQueryClient, renderWithProviders } from '@/test/utils';
 import { AccountPreparingPage } from '@/pages/AccountPreparingPage';
@@ -19,8 +14,8 @@ import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
 
 /**
- * CX-F04 / U04: registration-captured profile fields (display name, in-memory
- * phone) must only ever be applied to the account that registered them.
+ * CX-F04 / U04: the display name kept from registration (for a server that ignores the one sent
+ * with it, D-D5) must only ever be applied to the account that registered it.
  * Synthetic identities only.
  */
 const ACCOUNT_A: User = {
@@ -114,7 +109,7 @@ function renderAuthFlow(initialEntry: string, sessionUser?: User) {
   );
 }
 
-async function registerThroughForm(account: User, phoneNumber = '5551234567') {
+async function registerThroughForm(account: User) {
   server.use(
     http.post(`${API_BASE}/auth/register`, () =>
       HttpResponse.json(authResponse(account, null), { status: 201 }),
@@ -124,7 +119,6 @@ async function registerThroughForm(account: User, phoneNumber = '5551234567') {
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText('Full name'), 'Registrant A');
   await user.type(screen.getByLabelText('Email'), account.email);
-  await user.type(screen.getByLabelText(/Phone number/), phoneNumber);
   await user.type(screen.getByLabelText('Password'), 'SaferPass123');
   await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
   await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
@@ -185,7 +179,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
     await waitFor(() => expect(runtime.authStore.getState().lifecycle).toBe('authenticated'));
     expect(patches).toEqual([
       {
-        body: { displayName: 'Registrant A', phoneNumber: '5551234567' },
+        body: { displayName: 'Registrant A' },
         authorization: `Bearer token-${ACCOUNT_A.id}`,
       },
     ]);
@@ -201,7 +195,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
         return HttpResponse.json(ACCOUNT_A);
       }),
     );
-    setPendingProfile({ displayName: 'Registrant A', phoneNumber: '5551234567' }, ACCOUNT_A.id);
+    setPendingProfile({ displayName: 'Registrant A' }, ACCOUNT_A.id);
     const { runtime } = renderAuthFlow('/preparing', ACCOUNT_A);
 
     // Session changes to B without the normal logout cleanup path.
@@ -221,7 +215,7 @@ describe('pending registration profile ownership (CX-F04)', () => {
   it('does not PATCH when the preparing screen resolves B while pending data belongs to A', async () => {
     const patches = recordProfilePatches();
     meByBearer();
-    setPendingProfile({ displayName: 'Registrant A', phoneNumber: '5551234567' }, ACCOUNT_A.id);
+    setPendingProfile({ displayName: 'Registrant A' }, ACCOUNT_A.id);
     const { runtime } = renderAuthFlow('/preparing', ACCOUNT_B);
 
     await waitFor(() => expect(runtime.authStore.getState().lifecycle).toBe('authenticated'));
@@ -248,11 +242,10 @@ describe('pending registration profile ownership (CX-F04)', () => {
     expect(screen.queryByText(/phone number was not kept/)).not.toBeInTheDocument();
   });
 
-  it('after a reload (phone memory lost), a different account neither receives the name nor a phone prompt', async () => {
+  it('in another tab or after a reload, a different account does not receive the name', async () => {
     const patches = recordProfilePatches();
     meByBearer();
-    setPendingProfile({ displayName: 'Registrant A', phoneNumber: '5551234567' }, ACCOUNT_A.id);
-    resetPendingProfileMemoryForTests();
+    setPendingProfile({ displayName: 'Registrant A' }, ACCOUNT_A.id);
 
     const { runtime } = renderAuthFlow('/login');
     await loginThroughForm(ACCOUNT_B);
@@ -262,30 +255,26 @@ describe('pending registration profile ownership (CX-F04)', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(patches).toEqual([]);
-    expect(screen.queryByText(/phone number was not kept/)).not.toBeInTheDocument();
   });
 
-  it('after a reload, the owning account gets only the display name and a phone re-entry prompt', async () => {
+  it('in another tab or after a reload, the owning account gets the name once and no phone prompt', async () => {
     const patches = recordProfilePatches();
     meByBearer();
-    setPendingProfile({ displayName: 'Registrant A', phoneNumber: '5551234567' }, ACCOUNT_A.id);
-    resetPendingProfileMemoryForTests();
+    setPendingProfile({ displayName: 'Registrant A' }, ACCOUNT_A.id);
 
-    renderAuthFlow('/login');
+    const { runtime } = renderAuthFlow('/login');
     await loginThroughForm(ACCOUNT_A);
 
-    expect(await screen.findByText(/only in the tab where you registered/)).toBeInTheDocument();
+    await waitFor(() => expect(runtime.authStore.getState().lifecycle).toBe('authenticated'));
     expect(patches.map((p) => p.body)).toEqual([{ displayName: 'Registrant A' }]);
+    expect(screen.queryByText(/phone number/i)).not.toBeInTheDocument();
   });
 
-  it('does not carry an earlier registration phone into a later registration', () => {
-    setPendingProfile({ displayName: 'Registrant A', phoneNumber: '5551234567' }, ACCOUNT_A.id);
+  it('a later registration replaces the name an earlier one kept', () => {
+    setPendingProfile({ displayName: 'Registrant A' }, ACCOUNT_A.id);
     setPendingProfile({ displayName: 'Registrant B' }, ACCOUNT_B.id);
 
-    const pending = getPendingProfile();
-    expect(pending?.ownerUserId).toBe(ACCOUNT_B.id);
-    expect(pending?.phoneNumber).toBeUndefined();
-    expect(pending?.needsPhoneReentry).toBeUndefined();
+    expect(getPendingProfile()).toEqual({ ownerUserId: ACCOUNT_B.id, displayName: 'Registrant B' });
   });
 
   it('logout clears the pending state so a later login of another account applies nothing', async () => {

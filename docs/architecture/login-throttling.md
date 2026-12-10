@@ -92,22 +92,27 @@ there are all evaluated: at a tier crossing the overshoot is at most the number 
 (#311 review B1). The failure that follows sets the next wait from its own time.
 
 A refused attempt (pair or account still waiting) is not counted as a failure, so retrying during a
-wait does not escalate the tier. A throttled attempt is answered exactly like a wrong password
-(`INVALID_CREDENTIALS`), also when the password was right; logs and the `login_lockouts` counter
-("attempts refused by the throttle") see the difference.
+wait does not escalate the tier. A throttled attempt is answered `429 RATE_LIMITED` with `Retry-After` (whole
+seconds, rounded up, at least 1), also when the password was right, and so is the failure that starts a wait
+(D-D2, 2026-12-10). The throttle never reveals whether an account exists: unknown addresses are counted and
+locked the same way, so a throttled answer for an unknown address is the same as for a registered one. The
+`login_lockouts` counter counts attempts refused by the throttle. `parkio.auth.login.throttle.distinct-response`
+(`PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE`, default `true`) set to `false` restores the earlier answer:
+the same error as a wrong password, with no `Retry-After`.
 
 **Change-password (H-06).** `POST /api/v1/auth/change-password` checks the current password through the
 same throttle: the same (account, client) pair and account counter (the client is the gateway-resolved
 `X-Parkio-Client-Ip`, as on login), admission before the comparison, and a wrong current password counted
 as a failure. Login and change-password therefore share one budget: alternating them gives no extra
-guesses, and a wait started on either holds both. A refused or throttled attempt is answered exactly like a
-wrong current password (`400 CURRENT_PASSWORD_INCORRECT`, no `Retry-After`; not the `401 INVALID_CREDENTIALS`
-of a login, which a client would take for a lost session); the warning log shows the difference, the
-`login_lockouts` counter stays login-only.
+guesses, and a wait started on either holds both. A wrong current password is answered
+`400 CURRENT_PASSWORD_INCORRECT` (not the `401 INVALID_CREDENTIALS` of a login, which a client would take for a
+lost session); a refused or throttled attempt is answered `429 RATE_LIMITED` with `Retry-After`, as on login
+(with `distinct-response=false`: like a wrong current password). The `login_lockouts` counter stays login-only.
 
 **Account deletion (#563).** `DELETE /api/v1/account` checks the account's password the same way when
 account erasure is enabled: admission before the comparison, a wrong password counted on the same pair and
-account counter, and a refused or throttled attempt answered exactly like a wrong password. Login,
+account counter and answered like change-password's (`400 CURRENT_PASSWORD_INCORRECT`, D-D7), and a refused
+or throttled attempt answered `429 RATE_LIMITED` with `Retry-After` (D-D2). Login,
 change-password and deletion share one budget. Even with the right password the check clears nothing and marks
 no client known: a new erasure request removes the account's whole throttle state once it commits (below), and
 on a repeated request while the erasure is pending the counters and waits expire on their own.

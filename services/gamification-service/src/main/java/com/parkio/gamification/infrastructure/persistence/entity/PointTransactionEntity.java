@@ -43,6 +43,12 @@ public class PointTransactionEntity {
     @Column(name = "related_spot_id", updatable = false)
     private UUID relatedSpotId;
 
+    @Column(name = "related_case_id", updatable = false)
+    private UUID relatedCaseId;
+
+    @Column(name = "reverses_transaction_id", updatable = false)
+    private UUID reversesTransactionId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -52,7 +58,8 @@ public class PointTransactionEntity {
 
     public PointTransactionEntity(UUID id, UUID userId, String idempotencyKey, PointSourceType sourceType,
                                   PointDirection direction, long points, UUID relatedEventId,
-                                  UUID relatedSpotId, Instant createdAt) {
+                                  UUID relatedSpotId, UUID relatedCaseId, UUID reversesTransactionId,
+                                  Instant createdAt) {
         this.id = id;
         this.userId = userId;
         this.idempotencyKey = idempotencyKey;
@@ -61,6 +68,8 @@ public class PointTransactionEntity {
         this.points = points;
         this.relatedEventId = relatedEventId;
         this.relatedSpotId = relatedSpotId;
+        this.relatedCaseId = relatedCaseId;
+        this.reversesTransactionId = reversesTransactionId;
         this.createdAt = createdAt;
     }
 
@@ -94,6 +103,14 @@ public class PointTransactionEntity {
 
     public UUID getRelatedSpotId() {
         return relatedSpotId;
+    }
+
+    public UUID getRelatedCaseId() {
+        return relatedCaseId;
+    }
+
+    public UUID getReversesTransactionId() {
+        return reversesTransactionId;
     }
 
     public Instant getCreatedAt() {

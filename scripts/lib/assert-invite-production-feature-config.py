@@ -50,6 +50,18 @@ USER_EXPECTED = {
     "PARKIO_SPA_FAVOURITES_ENABLED": "false",
     "PARKIO_SPA_RECENTS_ENABLED": "false",
 }
+# Both sides of saved places, favourites and recents (decision D-P2). Server side: the three user-service
+# switches above stay off until the privacy text covers where a user lives and parks; turning them on is the
+# owner's step. Client side: the web assistant flag below may be on, because the assistant also serves
+# recommendations; web and mobile treat the answers listed here as "feature not offered" and hide saved
+# places, favourites and recents instead of showing an error. The flag is recorded, not required, so an
+# environment file without it still passes.
+ASSISTANT_FLAG = "VITE_SMART_PARKING_ASSISTANT_ENABLED"
+PLACES_NOT_OFFERED = {
+    "/api/v1/places/saved/**": "404 SAVED_PLACES_DISABLED",
+    "/api/v1/places/favourites/**": "404 FAVOURITES_DISABLED",
+    "/api/v1/places/recents/**": "404 RECENTS_DISABLED",
+}
 WEB_EXPECTED = {
     "VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED": "true",
     "VITE_PUBLIC_EXPLORE_ENABLED": "false",
@@ -150,6 +162,11 @@ def validate(model: dict[str, Any], mode: str = "off", authorization: str = "") 
         "gatewayEnvironment": {key: str(gateway_env[key]) for key in GATEWAY_EXPECTED},
         "userEnvironment": {key: str(user_env[key]) for key in USER_EXPECTED},
         "webBuildArguments": {key: str(web_args[key]) for key in WEB_EXPECTED},
+        "placesFeature": {
+            "serverSwitches": "off",
+            "webAssistantFlag": str(web_args.get(ASSISTANT_FLAG, "absent")),
+            "clientsTreatAsNotOffered": dict(PLACES_NOT_OFFERED),
+        },
     }
 
 

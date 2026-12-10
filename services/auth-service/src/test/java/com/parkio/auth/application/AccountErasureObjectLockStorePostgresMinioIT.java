@@ -1,7 +1,6 @@
 package com.parkio.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -25,8 +24,6 @@ import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.Role;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.event.UserErasureAcknowledgedEvent;
-import com.parkio.auth.domain.exception.AuthErrorCode;
-import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.durable.ObjectLockDurableErasureRecordStore;
 import com.parkio.auth.infrastructure.durable.ObjectLockTestBuckets;
 import com.parkio.auth.infrastructure.durable.TrustDocuments;
@@ -186,15 +183,18 @@ class AccountErasureObjectLockStorePostgresMinioIT {
             assertThat(view.status()).isEqualTo("IN_PROGRESS");
             assertThat(recordingStatus(requestId)).isEqualTo("PENDING_DURABLE");
 
-            // Completing needs the durable evidence; the ack transaction rolls back and the
-            // consumer redelivers it later, so nothing completes while the store is away.
-            UserErasureAcknowledgedEvent ack = ack(requestId, user.id());
-            assertThatThrownBy(() -> service.handleAcknowledgement(ack))
-                    .isInstanceOf(AuthException.class)
-                    .extracting(ex -> ((AuthException) ex).errorCode())
-                    .isEqualTo(AuthErrorCode.DURABLE_RECORDING_UNAVAILABLE);
+            // AUTHINF-09: the ACK commits on its own; completing needs the durable evidence and is
+            // tried only after that commit, so a store failure defers it instead of rolling the
+            // ACK back. Nothing completes while the store is away, and a redelivered ACK neither
+            // throws nor completes either.
+            service.handleAcknowledgement(ack(requestId, user.id()));
+            assertThat(acks.count()).isEqualTo(1);
             assertThat(status(requestId)).isEqualTo("IN_PROGRESS");
-            assertThat(acks.count()).isZero();
+            assertThat(recordingStatus(requestId)).isEqualTo("PENDING_DURABLE");
+            service.handleAcknowledgement(ack(requestId, user.id()));
+            assertThat(acks.count()).isEqualTo(1);
+            assertThat(status(requestId)).isEqualTo("IN_PROGRESS");
+            assertThat(requests.findAll()).noneMatch(row -> "COMPLETE".equals(row.getStatus()));
         } finally {
             MINIO.getDockerClient().unpauseContainerCmd(MINIO.getContainerId()).exec();
             ObjectLockTestBuckets.awaitReady(minioEndpoint());
@@ -203,14 +203,18 @@ class AccountErasureObjectLockStorePostgresMinioIT {
         }
         assertThat(recoveredRequestIds()).doesNotContain(requestId.toString());
 
+        // With the store back, a repeated ACK alone still does not complete: the record was never
+        // written, and an ACK only completes against evidence the store already holds.
+        service.handleAcknowledgement(ack(requestId, user.id()));
+        assertThat(status(requestId)).isEqualTo("IN_PROGRESS");
+        assertThat(recordingStatus(requestId)).isEqualTo("PENDING_DURABLE");
+
+        // The persist retry (the durable worker's persist path) writes the record and, with every
+        // ACK already kept, completes the request in the same step.
         service.persistDurableRecord(requestId);
 
         assertThat(recordingStatus(requestId)).isEqualTo("DURABLY_RECORDED");
-        assertThat(status(requestId)).isEqualTo("IN_PROGRESS");
         assertThat(recoveredRequestIds()).contains(requestId.toString());
-
-        service.handleAcknowledgement(ack(requestId, user.id()));
-
         assertThat(status(requestId)).isEqualTo("COMPLETE");
     }
 

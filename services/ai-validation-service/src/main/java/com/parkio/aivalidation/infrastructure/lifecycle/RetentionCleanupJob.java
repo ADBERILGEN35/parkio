@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -20,6 +21,7 @@ public class RetentionCleanupJob {
     private final Duration outboxRetention;
     private final Duration inboxRetention;
     private final int batchSize;
+    private ValidationResultRetentionJob resultRetention;
 
     public RetentionCleanupJob(
             JdbcTemplate jdbc, Clock clock,
@@ -37,10 +39,19 @@ public class RetentionCleanupJob {
         this.batchSize = batchSize;
     }
 
+    /** Validation-result retention, run after the outbox and inbox clean-up (off unless enabled). */
+    @Autowired(required = false)
+    void setResultRetention(ValidationResultRetentionJob resultRetention) {
+        this.resultRetention = resultRetention;
+    }
+
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
     public void cleanup() {
         cleanupOutbox();
         cleanupInbox();
+        if (resultRetention != null) {
+            resultRetention.runIfEnabled();
+        }
     }
 
     public int cleanupOutbox() {

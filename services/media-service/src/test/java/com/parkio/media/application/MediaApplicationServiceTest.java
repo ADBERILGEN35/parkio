@@ -101,8 +101,16 @@ class MediaApplicationServiceTest {
     }
 
     private MediaApplicationService serviceWith(int dailyUploadLimit, Clock clock) {
-        MediaUploadConstraints constraints = new MediaUploadConstraints(
-                Set.of("image/jpeg", "image/png"), MAX_SIZE, 1_000, 1_000, 1_000_000, dailyUploadLimit);
+        return serviceWith(new MediaUploadConstraints(
+                Set.of("image/jpeg", "image/png"), MAX_SIZE, 1_000, 1_000, 1_000_000, dailyUploadLimit), clock);
+    }
+
+    private MediaApplicationService serviceWithMinimumShortEdge(int minimumShortEdge) {
+        return serviceWith(new MediaUploadConstraints(Set.of("image/jpeg", "image/png"), MAX_SIZE, 2_000, 2_000,
+                4_000_000, 0, minimumShortEdge), Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private MediaApplicationService serviceWith(MediaUploadConstraints constraints, Clock clock) {
         return new MediaApplicationService(mediaFiles, validationResults, storage,
                 new ImageIoImageNormalizer(constraints), scanner, outbox,
                 new MediaRejectionRecorder(outbox), constraints,
@@ -752,6 +760,59 @@ class MediaApplicationServiceTest {
         assertThat(mediaFiles.byId).isEmpty();
         assertThat(storage.objects).isEmpty();
         assertRejectedEvent(MediaValidationType.MIME_TYPE);
+    }
+
+    @Test
+    void aPhotoWhoseShorterSideIsBelowTheMinimumIsRefusedAsTooSmall() {
+        MediaApplicationService minimum = serviceWithMinimumShortEdge(480);
+        UUID owner = UUID.randomUUID();
+
+        assertThatThrownBy(() -> minimum.upload(photo(owner, 900, 479)))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.IMAGE_TOO_SMALL);
+        assertThatThrownBy(() -> minimum.upload(new UploadMediaCommand(owner, "image/png", pngBytes(48, 48))))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.IMAGE_TOO_SMALL);
+
+        assertThat(mediaFiles.byId).isEmpty();
+        assertThat(storage.objects).isEmpty();
+        assertThat(outbox.events).hasSize(2).allMatch(MediaRejectedEvent.class::isInstance);
+    }
+
+    @Test
+    void aPhotoWhoseShorterSideReachesTheMinimumIsAccepted() {
+        MediaApplicationService minimum = serviceWithMinimumShortEdge(480);
+        UUID owner = UUID.randomUUID();
+
+        assertThat(minimum.upload(photo(owner, 480, 900)).mediaId()).isNotNull();
+        // A wide panorama reduced to 1600 px by the apps still passes.
+        assertThat(minimum.upload(photo(owner, 1600, 533)).mediaId()).isNotNull();
+    }
+
+    @Test
+    void theMinimumIsMeasuredOnTheUprightPhoto() {
+        MediaApplicationService minimum = serviceWithMinimumShortEdge(480);
+        UUID owner = UUID.randomUUID();
+        // Stored 479 x 900 and turned a quarter by its EXIF orientation: upright it is 900 x 479.
+        byte[] turned = TestImages.withExifOrientation(TestImages.photoJpeg(479, 900), 6);
+
+        assertThatThrownBy(() -> minimum.upload(new UploadMediaCommand(owner, "image/jpeg", turned)))
+                .isInstanceOf(MediaException.class)
+                .extracting(e -> ((MediaException) e).errorCode())
+                .isEqualTo(MediaErrorCode.IMAGE_TOO_SMALL);
+        byte[] turnedLargeEnough = TestImages.withExifOrientation(TestImages.photoJpeg(480, 900), 6);
+        assertThat(minimum.upload(new UploadMediaCommand(owner, "image/jpeg", turnedLargeEnough)).mediaId())
+                .isNotNull();
+    }
+
+    @Test
+    void aMinimumOfZeroSwitchesTheCheckOff() {
+        MediaApplicationService noMinimum = serviceWithMinimumShortEdge(0);
+
+        assertThat(noMinimum.upload(new UploadMediaCommand(UUID.randomUUID(), "image/png", pngBytes(48, 48)))
+                .mediaId()).isNotNull();
     }
 
     @Test

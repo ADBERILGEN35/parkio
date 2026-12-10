@@ -52,7 +52,9 @@ pnpm doctor                     # expo-doctor; CNG-only miss is replaced by the 
 ```
 
 See [`NATIVE-BUILD.md`](./NATIVE-BUILD.md) for why the expo-doctor CNG check
-cannot represent this setup.
+cannot represent this setup, and for release signing (a release build needs the
+upload key; `-Pparkio.allowDebugSignedRelease=true` makes a local `.localverify`
+build), release ABIs, R8 and verified app links.
 
 ## What's implemented
 

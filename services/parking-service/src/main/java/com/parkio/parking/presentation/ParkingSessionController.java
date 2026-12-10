@@ -1,6 +1,7 @@
 package com.parkio.parking.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.ParkingSessionHistoryPage;
 import com.parkio.parking.application.ParkingSessionService;
 import com.parkio.parking.domain.ParkingSource;
@@ -61,13 +62,16 @@ public class ParkingSessionController {
     private final ParkingSessionHistoryCursorCodec cursorCodec;
     private final ObjectMapper objectMapper;
     private final ParkingProperties parkingProperties;
+    private final ParkingApplicationService parkingService;
 
     public ParkingSessionController(
             ParkingSessionService sessionService,
             IdempotencyService idempotencyService,
             ParkingSessionHistoryCursorCodec cursorCodec,
             ObjectMapper objectMapper,
-            ParkingProperties parkingProperties) {
+            ParkingProperties parkingProperties,
+            ParkingApplicationService parkingService) {
+        this.parkingService = parkingService;
         this.sessionService = sessionService;
         this.idempotencyService = idempotencyService;
         this.cursorCodec = cursorCodec;
@@ -248,7 +252,11 @@ public class ParkingSessionController {
         return transition(userId, sessionId, idempotencyKey, "complete", true);
     }
 
-    @Operation(operationId = "cancelParkingSession", summary = "Cancel an active parking session")
+    @Operation(operationId = "cancelParkingSession", summary = "Cancel an active parking session",
+            description = "Cancels a session started by mistake. For the record of a community claim, a "
+                    + "cancel before claimUndoableUntil takes the claim back and re-opens the spot if its "
+                    + "lifetime has not ended; claimUndoResult says whether it did (SPOT_REOPENED) or the "
+                    + "spot stays taken (SPOT_STAYS_TAKEN).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Parking session cancelled",
                     content = @Content(schema = @Schema(implementation = ParkingSessionResponse.class),
@@ -387,7 +395,7 @@ public class ParkingSessionController {
                         200,
                         ParkingSessionResponse.from(complete
                                 ? sessionService.completeSession(ownerId, sessionId)
-                                : sessionService.cancelSession(ownerId, sessionId))))
+                                : parkingService.cancelParkingSession(ownerId, sessionId))))
                 .body();
     }
 

@@ -159,6 +159,10 @@
     "tr": "Riskli olarak işaretlenen yerler paylaşılamaz.",
     "en": "Spots marked risky cannot be shared."
   },
+  "IMAGE_TOO_SMALL": {
+    "tr": "Fotoğraf çok küçük. Kısa kenarı en az 480 piksel olan bir fotoğraf seçin.",
+    "en": "The photo is too small. Choose a photo whose shorter side is at least 480 pixels."
+  },
   "INTERNAL_ERROR": {
     "tr": "Beklenmeyen bir hata oluştu. Lütfen yeniden deneyin.",
     "en": "An unexpected error occurred. Please try again."
@@ -267,6 +271,10 @@
     "tr": "Bu dosya güvenlik taramasından geçemedi ve yüklenmedi.",
     "en": "This file failed the security scan and was not uploaded."
   },
+  "MEDIA_IN_USE": {
+    "tr": "Bu fotoğraf bir park yerinde kullanılıyor ve silinemez.",
+    "en": "This photo is used by a parking spot and cannot be deleted."
+  },
   "MEDIA_NOT_FOUND": {
     "tr": "Fotoğraf bulunamadı.",
     "en": "Photo not found."
@@ -282,6 +290,10 @@
   "MEDIA_SCAN_UNAVAILABLE": {
     "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
     "en": "The photo cannot be security-scanned right now. Please try again later."
+  },
+  "MEDIA_UNAVAILABLE": {
+    "tr": "Fotoğraf artık kullanılamıyor. Lütfen fotoğrafı yeniden yükleyin.",
+    "en": "The photo is no longer available. Please upload the photo again."
   },
   "METHOD_NOT_ALLOWED": {
     "tr": "Bu işlem desteklenmiyor.",

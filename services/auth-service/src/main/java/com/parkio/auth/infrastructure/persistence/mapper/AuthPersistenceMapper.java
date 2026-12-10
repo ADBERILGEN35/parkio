@@ -36,7 +36,7 @@ public final class AuthPersistenceMapper {
         Set<Role> roles = entity.getRoles().stream()
                 .map(AuthPersistenceMapper::toDomain)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        return new AuthUser(
+        AuthUser user = new AuthUser(
                 entity.getId(),
                 entity.getEmail(),
                 entity.getPasswordHash(),
@@ -52,13 +52,15 @@ public final class AuthPersistenceMapper {
                 roles,
                 entity.getCreatedAt(),
                 entity.getVersion());
+        user.assignRegistrationInvite(entity.getRegistrationInviteId());
+        return user;
     }
 
     public static AuthUserEntity toEntity(AuthUser user) {
         Set<RoleEntity> roles = user.roles().stream()
                 .map(AuthPersistenceMapper::toEntity)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        return new AuthUserEntity(
+        AuthUserEntity entity = new AuthUserEntity(
                 user.id(),
                 user.email(),
                 user.passwordHash(),
@@ -74,6 +76,8 @@ public final class AuthPersistenceMapper {
                 roles,
                 user.createdAt(),
                 user.version());
+        entity.setRegistrationInviteId(user.registrationInviteId());
+        return entity;
     }
 
     public static RefreshToken toDomain(RefreshTokenEntity entity) {

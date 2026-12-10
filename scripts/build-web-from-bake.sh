@@ -48,6 +48,13 @@ echo "VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=${VITE_WEB_MUNICIPAL_DISCOVERY_ENABLE
 echo "VERIFY_REQUIRE_PUBLIC_EXPLORE=${REQUIRE_EXPLORE}"
 echo "VERIFY_REQUIRE_MUNICIPAL=${REQUIRE_MUNICIPAL}"
 
+# Verified app links (D-G2), as release.yml passes them (repository variables WEB_ANDROID_CERT_SHA256
+# and WEB_APPLE_TEAM_ID): only when set in the environment. Unset, no argument is passed, so a web
+# Dockerfile from before the app link step builds as before.
+app_link_args=()
+[ -z "${PARKIO_ANDROID_CERT_SHA256:-}" ] || app_link_args+=(--build-arg "PARKIO_ANDROID_CERT_SHA256=${PARKIO_ANDROID_CERT_SHA256}")
+[ -z "${PARKIO_APPLE_TEAM_ID:-}" ] || app_link_args+=(--build-arg "PARKIO_APPLE_TEAM_ID=${PARKIO_APPLE_TEAM_ID}")
+
 docker build -f frontend/apps/web/Dockerfile \
   --build-arg "VITE_API_BASE_URL=${VITE_API_BASE_URL}" \
   --build-arg "VITE_APP_ENV=${VITE_APP_ENV}" \
@@ -64,6 +71,7 @@ docker build -f frontend/apps/web/Dockerfile \
   --build-arg "VERIFY_REQUIRE_MUNICIPAL=${REQUIRE_MUNICIPAL}" \
   --build-arg "IMAGE_REVISION=${GIT_SHA}" \
   --build-arg "IMAGE_CREATED=${CREATED}" \
+  ${app_link_args[@]+"${app_link_args[@]}"} \
   -t "$TAG" \
   .
 

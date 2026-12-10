@@ -36,6 +36,7 @@ import com.parkio.user.domain.VehicleType;
 import com.parkio.user.domain.event.NotificationsSwitchChangedEvent;
 import com.parkio.user.domain.event.PreferredLocaleChangedEvent;
 import com.parkio.user.domain.event.UserProfileCreatedEvent;
+import com.parkio.user.domain.exception.InvalidFieldException;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -170,6 +171,65 @@ class UserApplicationServiceTest {
 
         assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
         assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Driver 0F9E");
+    }
+
+    @Test
+    void aValidNameTypedAtRegistrationBecomesTheProfileName() {
+        UUID authUserId = UUID.randomUUID();
+
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "rider@example.com", NOW, "tr", "  Synthetic Rider  "));
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Synthetic Rider");
+    }
+
+    @Test
+    void aMissingOrInvalidRegistrationNameKeepsTheDefaultNameAndNeverFailsTheEvent() {
+        UUID oneLetter = UUID.fromString("0f9e8d7c-0000-4000-8000-000000000003");
+        UUID blank = UUID.fromString("1a2b3c4d-0000-4000-8000-000000000004");
+        UUID tooLong = UUID.fromString("2b3c4d5e-0000-4000-8000-000000000005");
+
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), oneLetter, "a@example.com", NOW,
+                "en", "A"));
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), blank, "b@example.com", NOW,
+                "tr", "   "));
+        service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), tooLong, "c@example.com", NOW,
+                "tr", "n".repeat(51)));
+
+        assertThat(service.getMyProfile(oneLetter).displayName()).isEqualTo("Driver 0F9E");
+        assertThat(service.getMyProfile(blank).displayName()).isEqualTo("Sürücü 1A2B");
+        assertThat(service.getMyProfile(tooLong).displayName()).isEqualTo("Sürücü 2B3C");
+    }
+
+    @Test
+    void aRegistrationNameWithAControlCharacterCountsAsAbsentAndTheProfileIsStillCreated() {
+        List<String> names = List.of("\u0000Ali Veli", "Ali Veli\u0007", "\u001fAli Veli", "Ali \u007fVeli",
+                "Ali Veli\u0085", "Ali\u0000Veli");
+        for (String name : names) {
+            UUID authUserId = UUID.randomUUID();
+            service.handleUserRegistered(new UserRegisteredEvent(UUID.randomUUID(), authUserId,
+                    "control@example.com", NOW, "en", name));
+
+            // The profile exists and carries the default name, as if no name had been sent.
+            assertThat(service.getMyProfile(authUserId).displayName()).as(name)
+                    .isEqualTo(UserApplicationService.defaultDisplayName(authUserId, PreferredLocale.EN));
+        }
+    }
+
+    @Test
+    void aRedeliveredRegistrationDoesNotOverwriteANameTheUserChangedLater() {
+        UUID authUserId = UUID.randomUUID();
+        UserRegisteredEvent registered = new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "rider@example.com", NOW, "tr", "Typed Name");
+        service.handleUserRegistered(registered);
+        service.updateMyProfile(authUserId, new UpdateProfileCommand("Changed Later", null, null));
+
+        service.handleUserRegistered(registered);
+        // A copy with a new event id (a producer replay) finds the profile too.
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "rider@example.com", NOW, "tr", "Typed Name"));
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Changed Later");
     }
 
     @Test
@@ -362,6 +422,38 @@ class UserApplicationServiceTest {
         assertThat(updated.displayName()).isEqualTo("New Name");
         assertThat(updated.city()).isEqualTo("Ankara");
         assertThat(updated.phoneNumber()).isEqualTo("+905551112233"); // unchanged
+    }
+
+    @Test
+    void aPhoneNumberIsStoredNormalisedAndAMalformedOneIsAFieldError() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+
+        UserProfile updated = service.updateMyProfile(authUserId,
+                new UpdateProfileCommand(null, "0 (532) 111-22-33", null));
+        assertThat(updated.phoneNumber()).isEqualTo("05321112233");
+
+        assertThatThrownBy(() -> service.updateMyProfile(authUserId,
+                new UpdateProfileCommand("Other Name", "telefon yok", null)))
+                .isInstanceOfSatisfying(InvalidFieldException.class,
+                        ex -> assertThat(ex.field()).isEqualTo("phoneNumber"));
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Jane Driver");
+    }
+
+    @Test
+    void aPhoneNumberStoredBeforeTheRuleDoesNotBlockSavingTheOtherFields() {
+        UUID authUserId = UUID.randomUUID();
+        service.createProfile(command(authUserId));
+        UserProfile stored = service.getMyProfile(authUserId);
+        profiles.save(new UserProfile(stored.id(), stored.authUserId(), stored.email(), stored.displayName(),
+                "telefon yok", stored.city(), stored.status(), stored.lastStatusEventAt(), stored.createdAt(),
+                stored.version()));
+
+        UserProfile updated = service.updateMyProfile(authUserId,
+                new UpdateProfileCommand("New Name", " telefon yok ", null));
+
+        assertThat(updated.displayName()).isEqualTo("New Name");
+        assertThat(updated.phoneNumber()).isEqualTo("telefon yok");
     }
 
     @Test
@@ -804,7 +896,7 @@ class UserApplicationServiceTest {
         service.upsertMyVehicle(authUserId, new UpsertVehicleCommand(VehicleType.SEDAN, "34 abc 34"));
         UserVehicleProfile stored = service.getMyVehicle(authUserId).orElseThrow();
         assertThat(stored.vehicleType()).isEqualTo(VehicleType.SEDAN);
-        assertThat(stored.plate()).isEqualTo("34 ABC 34"); // normalised upper-case
+        assertThat(stored.plate()).isEqualTo("34ABC34"); // normalised: upper-case, no spaces
 
         service.upsertMyVehicle(authUserId, new UpsertVehicleCommand(VehicleType.SUV, null));
         UserVehicleProfile replaced = service.getMyVehicle(authUserId).orElseThrow();

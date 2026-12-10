@@ -12,6 +12,81 @@ public class ParkingProperties {
     private Session session = new Session();
     private Decision decision = new Decision();
     private ExposureShadow exposureShadow = new ExposureShadow();
+    private Verification verification = new Verification();
+    private Claim claim = new Claim();
+    private Suspension suspension = new Suspension();
+
+    public Verification getVerification() {
+        return verification;
+    }
+
+    public void setVerification(Verification verification) {
+        this.verification = verification;
+    }
+
+    public Claim getClaim() {
+        return claim;
+    }
+
+    public void setClaim(Claim claim) {
+        this.claim = claim;
+    }
+
+    public Suspension getSuspension() {
+        return suspension;
+    }
+
+    public void setSuspension(Suspension suspension) {
+        this.suspension = suspension;
+    }
+
+    /** Community reports on published spots. */
+    public static class Verification {
+
+        /**
+         * Restores the visibility rule that one negative report hides a published spot. It does not
+         * restore the old verify answers: a hidden spot answers {@code SPOT_NOT_FOUND} to every report.
+         * Off: a spot with one negative report stays listed until a second driver reports it.
+         */
+        private boolean singleReportHides = false;
+
+        public boolean isSingleReportHides() {
+            return singleReportHides;
+        }
+
+        public void setSingleReportHides(boolean singleReportHides) {
+            this.singleReportHides = singleReportHides;
+        }
+    }
+
+    /** Taking back a mistaken claim ("Buraya park ettim"). */
+    public static class Claim {
+
+        /** How long after a claim cancelling its parking record re-opens the spot; zero switches it off. */
+        private Duration undoWindow = Duration.ofMinutes(5);
+
+        public Duration getUndoWindow() {
+            return undoWindow;
+        }
+
+        public void setUndoWindow(Duration undoWindow) {
+            this.undoWindow = undoWindow;
+        }
+    }
+
+    /** What a suspension of a spot's owner does to the owner's open spots. */
+    public static class Suspension {
+
+        private boolean endOpenSpots = true;
+
+        public boolean isEndOpenSpots() {
+            return endOpenSpots;
+        }
+
+        public void setEndOpenSpots(boolean endOpenSpots) {
+            this.endOpenSpots = endOpenSpots;
+        }
+    }
 
     public Search getSearch() {
         return search;
@@ -268,6 +343,19 @@ public class ParkingProperties {
          * spot still pending at this age fails the same way on the next timeout-job run.
          */
         private Duration maxPublishableAge = Duration.ofMinutes(30);
+        /**
+         * Whether a moderator's case rejection that reaches a published spot after it ended (expired or
+         * taken) is confirmed, so the owner is charged and told as for a live spot.
+         */
+        private boolean confirmRejectionAfterEnd = true;
+
+        public boolean isConfirmRejectionAfterEnd() {
+            return confirmRejectionAfterEnd;
+        }
+
+        public void setConfirmRejectionAfterEnd(boolean confirmRejectionAfterEnd) {
+            this.confirmRejectionAfterEnd = confirmRejectionAfterEnd;
+        }
 
         public Duration getActiveDuration() {
             return activeDuration;

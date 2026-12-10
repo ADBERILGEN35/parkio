@@ -74,6 +74,13 @@ if [ "$encoding_errors" -gt 0 ]; then
 fi
 echo "OK: config/script file encodings are UTF-8"
 
+# The edge serves the gateway on the API host and on the web host's /api/ route with one snippet, so
+# the body caps, the headers, the actuator block and the forwarded-header rules cannot differ.
+# shellcheck source=lib/caddy-gateway-snippet.sh
+. "$ROOT/scripts/lib/caddy-gateway-snippet.sh"
+caddy_gateway_snippet_check docker/caddy/Caddyfile || exit 3
+echo "OK: the API host and the web host's /api/ route share the gateway rules"
+
 echo "=== validate-hosted-beta-compose ==="
 echo "envFile=$ENV_FILE"
 echo "deploymentProfile=$PARKIO_DEPLOYMENT_PROFILE"
@@ -85,6 +92,23 @@ echo "disabledServices=${PARKIO_DISABLED_SERVICES[*]:-none}"
 
 parkio_compose "$ENV_FILE" config --quiet
 echo "OK: compose config rendered"
+
+# Redis memory limit: every redis-server line of the rendered command carries --maxmemory below the
+# container's mem_limit and --maxmemory-policy noeviction. 0 (no limit) is accepted with a warning.
+# shellcheck source=lib/redis-memory.sh
+. "$ROOT/scripts/lib/redis-memory.sh"
+redis_model="$(parkio_compose "$ENV_FILE" config --format json redis)"
+if redis_rendered_command_verdict "$redis_model"; then
+  echo "OK: redis memory limit $RM_MESSAGE"
+else
+  redis_rc=$?
+  if [ "$redis_rc" -eq 2 ]; then
+    echo "WARN: redis memory limit: $RM_MESSAGE" >&2
+  else
+    echo "ERROR: redis memory limit: $RM_MESSAGE" >&2
+    exit 5
+  fi
+fi
 
 if [ "$PARKIO_DEPLOYMENT_PROFILE" = "azure-hosted-beta" ]; then
   rendered="$(mktemp)"

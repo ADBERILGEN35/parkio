@@ -84,7 +84,26 @@ const ALLOWED_PARAM_KEYS = new Set<string>([
   'incomplete',
   'deferred',
   'checkpointSeq',
+  // client_error
+  'errorName',
+  'errorFingerprint',
+  'errorFatal',
+  'errorSource',
+  'errorFrames',
 ]);
+
+/**
+ * Shapes of the client_error fields: the constructor name, an 8-hex fingerprint, the source, and
+ * at most five `function file:line:column` (or `function ?`) frames joined by ` | `. No directory,
+ * query string or free text fits.
+ */
+const CLIENT_ERROR_SHAPES: Record<string, RegExp> = {
+  errorName: /^[\w$]{1,60}$/,
+  errorFingerprint: /^[\da-f]{8}$/,
+  errorFatal: /^(?:true|false)$/,
+  errorSource: /^(?:boundary|global_handler|unhandled_rejection)$/,
+  errorFrames: /^[\w$.<>]{1,60} (?:[\w.-]{1,80}:\d{1,7}:\d{1,7}|\?)(?: \| [\w$.<>]{1,60} (?:[\w.-]{1,80}:\d{1,7}:\d{1,7}|\?)){0,4}$/,
+};
 
 export function isSpaTelemetryEventName(value: unknown): value is SpaTelemetryEventName {
   return (
@@ -159,6 +178,10 @@ export function assertSpaTelemetryParams(params?: SpaTelemetryParams | null): vo
       throw new Error(`Unknown analytics parameter: ${key}`);
     }
     if (value === undefined) continue;
+    const shape = CLIENT_ERROR_SHAPES[key];
+    if (shape && !shape.test(String(value))) {
+      throw new Error(`Invalid analytics parameter: ${key}`);
+    }
     assertNoForbiddenValue(value);
   }
 }

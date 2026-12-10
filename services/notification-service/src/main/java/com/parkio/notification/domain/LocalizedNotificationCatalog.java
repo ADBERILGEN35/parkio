@@ -95,6 +95,22 @@ public final class LocalizedNotificationCatalog {
                 : "The parking spot you shared was rejected by a moderator. You can see why in My spots.");
     }
 
+    /**
+     * The share is live. The upload reward's points join the notice when gamification-service has paid them, so
+     * the text is complete with and without them.
+     */
+    private static Template spotPublishedTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean rewarded = variables.get("points") != null;
+        if (locale == NotificationLocale.TR) {
+            return new Template("Paylaşımınız yayında", rewarded
+                    ? "Paylaştığınız park yeri yayınlandı ve {points} puan kazandınız."
+                    : "Paylaştığınız park yeri yayınlandı.");
+        }
+        return new Template("Your shared spot is live", rewarded
+                ? "The parking spot you shared was published. Points earned: {points}."
+                : "The parking spot you shared was published.");
+    }
+
     private static Template templateFor(String messageKey, NotificationLocale locale, Map<String, String> variables) {
         return switch (messageKey) {
             case "levelUp" -> locale == NotificationLocale.TR
@@ -144,6 +160,7 @@ public final class LocalizedNotificationCatalog {
                             "The parking spot you shared was not published because it could not be reviewed in time."
                                     + " You can share it again.");
             case "spotRejected" -> spotRejectedTemplate(locale, variables);
+            case "spotPublished" -> spotPublishedTemplate(locale, variables);
             case "spotRejectedIllegal" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Uyarı",

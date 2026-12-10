@@ -18,7 +18,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -125,11 +124,8 @@ public class SavedPlaceApplicationService {
                 placeIdentity,
                 subtitle,
                 now);
-        try {
-            return savedPlaces.save(created);
-        } catch (DataIntegrityViolationException ex) {
-            throw new UserException(UserErrorCode.SAVED_PLACE_CONFLICT);
-        }
+        // A custom place has a fresh id and no other unique key, so there is no concurrent insert to recover from.
+        return savedPlaces.save(created);
     }
 
     public SavedPlace updateCustom(
@@ -213,21 +209,20 @@ public class SavedPlaceApplicationService {
             savedPlaces.save(home);
             return;
         }
-        try {
-            savedPlaces.save(SavedPlace.create(
-                    userProfileId,
-                    SavedPlaceKind.HOME,
-                    homeLabel,
-                    latitude,
-                    longitude,
-                    PlaceDestinationSource.SYSTEM,
-                    null,
-                    null,
-                    now));
-        } catch (DataIntegrityViolationException ex) {
-            // Concurrent insert — reload and update.
+        boolean inserted = savedPlaces.insertIfAbsent(SavedPlace.create(
+                userProfileId,
+                SavedPlaceKind.HOME,
+                homeLabel,
+                latitude,
+                longitude,
+                PlaceDestinationSource.SYSTEM,
+                null,
+                null,
+                now));
+        if (!inserted) {
+            // A concurrent write made the HOME place first: this newer write replaces its location.
             SavedPlace home = savedPlaces.findByUserProfileIdAndKind(userProfileId, SavedPlaceKind.HOME)
-                    .orElseThrow(() -> ex);
+                    .orElseThrow(() -> new UserException(UserErrorCode.SAVED_PLACE_CONFLICT));
             home.replaceLocation(
                     homeLabel, latitude, longitude, PlaceDestinationSource.SYSTEM, null, null, now);
             savedPlaces.save(home);
@@ -271,8 +266,9 @@ public class SavedPlaceApplicationService {
                 savedPlaces.findLegacyHomesMissingSavedPlace(batchSize);
         Instant now = clock.instant();
         for (SavedPlaceRepository.LegacyHomeCandidate candidate : batch) {
+            SavedPlace home;
             try {
-                savedPlaces.save(SavedPlace.create(
+                home = SavedPlace.create(
                         candidate.userProfileId(),
                         SavedPlaceKind.HOME,
                         candidate.homeLabel(),
@@ -281,11 +277,15 @@ public class SavedPlaceApplicationService {
                         PlaceDestinationSource.SYSTEM,
                         null,
                         null,
-                        now));
-                migrated++;
+                        now);
             } catch (IllegalArgumentException ex) {
                 skipped++;
-            } catch (DataIntegrityViolationException ex) {
+                continue;
+            }
+            // A HOME place written meanwhile (Smart Return settings, PUT /places/saved/home) wins; skip this one.
+            if (savedPlaces.insertIfAbsent(home)) {
+                migrated++;
+            } else {
                 skipped++;
             }
         }
@@ -314,14 +314,16 @@ public class SavedPlaceApplicationService {
             place.replaceLocation(label, latitude, longitude, resolvedSource, placeIdentity, subtitle, now);
             saved = savedPlaces.save(place);
         } else {
-            try {
-                saved = savedPlaces.save(SavedPlace.create(
-                        profileId, kind, label, latitude, longitude, resolvedSource, placeIdentity, subtitle, now));
-            } catch (DataIntegrityViolationException ex) {
-                SavedPlace raced = savedPlaces.findByUserProfileIdAndKind(profileId, kind)
-                        .orElseThrow(() -> new UserException(UserErrorCode.SAVED_PLACE_CONFLICT));
-                raced.replaceLocation(label, latitude, longitude, resolvedSource, placeIdentity, subtitle, now);
-                saved = savedPlaces.save(raced);
+            boolean inserted = savedPlaces.insertIfAbsent(SavedPlace.create(
+                    profileId, kind, label, latitude, longitude, resolvedSource, placeIdentity, subtitle, now));
+            SavedPlace stored = savedPlaces.findByUserProfileIdAndKind(profileId, kind)
+                    .orElseThrow(() -> new UserException(UserErrorCode.SAVED_PLACE_CONFLICT));
+            if (inserted) {
+                saved = stored;
+            } else {
+                // A concurrent write made the place first: this request's location replaces it.
+                stored.replaceLocation(label, latitude, longitude, resolvedSource, placeIdentity, subtitle, now);
+                saved = savedPlaces.save(stored);
             }
         }
         if (mirrorLegacy) {
@@ -333,7 +335,8 @@ public class SavedPlaceApplicationService {
     private void mirrorSavedHomeToLegacy(UUID profileId, SavedPlace home) {
         UserPreference preference = preferences.findByUserProfileId(profileId)
                 .orElseThrow(() -> new UserException(UserErrorCode.PROFILE_NOT_FOUND));
-        preference.mirrorHomeLocation(home.latitude(), home.longitude(), home.displayLabel());
+        // The place's own label: the English default word is not the user's label.
+        preference.mirrorHomeLocation(home.latitude(), home.longitude(), home.labelOptional().orElse(null));
         preferences.save(preference);
     }
 

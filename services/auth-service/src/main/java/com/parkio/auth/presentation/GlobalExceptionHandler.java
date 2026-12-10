@@ -2,13 +2,18 @@ package com.parkio.auth.presentation;
 
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
+import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -41,9 +46,42 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private final Clock clock;
+    private final boolean distinctThrottleResponse;
 
     public GlobalExceptionHandler(Clock clock) {
+        this(clock, true);
+    }
+
+    @Autowired
+    public GlobalExceptionHandler(
+            Clock clock,
+            @Value("${parkio.auth.login.throttle.distinct-response:true}") boolean distinctThrottleResponse) {
         this.clock = clock;
+        this.distinctThrottleResponse = distinctThrottleResponse;
+    }
+
+    /**
+     * A password check the login throttle refused (sign-in, change-password, account deletion): 429
+     * {@code RATE_LIMITED} with the remaining wait, so a user with the right password is told to wait instead of
+     * being told it is wrong. Unknown addresses are throttled the same way, so this reveals no account. With
+     * {@code parkio.auth.login.throttle.distinct-response=false} it is answered like the endpoint's wrong password.
+     */
+    @ExceptionHandler(LoginLockedException.class)
+    public ResponseEntity<ApiError> handleLoginLocked(LoginLockedException ex) {
+        if (!distinctThrottleResponse) {
+            return handleAuth(ex);
+        }
+        ApiError body = ApiError.of("RATE_LIMITED", defaultMessageFor(HttpStatus.TOO_MANY_REQUESTS), clock.instant());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds(ex.retryAfter())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
+    }
+
+    /** Whole seconds, rounded up, at least one: a client that waits the advertised time is admitted. */
+    static long retryAfterSeconds(Duration wait) {
+        long seconds = wait.getSeconds() + (wait.getNano() > 0 ? 1 : 0);
+        return Math.max(1, seconds);
     }
 
     @ExceptionHandler(AuthException.class)

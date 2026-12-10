@@ -111,6 +111,23 @@ confidence and moves the spot to `SUSPICIOUS`, but does not reject the spot or
 penalize its owner. `REJECTED` and the associated penalty require an
 authoritative moderator action.
 
+One negative community report does not remove a spot. One `FILLED` or one
+`ILLEGAL_OR_RISKY` report makes the spot `SUSPICIOUS`; it stays listed, viewable
+and claimable with `communityWarning` `MAYBE_TAKEN` (`FILLED`) or `REPORTED_RISKY`
+(`ILLEGAL_OR_RISKY`). One `WRONG_VEHICLE_SIZE` or `INVALID` report only lowers
+confidence: the spot keeps its status and shows no warning. Another driver's
+`AVAILABLE` confirms a warned spot again (`VERIFIED`, no warning). Negative
+signals from two different drivers hide it from everyone but its owner and
+moderators; two `FILLED` reports end it as `FILLED`. The kill switch
+`parkio.parking.verification.single-report-hides` (default `false`) restores the
+visibility rule that one report hides a `SUSPICIOUS` spot; it does not restore the
+old verify answers (a hidden spot answers `SPOT_NOT_FOUND` to every report). A spot
+that is hidden from a caller or
+was never public answers `SPOT_NOT_FOUND` on detail, photo, verify and claim, like
+an unknown id; a spot that was public and has ended keeps `SPOT_NOT_CLAIMABLE`,
+`SPOT_EXPIRED` or `SPOT_NOT_VERIFIABLE`. The driver who claimed a spot can still
+open it, as taken, with their parking record.
+
 Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
 owner pays the documented penalty when a **human moderator rejects, through a case, a spot
 that was published** (visible to other users at some point), whatever opened the case (a
@@ -193,11 +210,15 @@ Penalized/suspended users are excluded from public ranking.
 - `REVIEW_FAILED` is the platform's failure, not a penalty: no points or Trust Score
   are lost, and the owner sees why and may share the spot again.
 
-## AI validation = advisor, not decider
+## Automatic photo check (owner decision 2026-12-10, D-B4)
 
-- `ai-validation-service` produces an **advisory** result (confidence, detected
-  legal-status signals, violation-risk flags, "is this an empty parking spot?").
-- AI output **never** auto-rejects or auto-bans on its own. It informs moderation
-  and may auto-**suggest** verification only above a high confidence threshold
-  combined with sufficient contributor Trust Score _(tunable)_.
-- Final decisions belong to **moderation rules / human moderators**, not the model.
+- `ai-validation-service` checks each shared photo. The check **may publish** a spot.
+- It **may refuse** a photo only when it is clearly not a parking scene or unusable,
+  at confidence 0.95 or more _(tunable, `parkio.ai.vision.decision.*`)_.
+- Everything uncertain goes to a **person** (moderation review). Nobody reviewing
+  within 30 minutes ends the spot as `REVIEW_FAILED` (see above).
+- An automatic refusal is **never a sanction**: no points, no Trust Score change,
+  nothing recorded against the user; the owner is told to share again with a new
+  photo.
+- The photo of a refused spot stays **single-use**, like every shared photo.
+- The check never bans or suspends anyone; account actions belong to moderators.

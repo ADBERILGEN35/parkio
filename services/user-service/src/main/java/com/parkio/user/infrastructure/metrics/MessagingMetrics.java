@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +17,10 @@ import org.springframework.stereotype.Component;
  * request path. Alert on a growing {@code parkio.outbox.unpublished.count} or
  * {@code parkio.outbox.oldest.unpublished.age.seconds}: it means the outbox relay is
  * not draining to Kafka.
+ *
+ * <p>The processed-inbox table holds every consumed event for the retention period and has no index that a count
+ * could use, so its gauge reuses one count for {@code parkio.messaging.metrics.inbox-count-refresh} (one minute by
+ * default) instead of counting the table on every scrape.
  */
 @Component
 public class MessagingMetrics {
@@ -23,12 +28,17 @@ public class MessagingMetrics {
     private final OutboxEventJpaRepository outbox;
     private final InboxEventJpaRepository inbox;
     private final Clock clock;
+    private final Duration inboxCountRefresh;
+    private long inboxCount;
+    private Instant inboxCountedAt;
 
     public MessagingMetrics(OutboxEventJpaRepository outbox, InboxEventJpaRepository inbox,
-                            Clock clock, MeterRegistry registry) {
+                            Clock clock, MeterRegistry registry,
+                            @Value("${parkio.messaging.metrics.inbox-count-refresh:PT1M}") Duration inboxCountRefresh) {
         this.outbox = outbox;
         this.inbox = inbox;
         this.clock = clock;
+        this.inboxCountRefresh = inboxCountRefresh;
         Gauge.builder("parkio.outbox.unpublished.count", this,
                         m -> m.outbox.countByPublishedFalseAndDeadLetteredFalse())
                 .description("Relayable outbox rows not yet published to Kafka (excludes dead-lettered)")
@@ -58,9 +68,19 @@ public class MessagingMetrics {
                 .description("Age of the oldest relayable outbox row (0 when the backlog is empty)")
                 .baseUnit("seconds")
                 .register(registry);
-        Gauge.builder("parkio.inbox.processed.count", this, m -> m.inbox.count())
+        Gauge.builder("parkio.inbox.processed.count", this, MessagingMetrics::processedInboxCount)
                 .description("Processed inbox rows currently retained for consumer dedup")
                 .register(registry);
+    }
+
+    /** A failed count is not cached, so the next scrape tries again. */
+    synchronized double processedInboxCount() {
+        Instant now = clock.instant();
+        if (inboxCountedAt == null || !now.isBefore(inboxCountedAt.plus(inboxCountRefresh))) {
+            inboxCount = inbox.count();
+            inboxCountedAt = now;
+        }
+        return inboxCount;
     }
 
     double oldestUnpublishedAgeSeconds() {

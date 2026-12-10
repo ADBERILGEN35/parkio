@@ -32,6 +32,18 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers(disabledWithoutDocker = true)
 class WaitlistKeyRetirementPostgresIT {
 
+    private static final WaitlistRateLimiter NO_LIMIT = new WaitlistRateLimiter() {
+        @Override
+        public reactor.core.publisher.Mono<Void> check(String ipHash, String emailHash) {
+            return reactor.core.publisher.Mono.empty();
+        }
+
+        @Override
+        public reactor.core.publisher.Mono<Void> checkTokenAttempt(String ipHash) {
+            return reactor.core.publisher.Mono.empty();
+        }
+    };
+
     private static final String OLD_EMAIL_SECRET = "old-email-waitlist-hash-secret-32chars!!";
     private static final String NEW_EMAIL_SECRET = "new-email-waitlist-hash-secret-32chars!!";
     private static final String TOKEN_SECRET = "stable-token-waitlist-hash-secret-32c!";
@@ -92,7 +104,7 @@ class WaitlistKeyRetirementPostgresIT {
         WaitlistApplicationService service = new WaitlistApplicationService(
                 repository,
                 hasher,
-                (ip, em) -> reactor.core.publisher.Mono.empty(),
+                NO_LIMIT,
                 new NoopEmailSender(),
                 props,
                 new WaitlistOpsNotifier() {
@@ -132,7 +144,7 @@ class WaitlistKeyRetirementPostgresIT {
         WaitlistApplicationService service = new WaitlistApplicationService(
                 repository,
                 hasher,
-                (ip, em) -> reactor.core.publisher.Mono.empty(),
+                NO_LIMIT,
                 new NoopEmailSender(),
                 newOnly,
                 new WaitlistOpsNotifier() {

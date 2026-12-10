@@ -223,6 +223,7 @@ async function installMocks(
       return signedIn ? json(session) : json({ code: 'INVALID_TOKEN', message: 'No session', traceId: 'a11y' }, 401);
     }
     if (method === 'GET' && path === '/auth/registration-mode') return json({ mode: 'OPEN' });
+    if (method === 'POST' && path === '/auth/reset-password/check') return route.fulfill({ status: 204 });
     if (method === 'POST' && path === '/auth/verify-email') return json(user);
     if (method === 'GET' && path === '/auth/me') return json(user);
     if (method === 'GET' && path === '/users/me/vehicle') return json({ vehicleType: 'SEDAN', plate: '35PK123' });

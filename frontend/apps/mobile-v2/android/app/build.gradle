@@ -69,6 +69,51 @@ react {
 def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBuilds') ?: false).toBoolean()
 
 /**
+ * Release signing. The debug keystore ships inside every copy of the `expo` npm package, so an
+ * APK signed with it can be replaced by anyone's build of the same application id. The release
+ * build type therefore never falls back to it: it is signed with the upload key named by these
+ * four values (Gradle property or environment variable, the keystore file outside the repository)
+ * and stops when one is missing.
+ *
+ * `-Pparkio.allowDebugSignedRelease=true` builds the release variant with the debug key for local
+ * verification only; such a build gets the application id suffix `.localverify`, so it can never
+ * update, or be mistaken for, the distributed app.
+ */
+def releaseSigningNames = [
+    'PARKIO_RELEASE_STORE_FILE',
+    'PARKIO_RELEASE_STORE_PASSWORD',
+    'PARKIO_RELEASE_KEY_ALIAS',
+    'PARKIO_RELEASE_KEY_PASSWORD',
+]
+def releaseSigningValue = { String name ->
+    def value = findProperty(name) ?: System.getenv(name)
+    return value == null ? '' : value.toString().trim()
+}
+def missingReleaseSigning = releaseSigningNames.findAll { releaseSigningValue(it).isEmpty() }
+def allowDebugSignedRelease = (findProperty('parkio.allowDebugSignedRelease') ?: 'false').toString().toBoolean()
+
+/**
+ * Release ABIs. A distributed release build ships the two ARM ABIs only (the x86 ones serve
+ * emulators). Debug builds, the local verification build and any build given
+ * `-PreactNativeArchitectures` explicitly keep what they ask for.
+ */
+def requestsReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+def explicitArchitectures = gradle.startParameter.projectProperties.containsKey('reactNativeArchitectures')
+if (requestsReleaseTask && !explicitArchitectures && !allowDebugSignedRelease) {
+    ext.reactNativeArchitectures = 'armeabi-v7a,arm64-v8a'
+}
+
+/**
+ * Verified app links (https e-mail and share links open the app). Absent unless the web host is
+ * given as `-Pparkio.appLinkHost=<host>` or PARKIO_APP_LINK_HOST: the web image must serve the
+ * matching /.well-known/assetlinks.json (signing certificate fingerprint) for Android to verify.
+ */
+def appLinkHost = (findProperty('parkio.appLinkHost') ?: System.getenv('PARKIO_APP_LINK_HOST') ?: '').toString().trim()
+if (!appLinkHost.isEmpty() && !(appLinkHost ==~ /[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+/)) {
+    throw new GradleException("parkio.appLinkHost must be a bare lower-case host name such as parkio.dev; got '${appLinkHost}'")
+}
+
+/**
  * The preferred build flavor of JavaScriptCore (JSC)
  *
  * For example, to use the international variant, you can use:
@@ -104,15 +149,27 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (missingReleaseSigning.isEmpty()) {
+            release {
+                storeFile file(releaseSigningValue('PARKIO_RELEASE_STORE_FILE'))
+                storePassword releaseSigningValue('PARKIO_RELEASE_STORE_PASSWORD')
+                keyAlias releaseSigningValue('PARKIO_RELEASE_KEY_ALIAS')
+                keyPassword releaseSigningValue('PARKIO_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Never the debug key for a distributable build: see the release signing note above.
+            if (allowDebugSignedRelease) {
+                signingConfig signingConfigs.getByName('debug')
+                applicationIdSuffix '.localverify'
+            } else if (missingReleaseSigning.isEmpty()) {
+                signingConfig signingConfigs.release
+            }
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -129,6 +186,26 @@ android {
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+    // Verified https links, only when the host is given (see the app link note above).
+    if (!appLinkHost.isEmpty()) {
+        defaultConfig.manifestPlaceholders.parkioAppLinkHost = appLinkHost
+        sourceSets.release.manifest.srcFile 'src/appLinks/AndroidManifest.xml'
+    }
+}
+
+// A distributable release build without the upload key stops here, before anything is built.
+def releaseSigningMessage = "Release signing is not configured: missing ${missingReleaseSigning.join(', ')}. " +
+    "Set them as Gradle properties or environment variables (the keystore stays outside the repository; " +
+    "see frontend/apps/mobile-v2/NATIVE-BUILD.md). A local verification build of the release variant " +
+    "may pass -Pparkio.allowDebugSignedRelease=true instead: it is debug-signed and installs as " +
+    "dev.parkio.mobilev2.localverify."
+gradle.taskGraph.whenReady { graph ->
+    def buildsRelease = graph.allTasks.any { task ->
+        task.project.path == project.path && task.name ==~ /(assemble|bundle|package|install)Release.*/
+    }
+    if (buildsRelease && !allowDebugSignedRelease && !missingReleaseSigning.isEmpty()) {
+        throw new GradleException(releaseSigningMessage)
     }
 }
 

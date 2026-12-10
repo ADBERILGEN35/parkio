@@ -158,7 +158,8 @@ public class MediaInfrastructureConfig {
                 properties.getMaxImageWidth(),
                 properties.getMaxImageHeight(),
                 properties.getMaxImagePixels(),
-                properties.getUpload().getDailyLimit());
+                properties.getUpload().getDailyLimit(),
+                properties.getMinImageShortEdge());
     }
 
     /** Upload slots for the memory and the connection pool this instance really runs with. */
