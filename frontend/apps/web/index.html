@@ -71,9 +71,72 @@
         ]
       }
     </script>
+    <style>
+      /*
+       * The start-up notice shows when the app has drawn nothing ten seconds after the page arrived:
+       * a script that this page names did not load, or the connection is slow. No code of the app
+       * runs then, so the page says it itself. The notice stays outside #root, so an empty #root
+       * still means that the app has not rendered, and the first thing the app draws hides the
+       * notice. Its `hidden` attribute keeps it away when this block is not applied.
+       */
+      #root:empty + .startup-notice {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        /* With large text on a small screen the notice scrolls, from its top, instead of losing it. */
+        justify-content: safe center;
+        overflow-y: auto;
+        padding: 24px;
+        text-align: center;
+        font-family: system-ui, sans-serif;
+        visibility: hidden;
+        animation: startup-notice 1ms linear 10s forwards;
+      }
+      .startup-notice p {
+        margin: 0 0 16px;
+      }
+      .startup-notice a {
+        display: inline-flex;
+        /* With large text on a small screen the label wraps: the link grows with it, with room above
+           and below, and the notice's column does not squeeze it to its minimum height. The shorthand,
+           because Tailwind reads this page for class names and the longhand property is one of them. */
+        flex: none;
+        box-sizing: border-box;
+        min-height: 44px;
+        align-items: center;
+        padding: 8px 24px;
+        border-radius: 9999px;
+        background: #0050cb;
+        color: #fff;
+        text-decoration: none;
+      }
+      @keyframes startup-notice {
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div class="startup-notice" role="alert" hidden>
+      <p lang="tr">
+        Parkio henüz açılmadı. Bağlantınız yavaşsa biraz daha bekleyin; açılmazsa sayfayı yeniden yükleyin.
+      </p>
+      <p lang="en">
+        Parkio has not started yet. On a slow connection, wait a little longer; if it does not start, reload the
+        page.
+      </p>
+      <!-- An empty address is this page's own: the link works without any script. The link is a flex box,
+      so its label is one box: the slash keeps its spaces and the words wrap as text. -->
+      <a href=""><span><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></span></a>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
