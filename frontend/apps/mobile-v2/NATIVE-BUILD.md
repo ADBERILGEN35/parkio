@@ -44,6 +44,66 @@ recipe.
 - EAS `preview` / `hosted-beta` use `:app:assembleRelease`; `production`
   uses `:app:bundleRelease`
 - every local `app.json` plugin path exists
+- the `release` build type names the debug signing config only behind
+  `-Pparkio.allowDebugSignedRelease=true`, which also sets the `.localverify`
+  application id suffix; a release build without the upload key stops;
+  `android/.gitignore` ignores `*.jks` / `*.keystore`
+- release builds without an explicit ABI list package `armeabi-v7a,arm64-v8a`
+- the verified app link filter claims exactly `/verify-email`,
+  `/reset-password` and `/spots/…`
+
+## Release signing
+
+The public debug keystore (`android/app/debug.keystore`, the same file ships in
+every copy of the `expo` npm package) never signs a distributable build: anyone
+could sign an update of the same application id with it. `assembleRelease` /
+`bundleRelease` read the **upload key** from four values, each a Gradle property
+(`~/.gradle/gradle.properties` or `-P`) or an environment variable:
+
+| Name | Value |
+|---|---|
+| `PARKIO_RELEASE_STORE_FILE` | absolute path of the upload keystore, outside the repository |
+| `PARKIO_RELEASE_STORE_PASSWORD` | keystore password |
+| `PARKIO_RELEASE_KEY_ALIAS` | key alias |
+| `PARKIO_RELEASE_KEY_PASSWORD` | key password |
+
+When one is missing the build stops with `Release signing is not configured:
+missing …`. The store track uses Play App Signing: this key is the upload key,
+Google holds the app signing key. Testers uninstall the earlier debug-signed
+beta once, because the certificate changes.
+
+Local verification of the release variant (R8, bundle inlining, start-up) without
+the key: `-Pparkio.allowDebugSignedRelease=true`. That build is debug-signed and
+installs as `dev.parkio.mobilev2.localverify`, next to (never over) the
+distributed app. Never distribute it.
+
+## ABIs, AAB and shrinking
+
+- A release build packages `armeabi-v7a` and `arm64-v8a` only. Debug builds,
+  the local verification build and any build given `-PreactNativeArchitectures`
+  keep what they ask for (for example `-PreactNativeArchitectures=x86_64` for an
+  emulator).
+- The store artefact is the AAB (`:app:bundleRelease`, EAS `production`); Play
+  serves each device its own ABI.
+- R8 code shrinking and resource shrinking are on for the release build type
+  (`android/gradle.properties`, keep rules in `android/app/proguard-rules.pro`).
+  Switch them off with `-Pandroid.enableMinifyInReleaseBuilds=false
+  -Pandroid.enableShrinkResourcesInReleaseBuilds=false`.
+
+## Verified app links
+
+`https://<web host>/verify-email`, `/reset-password` and `/spots/<id>` open the
+app when it is installed. The intent filter (`autoVerify`) is merged from
+`android/app/src/appLinks/AndroidManifest.xml` into the release build only when
+the host is given: `-Pparkio.appLinkHost=<host>` or `PARKIO_APP_LINK_HOST`. The
+iOS associated domain and the Android filter of a regenerated tree come from
+`plugins/withVerifiedAppLinks.js` with the same variable. Android verifies the
+claim against `https://<host>/.well-known/assetlinks.json`, which the web image
+serves once it is built with the SHA-256 fingerprint of the app signing
+certificate (Play App Signing); iOS reads
+`/.well-known/apple-app-site-association` (Apple team id). Without those files
+set the host must stay unset. Any other https link that reaches the app is
+handed back to the browser (`app/+native-intent.tsx`).
 
 Store version (`versionCode` / `versionName` in Gradle) is owned by
 `android/`. `app.json` `version` is the JS/Expo identity and may differ

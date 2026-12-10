@@ -76,6 +76,11 @@ The M5 artifacts in `dist-m5/` predate this and still carry `SYSTEM_ALERT_WINDOW
 
 ## Signing
 
+> The canonical app `frontend/apps/mobile-v2` no longer signs release builds with
+> the debug keystore: a release build needs the upload key and stops without it
+> (see `frontend/apps/mobile-v2/NATIVE-BUILD.md`, "Release signing"). The text
+> below describes the deprecated legacy app only.
+
 Gradle's release config currently signs with the **debug keystore** (Expo prebuild
 default) — fine for sideloaded internal validation, **not** for Play upload. Before
 the first Play Console upload either:
