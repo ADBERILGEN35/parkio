@@ -708,6 +708,56 @@ class ModerationApplicationServiceTest {
         assertThat(emitted.fromReviewQueue()).isFalse();
     }
 
+    /**
+     * D-P5: the rejected-spot number staff read counts, once per spot, the rejections sent here (or parking's
+     * applied rejection, whichever comes first). Every staff rejection of a spot sends exactly one, naming the
+     * spot, and its owner outside the review queue; a dismissal, an approval, an expired case, an account
+     * decision and a refused second decision send none.
+     */
+    @Test
+    void everyStaffRejectionOfASpotSendsExactlyOneRejectionAndNothingElseSendsAny() {
+        UUID owner = UUID.randomUUID();
+        UUID rejectedOnItsCase = UUID.randomUUID();
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(UUID.randomUUID(), rejectedOnItsCase, owner,
+                UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID spotCase = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, rejectedOnItsCase).orElseThrow()
+                .id();
+        service.resolveCase(new ResolveCaseCommand(spotCase, UUID.randomUUID(), ModerationAction.REJECT, null,
+                false));
+        UUID rejectedInTheQueue = UUID.randomUUID();
+        service.decideSpotReview(new DecideSpotReviewCommand(rejectedInTheQueue, UUID.randomUUID(),
+                ModerationAction.REJECT, null));
+        for (UUID decided : List.of(rejectedOnItsCase, rejectedInTheQueue)) {
+            assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(decided,
+                    UUID.randomUUID(), ModerationAction.REJECT, null)))
+                    .isInstanceOf(ModerationException.class);
+        }
+        service.resolveCase(new ResolveCaseCommand(openSeriousCase(ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID()), UUID.randomUUID(), ModerationAction.APPROVE, null, false));
+        service.decideSpotReview(new DecideSpotReviewCommand(UUID.randomUUID(), UUID.randomUUID(),
+                ModerationAction.APPROVE, null));
+        UUID expired = UUID.randomUUID();
+        openSeriousCase(ModerationTargetType.PARKING_SPOT, expired);
+        service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), expired, null,
+                "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION", NOW));
+        service.resolveCase(new ResolveCaseCommand(openSeriousCase(ModerationTargetType.USER, owner),
+                UUID.randomUUID(), ModerationAction.SUSPEND_USER, null, true));
+
+        List<ParkingSpotRejectedByModeratorEvent> sent = outbox.events.stream()
+                .filter(ParkingSpotRejectedByModeratorEvent.class::isInstance)
+                .map(ParkingSpotRejectedByModeratorEvent.class::cast)
+                .toList();
+        assertThat(sent).extracting(ParkingSpotRejectedByModeratorEvent::parkingSpotId)
+                .containsExactlyInAnyOrder(rejectedOnItsCase, rejectedInTheQueue);
+        assertThat(sent).filteredOn(e -> e.parkingSpotId().equals(rejectedOnItsCase)).singleElement()
+                .satisfies(e -> {
+                    assertThat(e.ownerUserId()).isEqualTo(owner);
+                    assertThat(e.fromReviewQueue()).isFalse();
+                });
+        assertThat(sent).filteredOn(e -> e.parkingSpotId().equals(rejectedInTheQueue)).singleElement()
+                .satisfies(e -> assertThat(e.fromReviewQueue()).isTrue());
+    }
+
     @Test
     void suspendingUserRecordsViolationAndEmitsSuspendedEvent() {
         UUID targetUser = UUID.randomUUID();
