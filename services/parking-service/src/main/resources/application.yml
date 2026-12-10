@@ -607,6 +607,22 @@ parkio:
       # publishing a fresh TTL for an old report, and a spot still pending at this age fails
       # the same way on the next moderation-timeout run (owner decision 2026-12-02, #807).
       max-publishable-age: ${PARKIO_MODERATION_MAX_PUBLISHABLE_AGE:30m}
+      # A moderator's case rejection that reaches a published spot after it expired or was taken is
+      # confirmed (ParkingSpotRejectionApplied with appliedAfterEnd=true), without changing the spot.
+      confirm-rejection-after-end: ${PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END:true}
+    verification:
+      # true restores the visibility rule that one negative report hides a published spot. It does not
+      # restore the old verify answers: a hidden spot still answers SPOT_NOT_FOUND to every report, so a
+      # spot hidden by one "filled" report waits for its expiry instead of a second "filled" report.
+      # false: one report keeps the spot listed ("filled" and "illegal or risky" add communityWarning);
+      # a second driver's report hides it.
+      single-report-hides: ${PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES:false}
+    claim:
+      # Cancelling the parking record of a claim within this window re-opens the spot; PT0S switches it off.
+      undo-window: ${PARKIO_PARKING_CLAIM_UNDO_WINDOW:PT5M}
+    suspension:
+      # A suspension (UserSuspended) ends the owner's open spots: published EXPIRED, pending REVIEW_FAILED.
+      end-open-spots: ${PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS:true}
   kafka:
     # Topic provisioning via NewTopic beans (KafkaTopicsConfig). Replication factor is
     # configurable for production; 1 is the local/dev default (single-broker compose).

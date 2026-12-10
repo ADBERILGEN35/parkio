@@ -490,6 +490,33 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | Claim time. |
 
 - **Version:** 1. **Compatibility:** append-only.
+- **Undo:** a claim may be taken back inside `parkio.parking.claim.undo-window`; then
+  `ParkingSpotClaimUndone` follows for the same spot.
+
+## ParkingSpotClaimUndoneEvent
+
+- **Producer:** `parking-service`, once, when the claimer cancels the parking record of a claim
+  strictly before its undo window ends (`parkio.parking.claim.undo-window`, default `PT5M`, never
+  past the spot's expiry; `PT0S` turns it off) and the spot is listed again with its original
+  expiry. Not emitted when the cancel keeps the spot taken: its lifetime ended, a moderator's
+  rejection or the owner's suspension was recorded on it after the claim, or this user already
+  took back a claim on this spot once.
+- **Expected consumers:** `gamification-service` (reverse the rewards of the claim it names,
+  planned); `notification-service`, `analytics-service` (planned). Until they consume it, the
+  claim's rewards stand.
+- **Transport:** topic `parkio.parking.spot`, key `spotId`; `eventType=ParkingSpotClaimUndone`,
+  `aggregateType=ParkingSpot`, `aggregateId=spotId`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `spotId` | UUID (string) | yes | The spot listed again (partition key). |
+| `ownerUserId` | UUID (string) | yes | Spot owner. |
+| `claimerUserId` | UUID (string) | yes | The driver who took the claim back. |
+| `claimedAt` | timestamp (UTC) | yes | When the claim was made (the `ParkingSpotClaimed` it reverses). |
+| `occurredAt` | timestamp (UTC) | yes | When the claim was taken back. |
+
+- **Version:** 1. **Compatibility:** append-only.
 
 ## ParkingSessionStartedEvent
 
@@ -629,6 +656,7 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 | `ownerUserId` | UUID (string) | yes | Spot owner. |
 | `status` | string (enum) | yes | Resulting status (`EXPIRED`). |
 | `occurredAt` | timestamp (UTC) | yes | Expiry time. |
+| `reason` | string | no | Null for an ordinary expiry. `OWNER_SUSPENDED`: the owner's account was suspended (`UserSuspended`) and the published spot was ended early; no penalty, and the owner is not to be notified about this ending. |
 
 - **Version:** 1. **Compatibility:** append-only.
 
@@ -794,7 +822,7 @@ that belong to no decision are notices of their own, as before.
 | `ownerUserId` | UUID (string) | yes | Spot owner (the erasure sentinel for reason `OWNER_ERASED`). moderation-service does not use it; notification-service notifies it (not for `OWNER_ERASED`). |
 | `mediaId` | UUID (string) | no | The spot's photo (media-service). Absent for reason `OWNER_ERASED`. |
 | `previousStatus` | string (enum) | yes | The spot's status before `REVIEW_FAILED` (e.g. `PENDING_REVIEW`); for reason `OWNER_ERASED`, before the status-history row that ended the spot. |
-| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records); `OWNER_ERASED` only from the #841 re-emission. |
+| `reason` | string | yes | `STALE_BEFORE_PUBLICATION` or `MODERATION_RETRIES_EXHAUSTED` (`MODERATION_REVIEW_TIMEOUT` only in older records); `OWNER_SUSPENDED` when the owner's account was suspended while the spot waited for review (emitted live; no penalty; notification-service should skip it like `OWNER_ERASED`); `OWNER_ERASED` only from the #841 re-emission. |
 | `attempts` | integer | yes | AI publication-gate attempts made. |
 | `occurredAt` | timestamp (UTC) | yes | When the spot failed; for reason `OWNER_ERASED`, when the spot's status history records its end. |
 
@@ -813,6 +841,13 @@ that belong to no decision are notices of their own, as before.
   the moderator's own spot, a rejection by a moderator whose account was erased. Not emitted
   when the spot's owner was erased (the owner is the erasure sentinel), and not for the legacy
   policy reset (`SYSTEM_MIGRATION`), which stays quiet.
+- **After the spot ended (`appliedAfterEnd = true`):** a moderator's rejection on a case
+  (never a review-queue decision) that reaches a spot which was published and has since ended as
+  `EXPIRED` or `FILLED` is confirmed with this event (`source=MODERATOR`,
+  `reasonCode=MANUAL_MODERATOR_REJECTION`, the real owner). The spot keeps its status and gets a
+  `MODERATOR_REJECTED_AFTER_END` status-history row, which also keeps the confirmation to once
+  per spot: a second decision or a replay emits nothing. Never for a spot that was never
+  published. Setting `parkio.parking.moderation.confirm-rejection-after-end` (default `true`).
 - **Purpose:** made for the owner to read. It says what kind of decider rejected, never who, and
   gives the reason as a code. It carries no moderator id, no moderator note and no free text,
   and none may be added: a consumer may show every field to the owner.
@@ -839,6 +874,8 @@ that belong to no decision are notices of their own, as before.
 | `source` | string (enum) | yes | `AI` or `MODERATOR`. |
 | `reasonCode` | string (enum) | yes | The rejection code the owner also sees on the spot (`rejection.code`), which both clients translate: `CLEARLY_UNRELATED_CONTENT`, `INDOOR_SCENE`, `SELFIE_OR_PERSONAL_PHOTO`, `FOOD_OR_RANDOM_OBJECT`, `SCREENSHOT_OR_DOCUMENT`, `NO_ROAD_OR_PARKING_CONTEXT`, `UNUSABLE_IMAGE`, `IMAGE_TOO_DARK`, `IMAGE_TOO_BLURRY`, `IMAGE_CORRUPTED`, `LEGALITY_CONCERN`, `DUPLICATE_SUBMISSION`, `MANUAL_MODERATOR_REJECTION` (every moderator rejection), `OTHER`. A consumer treats a code it does not know as `OTHER`. |
 | `occurredAt` | timestamp (UTC) | yes | When parking-service applied the rejection. |
+| `appliedAfterEnd` | boolean | no | `true` when the rejection reached the spot after it had ended (see above); `false` otherwise. Absent in events written before the field existed (read as `false`). |
+| `wasPublished` | boolean | no | Set on every emission, from every source: `true` when other users could see the spot at any time before the rejection (it was published: `activated_at` is set, also for spots older than the field), `false` when it was rejected while still waiting for validation or review. gamification-service charges the owner only when `source=MODERATOR` and `wasPublished` is not `false`; notification-service then says "rejected" without a penalty. Absent in events written before the field existed (read as `true`, the old behaviour). |
 
 Payload example:
 
@@ -1372,6 +1409,14 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
   restore, without touching points or level; skips an erased user),
+  `parking-service` (`ModerationActionsKafkaConsumer`, group `parkio.parking`, inbox dedupe;
+  `UserSuspended` only: ends the owner's open spots created no later than `occurredAt`, a
+  published one as `EXPIRED` and a pending one as `REVIEW_FAILED`, both with reason
+  `OWNER_SUSPENDED` in the status history and the event; a claim on one of the owner's spots that
+  could still be taken back stays final. An `occurredAt` that is absent or the epoch (time unknown, as in
+  auth's re-emission of old suspensions) counts as the moment of consumption, so it ends every open
+  spot of the owner. `UserRestored` brings nothing back. Setting
+  `parkio.parking.suspension.end-open-spots`, default `true`),
   `moderation-service` (`ModerationActionsKafkaConsumer`, group `parkio.moderation`, D-A6): only a
   `UserSuspended` with `origin = "ADMIN_PANEL"` (auth-service's admin panel) is recorded, as a
   RESOLVED `SUSPEND_USER` case about the account with the event's `caseId`, decided by

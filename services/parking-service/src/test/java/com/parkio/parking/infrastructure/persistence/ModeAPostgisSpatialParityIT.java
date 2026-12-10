@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -84,7 +85,7 @@ class ModeAPostgisSpatialParityIT {
         assertThat(validateResult.validationSuccessful)
                 .as("Flyway validate must succeed with zero checksum drift")
                 .isTrue();
-        assertThat(migrateResult.targetSchemaVersion).isEqualTo("47");
+        assertThat(migrateResult.targetSchemaVersion).isEqualTo(ParkingMigrations.latestVersion());
 
         try (Connection admin = connect(
                 POSTGIS.getJdbcUrl(), POSTGIS.getUsername(), POSTGIS.getPassword())) {

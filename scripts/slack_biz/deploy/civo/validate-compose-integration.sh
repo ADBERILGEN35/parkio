@@ -327,6 +327,12 @@ YAML_PINNED = {
         "PARKIO_GEOCODING_BASE_URL",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
+        # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the
+        # owner's open spots, a rejection after the spot ended is confirmed.
+        "PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES",
+        "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
+        "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
+        "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
