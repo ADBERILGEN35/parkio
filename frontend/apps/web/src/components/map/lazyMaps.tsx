@@ -77,10 +77,18 @@ function MapUnavailable({ height, message, goneMessage, error, onRetry }: Unavai
         <Icon name="map" className="text-[18px] leading-none" />
         {gone ? goneMessage : message}
       </p>
-      <Button type="button" variant="secondary" onClick={gone ? () => window.location.reload() : onRetry}>
-        <Icon name="refresh" className="text-[16px] leading-none" />
-        {gone ? t('language.reload') : t('actions.retry')}
-      </Button>
+      {/* The reload is a second control after the retry: a press meant for the retry never lands on it. */}
+      <div className="flex flex-wrap gap-sm">
+        <Button type="button" variant="secondary" onClick={onRetry}>
+          <Icon name="refresh" className="text-[16px] leading-none" />
+          {t('actions.retry')}
+        </Button>
+        {gone ? (
+          <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+            {t('language.reload')}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

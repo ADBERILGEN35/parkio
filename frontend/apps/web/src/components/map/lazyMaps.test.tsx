@@ -159,9 +159,10 @@ describe('a map whose files failed', () => {
   ] as const)('%s offers the page reload, never doing it itself, when its file is gone', async (name, text) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const checks: string[] = [];
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    let answer: (response: Response) => void = () => {};
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
       checks.push(`${init?.method} ${String(input)}`);
-      return new Response(null, { status: 404 });
+      return new Promise((resolve) => (answer = resolve));
     });
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
@@ -170,11 +171,19 @@ describe('a map whose files failed', () => {
     if (name === 'LazySpotMap') render(<lazyMaps.LazySpotMap latitude={38.42} longitude={27.14} />);
     else render(<lazyMaps.LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
 
+    // The control in the box's place before the check answers keeps its action after it answers.
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    await vi.waitFor(() => expect(checks).toEqual(['HEAD /assets/SpotMap.js']));
+    answer(new Response(null, { status: 404 }));
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(checks).toEqual(['HEAD /assets/SpotMap.js']);
+    expect(screen.getAllByRole('button')[0]).toBe(retry);
+    expect(retry).toHaveAccessibleName('Try again');
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
     expect(reload).toHaveBeenCalledTimes(1);
+    await user.click(retry);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
