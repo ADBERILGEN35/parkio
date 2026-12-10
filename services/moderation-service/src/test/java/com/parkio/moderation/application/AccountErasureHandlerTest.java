@@ -74,6 +74,29 @@ class AccountErasureHandlerTest {
                 eq(AccountErasureHandler.ERASED_USER_SENTINEL), eq(user));
     }
 
+    /**
+     * The words the user wrote in reports and appeals are deleted while their id still finds them, before it
+     * becomes the sentinel; where the user decided as staff, their id leaves the decision, which stays.
+     */
+    @Test
+    void deletesTheUsersReportAndAppealTextAndTheirIdOnTheirDecisions() {
+        UUID user = UUID.randomUUID();
+        UUID sentinel = AccountErasureHandler.ERASED_USER_SENTINEL;
+
+        handler.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), user, NOW));
+
+        InOrder reports = inOrder(jdbc);
+        reports.verify(jdbc).update("UPDATE user_reports SET description = NULL WHERE reporter_user_id = ?", user);
+        reports.verify(jdbc).update(startsWith("UPDATE user_reports SET reporter_user_id"), eq(sentinel), eq(user));
+        InOrder appeals = inOrder(jdbc);
+        appeals.verify(jdbc).update("UPDATE appeals SET note = NULL WHERE appeal_user_id = ?", user);
+        appeals.verify(jdbc).update(startsWith("UPDATE appeals SET appeal_user_id"), eq(sentinel), eq(user));
+        verify(jdbc).update("UPDATE appeals SET resolver_moderator_id = ? WHERE resolver_moderator_id = ?",
+                sentinel, user);
+        verify(jdbc).update("UPDATE moderation_decisions SET moderator_id = ? WHERE moderator_id = ?",
+                sentinel, user);
+    }
+
     @Test
     void successAckIsQueuedAfterLocalErase() {
         UserErasureRequestedEvent event = event();

@@ -111,6 +111,16 @@ public class AccountErasureHandler {
             log.info("erasure closed the moderation of the owner's spots spots={} spotCases={} photoCases={}",
                     closed.spots(), closed.spotCases(), closed.photoCases());
         }
+        // The words the user wrote in reports and appeals are deleted, not only detached from them: while the
+        // user id still finds them, before it becomes the sentinel below.
+        jdbc.update("UPDATE user_reports SET description = NULL WHERE reporter_user_id = ?", authUserId);
+        jdbc.update("UPDATE appeals SET note = NULL WHERE appeal_user_id = ?", authUserId);
+        // Where the user decided as staff, their id leaves the record; the decision, its time, its outcome and
+        // its note stay.
+        jdbc.update("UPDATE appeals SET resolver_moderator_id = ? WHERE resolver_moderator_id = ?",
+                ERASED_USER_SENTINEL, authUserId);
+        jdbc.update("UPDATE moderation_decisions SET moderator_id = ? WHERE moderator_id = ?",
+                ERASED_USER_SENTINEL, authUserId);
         // Unconditional rewrites: V14 exempts sentinel rows from the reporter/appellant uniqueness,
         // so a second erased user whose rows coincide with existing sentinel rows is still fully
         // anonymized (the former NOT EXISTS guards skipped such rows and left the user id behind).
