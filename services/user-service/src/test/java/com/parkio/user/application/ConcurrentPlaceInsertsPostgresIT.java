@@ -3,8 +3,11 @@ package com.parkio.user.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.parkio.user.domain.place.FavouriteDestination;
 import com.parkio.user.domain.place.FavouriteParking;
 import com.parkio.user.domain.place.PlaceDestinationSource;
+import com.parkio.user.domain.place.PlaceIdentity;
+import com.parkio.user.domain.place.RecentDestination;
 import com.parkio.user.domain.place.RecentParking;
 import com.parkio.user.domain.place.RecentParkingTargetKind;
 import com.parkio.user.domain.place.SavedPlace;
@@ -69,6 +72,12 @@ class ConcurrentPlaceInsertsPostgresIT {
     RecentParkingApplicationService recents;
 
     @Autowired
+    FavouriteDestinationApplicationService favouriteDestinations;
+
+    @Autowired
+    RecentDestinationApplicationService recentDestinations;
+
+    @Autowired
     SavedPlaceApplicationService savedPlaces;
 
     @Autowired
@@ -119,6 +128,32 @@ class ConcurrentPlaceInsertsPostgresIT {
         assertThat(loser.latitude()).isEqualTo(38.45);
         assertThat(count("saved_places")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT label FROM saved_places", String.class)).isEqualTo("Ev");
+    }
+
+    @Test
+    void theSecondOfTwoIdenticalFavouriteDestinationsReturnsTheFirst() throws Exception {
+        PlaceIdentity identity = PlaceIdentity.of("osm-nominatim", "N9");
+        FavouriteDestination[] winner = new FavouriteDestination[1];
+        FavouriteDestination loser = whileAnotherTransactionInsertsFirst(
+                () -> winner[0] = favouriteDestinations.add(AUTH_USER, "Kordon", 38.43, 27.14,
+                        PlaceDestinationSource.GEOCODING, identity, null),
+                () -> favouriteDestinations.add(AUTH_USER, "Kordon", 38.43, 27.14,
+                        PlaceDestinationSource.GEOCODING, identity, null));
+
+        assertThat(loser.id()).isEqualTo(winner[0].id());
+        assertThat(count("favourite_destinations")).isEqualTo(1);
+    }
+
+    @Test
+    void theSecondOfTwoIdenticalRecentDestinationsCountsAsAnotherUse() throws Exception {
+        RecentDestination loser = whileAnotherTransactionInsertsFirst(
+                () -> recentDestinations.confirm(AUTH_USER, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN,
+                        null, null),
+                () -> recentDestinations.confirm(AUTH_USER, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN,
+                        null, null));
+
+        assertThat(loser.useCount()).isEqualTo(2);
+        assertThat(count("recent_destinations")).isEqualTo(1);
     }
 
     private long count(String table) {
