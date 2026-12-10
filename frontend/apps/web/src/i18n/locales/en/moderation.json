@@ -42,7 +42,8 @@
     "unassigned": "unassigned",
     "reportCount": "{{count}} report",
     "reportCount_plural": "{{count}} reports",
-    "opened": "Opened {{when}}"
+    "opened": "Opened {{when}}",
+    "spotEnded": "Spot ended"
   },
   "detail": {
     "title": "Case detail",
@@ -59,6 +60,9 @@
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Closed without a decision · {{when}}. The spot's review ended before a moderator decided ({{reason}}), so the spot will not be published and a decision would change nothing.",
     "expiredOwnerErased": "Closed without a decision · {{when}}. The spot owner's account was deleted, so Parkio took the spot down and a decision would change nothing.",
+    "spotEnded": "The spot ended · {{when}} ({{reason}}).",
+    "spotEndedNoReason": "The spot ended · {{when}}.",
+    "spotEndedDecision": "The case stays open and a decision still counts: rejecting this published spot gives its owner the same penalty, which the owner can appeal. The spot itself does not change.",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
     "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
     "assignToMe": "Assign to me",
@@ -155,6 +159,13 @@
     "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
     "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
     "OWNER_ERASED": "its owner's account was deleted"
+  },
+  "spotEndReason": {
+    "EXPIRED": "its time ran out",
+    "FILLED": "it was reported filled",
+    "CLAIMED": "it was taken",
+    "OWNER_SUSPENDED": "its owner’s account was suspended",
+    "OWNER_ERASED": "its owner’s account was deleted"
   },
   "severity": {
     "LOW": "Low",

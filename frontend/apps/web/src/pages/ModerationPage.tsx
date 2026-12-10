@@ -766,6 +766,24 @@ function CasesCard({
   );
 }
 
+/**
+ * Whether an open case is about a spot that ended while published (expired, reported filled,
+ * taken): the case stays open and its decision still counts. An older server never says so.
+ */
+function spotEndedWhileOpen(
+  moderationCase: ModerationCase,
+): moderationCase is ModerationCase & { spotEndedAt: string } {
+  return Boolean(moderationCase.spotEndedAt) && !isClosedModerationStatus(moderationCase.status);
+}
+
+/** How a case's spot ended, in words; null for a way this build does not know. */
+function spotEndReasonLabel(t: TFunction<'moderation'>, reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  const key = `spotEndReason.${reason}`;
+  const translated = t(key);
+  return translated === key ? null : translated;
+}
+
 function CaseListItem({
   moderationCase,
   selected,
@@ -794,6 +812,9 @@ function CaseListItem({
           <SoftBadge tone={CASE_STATUS_TONE[moderationCase.status]}>
             {moderationLabel(t, 'status', moderationCase.status)}
           </SoftBadge>
+          {spotEndedWhileOpen(moderationCase) ? (
+            <SoftBadge tone="neutral">{t('cases.spotEnded')}</SoftBadge>
+          ) : null}
         </div>
         <span className="text-label-sm text-on-surface-variant">
           {moderationLabel(t, 'targetType', moderationCase.targetType)} ·{' '}
@@ -944,6 +965,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
+  const spotEndReason = spotEndReasonLabel(t, moderationCase.spotEndReason);
 
   return (
     <Card>
@@ -1003,6 +1025,18 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <Field label={t('detail.opened')} value={formatInstant(moderationCase.openedAt)} />
           <Field label={t('detail.updated')} value={formatInstant(moderationCase.updatedAt)} />
         </dl>
+
+        {spotEndedWhileOpen(moderationCase) ? (
+          <p className="m-0 flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface">
+            <Icon name="schedule" className="text-[16px] leading-none" />
+            <span>
+              {spotEndReason
+                ? t('detail.spotEnded', { when: formatInstant(moderationCase.spotEndedAt), reason: spotEndReason })
+                : t('detail.spotEndedNoReason', { when: formatInstant(moderationCase.spotEndedAt) })}{' '}
+              {t('detail.spotEndedDecision')}
+            </span>
+          </p>
+        ) : null}
 
         <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 

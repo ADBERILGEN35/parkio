@@ -1746,6 +1746,95 @@ describe('ModerationPage appeal decisions', () => {
   });
 });
 
+// A case about a published spot that has since ended stays open, and its decision still counts.
+describe('ModerationPage cases about an ended spot', () => {
+  const endedCase: ModerationCase = {
+    ...openCase,
+    spotEndedAt: '2026-06-11T09:20:00Z',
+    spotEndReason: 'EXPIRED',
+  };
+
+  function useCaseHandlers(found: ModerationCase) {
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([found])),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(found)),
+    );
+  }
+
+  it('marks the case in the list and says in the detail that the spot ended, still decidable', async () => {
+    useCaseHandlers(endedCase);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const item = await screen.findByRole('button', { name: /Fake photo/ });
+    expect(within(item).getByText('Spot ended')).toBeInTheDocument();
+    await userEvent.setup().click(item);
+
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    const ended = await within(detail).findByText(/^The spot ended /);
+    expect(ended).toHaveTextContent('(its time ran out)');
+    expect(ended).toHaveTextContent(
+      'The case stays open and a decision still counts: rejecting this published spot gives its owner the same penalty, which the owner can appeal. The spot itself does not change.',
+    );
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeEnabled();
+  });
+
+  it.each([
+    ['FILLED', '(it was reported filled)'],
+    ['CLAIMED', '(it was taken)'],
+    ['OWNER_SUSPENDED', '(its owner’s account was suspended)'],
+  ])('says how the spot ended: %s', async (reason, words) => {
+    useCaseHandlers({ ...endedCase, spotEndReason: reason });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByText(/^The spot ended /)).toHaveTextContent(words);
+  });
+
+  it('names no way of ending that it does not know', async () => {
+    useCaseHandlers({ ...endedCase, spotEndReason: 'SOMETHING_NEW' });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    const ended = await within(detail).findByText(/^The spot ended /);
+    expect(ended).not.toHaveTextContent('SOMETHING_NEW');
+    expect(ended).not.toHaveTextContent('(');
+  });
+
+  it('says nothing of an ending for a closed case', async () => {
+    useCaseHandlers({ ...endedCase, status: 'RESOLVED', resolutionAction: 'REJECT', resolvedAt: '2026-06-11T10:00:00Z' });
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByText(/Reject ·/)).toBeInTheDocument();
+    expect(screen.queryByText('Spot ended')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/^The spot ended /)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of an ending against an older server', async () => {
+    useCaseHandlers(openCase);
+    const detail = await openFirstCase(['MODERATOR']);
+
+    expect(await within(detail).findByRole('button', { name: 'Resolve case' })).toBeEnabled();
+    expect(screen.queryByText('Spot ended')).not.toBeInTheDocument();
+    expect(within(detail).queryByText(/^The spot ended /)).not.toBeInTheDocument();
+  });
+
+  it('says in Turkish that the spot ended', async () => {
+    await withLocale('tr');
+    useCaseHandlers(endedCase);
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const item = await screen.findByRole('button', { name: /Sahte fotoğraf/ });
+    expect(within(item).getByText('Park yeri sona erdi')).toBeInTheDocument();
+    await userEvent.setup().click(item);
+
+    const detail = screen.getByRole('region', { name: 'Vaka detayı' });
+    const ended = await within(detail).findByText(/^Park yeri sona erdi ·/);
+    expect(ended).toHaveTextContent('(süresi doldu)');
+    expect(ended).toHaveTextContent(
+      'Vaka açık kalır ve karar yine sayılır: yayınlanmış bu yerin reddi, sahibine aynı cezayı getirir ve sahibi buna itiraz edebilir. Yerin kendisi değişmez.',
+    );
+  });
+});
+
 describe('ModerationPage round 3 (small photos, Turkish form messages, retries)', () => {
   it('asks for the small copy for the queue thumbnail and the original only when opened', async () => {
     useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);

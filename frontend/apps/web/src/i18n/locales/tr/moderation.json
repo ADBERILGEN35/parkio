@@ -42,7 +42,8 @@
     "unassigned": "atanmamış",
     "reportCount": "{{count}} rapor",
     "reportCount_plural": "{{count}} rapor",
-    "opened": "Açıldı {{when}}"
+    "opened": "Açıldı {{when}}",
+    "spotEnded": "Park yeri sona erdi"
   },
   "detail": {
     "title": "Vaka detayı",
@@ -59,6 +60,9 @@
     "resolutionAt": "{{action}} · {{when}}",
     "expired": "Karar verilmeden kapandı · {{when}}. Yerin incelemesi bir moderatör karar vermeden sona erdi ({{reason}}); yer yayınlanmayacak, bu yüzden bir karar hiçbir şeyi değiştirmez.",
     "expiredOwnerErased": "Karar verilmeden kapandı · {{when}}. Yerin sahibinin hesabı silindi ve Parkio yeri kaldırdı; bu yüzden bir karar hiçbir şeyi değiştirmez.",
+    "spotEnded": "Park yeri sona erdi · {{when}} ({{reason}}).",
+    "spotEndedNoReason": "Park yeri sona erdi · {{when}}.",
+    "spotEndedDecision": "Vaka açık kalır ve karar yine sayılır: yayınlanmış bu yerin reddi, sahibine aynı cezayı getirir ve sahibi buna itiraz edebilir. Yerin kendisi değişmez.",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
     "assignToMe": "Bana ata",
@@ -154,6 +158,13 @@
     "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
     "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "OWNER_ERASED": "sahibinin hesabı silindi"
+  },
+  "spotEndReason": {
+    "EXPIRED": "süresi doldu",
+    "FILLED": "dolu olarak bildirildi",
+    "CLAIMED": "alındı",
+    "OWNER_SUSPENDED": "sahibinin hesabı askıya alındı",
     "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "severity": {
