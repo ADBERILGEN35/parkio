@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LazySpotMap } from './lazyMaps';
 
-const maps = vi.hoisted(() => ({ loadFails: false, drawFails: false }));
+const maps = vi.hoisted(() => ({ loadFails: false, drawFails: false, cssFails: false }));
+
+const MAP_CSS = 'http://localhost:3000/assets/maplibre-gl-test.css';
 
 /** A failed load: what the browser gives when the map's file or its CSS cannot be fetched. */
 function chunkError() {
@@ -15,6 +17,7 @@ function chunkError() {
 vi.mock('./SpotMap', () => ({
   get SpotMap() {
     if (maps.loadFails) throw chunkError();
+    if (maps.cssFails) throw new Error(`Unable to preload CSS for ${MAP_CSS}`);
     return ({ ariaLabel }: { ariaLabel?: string }) => {
       if (maps.drawFails) throw new Error('WebGL context lost');
       return <div role="region" aria-label={ariaLabel} />;
@@ -25,6 +28,7 @@ vi.mock('./SpotMap', () => ({
 vi.mock('./MapPicker', () => ({
   get MapPicker() {
     if (maps.loadFails) throw chunkError();
+    if (maps.cssFails) throw new Error(`Unable to preload CSS for ${MAP_CSS}`);
     return () => <div role="region" aria-label="Picker" />;
   },
 }));
@@ -32,7 +36,17 @@ vi.mock('./MapPicker', () => ({
 afterEach(() => {
   maps.loadFails = false;
   maps.drawFails = false;
+  maps.cssFails = false;
+  document.head.querySelectorAll('link').forEach((link) => link.remove());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+function stylesheets() {
+  return [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter(
+    (link) => link.href === MAP_CSS,
+  );
+}
 
 /** A map loaded once stays loaded for the tab: a load failure needs a fresh copy of the module. */
 async function freshLazyMaps() {
@@ -99,5 +113,68 @@ describe('small maps load when shown', () => {
     maps.loadFails = false;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'Picker' })).toBeInTheDocument();
+  });
+});
+
+/** A stylesheet that failed, and a map file gone after a deploy. */
+describe('a map whose files failed', () => {
+  it('asks again for a stylesheet that failed, and does not draw the map without it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // What Vite leaves behind: the failed link, which its preload never asks for again.
+    const failed = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: MAP_CSS });
+    document.head.append(failed);
+    maps.cssFails = true;
+    const { LazySpotMap } = await freshLazyMaps();
+    render(<LazySpotMap latitude={38.42} longitude={27.14} ariaLabel="Spot location" />);
+    await screen.findByTestId('map-unavailable');
+
+    // The script would load now, but the stylesheet is asked for again first.
+    maps.cssFails = false;
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    let [request] = stylesheets();
+    expect(request).not.toBe(failed);
+    expect(failed.isConnected).toBe(false);
+    expect(screen.getByTestId('map-placeholder')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Spot location' })).toBeNull();
+
+    // It fails again: still no map without its stylesheet.
+    fireEvent.error(request);
+    await screen.findByTestId('map-unavailable');
+    expect(screen.queryByRole('region', { name: 'Spot location' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    [request] = stylesheets();
+    expect(stylesheets()).toHaveLength(1);
+    fireEvent.load(request);
+    expect(await screen.findByRole('region', { name: 'Spot location' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['LazySpotMap', 'A new version of Parkio is available, and the map needs it. Reload the page to see the map.'],
+    [
+      'LazyMapPicker',
+      'A new version of Parkio is available, and the map needs it. Reloading the page loses the photo and details entered here, so you can also search for the place above or enter its coordinates.',
+    ],
+  ] as const)('%s offers the page reload, never doing it itself, when its file is gone', async (name, text) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const checks: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      checks.push(`${init?.method} ${String(input)}`);
+      return new Response(null, { status: 404 });
+    });
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    maps.loadFails = true;
+    const lazyMaps = await freshLazyMaps();
+    if (name === 'LazySpotMap') render(<lazyMaps.LazySpotMap latitude={38.42} longitude={27.14} />);
+    else render(<lazyMaps.LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(checks).toEqual(['HEAD /assets/SpotMap.js']);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next';
-import { claimChunkReload, isChunkLoadError } from '@/lib/chunkReload';
+import { claimChunkReload, failedFileState, isChunkLoadError } from '@/lib/chunkReload';
 import { STAFF_NAMESPACES } from './config';
 
 type Catalogues = Readonly<Record<string, ResourceKey>>;
@@ -77,38 +77,6 @@ export type EnglishCatalogueResult =
   | { readonly status: 'unknown' }
   /** At start-up, for a file that is gone: the page reloads once. */
   | { readonly status: 'reloading' };
-
-/** The file a failed import or stylesheet preload names, if any. */
-function failedFileUrl(error: unknown): string | null {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    const match = /(?:https?:\/\/[^\s'"]+|\/[^\s'"]+)\.(?:js|css)\b/.exec(current.message);
-    if (match) return match[0];
-  }
-  return null;
-}
-
-/** How long the check of a failed file may take: the start-up waits for it. */
-export const FILE_CHECK_TIMEOUT_MS = 3_000;
-
-/**
- * Whether the file is gone from the server, asked past every cache: a 404 (or 410) means a deploy
- * replaced it; anything else (no answer in time, a 5xx, the file there after all) is a failed
- * request. An error that names no file (WebKit's "Importing a module script failed.") is unknown.
- */
-async function failedFileState(error: unknown): Promise<'gone' | 'failed' | 'unknown'> {
-  const url = failedFileUrl(error);
-  if (!url) return 'unknown';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FILE_CHECK_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
-    return response.status === 404 || response.status === 410 ? 'gone' : 'failed';
-  } catch {
-    return 'failed';
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Fetches the English catalogues without adding them to i18next: the caller adds them all at once

@@ -1,6 +1,7 @@
 import { Button, Icon } from '@parkio/ui';
-import { Component, Suspense, lazy, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { failedFileState, isChunkLoadError } from '@/lib/chunkReload';
 import type { MapPickerProps } from './MapPicker';
 import type { SpotMapProps } from './SpotMap';
 
@@ -13,7 +14,8 @@ import type { SpotMapProps } from './SpotMap';
  * Loaded later, the map can fail on its own: its file or its CSS is gone after a deploy, the
  * connection dropped, or MapLibre throws while it draws. That failure stays in the map's box
  * (D955-02): the page keeps its text and inputs, the box says the map could not load and offers
- * a retry, which asks for the file again.
+ * a retry, which asks for the file again. When the server says the file is gone, the box offers
+ * the page reload instead, as an action the user chooses (the page may hold what was typed).
  */
 const loadSpotMap = () => import('./SpotMap').then((module) => ({ default: module.SpotMap }));
 const loadMapPicker = () => import('./MapPicker').then((module) => ({ default: module.MapPicker }));
@@ -30,22 +32,40 @@ function MapPlaceholder({ height }: { height: number }) {
   );
 }
 
-type BoundaryProps = { children: ReactNode; fallback: ReactNode };
+type BoundaryProps = { children: ReactNode; fallback: (error: unknown) => ReactNode };
 
-class MapErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
-  state = { failed: false };
+class MapErrorBoundary extends Component<BoundaryProps, { failed: boolean; error?: unknown }> {
+  state: { failed: boolean; error?: unknown } = { failed: false };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, error };
   }
 
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    return this.state.failed ? this.props.fallback(this.state.error) : this.props.children;
   }
 }
 
-function MapUnavailable({ height, message, onRetry }: { height: number; message: string; onRetry: () => void }) {
+/** Whether the map's file is gone from the server (a deploy since the page loaded). */
+function useFileGone(error: unknown) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    let current = true;
+    if (navigator.onLine !== false && isChunkLoadError(error)) {
+      void failedFileState(error).then((state) => current && setGone(state === 'gone'));
+    }
+    return () => {
+      current = false;
+    };
+  }, [error]);
+  return gone;
+}
+
+type UnavailableProps = { height: number; message: string; goneMessage: string; error: unknown; onRetry: () => void };
+
+function MapUnavailable({ height, message, goneMessage, error, onRetry }: UnavailableProps) {
   const { t } = useTranslation('common');
+  const gone = useFileGone(error);
   return (
     <div
       role="status"
@@ -55,11 +75,11 @@ function MapUnavailable({ height, message, onRetry }: { height: number; message:
     >
       <p className="m-0 flex items-start gap-xs text-body-sm text-on-surface-variant">
         <Icon name="map" className="text-[18px] leading-none" />
-        {message}
+        {gone ? goneMessage : message}
       </p>
-      <Button type="button" variant="secondary" onClick={onRetry}>
+      <Button type="button" variant="secondary" onClick={gone ? () => window.location.reload() : onRetry}>
         <Icon name="refresh" className="text-[16px] leading-none" />
-        {t('actions.retry')}
+        {gone ? t('language.reload') : t('actions.retry')}
       </Button>
     </div>
   );
@@ -70,8 +90,45 @@ type LazyMap<P extends object> = {
   Module: ComponentType<P>;
 };
 
+/**
+ * Stylesheets of the maps whose request failed. Vite asks for a chunk's stylesheet once per page,
+ * so a retry would draw the map without it (its pins far off their place): the retry asks here.
+ */
+const failedStylesheets = new Set<string>();
+
+function requestStylesheet(href: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(href, document.baseURI).href;
+    for (const old of document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
+      if (old.href === url) old.remove();
+    }
+    // Upper case (HTML lowers it): the lower-case word is an icon name the icon scan would ship.
+    const link = document.createElement('LINK') as HTMLLinkElement;
+    link.rel = 'stylesheet';
+    link.crossOrigin = '';
+    link.href = href;
+    link.addEventListener('load', () => {
+      failedStylesheets.delete(href);
+      resolve();
+    });
+    link.addEventListener('error', () => reject(new Error(`Unable to preload CSS for ${href}`)));
+    document.head.appendChild(link);
+  });
+}
+
 function lazyMap<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): LazyMap<P> {
-  return { load, Module: lazy(load) };
+  // The map is not drawn while a stylesheet it needs is missing.
+  const withStylesheets = async () => {
+    await Promise.all([...failedStylesheets].map(requestStylesheet));
+    try {
+      return await load();
+    } catch (error) {
+      const stylesheet = /unable to preload css for (\S+)/i.exec(String(error))?.[1];
+      if (stylesheet) failedStylesheets.add(stylesheet);
+      throw error;
+    }
+  };
+  return { load: withStylesheets, Module: lazy(withStylesheets) };
 }
 
 const spotMap = lazyMap(loadSpotMap);
@@ -101,7 +158,15 @@ export function LazySpotMap(props: SpotMapProps) {
     <div ref={box} tabIndex={-1}>
       <MapErrorBoundary
         key={attempt}
-        fallback={<MapUnavailable height={height} message={t('lazyMap.failed')} onRetry={retry} />}
+        fallback={(error) => (
+          <MapUnavailable
+            height={height}
+            message={t('lazyMap.failed')}
+            goneMessage={t('lazyMap.gone')}
+            error={error}
+            onRetry={retry}
+          />
+        )}
       >
         <Suspense fallback={<MapPlaceholder height={height} />}>
           <Module {...props} />
@@ -119,7 +184,15 @@ export function LazyMapPicker(props: MapPickerProps) {
     <div ref={box} tabIndex={-1}>
       <MapErrorBoundary
         key={attempt}
-        fallback={<MapUnavailable height={height} message={t('lazyMap.pickerFailed')} onRetry={retry} />}
+        fallback={(error) => (
+          <MapUnavailable
+            height={height}
+            message={t('lazyMap.pickerFailed')}
+            goneMessage={t('lazyMap.pickerGone')}
+            error={error}
+            onRetry={retry}
+          />
+        )}
       >
         <Suspense fallback={<MapPlaceholder height={height} />}>
           <Module {...props} />
