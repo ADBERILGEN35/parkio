@@ -2565,6 +2565,170 @@ class ModerationApplicationServiceTest {
         assertThat(outbox.events).hasExactlyElementsOfTypes(AppealResolvedEvent.class, UserRestoredEvent.class);
     }
 
+    // --- D-A5: a restore lifts only the suspension in force -----------------
+
+    /** The case id of a restore that names no decision (D-A5), as an admin-panel restore sends it. */
+    private static final UUID NO_CASE = new UUID(0L, 0L);
+
+    /** Opens a case about the account and decides it with the action at the given time; the clock goes back to NOW. */
+    private UUID decideAccountCase(UUID user, ModerationAction action, Instant at) {
+        now = at;
+        try {
+            UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+            service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action, "x", true));
+            return caseId;
+        } finally {
+            now = NOW;
+        }
+    }
+
+    /**
+     * A moderator's RESTORE_USER decision is an explicit restore of the account (D-A5): it names no case, as an
+     * admin-panel restore does, so auth-service lifts the suspension in force whatever decision set it.
+     */
+    @Test
+    void aModeratorsRestoreOnAnotherCaseThanTheSuspensionsNamesNoCase() {
+        UUID user = UUID.randomUUID();
+        UUID moderator = UUID.randomUUID();
+        UUID suspension = decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        UUID restore = openSeriousCase(ModerationTargetType.USER, user);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(restore, moderator, ModerationAction.RESTORE_USER, "lifted", true));
+
+        assertThat(restore).isNotEqualTo(suspension);
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> {
+                    UserRestoredEvent restored = (UserRestoredEvent) e;
+                    assertThat(restored.caseId()).isEqualTo(NO_CASE);
+                    assertThat(restored.userId()).isEqualTo(user);
+                    assertThat(restored.moderatorId()).isEqualTo(moderator);
+                });
+    }
+
+    /**
+     * The accepted appeal of the suspension in force restores the account with its case id (D-A5), also when an
+     * older suspension of the account was lifted before it.
+     */
+    @Test
+    void anAcceptedAppealOfTheSuspensionInForceSendsItsCaseId() {
+        UUID user = UUID.randomUUID();
+        decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(900));
+        decideAccountCase(user, ModerationAction.RESTORE_USER, NOW.minusSeconds(600));
+        UUID inForce = decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal appeal = service.createAppeal(user, inForce, "please");
+        outbox.events.clear();
+
+        service.resolveAppeal(appeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).hasExactlyElementsOfTypes(AppealResolvedEvent.class,
+                ModerationDecisionReversedEvent.class, UserRestoredEvent.class);
+        UserRestoredEvent restored = (UserRestoredEvent) outbox.events.get(2);
+        assertThat(restored.caseId()).isEqualTo(inForce);
+        assertThat(restored.userId()).isEqualTo(user);
+    }
+
+    /**
+     * An older suspension's appeal accepted while a newer suspension is in force gives back what the older decision
+     * cost (D-A4) and sends no UserRestored: the newer suspension stands (D-A5).
+     */
+    @Test
+    void anAcceptedAppealOfAnOlderSuspensionWhileANewerIsInForceSendsNoRestore() {
+        UUID user = UUID.randomUUID();
+        UUID older = decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal appeal = service.createAppeal(user, older, "the first one was wrong");
+        outbox.events.clear();
+
+        service.resolveAppeal(appeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).hasExactlyElementsOfTypes(AppealResolvedEvent.class,
+                ModerationDecisionReversedEvent.class);
+        assertThat(((ModerationDecisionReversedEvent) outbox.events.get(1)).caseId()).isEqualTo(older);
+    }
+
+    /**
+     * An admin-panel suspension recorded as a case (C3) is in force like a moderator's: an older suspension's
+     * accepted appeal sends no UserRestored, and the admin-panel case's own accepted appeal sends its id.
+     */
+    @Test
+    void anAdminPanelSuspensionRecordedAsACaseIsInForce() {
+        UUID user = UUID.randomUUID();
+        UUID older = decideAccountCase(user, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        UUID adminPanel = UUID.randomUUID();
+        service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), adminPanel, user,
+                UUID.randomUUID(), NOW.minusSeconds(300), "ADMIN_PANEL"));
+        Appeal olderAppeal = service.createAppeal(user, older, "the first one was wrong");
+        Appeal adminPanelAppeal = service.createAppeal(user, adminPanel, "and this one");
+        outbox.events.clear();
+
+        service.resolveAppeal(olderAppeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).hasExactlyElementsOfTypes(AppealResolvedEvent.class,
+                ModerationDecisionReversedEvent.class);
+
+        outbox.events.clear();
+        service.resolveAppeal(adminPanelAppeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserRestoredEvent) e).caseId()).isEqualTo(adminPanel));
+    }
+
+    /**
+     * Once the suspension in force was lifted, by a moderator's restore or by its own accepted appeal, no
+     * suspension is in force: an appeal accepted after that gives back what its decision cost and sends no
+     * UserRestored (D-A5).
+     */
+    @Test
+    void anAppealAcceptedWhenNoSuspensionIsInForceSendsNoRestore() {
+        UUID restoredByAModerator = UUID.randomUUID();
+        UUID lifted = decideAccountCase(restoredByAModerator, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        decideAccountCase(restoredByAModerator, ModerationAction.RESTORE_USER, NOW.minusSeconds(300));
+        Appeal afterTheRestore = service.createAppeal(restoredByAModerator, lifted, "please");
+
+        UUID appealedTwice = UUID.randomUUID();
+        UUID older = decideAccountCase(appealedTwice, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        UUID newer = decideAccountCase(appealedTwice, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal newerAppeal = service.createAppeal(appealedTwice, newer, "please");
+        Appeal olderAppeal = service.createAppeal(appealedTwice, older, "and this one");
+        service.resolveAppeal(newerAppeal.id(), UUID.randomUUID(), true, "ok", true);
+        outbox.events.clear();
+
+        service.resolveAppeal(afterTheRestore.id(), UUID.randomUUID(), true, "ok", true);
+        service.resolveAppeal(olderAppeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).isEmpty();
+        assertThat(outbox.events).filteredOn(ModerationDecisionReversedEvent.class::isInstance)
+                .extracting(e -> ((ModerationDecisionReversedEvent) e).caseId())
+                .containsExactly(lifted, older);
+    }
+
+    /**
+     * Suspending, restoring and accepting a suspension's appeal take the account's lock, as recording an
+     * admin-panel suspension does, so an appeal accepted while another decision on the account is made either
+     * sees that decision or comes before it (D-A5).
+     */
+    @Test
+    void suspendingRestoringAndAcceptingASuspensionsAppealTakeTheAccountsLock() {
+        UUID user = UUID.randomUUID();
+        UUID suspension = openSeriousCase(ModerationTargetType.USER, user);
+        lockedTargets.clear();
+        service.resolveCase(new ResolveCaseCommand(suspension, UUID.randomUUID(), ModerationAction.SUSPEND_USER,
+                "x", true));
+        assertThat(lockedTargets).containsExactly(user);
+
+        Appeal appeal = service.createAppeal(user, suspension, "please");
+        lockedTargets.clear();
+        service.resolveAppeal(appeal.id(), UUID.randomUUID(), true, "ok", true);
+        assertThat(lockedTargets).containsExactly(user);
+
+        UUID restore = openSeriousCase(ModerationTargetType.USER, user);
+        lockedTargets.clear();
+        service.resolveCase(new ResolveCaseCommand(restore, UUID.randomUUID(), ModerationAction.RESTORE_USER,
+                "x", true));
+        assertThat(lockedTargets).containsExactly(user);
+    }
+
     @Test
     void staffSeeTheAppealedDecisionBesideEachAppeal() {
         UUID user = UUID.randomUUID();
@@ -2803,6 +2967,16 @@ class ModerationApplicationServiceTest {
                     .filter(c -> c.status() == ModerationStatus.RESOLVED)
                     .limit(CASES_ABOUT_USER_LIMIT)
                     .toList();
+        }
+
+        @Override
+        public Optional<ModerationCase> findLatestAccountStatusDecision(UUID userId) {
+            return byId.values().stream()
+                    .filter(c -> c.targetType() == ModerationTargetType.USER && c.targetId().equals(userId))
+                    .filter(c -> c.status() == ModerationStatus.RESOLVED)
+                    .filter(c -> c.resolutionAction() == ModerationAction.SUSPEND_USER
+                            || c.resolutionAction() == ModerationAction.RESTORE_USER)
+                    .max(java.util.Comparator.comparing(ModerationCase::resolvedAt).thenComparing(ModerationCase::id));
         }
     }
 

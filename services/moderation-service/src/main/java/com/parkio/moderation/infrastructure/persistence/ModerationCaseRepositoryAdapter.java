@@ -29,6 +29,10 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     private static final List<ModerationAction> SPOT_REJECTIONS =
             List.of(ModerationAction.REJECT, ModerationAction.MARK_RISKY);
 
+    /** The decisions that change an account's status (D-A5). */
+    private static final List<ModerationAction> ACCOUNT_STATUS_DECISIONS =
+            List.of(ModerationAction.SUSPEND_USER, ModerationAction.RESTORE_USER);
+
     private final ModerationCaseJpaRepository jpa;
 
     public ModerationCaseRepositoryAdapter(ModerationCaseJpaRepository jpa) {
@@ -92,5 +96,13 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
                         PageRequest.of(0, CASES_ABOUT_USER_LIMIT)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public Optional<ModerationCase> findLatestAccountStatusDecision(UUID userId) {
+        return jpa.findDecisionsOnTargetNewestFirst(ModerationTargetType.USER, userId, ModerationStatus.RESOLVED,
+                        ACCOUNT_STATUS_DECISIONS, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(ModerationPersistenceMapper::toDomain);
     }
 }

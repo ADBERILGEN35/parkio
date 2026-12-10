@@ -12,8 +12,8 @@ import java.util.UUID;
  * decision took). {@code userId} is the appellant, the person the decision cost; {@code targetId}
  * is the spot for a spot case; {@code caseReason} and {@code caseResolvedAt} say which decision it
  * was, so a consumer can give back a cost it has no record of. The spot itself is not restored. A suspension is lifted through
- * {@code UserRestored}, which is emitted beside this event. The event id is derived from the appeal,
- * so the appeal can produce no second reversal.
+ * {@code UserRestored}, which is emitted beside this event when the case is the suspension in force (D-A5). The
+ * event id is derived from the appeal, so the appeal can produce no second reversal.
  */
 public record ModerationDecisionReversedEvent(
         UUID eventId,

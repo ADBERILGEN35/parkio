@@ -14,6 +14,9 @@ const SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000s1';
 const CASE_ID = '0b8f6c3a-0000-0000-0000-0000000000c1';
 const DECISION_CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d1';
 const APPEALED_CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d2';
+const SPOT_DECISION_CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d3';
+const OWN_SPOT_ID = '0b8f6c3a-0000-4000-8000-0000000000s2';
+const REPORTED_USER_ID = '0b8f6c3a-0000-4000-8000-0000000000u2';
 
 const report: ModerationReport = {
   id: '0b8f6c3a-0000-0000-0000-0000000000r1',
@@ -42,6 +45,18 @@ const appealedDecision: CaseAboutMe = {
   resolvedAt: '2026-06-12T11:00:00Z',
   appealable: false,
   appealStatus: 'OPEN',
+};
+
+const spotDecision: CaseAboutMe = {
+  id: SPOT_DECISION_CASE_ID,
+  reason: 'WRONG_LOCATION',
+  resolutionAction: 'REJECT',
+  resolvedAt: '2026-06-14T11:00:00Z',
+  appealable: true,
+  appealStatus: null,
+  targetType: 'PARKING_SPOT',
+  spotId: OWN_SPOT_ID,
+  appealDeadline: '2099-01-15T12:00:00Z',
 };
 
 function useReportsHandlers(reports: ModerationReport[], cases: CaseAboutMe[] = []) {
@@ -90,6 +105,14 @@ describe('ReportsPage', () => {
     expect(screen.queryByText(SPOT_ID)).not.toBeInTheDocument();
   });
 
+  it('does not show the raw id of a reported user', async () => {
+    useReportsHandlers([{ ...report, targetType: 'USER', targetId: REPORTED_USER_ID, caseId: null }]);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    expect(await screen.findByText('Fake photo')).toBeInTheDocument();
+    expect(screen.queryByText(REPORTED_USER_ID)).not.toBeInTheDocument();
+  });
+
   it('asks for a decision before it shows the appeal form', async () => {
     useReportsHandlers([]);
     renderWithProviders(<ReportsPage />, {
@@ -97,7 +120,14 @@ describe('ReportsPage', () => {
       initialEntries: ['/reports'],
     });
 
-    expect(await screen.findByText('No decisions about your account')).toBeInTheDocument();
+    expect(await screen.findByText('No decisions about you')).toBeInTheDocument();
+    // Decisions about shared spots are listed and can be appealed too.
+    expect(
+      screen.getByText(
+        'If a moderation decision is made about your account or a spot you shared, it appears here and you can appeal it from here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be appealed/)).not.toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
     expect(
       screen.getByText('To appeal, choose a decision from “Decisions about you”.'),
@@ -119,6 +149,8 @@ describe('ReportsPage', () => {
 
     const appealed = screen.getByText('Your trust score was reduced').closest('li')!;
     expect(within(appealed).getByText('Your appeal is being reviewed')).toBeInTheDocument();
+    // The person a decision is about reads its reason in their own terms.
+    expect(within(appealed).getByText('Misuse of the service')).toBeInTheDocument();
     expect(within(appealed).queryByRole('button', { name: 'Appeal this decision' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Appeal this decision' })).toHaveLength(1);
   });
@@ -148,13 +180,38 @@ describe('ReportsPage', () => {
     expect(await screen.findByText('Appeal submitted —')).toBeInTheDocument();
   });
 
-  it('explains a refused appeal for a decision that is not against the user', async () => {
+  it('lists a decision about a shared spot with its deadline, its spot and an appeal', async () => {
+    const user = userEvent.setup();
+    const { appeals } = useReportsHandlers([], [spotDecision]);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    const item = (await screen.findByText('A spot you shared was rejected')).closest('li')!;
+    expect(within(item).getByText('Wrong location')).toBeInTheDocument();
+    expect(within(item).getByText(/^Appeal by .*2099/)).toBeInTheDocument();
+    expect(within(item).getByRole('link', { name: 'View spot' })).toHaveAttribute(
+      'href',
+      `/spots/${OWN_SPOT_ID}`,
+    );
+    await user.click(within(item).getByRole('button', { name: 'Appeal this decision' }));
+    expect(screen.getByLabelText('Case id')).toHaveValue(SPOT_DECISION_CASE_ID);
+    await user.type(
+      screen.getByLabelText('Why should this decision be reconsidered? (optional)'),
+      'The spot is where the pin is',
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+
+    await waitFor(() =>
+      expect(appeals).toEqual([{ caseId: SPOT_DECISION_CASE_ID, note: 'The spot is where the pin is' }]),
+    );
+  });
+
+  it('explains a refused appeal for a decision whose appeal period ended', async () => {
     const user = userEvent.setup();
     useReportsHandlers([], [appealableDecision]);
     server.use(
       http.post(`${API_BASE}/moderation/appeals`, () =>
         HttpResponse.json(
-          apiErrorBody('CASE_NOT_APPEALABLE', 'Only a decision against you can be appealed.'),
+          apiErrorBody('CASE_NOT_APPEALABLE', 'This decision can no longer be appealed.'),
           { status: 409 },
         ),
       ),
@@ -163,9 +220,10 @@ describe('ReportsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
 
     expect(
-      await screen.findByText('This decision is not against you, so it cannot be appealed.'),
+      await screen.findByText('This decision can no longer be appealed; the appeal period may have ended.'),
     ).toBeInTheDocument();
   });
 
@@ -219,6 +277,7 @@ describe('ReportsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText(/has not been resolved yet/)).not.toBeInTheDocument();
@@ -243,6 +302,7 @@ describe('ReportsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
 
     expect(await screen.findByText('You have already appealed this case.')).toBeInTheDocument();
     expect(await screen.findByText('Your appeal is being reviewed')).toBeInTheDocument();
@@ -265,7 +325,7 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(await screen.findByText('No reports yet')).toBeInTheDocument();
-    expect(screen.queryByText('No decisions about your account')).not.toBeInTheDocument();
+    expect(screen.queryByText('No decisions about you')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
   });
 });
@@ -308,6 +368,9 @@ describe('from a sanction notification to a submitted appeal', () => {
     expect(router.state.location.search).toBe(`?caseId=${DECISION_CASE_ID}`);
     expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    // An appeal without a note is sent only once the user confirms it.
+    expect(appeals).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
 
     await waitFor(() => expect(appeals).toEqual([{ caseId: DECISION_CASE_ID, note: null }]));
   });
@@ -340,7 +403,7 @@ describe('from a sanction notification to a submitted appeal', () => {
 describe('ReportsPage after a failed read (E2E-WE-41)', () => {
   it.each([
     ['/moderation/reports/me', 'Fake photo'],
-    ['/moderation/cases/me', 'No decisions about your account'],
+    ['/moderation/cases/me', 'No decisions about you'],
   ])('offers a retry for %s that refetches it', async (path, shown) => {
     useReportsHandlers([report]);
     failNextRead(path);
