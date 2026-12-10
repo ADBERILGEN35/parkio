@@ -81,8 +81,7 @@ parkio_erasure_store_bucket_check_age_seconds{service="auth-service"}
 
 ## RedisMemoryHigh
 
-Used memory above 80% of the Redis limit for 10 minutes (warning). The limit:
-
+Used memory above 80% of the Redis limit for 10 minutes (warning).
 
 Redis runs with `--maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb} --maxmemory-policy noeviction`
 (`docker/docker-compose.yml`), below the container's `mem_limit: 384m`. At the limit Redis keeps

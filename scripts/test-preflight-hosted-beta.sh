@@ -854,7 +854,7 @@ done
 redis_mem "PARKIO_REDIS_MAXMEMORY=0"
 run_case "PARKIO_REDIS_MAXMEMORY=0 (no limit) exits 0" "$REDISMEM" 0
 expect "no limit is a warning" "WARN PARKIO_REDIS_MAXMEMORY: 0 switches the Redis memory limit off"
-for bad_mem in 384mb 1gb 25.6mb "256mb --maxmemory-policy allkeys-lru" '${OTHER}' -1; do
+for bad_mem in 384mb 1gb 25.6mb "256mb --maxmemory-policy allkeys-lru" '${OTHER}' -1 9000000000000mb 999999999999999gb; do
   redis_mem "PARKIO_REDIS_MAXMEMORY=$bad_mem"
   run_case "PARKIO_REDIS_MAXMEMORY=$bad_mem exits 1" "$REDISMEM" 1
   expect "PARKIO_REDIS_MAXMEMORY=$bad_mem is refused" "FAIL PARKIO_REDIS_MAXMEMORY: "
@@ -892,6 +892,8 @@ rendered_case "two different limits" 1 "$(rendered_redis " --maxmemory 200mb --m
 rendered_case "an evicting policy" 1 "$(rendered_redis " --maxmemory 256mb --maxmemory-policy allkeys-lru" " --maxmemory 256mb --maxmemory-policy allkeys-lru" 402653184)"
 rendered_case "a limit at the container limit" 1 "$(rendered_redis " --maxmemory 384mb --maxmemory-policy noeviction" " --maxmemory 384mb --maxmemory-policy noeviction" 402653184)"
 rendered_case "no limit (0) warns" 2 "$(rendered_redis " --maxmemory 0 --maxmemory-policy noeviction" " --maxmemory 0 --maxmemory-policy noeviction" 402653184)"
+rendered_case "a limit too large for shell arithmetic" 1 "$(rendered_redis " --maxmemory 9000000000000mb --maxmemory-policy noeviction" " --maxmemory 9000000000000mb --maxmemory-policy noeviction" 402653184)"
+rendered_case "a limit of leading zeros then 256mb" 0 "$(rendered_redis " --maxmemory 000000000000000256mb --maxmemory-policy noeviction" " --maxmemory 000000000000000256mb --maxmemory-policy noeviction" 402653184)"
 
 # ---- the two municipal flags are printed, never refused ----------------------
 MUNIFLAGS="${TMPDIR:-/tmp}/preflight-test-$$-muni-flags.env"

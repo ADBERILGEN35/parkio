@@ -11,7 +11,8 @@ PARKIO_REDIS_MAXMEMORY_DEFAULT=256mb
 
 # redis_memory_bytes VALUE prints VALUE in bytes as redis-server reads a memory setting: a whole number
 # with no unit or b (bytes), k/m/g (powers of 1000) or kb/mb/gb (powers of 1024), any case. Returns 1
-# for anything else, which redis-server would refuse at start.
+# for anything else, which redis-server would refuse at start, and for a size of 1 EB (10^18 bytes) or
+# more, which no host has and which shell arithmetic could not hold.
 redis_memory_bytes() {
   rmb_v=$1
   case $rmb_v in
@@ -19,20 +20,21 @@ redis_memory_bytes() {
   esac
   rmb_num=${rmb_v%%[!0-9]*}
   rmb_unit=${rmb_v#"$rmb_num"}
-  # 15 digits keep every product below 2^63 in shell arithmetic.
-  case $rmb_num in ''|????????????????*) return 1 ;; esac
-  case $rmb_unit in
-    ''|[bB]) rmb_mul=1 ;;
-    [kK]) rmb_mul=1000 ;;
-    [kK][bB]) rmb_mul=1024 ;;
-    [mM]) rmb_mul=1000000 ;;
-    [mM][bB]) rmb_mul=1048576 ;;
-    [gG]) rmb_mul=1000000000 ;;
-    [gG][bB]) rmb_mul=1073741824 ;;
-    *) return 1 ;;
-  esac
+  [ -n "$rmb_num" ] || return 1
   # Leading zeros would make the shell read the number as octal.
   rmb_num=$(printf '%s' "$rmb_num" | sed 's/^0*//')
+  # The digits allowed per unit keep every product below 1.1 * 10^18, under 2^63.
+  case $rmb_unit in
+    ''|[bB]) rmb_mul=1; rmb_max=18 ;;
+    [kK]) rmb_mul=1000; rmb_max=15 ;;
+    [kK][bB]) rmb_mul=1024; rmb_max=15 ;;
+    [mM]) rmb_mul=1000000; rmb_max=12 ;;
+    [mM][bB]) rmb_mul=1048576; rmb_max=12 ;;
+    [gG]) rmb_mul=1000000000; rmb_max=9 ;;
+    [gG][bB]) rmb_mul=1073741824; rmb_max=9 ;;
+    *) return 1 ;;
+  esac
+  [ "${#rmb_num}" -le "$rmb_max" ] || return 1
   printf '%s\n' "$(( ${rmb_num:-0} * rmb_mul ))"
 }
 
@@ -45,15 +47,16 @@ docker_memory_bytes() {
   esac
   dmb_num=${dmb_v%%[!0-9]*}
   dmb_unit=${dmb_v#"$dmb_num"}
-  case $dmb_num in ''|????????????????*) return 1 ;; esac
+  [ -n "$dmb_num" ] || return 1
+  dmb_num=$(printf '%s' "$dmb_num" | sed 's/^0*//')
   case $dmb_unit in
-    ''|[bB]) dmb_mul=1 ;;
-    [kK]|[kK][bB]) dmb_mul=1024 ;;
-    [mM]|[mM][bB]) dmb_mul=1048576 ;;
-    [gG]|[gG][bB]) dmb_mul=1073741824 ;;
+    ''|[bB]) dmb_mul=1; dmb_max=18 ;;
+    [kK]|[kK][bB]) dmb_mul=1024; dmb_max=15 ;;
+    [mM]|[mM][bB]) dmb_mul=1048576; dmb_max=12 ;;
+    [gG]|[gG][bB]) dmb_mul=1073741824; dmb_max=9 ;;
     *) return 1 ;;
   esac
-  dmb_num=$(printf '%s' "$dmb_num" | sed 's/^0*//')
+  [ "${#dmb_num}" -le "$dmb_max" ] || return 1
   printf '%s\n' "$(( ${dmb_num:-0} * dmb_mul ))"
 }
 
@@ -61,7 +64,7 @@ docker_memory_bytes() {
 # 2 (warn: no limit). An empty CONTAINER_LIMIT_BYTES skips the comparison with the container.
 redis_memory_verdict() {
   if ! rmv_bytes=$(redis_memory_bytes "$1"); then
-    RM_MESSAGE="'$1' is not a memory size redis-server accepts (a whole number with b, k, kb, m, mb, g or gb, such as 256mb)"
+    RM_MESSAGE="'$1' is not a memory size redis-server accepts, or is 1 EB or more (a whole number with b, k, kb, m, mb, g or gb, such as 256mb)"
     return 1
   fi
   if [ "$rmv_bytes" -eq 0 ]; then
