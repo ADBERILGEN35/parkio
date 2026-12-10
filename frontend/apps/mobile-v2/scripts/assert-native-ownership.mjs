@@ -133,9 +133,9 @@ if (!releaseType) {
   }
 }
 // A signing config in defaultConfig or a product flavor would reach the release variant too.
-for (const [label, header] of [['defaultConfig', /defaultConfig\s*\{/], ['productFlavors', /productFlavors\s*\{/]]) {
+for (const [label, header] of [['defaultConfig', /\bdefaultConfig\s*\{/], ['productFlavors', /\bproductFlavors\s*\{/]]) {
   const block = blockAfter(gradle, header);
-  if (block && /signingConfig/.test(block)) {
+  if (block && /\bsigningConfig\b/.test(block)) {
     fail(`${label} must not name a signing config; release signing belongs to buildTypes.release`);
   }
 }
