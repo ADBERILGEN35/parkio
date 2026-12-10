@@ -86,6 +86,38 @@ export function withAuthBinding(
   return authBinding ? ({ ...config, authBinding } as AxiosRequestConfig) : config;
 }
 
+/** A request that stands outside the app's session, see {@link withSessionlessAuth}. */
+type SessionlessConfig = { sessionless?: { readonly accessToken: string | null } };
+
+/**
+ * Axios config for a request that does not belong to the app's session, such as the appeal
+ * session of a suspended account. It carries `accessToken` (or no Authorization at all when
+ * null), never the stored token. Its 401 and 403 answers go to the caller only: no refresh, no
+ * `onAuthFailure`, no `onAccountNotActive`. Token storage is never read or written for it.
+ */
+export function withSessionlessAuth(
+  config: AxiosRequestConfig,
+  accessToken: string | null,
+): AxiosRequestConfig {
+  return { ...config, sessionless: { accessToken } } as AxiosRequestConfig;
+}
+
+/**
+ * Whether a browser sends `config` (a bodiless GET or HEAD by now) as a CORS "simple" request:
+ * safelisted headers only (no Authorization, no custom header). `X-Correlation-Id` would make it
+ * preflighted. Always false outside a browser (the native app has no document).
+ */
+function isSimpleBrowserRead(config: InternalAxiosRequestConfig): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    /^(get|head)$/i.test(config.method ?? 'get') &&
+    config.data === undefined &&
+    Object.keys(config.headers.toJSON()).every((name) =>
+      /^(accept|accept-language|content-language)$/i.test(name),
+    )
+  );
+}
+
 let refreshHandler: RefreshHandler | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -189,17 +221,33 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
   });
 
   client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    config.headers.set(CORRELATION_HEADER, createCorrelationId());
-
     if (sessionGeneration) {
       (config as InternalAxiosRequestConfig & SessionBoundConfig).sessionGenerationAtSend =
         sessionGeneration();
     }
 
-    const binding = (config as InternalAxiosRequestConfig & AuthBoundConfig).authBinding;
-    const token = binding ? binding.accessToken : tokenStorage.getAccessToken();
+    const { authBinding: binding, sessionless } = config as InternalAxiosRequestConfig &
+      AuthBoundConfig &
+      SessionlessConfig;
+    const token = sessionless
+      ? sessionless.accessToken
+      : binding
+        ? binding.accessToken
+        : tokenStorage.getAccessToken();
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    // A bodiless read or delete has nothing to describe; the header would only cost a preflight.
+    if (config.data === undefined && /^(get|head|delete|options)$/i.test(config.method ?? 'get')) {
+      config.headers.delete('Content-Type');
+    }
+
+    // In a browser, a correlation header on an otherwise simple request (an anonymous read) costs
+    // a CORS preflight; the gateway then mints the id and returns it in the error body and the
+    // response header. The native app always sends one.
+    if (!isSimpleBrowserRead(config)) {
+      config.headers.set(CORRELATION_HEADER, createCorrelationId());
     }
 
     return config;
@@ -210,8 +258,14 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
     async (error) => {
       const original = error.config as InternalAxiosRequestConfig &
         AuthBoundConfig &
-        SessionBoundConfig & { _retry?: boolean };
+        SessionBoundConfig &
+        SessionlessConfig & { _retry?: boolean };
       const parkioError = getAxiosParkioError(error);
+
+      if (original?.sessionless) {
+        // Not the app's session: the caller alone decides what a 401 or 403 means here.
+        throw parkioError;
+      }
 
       if (parkioError instanceof AccountNotActiveError) {
         // A 403 for a request whose session has ended or been replaced since, its refresh call

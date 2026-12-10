@@ -59,6 +59,33 @@ export interface RegisterRequest {
   password: string;
   locale?: 'tr' | 'en' | null;
   inviteToken?: string | null;
+  /**
+   * The name typed on the registration form, checked like the profile's display name. Optional:
+   * auth-service hands it to the new profile, and an older one ignores it.
+   */
+  displayName?: string | null;
+}
+
+/**
+ * `POST /auth/appeal-session`: the password of a SUSPENDED account opens a short appeal session.
+ * Every other account state is answered as sign-in answers it; an ACTIVE account with the right
+ * password gets 409 `ACCOUNT_NOT_SUSPENDED`.
+ */
+export interface AppealSessionRequest {
+  email: string;
+  password: string;
+}
+
+/**
+ * The appeal session answer: the sign-in shape with `user.status` SUSPENDED and an access token
+ * that only reads the decisions about the account and files an appeal. It has no refresh token,
+ * and it must never be stored as the app's session.
+ */
+export type AppealSessionResponse = AuthResponse;
+
+/** `POST /auth/reset-password/check`: 204 while the link can be used, 400 INVALID_RESET_TOKEN otherwise. */
+export interface ResetPasswordCheckRequest {
+  token: string;
 }
 
 export interface VerifyEmailRequest {

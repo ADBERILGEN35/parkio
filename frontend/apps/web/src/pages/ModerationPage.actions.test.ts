@@ -24,8 +24,8 @@ describe('moderationActionAppliesTo', () => {
 });
 
 describe('caseActionsFor', () => {
-  it('offers an admin only spot decisions on a spot case', () => {
-    expect(caseActionsFor(['ADMIN'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT', 'MARK_RISKY']);
+  it('offers an admin only spot decisions on a spot case, without the retired MARK_RISKY', () => {
+    expect(caseActionsFor(['ADMIN'], 'PARKING_SPOT')).toEqual(['APPROVE', 'REJECT']);
   });
 
   it('offers an admin the account actions on an account case', () => {

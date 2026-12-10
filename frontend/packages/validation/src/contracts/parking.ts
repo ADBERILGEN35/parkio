@@ -123,6 +123,8 @@ export const publicSpotResponseSchema = z
     createdAt: instantSchema,
     updatedAt: instantSchema,
     rejection: spotRejectionSchema.nullable().optional(),
+    // An open string: parking-service can add warnings, and an unknown one must not drop a spot.
+    communityWarning: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<PublicSpotResponse>;
 

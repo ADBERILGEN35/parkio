@@ -94,7 +94,8 @@ export const upsertVehicleRequestSchema = z
 
 export const profileResponseSchema = z
   .object({
-    id: uuidSchema,
+    // Optional: no client reads it, so a server that stops sending it must not break the profile.
+    id: uuidSchema.optional(),
     authUserId: uuidSchema,
     email: z.string().email(),
     displayName: z.string().nullable(),

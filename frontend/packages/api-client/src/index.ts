@@ -6,6 +6,8 @@ export {
   type ApiClientOptions,
 } from './client';
 export { createAuthApi, type AuthApi } from './auth';
+export { createAppealApi, type AppealApi } from './appeal';
+export { createPasswordResetApi, type PasswordResetApi } from './password-reset';
 export { createPublicExploreApi, type PublicExploreApi } from './public-explore';
 export { createPublicGeocodingApi, type PublicGeocodingApi } from './public-geocoding';
 export { createUsersApi, type UsersApi } from './users';
