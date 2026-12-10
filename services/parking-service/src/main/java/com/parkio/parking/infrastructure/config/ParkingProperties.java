@@ -44,8 +44,9 @@ public class ParkingProperties {
     public static class Verification {
 
         /**
-         * Restores the rule that one negative report hides a published spot. Off: a spot with one
-         * negative report stays listed with a warning until a second driver reports it.
+         * Restores the visibility rule that one negative report hides a published spot. It does not
+         * restore the old verify answers: a hidden spot answers {@code SPOT_NOT_FOUND} to every report.
+         * Off: a spot with one negative report stays listed until a second driver reports it.
          */
         private boolean singleReportHides = false;
 
