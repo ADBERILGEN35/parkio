@@ -229,7 +229,9 @@ public class AuthApplicationService {
      *       link the registration takes it over (new link, same id); with a live link a fresh link replaces it.
      *       Either way the language and the typed name come from this registration;</li>
      *   <li>an unverified account, registered again with another password (D-D3 amendment (b)): the account keeps
-     *       no password and gets a "choose a password" mail with a reset link; nobody's password is kept;</li>
+     *       no password and gets a "choose a password" mail with a reset link; nobody's password is kept. When
+     *       the account already has no password nothing is cancelled and a fresh link goes out only when the
+     *       cooldown allows (amendment 00:30Z);</li>
      *   <li>any other account: its owner gets a notice that someone registered with the address
      *       ({@link AccountExistsNoticeSender}), in the account's language;</li>
      *   <li>an account being erased: nothing.</li>
@@ -419,6 +421,9 @@ public class AuthApplicationService {
     private Registration clearUnprovenRegistration(AuthUser existing, RegisterCommand command, UUID inviteId,
                                                    PendingLink link, Role userRole, boolean mayMail) {
         Instant now = link.sentAt();
+        if (!existing.hasUsablePassword()) {
+            return registerAgainWithoutAPassword(existing, command, inviteId, link, userRole, mayMail);
+        }
         boolean heldAnInvite = existing.registrationInviteId() != null;
         existing.clearForUnprovenRegistration(command.locale());
         existing.assignRegistrationInvite(inviteId);
@@ -438,6 +443,34 @@ public class AuthApplicationService {
         }
         outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
         log.info("Unverified registration cleared for another password; userId={}", saved.id());
+        return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
+    }
+
+    /**
+     * D-D3 amendment 00:30Z: "another password" for an account that already has no usable password. Nothing is
+     * cancelled, so a stranger repeating it cannot lock the owner out: the finish and reset links already mailed
+     * stay valid until they expire. A fresh finish link is added only when the mail cooldown allows. The invite
+     * rules are those of the first clear (D-D4).
+     */
+    private Registration registerAgainWithoutAPassword(AuthUser existing, RegisterCommand command, UUID inviteId,
+                                                       PendingLink link, Role userRole, boolean mayMail) {
+        Instant now = link.sentAt();
+        boolean heldAnInvite = existing.registrationInviteId() != null;
+        existing.useRegistrationLocale(command.locale());
+        existing.assignRegistrationInvite(inviteId);
+        AuthUser saved = authUsers.save(existing);
+        if (heldAnInvite) {
+            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+        }
+        if (inviteId != null) {
+            registrationInvites.reserve(inviteId, saved.id(), now);
+        }
+        if (mayMail) {
+            passwordResetTokens.save(PasswordResetToken.issue(
+                    saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
+        }
+        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
+        log.info("Unverified registration without a password registered again; userId={}", saved.id());
         return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
     }
 
@@ -838,6 +871,8 @@ public class AuthApplicationService {
         authUsers.save(user);
         resetToken.consume(now);
         passwordResetTokens.save(resetToken);
+        // A registered-again account may hold several live finish links (D-D3 amendment 00:30Z): one finishes.
+        passwordResetTokens.consumeActiveForUser(user.id(), now);
         int revoked = refreshTokens.revokeAllActiveForUser(
                 user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
         outbox.append(UserSessionsRevokedEvent.everySession(

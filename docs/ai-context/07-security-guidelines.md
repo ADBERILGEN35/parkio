@@ -120,7 +120,12 @@ Privilege boundaries / enforcement notes:
   unverified account registered again with another password, no password is kept: the
   account is left without a usable password and the address gets a "choose a
   password" reset link (D-D3 amendment), so neither registrant's password ever lands
-  on the mailbox owner's account; an "you already have an account" notice (no link)
+  on the mailbox owner's account. That first clear cancels the account's open links;
+  "another password" again, for an account already without one, cancels nothing (the
+  links already mailed stay valid until they expire, so repeating it locks nobody
+  out) and only adds a fresh choose-a-password link when the cooldown allows; a
+  completed reset spends every open link. Concurrent registrations of one address
+  lock its row and both answer 201; an "you already have an account" notice (no link)
   for any other account; nothing for an account being erased. A verification resend
   for an account without a password sends the choose-a-password link instead, and
   sign-in refuses it like a wrong password, at the same pace. One registration mail

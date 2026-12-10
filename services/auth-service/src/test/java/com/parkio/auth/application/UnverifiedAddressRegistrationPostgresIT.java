@@ -237,6 +237,51 @@ class UnverifiedAddressRegistrationPostgresIT {
         assertSignInRefused(email, OWNER_PASSWORD);
     }
 
+    /**
+     * D-D3 amendment 00:30Z: X repeats "another password" on the cleared account, inside the cooldown and after
+     * it. Nothing is cancelled: the owner's first finish link still finishes, and then no other link does.
+     */
+    @Test
+    void anotherPasswordAgainCancelsNothingAndTheOwnersFirstLinkFinishes() {
+        String email = email("again");
+        auth.register(new RegisterCommand(email, OWNER_PASSWORD));
+        auth.register(new RegisterCommand(email, STRANGER_PASSWORD));
+        String ownersLink = finishLink(email, EmailLocale.TR);
+
+        auth.register(new RegisterCommand(email, OWNER_PASSWORD));
+        auth.register(new RegisterCommand(email, STRANGER_PASSWORD));
+        String freshLink = finishLink(email, EmailLocale.TR);
+        assertThat(freshLink).isNotEqualTo(ownersLink);
+        assertThat(storedPasswordHash(email)).isEqualTo(AuthUser.UNUSABLE_PASSWORD_HASH);
+
+        auth.checkResetToken(ownersLink);
+        auth.resetPassword(new ResetPasswordCommand(ownersLink, CHOSEN_PASSWORD));
+
+        assertThat(auth.login(new LoginCommand(email, CHOSEN_PASSWORD, CLIENT)).user().email()).isEqualTo(email);
+        assertThatThrownBy(() -> auth.resetPassword(new ResetPasswordCommand(freshLink, OWNER_PASSWORD)))
+                .isInstanceOf(AuthException.class);
+    }
+
+    /** The same inside the mail cooldown: nothing is mailed and the owner's link still finishes. */
+    @Test
+    void anotherPasswordAgainInsideTheCooldownMailsNothingAndCancelsNothing() {
+        String email = email("again-cooldown");
+        String other = email.replace("again-cooldown", "again-x");
+        auth.register(new RegisterCommand(other, OWNER_PASSWORD));
+        auth.register(new RegisterCommand(other, STRANGER_PASSWORD));
+        String ownersLink = finishLink(other, EmailLocale.TR);
+        // From here the address is inside its mail cooldown (the limiter refuses "-cooldown-" addresses).
+        jdbc.update("UPDATE auth_users SET email = ? WHERE email = ?", email, other);
+        clearInvocations(passwordResetEmailSender);
+
+        auth.register(new RegisterCommand(email, OWNER_PASSWORD));
+        auth.register(new RegisterCommand(email, STRANGER_PASSWORD));
+
+        verify(passwordResetEmailSender, never()).sendFinishRegistrationLink(anyString(), anyString(), any());
+        auth.resetPassword(new ResetPasswordCommand(ownersLink, CHOSEN_PASSWORD));
+        assertThat(auth.login(new LoginCommand(email, CHOSEN_PASSWORD, CLIENT)).user().email()).isEqualTo(email);
+    }
+
     /** Test 2: the owner first, X second: the same outcome; the owner's earlier link fails afterwards. */
     @Test
     void theOwnerFirstThenAStrangerEndsTheSameWay() {

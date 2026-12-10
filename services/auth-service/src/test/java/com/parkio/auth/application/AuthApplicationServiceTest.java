@@ -438,6 +438,47 @@ class AuthApplicationServiceTest {
         assertThat(service.login(new LoginCommand("cooling@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
     }
 
+    /**
+     * D-D3 amendment 00:30Z: "another password" on an account that already has no usable password cancels
+     * nothing. Inside the mail cooldown nothing is mailed and the owner's earlier finish link still finishes.
+     */
+    @Test
+    void anotherPasswordAgainInsideTheCooldownLeavesTheOwnersEarlierLinkUsable() {
+        service.register(new RegisterCommand("again-cool@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("again-cool@example.com", NEW_PASSWORD));
+        String ownersLink = passwordResetEmailSender.finishTokenFor("again-cool@example.com");
+        registrationMailLimiter.blocked.add("again-cool@example.com");
+
+        service.register(new RegisterCommand("again-cool@example.com", VALID_PASSWORD));
+
+        assertThat(passwordResetEmailSender.finishTokenFor("again-cool@example.com")).isEqualTo(ownersLink);
+        service.resetPassword(new ResetPasswordCommand(ownersLink, THIRD_PASSWORD));
+        assertThat(authUsers.findByEmail("again-cool@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(service.login(new LoginCommand("again-cool@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertSignInRefused("again-cool@example.com", VALID_PASSWORD);
+    }
+
+    /**
+     * D-D3 amendment 00:30Z: after the cooldown "another password" again sends a fresh finish link and the
+     * owner's earlier one keeps working until it expires; either finishes the registration.
+     */
+    @Test
+    void anotherPasswordAgainAfterTheCooldownSendsAFreshLinkAndTheEarlierOneStillFinishes() {
+        service.register(new RegisterCommand("again-late@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("again-late@example.com", NEW_PASSWORD));
+        String ownersLink = passwordResetEmailSender.finishTokenFor("again-late@example.com");
+
+        service.register(new RegisterCommand("again-late@example.com", VALID_PASSWORD));
+
+        String freshLink = passwordResetEmailSender.finishTokenFor("again-late@example.com");
+        assertThat(freshLink).isNotBlank().isNotEqualTo(ownersLink);
+        service.checkResetToken(ownersLink);
+        service.resetPassword(new ResetPasswordCommand(ownersLink, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("again-late@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(freshLink, NEW_PASSWORD)))
+                .isInstanceOf(AuthException.class);
+    }
+
     /** D-D3 amendment (c), test 6: a verification resend for a cleared account sends the choose-a-password mail. */
     @Test
     void aResendForAClearedAccountSendsTheChooseAPasswordMail() {
