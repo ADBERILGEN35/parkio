@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { SmartReturnSettings } from '@parkio/types';
+import type { ParkioLocale, SmartReturnSettings } from '@parkio/types';
 import { Button, Icon, Input, SkeletonBlock, cn } from '@parkio/ui';
 import {
   SMART_RETURN_LEAD_MINUTES_MAX,
@@ -11,11 +11,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import i18n from 'i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { focusTarget } from '@/components/routeFocus';
+import { INTL_LOCALE } from '@/i18n/config';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
@@ -23,7 +25,6 @@ import {
   useSmartReturnNotByCarMutation,
   useUpdateSmartReturnSettingsMutation,
 } from '@/data/hooks/useSmartReturnMutations';
-import { formatClockTime } from '@/lib/format';
 import { showError, showSuccess } from '@/lib/toast';
 import { type GeocodeResult } from '@/lib/geocoding';
 import {
@@ -845,7 +846,14 @@ function returnTimeValue(settings: SmartReturnSettings): string {
   return toSmartReturnTimeInput(settings.defaultReturnTime) ?? '18:30';
 }
 
-// Every clock text on the card goes through one helper, so two times beside each other match.
+/** A clock time in the app language, not the browser's: every clock text on the card uses it. */
+function formatClockTime(date: Date): string {
+  return date.toLocaleTimeString(INTL_LOCALE[i18n.language as ParkioLocale] ?? INTL_LOCALE.tr, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function formatClock(iso: string): string {
   return formatClockTime(new Date(iso));
 }

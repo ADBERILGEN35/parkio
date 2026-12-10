@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { enumLabel, formatClockTime, humanizeEnum } from './format';
+import { enumLabel, humanizeEnum } from './format';
 
 describe('enumLabel', () => {
   beforeAll(async () => {
@@ -37,13 +37,5 @@ describe('enumLabel Turkish', () => {
     expect(enumLabel('FILLED', i18n.t.bind(i18n), ['spotStatus'])).toBe('Dolu');
     expect(enumLabel('fresh', i18n.t.bind(i18n), ['freshness'])).toBe('Yeni');
     await i18n.changeLanguage('en');
-  });
-});
-
-describe('formatClockTime', () => {
-  it('formats in the app language, not the browser language', () => {
-    const evening = new Date(2026, 10, 29, 18, 15);
-    expect(formatClockTime(evening, 'tr')).toBe('18:15');
-    expect(formatClockTime(evening, 'en')).toBe('06:15 PM');
   });
 });

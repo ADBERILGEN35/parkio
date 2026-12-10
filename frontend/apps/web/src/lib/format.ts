@@ -14,11 +14,6 @@ export function formatInstant(value: string, locale?: ParkioLocale): string {
   return date.toLocaleString(INTL_LOCALE[resolveLocale(locale)]);
 }
 
-/** A clock time ("18:30", "6:30 PM") in the app language, not the browser's. */
-export function formatClockTime(date: Date, locale?: ParkioLocale): string {
-  return date.toLocaleTimeString(INTL_LOCALE[resolveLocale(locale)], { hour: '2-digit', minute: '2-digit' });
-}
-
 /**
  * A count, sum or share in the app language's grouping (`12.345` in Turkish, `12,345` in English);
  * float noise is cut at two decimals unless `options` says otherwise.
