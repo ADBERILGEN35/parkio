@@ -17,7 +17,7 @@ import {
   myLevelQueryOptions,
   myPointsQueryOptions,
 } from '@/data/query-options/gamification';
-import { ledgerAmount } from '@/features/profile/ledgerAmount';
+import { ledgerAmount, ledgerRefund } from '@/features/profile/ledgerAmount';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatRadius, formatRelative } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -252,6 +252,9 @@ function LedgerRow({
   const t = useT();
   const { colors } = theme;
   const amount = ledgerAmount(entry);
+  // GAM-03: a refund keeps the source of what it undoes; say that it gives or takes it back.
+  const refund = ledgerRefund(entry);
+  const when = formatRelative(entry.createdAt, now, locale);
   return (
     <View style={styles.ledgerRow}>
       <View style={styles.ledgerLabels}>
@@ -259,7 +262,7 @@ function LedgerRow({
           {t(`impact.source.${entry.sourceType}`)}
         </AppText>
         <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-          {formatRelative(entry.createdAt, now, locale)}
+          {refund ? `${t(`impact.refund.${refund}`)} · ${when}` : when}
         </AppText>
       </View>
       <AppText

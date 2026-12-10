@@ -736,6 +736,9 @@ export const tr = {
   'impact.source.PENALTY_FAKE': 'Ceza: sahte içerik',
   'impact.source.PENALTY_SPAM': 'Ceza: spam',
   'impact.source.PENALTY_ILLEGAL_RISK': 'Ceza: riskli paylaşım',
+  // GAM-03 (C16): a refund row keeps the source of what it gives or takes back.
+  'impact.refund.penaltyRefunded': 'Ceza iade edildi',
+  'impact.refund.rewardReversed': 'Ödül geri alındı',
 
   // ── Notifications ────────────────────────────────────────────────────────
   'notifications.title': 'Bildirimler',
@@ -1975,6 +1978,8 @@ export const en: Record<TranslationKey, string> = {
   'impact.source.PENALTY_FAKE': 'Penalty: fake content',
   'impact.source.PENALTY_SPAM': 'Penalty: spam',
   'impact.source.PENALTY_ILLEGAL_RISK': 'Penalty: risky share',
+  'impact.refund.penaltyRefunded': 'Penalty refunded',
+  'impact.refund.rewardReversed': 'Reward reversed',
 
   'notifications.title': 'Notifications',
   'notifications.filter.all': 'All',
