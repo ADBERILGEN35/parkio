@@ -7,7 +7,7 @@ import { RouterProvider } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import i18n from '@/i18n';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
 import {
   createTestAppRuntimeWithAppRouter,
@@ -93,5 +93,26 @@ describe('letter case in a path', () => {
 
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe('Parkio — Login'));
+  });
+});
+
+// D-P15 (WAUTH-09): before, the page stayed open and every call failed as expired.
+describe('a session whose renewal the server refuses', () => {
+  it('goes to the sign-in page, which says the session could not be renewed', async () => {
+    server.use(
+      http.get(`${API_BASE}/notifications/me/unread-count`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired'), { status: 401 }),
+      ),
+      http.post(`${API_BASE}/auth/refresh-token`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'forbidden'), { status: 403 }),
+      ),
+    );
+    const router = renderAt('/map', ['USER']);
+
+    expect(
+      await screen.findByText('Your session could not be renewed. Please sign in again.'),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
   });
 });

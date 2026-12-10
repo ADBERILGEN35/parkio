@@ -604,7 +604,16 @@ export function createAuthSession({
         return null;
       }
       if (error instanceof ForbiddenError) {
-        // Authorization failure does not invalidate an otherwise valid session.
+        // The server refused to renew the session for a reason other than the account (D-P15): a
+        // CSRF check that failed again after the SDK's one retry, an origin or an edge rule. Every
+        // call would now fail as expired, so a session this tab holds ends here, and the sign-in
+        // page says it could not be renewed. Nothing is revoked and no other tab is told: the cookie
+        // may still hold the session, for a page load or another tab to renew. A page load's restore
+        // only settles signed out, as before.
+        const state = authStore.getState();
+        if (state.accessToken || state.user) {
+          teardown(false, { renewalRefused: true });
+        }
         preserveCurrentSessionFromSdkTeardown();
         return null;
       }

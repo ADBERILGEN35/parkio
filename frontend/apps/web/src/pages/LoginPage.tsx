@@ -52,12 +52,22 @@ export function LoginPage() {
   // Shown for this visit only: the store forgets it once the page has it, so a later visit to
   // the sign-in page does not repeat news that is no longer fresh.
   const endedElsewhereNow = useAuthStore((s) => s.sessionEndedElsewhere);
+  // D-P15: the server refused to renew the session, and the tab signed out.
+  const renewalRefusedNow = useAuthStore((s) => s.sessionRenewalRefused);
   const sessionEndNoticeShown = useAuthStore((s) => s.sessionEndNoticeShown);
-  const [sessionEndedElsewhere, setSessionEndedElsewhere] = useState(endedElsewhereNow);
-  if (endedElsewhereNow && !sessionEndedElsewhere) setSessionEndedElsewhere(true);
+  const sessionEndNow = renewalRefusedNow
+    ? 'auth:login.sessionRenewalRefused'
+    : endedElsewhereNow
+      ? 'auth:login.sessionEndedElsewhere'
+      : null;
+  const [sessionEndNotice, setSessionEndNotice] = useState(sessionEndNow);
+  if (sessionEndNow && sessionEndNow !== sessionEndNotice) setSessionEndNotice(sessionEndNow);
   useEffect(() => {
-    if (endedElsewhereNow) sessionEndNoticeShown();
-  }, [endedElsewhereNow, sessionEndNoticeShown]);
+    if (sessionEndNow) sessionEndNoticeShown();
+  }, [sessionEndNow, sessionEndNoticeShown]);
+  const sessionNotice = signedOutForAnotherAccount
+    ? 'auth:login.signedOutForAnotherAccount'
+    : sessionEndNotice;
   // D-D6: a visitor who is signed in is sent on, and a direct load restores the session first.
   const publicAuth = usePublicAuthState();
   /** This page's own sign-in is under way or done: the page moves the visitor itself then. */
@@ -178,13 +188,9 @@ export function LoginPage() {
 
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
-      {signedOutForAnotherAccount || sessionEndedElsewhere ? (
+      {sessionNotice ? (
         <p className="mb-md rounded-2xl bg-warning/10 px-md py-sm text-body-md text-on-surface" role="status">
-          {t(
-            signedOutForAnotherAccount
-              ? 'auth:login.signedOutForAnotherAccount'
-              : 'auth:login.sessionEndedElsewhere',
-          )}
+          {t(sessionNotice)}
         </p>
       ) : null}
       {passwordResetSuccess ? (

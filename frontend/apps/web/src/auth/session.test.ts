@@ -698,17 +698,37 @@ describe('refresh convergence and stale-result protection', () => {
     expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
   });
 
-  it('does not convert FORBIDDEN into anonymous state', async () => {
-    authStore.getState().setSession('valid-token', user);
-    vi.mocked(authApi.refresh).mockRejectedValueOnce(
-      new ForbiddenError(errorBody('FORBIDDEN')),
-    );
+  // D-P15 (WAUTH-09): every call would fail as expired, so the session ends in this tab. Nothing is
+  // revoked and no other tab is told: the cookie may still hold the session.
+  it.each(['FORBIDDEN', 'CSRF_TOKEN_REQUIRED'])(
+    'ends the session in this tab only when its renewal is refused with %s',
+    async (code) => {
+      authStore.getState().setSession('valid-token', user);
+      vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody(code)));
 
-    await expect(authSession.refreshThroughSdk()).resolves.toBeNull();
-    authSession.handleSdkUnauthorized();
+      await expect(authSession.refreshThroughSdk()).resolves.toBeNull();
+      authSession.handleSdkUnauthorized();
 
-    expect(authStore.getState().lifecycle).toBe('authenticated');
-    expect(authStore.getState().accessToken).toBe('valid-token');
+      expect(authStore.getState()).toMatchObject({
+        lifecycle: 'anonymous',
+        accessToken: null,
+        sessionRenewalRefused: true,
+        sessionEndedElsewhere: false,
+      });
+      expect(authApi.logout).not.toHaveBeenCalled();
+      expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+      // The next page load asks again: the cookie may still hold the session.
+      expect(localStorage.getItem('parkio.sessionHint')).toBe('session');
+    },
+  );
+
+  it('settles a page load whose restore is refused that way signed out, with nothing to explain', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody('FORBIDDEN')));
+
+    await expect(authSession.bootstrap('protected')).resolves.toBe('anonymous');
+
+    expect(authStore.getState().sessionRenewalRefused).toBe(false);
+    expect(authApi.logout).not.toHaveBeenCalled();
     expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
   });
 

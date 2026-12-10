@@ -1,4 +1,5 @@
 import {
+  ForbiddenError,
   ServerError,
   setRefreshHandler,
   UnauthorizedError,
@@ -87,6 +88,34 @@ describe('why a session ended', () => {
     await authSession.refreshThroughSdk();
 
     expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', sessionEndedElsewhere: true });
+  });
+
+  // D-P15 (WAUTH-09).
+  it('records that the server refused to renew a session this tab held', async () => {
+    authStore.getState().setSession('valid-token', user);
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody('FORBIDDEN')));
+
+    await authSession.refreshThroughSdk();
+
+    expect(authStore.getState()).toMatchObject({
+      lifecycle: 'anonymous',
+      sessionRenewalRefused: true,
+      sessionEndedElsewhere: false,
+    });
+  });
+
+  it('forgets a refused renewal once a session starts, or once the sign-in page has said it', async () => {
+    authStore.getState().setSession('valid-token', user);
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody('FORBIDDEN')));
+    await authSession.refreshThroughSdk();
+    authStore.getState().setSession('access-2', user);
+    expect(authStore.getState().sessionRenewalRefused).toBe(false);
+
+    vi.mocked(authApi.refresh).mockRejectedValueOnce(new ForbiddenError(errorBody('FORBIDDEN')));
+    await authSession.refreshThroughSdk();
+    expect(authStore.getState().sessionRenewalRefused).toBe(true);
+    authStore.getState().sessionEndNoticeShown();
+    expect(authStore.getState().sessionRenewalRefused).toBe(false);
   });
 
   it('records a sign-out that another tab sent', () => {

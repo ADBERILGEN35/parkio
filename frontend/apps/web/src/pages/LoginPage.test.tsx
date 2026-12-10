@@ -371,6 +371,29 @@ describe('LoginPage', () => {
     expect(screen.queryByText(/^Your session has ended/)).not.toBeInTheDocument();
   });
 
+  // D-P15 (WAUTH-09): the server refused to renew the session, and the tab signed out.
+  it('says once that the session could not be renewed', () => {
+    const runtime = createTestAppRuntime(undefined, ['/login']);
+    runtime.authStore.getState().setSession('access-1', authResponse.user);
+    runtime.authStore.getState().clearSession({ renewalRefused: true });
+    const signInPage = (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>
+    );
+
+    const firstVisit = renderWithProviders(signInPage, { runtime, initialEntries: ['/login'] });
+    expect(screen.getByText('Your session could not be renewed. Please sign in again.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    expect(screen.queryByText(/^Your session has ended/)).not.toBeInTheDocument();
+    firstVisit.unmount();
+
+    renderWithProviders(signInPage, { runtime, initialEntries: ['/login'] });
+    expect(screen.queryByText('Your session could not be renewed. Please sign in again.')).not.toBeInTheDocument();
+  });
+
   // D-D6: a visitor who is signed in is sent on, in place of the sign-in page.
   it('sends a visitor who is signed in on to the return target, without the form', async () => {
     const { router } = renderWithProviders(
