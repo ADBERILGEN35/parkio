@@ -53,6 +53,12 @@ public interface ParkingSessionRepository {
     /** Ownership-scoped status probe without loading coordinate fields into the domain aggregate. */
     Optional<ParkingSessionStatus> findStatusByIdAndUserId(UUID id, UUID userId);
 
+    /** The user's newest record started by claiming {@code spotId}, whatever its status. */
+    Optional<ParkingSession> findLatestCommunityClaim(UUID spotId, UUID userId);
+
+    /** Whether the user already took back a claim on {@code spotId}. */
+    boolean existsUndoneCommunityClaim(UUID spotId, UUID userId);
+
     /**
      * ACTIVE sessions whose confirmation heartbeat and start are both at or before the
      * given thresholds, oldest confirmation first. Used by the stale auto-complete job.

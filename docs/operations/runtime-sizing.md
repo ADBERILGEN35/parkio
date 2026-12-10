@@ -68,7 +68,7 @@ readiness healthcheck, and log rotation.
 | postgres-parking | 384 MB | 1.0 | PostGIS + GiST index — heaviest DB. |
 | postgres-analytics | 320 MB | 0.75 | Analytics write volume. |
 | postgres-user/media/gamification/notification/moderation/ai-validation | 256 MB each | 0.5 each | Light per-service DBs (shared_buffers default 128 MB + work_mem + conns). |
-| redis | 384 MB | 0.5 | Caches, rate-limit token buckets, login-failure/idempotency keys (appendonly). |
+| redis | 384 MB | 0.5 | Caches, rate-limit token buckets, login-failure/idempotency keys (appendonly). Redis itself is capped below this with `--maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb}` and `noeviction` ([alert-response-runbook.md](alert-response-runbook.md#redismemoryhigh)); raise both together. |
 | kafka | 1280 MB | 2.0 | `KAFKA_HEAP_OPTS=-Xmx768m`; the rest is OS page cache (Kafka depends on it). |
 | minio | 512 MB | 1.0 | S3 object storage for media bytes. |
 | clamav | 1536 MB | 2.0 | **Dominant single consumer** — loads the full signature DB (~1.3 GB) into RAM. |

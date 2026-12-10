@@ -139,6 +139,7 @@ describe('NearbySpotsMap', () => {
       onMoveEnd: (event: {
         viewState: { latitude: number; longitude: number; zoom: number };
         target: { getBounds: () => { getWest: () => number; getEast: () => number } };
+        originalEvent?: Event;
       }) => void;
     };
 
@@ -147,14 +148,24 @@ describe('NearbySpotsMap', () => {
       onMoveEnd({
         viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 13 },
         target: { getBounds: () => ({ getWest: () => 32.8041, getEast: () => 32.9041 }) },
+        originalEvent: new MouseEvent('mouseup'),
       }),
     );
 
-    expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 }, expect.any(Number));
+    expect(onViewCenterChange).toHaveBeenCalledWith({ lat: 39.9208, lng: 32.8541 }, expect.any(Number), true);
     // The width of the visible map in metres: 0.1° of longitude at Ankara's latitude.
     const viewWidthMeters = onViewCenterChange.mock.calls[0][1] as number;
     expect(viewWidthMeters).toBeGreaterThan(8_400);
     expect(viewWidthMeters).toBeLessThan(8_650);
+
+    // A move the page asked for, such as easing to a new centre, comes without a browser event.
+    act(() =>
+      onMoveEnd({
+        viewState: { latitude: 38.4237, longitude: 27.1428, zoom: 13 },
+        target: { getBounds: () => ({ getWest: () => 27.0928, getEast: () => 27.1928 }) },
+      }),
+    );
+    expect(onViewCenterChange).toHaveBeenLastCalledWith({ lat: 38.4237, lng: 27.1428 }, expect.any(Number), false);
   });
 
   it('moves the map for a repeated recentre request and for a result chosen in the list', () => {

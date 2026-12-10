@@ -6,6 +6,7 @@ import { TimeoutError } from '@parkio/api-client';
 import type { User } from '@parkio/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPendingProfile } from '@/auth/pendingProfile';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import type { WebAppRuntime } from '@/app/runtime';
 import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
@@ -47,7 +48,6 @@ function renderRegister() {
 interface FormOverrides {
   displayName?: string;
   email?: string;
-  phoneNumber?: string;
   password?: string;
   confirmPassword?: string;
   acceptTerms?: boolean;
@@ -59,7 +59,6 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
   const values = {
     displayName: 'New Driver',
     email: 'newcomer@parkio.dev',
-    phoneNumber: '',
     password: 'SaferPass123',
     confirmPassword: 'SaferPass123',
     acceptTerms: true,
@@ -70,9 +69,6 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
   await screen.findByLabelText('Full name');
   if (values.displayName) await user.type(screen.getByLabelText('Full name'), values.displayName);
   if (values.email) await user.type(screen.getByLabelText('Email'), values.email);
-  if (values.phoneNumber) {
-    await user.type(screen.getByLabelText(/Phone number/), values.phoneNumber);
-  }
   if (values.password) await user.type(screen.getByLabelText('Password'), values.password);
   if (values.confirmPassword) {
     await user.type(screen.getByLabelText('Confirm password'), values.confirmPassword);
@@ -151,6 +147,74 @@ describe('RegisterPage', () => {
     await waitFor(() => expect(answer).toBeDefined());
     answer?.();
     expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
+  });
+
+  // D-D6 (E2E-WA-13): a visitor who is signed in is sent on, in place of the registration page.
+  it('sends a visitor who is signed in on to the map, without the form', async () => {
+    const { router } = renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+        <Route path="/explore" element={<div>Explore page stub</div>} />
+      </Routes>,
+      { authRoles: ['USER'], initialEntries: ['/explore', '/register?invite=invite-token-1'] },
+    );
+
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+    // The invite is not taken up for a visitor who cannot use it here.
+    expect(sessionStorage.getItem('parkio.registerInvite')).toBeNull();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+  });
+
+  it('shows neither the form nor the app while the page load restores the session', async () => {
+    const runtime = createTestAppRuntime(undefined, ['/register'], { bootstrapPending: true });
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/register'] },
+    );
+
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+
+    act(() => runtime.authStore.getState().endBootstrap());
+    expect(await screen.findByLabelText('Full name')).toBeInTheDocument();
+  });
+
+  // E2E-WA-12: each password field has its own control.
+  it('shows each password typed on request', async () => {
+    renderRegister();
+    const user = userEvent.setup();
+    const password = await screen.findByLabelText('Password');
+    const confirmation = screen.getByLabelText('Confirm password');
+
+    await user.click(screen.getByRole('button', { name: 'Show (Confirm password)' }));
+
+    expect(confirmation).toHaveAttribute('type', 'text');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('autocomplete', 'new-password');
+    expect(confirmation).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  // E2E-WA-12: in a list of buttons, each show control says which field it shows.
+  it.each([
+    ['English', 'en', 'Show', ['Password', 'Confirm password']],
+    ['Turkish', 'tr', 'Göster', ['Şifre', 'Şifreyi onayla']],
+  ] as const)('names each show control after its field, in %s', async (_language, locale, show, fields) => {
+    await withLocale(locale);
+    renderRegister();
+    const password = await screen.findByLabelText(fields[0]);
+    const confirmation = screen.getByLabelText(fields[1]);
+
+    const showPassword = screen.getByRole('button', { name: `${show} (${fields[0]})` });
+    const showConfirmation = screen.getByRole('button', { name: `${show} (${fields[1]})` });
+
+    expect(showPassword).not.toBe(showConfirmation);
+    expect(showPassword).toHaveAttribute('aria-controls', password.id);
+    expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
   });
 
   it('requires a display name', async () => {
@@ -248,7 +312,8 @@ describe('RegisterPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('sends only email and password to the register endpoint', async () => {
+  // D-D5 / C9: the name goes with the registration, so the profile starts with it on any device.
+  it('sends the name typed, trimmed, with the registration', async () => {
     let body: Record<string, unknown> | null = null;
     server.use(
       http.post(`${API_BASE}/auth/register`, async ({ request }) => {
@@ -257,40 +322,38 @@ describe('RegisterPage', () => {
       }),
     );
 
-    const { runtime } = await fillAndSubmit({
-      displayName: 'New Driver',
-      phoneNumber: '5551234567',
-    });
+    const { runtime } = await fillAndSubmit({ displayName: '  New Driver  ' });
 
     await waitFor(() => expect(body).not.toBeNull());
-    expect(Object.keys(body!).sort()).toEqual(['email', 'locale', 'password']);
+    expect(Object.keys(body!).sort()).toEqual(['displayName', 'email', 'locale', 'password']);
+    expect(body!.displayName).toBe('New Driver');
     expect(body!.email).toBe('newcomer@parkio.dev');
     expect(body!.locale).toBe('en');
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  it('saves the captured display name and phone for after email verification login', async () => {
+  // D-D5: nothing used the number, and mobile never asked for it.
+  it('asks for no phone number', async () => {
+    renderRegister();
+
+    await screen.findByLabelText('Full name');
+    expect(screen.queryByLabelText(/Phone number/)).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="tel"]')).toBeNull();
+  });
+
+  it('also keeps the name for the account it created, for a server that ignores it', async () => {
     server.use(
       http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)),
     );
 
-    const { runtime } = await fillAndSubmit({
-      displayName: 'New Driver',
-      phoneNumber: '5551234567',
-    });
+    const { runtime } = await fillAndSubmit({ displayName: 'New Driver' });
 
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
-    expect(getPendingProfile()).toEqual({
-      ownerUserId: newcomer.id,
-      displayName: 'New Driver',
-      phoneNumber: '5551234567',
-    });
-    // Phone stays in memory only — never in browser storage (CodeQL sensitive storage).
+    expect(getPendingProfile()).toEqual({ ownerUserId: newcomer.id, displayName: 'New Driver' });
     expect(JSON.parse(localStorage.getItem('parkio.pendingProfile')!)).toEqual({
       ownerUserId: newcomer.id,
       displayName: 'New Driver',
-      needsPhoneReentry: true,
       savedAt: expect.any(Number),
     });
     expect(runtime.authStore.getState().provisioning).toBe(false);
@@ -307,7 +370,29 @@ describe('RegisterPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
-  // #674: the shared catalogue's message for the code, never the backend's English text.
+  // D-D1: the server takes every registration alike, so nothing the page says depends on the address.
+  it('says the same neutral thing after any registration the server takes', async () => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    try {
+      server.use(
+        http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse, { status: 201 })),
+      );
+
+      await fillAndSubmit();
+
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(
+        screen.getByText(/If the address already has an account, the email says how to sign in instead\./),
+      ).toBeInTheDocument();
+      expect(success).toHaveBeenCalledExactlyOnceWith('Check your email to finish registering.');
+      expect(screen.queryByText(/Account created|We sent a verification link/)).not.toBeInTheDocument();
+    } finally {
+      success.mockRestore();
+    }
+  });
+
+  // #674: the shared catalogue's message for the code, never the backend's English text. An
+  // auth-service older than D-D1 still answers a registered address this way.
   it('shows the catalogue message for the error code with traceId on failure', async () => {
     server.use(
       http.post(`${API_BASE}/auth/register`, () =>
@@ -347,14 +432,13 @@ describe('RegisterPage', () => {
   it('fills the form in again when the visitor goes back from "check your e-mail"', async () => {
     server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
 
-    const { runtime } = await fillAndSubmit({ phoneNumber: '+90 555 000 00 00' });
+    const { runtime } = await fillAndSubmit();
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
 
     await act(() => runtime.router.navigate(-1));
 
     expect(await screen.findByLabelText('Full name')).toHaveValue('New Driver');
     expect(screen.getByLabelText('Email')).toHaveValue('newcomer@parkio.dev');
-    expect(screen.getByLabelText(/Phone number/)).toHaveValue('+90 555 000 00 00');
     // The password is never kept.
     expect(screen.getByLabelText('Password')).toHaveValue('');
   });
@@ -377,7 +461,7 @@ describe('RegisterPage', () => {
     ],
   ])('forgets what was sent once %s happens, before the visitor goes back', async (_change, change) => {
     server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
-    const { runtime } = await fillAndSubmit({ phoneNumber: '+90 555 000 00 00' });
+    const { runtime } = await fillAndSubmit();
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
 
     act(() => change(runtime));
@@ -385,7 +469,6 @@ describe('RegisterPage', () => {
 
     expect(await screen.findByLabelText('Full name')).toHaveValue('');
     expect(screen.getByLabelText('Email')).toHaveValue('');
-    expect(screen.getByLabelText(/Phone number/)).toHaveValue('');
   });
 
   it('forgets what was sent once the address is verified', async () => {
@@ -466,7 +549,11 @@ describe('RegisterPage', () => {
     expect(getPendingProfile()).toBeNull();
   });
 
-  it('refuses a phone number with letters before calling the API', async () => {
+  // C22: the control-character check sees the name as typed, so trimming never turns it into a valid one.
+  it.each([
+    ['inside it', 'New\tDriver'],
+    ['at its end', 'New Driver\t'],
+  ])('refuses a name with a control character %s, before calling the API', async (_where, name) => {
     let registerCalls = 0;
     server.use(
       http.post(`${API_BASE}/auth/register`, () => {
@@ -474,13 +561,43 @@ describe('RegisterPage', () => {
         return HttpResponse.json(authResponse);
       }),
     );
+    renderRegister();
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText('Full name'));
+    // A tab cannot be typed into a field (it moves the focus), but it can be pasted.
+    await user.paste(name);
+    expect(screen.getByLabelText('Full name')).toHaveValue(name);
+    await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
+    await user.type(screen.getByLabelText('Password'), 'SaferPass123');
+    await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
+    await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    await fillAndSubmit({ phoneNumber: 'not-a-phone' });
-
-    expect(
-      await screen.findByText('A phone number can contain only digits, spaces and + ( ) - .'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Full name: check this value.')).toBeInTheDocument();
+    // The field's label now also holds the error.
+    expect(screen.getByLabelText(/^Full name/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Full name/)).toHaveFocus();
     expect(registerCalls).toBe(0);
+  });
+
+  it('puts a server refusal of the name under the name field, in its own words', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/register`, () =>
+        HttpResponse.json(
+          {
+            ...apiErrorBody('VALIDATION_FAILED', 'Validation failed', 'trace-reg-3'),
+            fieldErrors: [{ field: 'displayName', message: 'displayName must not contain control characters' }],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText('Full name: check this value.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Full name/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('displayName must not contain control characters')).not.toBeInTheDocument();
   });
 
 

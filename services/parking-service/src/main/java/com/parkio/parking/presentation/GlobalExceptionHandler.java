@@ -204,7 +204,7 @@ public class GlobalExceptionHandler {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case MEDIA_ACCESS_UNAVAILABLE, RECOMMENDATION_INVENTORIES_UNAVAILABLE ->
                     HttpStatus.SERVICE_UNAVAILABLE;
-            case MEDIA_NOT_READY -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case MEDIA_NOT_READY, MEDIA_UNAVAILABLE -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
     }
 

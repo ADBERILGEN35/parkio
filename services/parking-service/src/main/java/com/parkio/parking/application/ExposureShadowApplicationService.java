@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -34,10 +35,18 @@ public class ExposureShadowApplicationService {
     private final Clock clock;
     private final ExposureEngine engine = new ExposureEngine();
     private final ExposureReplayer replayer = new ExposureReplayer();
+    /** The configured visibility rule, so the evidence says what users were actually shown. */
+    private final boolean singleReportHides;
 
     public ExposureShadowApplicationService(ExposureShadowObserverPort observer, Clock clock) {
+        this(observer, clock, SpotRuleSettings.DEFAULTS);
+    }
+
+    @Autowired
+    public ExposureShadowApplicationService(ExposureShadowObserverPort observer, Clock clock, SpotRuleSettings rules) {
         this.observer = Objects.requireNonNull(observer, "observer");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.singleReportHides = Objects.requireNonNull(rules, "rules").singleReportHides();
     }
 
     public ExposureShadowProcessingResult evaluateNearbySearch(
@@ -55,7 +64,7 @@ public class ExposureShadowApplicationService {
             ExposureQueryContext queryContext = SearchExposureEvidenceFactory.queryContext(
                     queryLatitude, queryLongitude, radiusMeters, limit, authenticated);
             List<ExposureEvidence> evidenceList = SearchExposureEvidenceFactory.fromSearchResults(
-                    legacyResults, queryLatitude, queryLongitude, radiusMeters, evaluatedAt);
+                    legacyResults, queryLatitude, queryLongitude, radiusMeters, evaluatedAt, singleReportHides);
             ExposureEvaluationContext evaluationContext = new ExposureEvaluationContext(
                     evaluatedAt,
                     ExposurePolicyConfig.POLICY_VERSION,

@@ -183,9 +183,12 @@ test.describe('WEB-MUNI-08 auth redirect query preservation', () => {
     await expect(page).toHaveURL(/\/map$/);
   });
 
+  // D-D6: signing in takes the sign-in page out of history, so Back leaves the deep link for the
+  // page before it, not for the sign-in form, and Forward returns to the deep link.
   test('browser back and forward do not re-enter an auth redirect loop', async ({ page }) => {
     await installMocks(page);
 
+    await page.goto('/privacy');
     await page.goto('/map?smartReturn=1&foo=bar#frag');
     await expect(page).toHaveURL(/\/login\?/);
 
@@ -193,8 +196,8 @@ test.describe('WEB-MUNI-08 auth redirect query preservation', () => {
     await expect(page).toHaveURL(/\/map\?smartReturn=1&foo=bar|\/map\?foo=bar&smartReturn=1/);
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/login\?/);
-    await expect(page.getByRole('heading', { name: /Welcome back|Tekrar hoş geldiniz/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.getByRole('heading', { name: /Welcome back|Tekrar hoş geldiniz/i })).toHaveCount(0);
 
     await page.goForward();
     await expect(page).toHaveURL(/\/map\?smartReturn=1&foo=bar|\/map\?foo=bar&smartReturn=1/);

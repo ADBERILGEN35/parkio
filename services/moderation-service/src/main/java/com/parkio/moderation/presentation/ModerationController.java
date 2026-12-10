@@ -1,12 +1,15 @@
 package com.parkio.moderation.presentation;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
+import com.parkio.moderation.application.StaffListedReport;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.port.SpotEndingRepository.SpotEnding;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.UserReport;
@@ -30,9 +33,12 @@ import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -89,16 +95,21 @@ public class ModerationController {
                 request.reason(), request.description()));
         return ResponseEntity
                 .created(URI.create("/api/v1/moderation/reports/" + report.id()))
-                .body(ReportResponse.from(report));
+                .body(ReportResponse.from(report, moderationService.caseStatusesOf(List.of(report))));
     }
 
-    @Operation(summary = "List current user's reports")
+    @Operation(summary = "List current user's reports",
+            description = "Newest first. caseState says whether the case the report fed is still open: null when "
+                    + "the report fed no case, OPEN while the case waits or is in review, CLOSED once it is "
+                    + "resolved, dismissed or expired. Nothing about the outcome is shown.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/reports/me")
     public List<ReportResponse> getMyReports(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
-        return moderationService.getMyReports(requireUserId(userId)).stream()
-                .map(ReportResponse::from)
+        List<UserReport> mine = moderationService.getMyReports(requireUserId(userId));
+        Map<UUID, ModerationStatus> caseStatuses = moderationService.caseStatusesOf(mine);
+        return mine.stream()
+                .map(r -> ReportResponse.from(r, caseStatuses))
                 .toList();
     }
 
@@ -156,7 +167,8 @@ public class ModerationController {
     }
 
     @Operation(summary = "List the reports behind a moderation case (moderator)",
-            description = "Newest first, with reporter id, reason, description and time. Paged: page from 0, "
+            description = "Newest first, with reporter id, reason, description, time and caseState (OPEN or "
+                    + "CLOSED). Paged: page from 0, "
                     + "size 1-200 (default 200). A case about the caller's own account (403 OWN_CASE_DECISION, "
                     + "SUPER_ADMIN excepted) or own spot (403 OWN_SPOT_DECISION) is refused.")
     @SecurityRequirement(name = "bearerAuth")
@@ -169,8 +181,11 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         UUID viewerId = requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listCaseReports(caseId, viewerId, hasSuperAdminRole(roles), page, size).stream()
-                .map(ReportResponse::forStaff)
+        List<UserReport> listed =
+                moderationService.listCaseReports(caseId, viewerId, hasSuperAdminRole(roles), page, size);
+        Map<UUID, ModerationStatus> caseStatuses = moderationService.caseStatusesOf(listed);
+        return listed.stream()
+                .map(r -> ReportResponse.forStaff(r, caseStatuses))
                 .toList();
     }
 
@@ -190,8 +205,12 @@ public class ModerationController {
             @RequestParam(value = "size", required = false) Integer size) {
         UUID viewerId = requireModerator(userId, roles);
         requireValidPage(page);
-        return moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size).stream()
-                .map(listed -> ReportResponse.forStaff(listed.report(), listed.reporterWithheld()))
+        List<StaffListedReport> listed =
+                moderationService.listReports(withoutCase, viewerId, hasSuperAdminRole(roles), page, size);
+        Map<UUID, ModerationStatus> caseStatuses =
+                moderationService.caseStatusesOf(listed.stream().map(StaffListedReport::report).toList());
+        return listed.stream()
+                .map(l -> ReportResponse.forStaff(l.report(), l.reporterWithheld(), caseStatuses))
                 .toList();
     }
 
@@ -255,21 +274,23 @@ public class ModerationController {
     }
 
     @Operation(summary = "List appeals (moderator)",
-            description = "OPEN appeals first, then the rest, newest first. Paged: page from 0, size 1-200 "
-                    + "(default 200).")
+            description = "Without status: OPEN appeals first, then the rest, newest first. With status: only "
+                    + "the appeals with that status, newest first. Paged: page from 0, size 1-200 (default 200).")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/appeals")
     public List<AppealResponse> listAppeals(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @RequestParam(value = "status", required = false) AppealStatus status,
             @RequestParam(value = "page", required = false) Integer page,
             @RequestParam(value = "size", required = false) Integer size) {
         requireModerator(userId, roles);
         requireValidPage(page);
-        List<Appeal> listed = moderationService.listAppeals(page, size);
+        List<Appeal> listed = moderationService.listAppeals(status, page, size);
         Map<UUID, ModerationCase> appealed = moderationService.casesOfAppeals(listed);
+        UnaryOperator<UUID> staffShown = staffIdsShown(listed.stream().map(Appeal::resolverModeratorId));
         return listed.stream()
-                .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId())))
+                .map(appeal -> AppealResponse.from(appeal, appealed.get(appeal.caseId()), staffShown))
                 .toList();
     }
 
@@ -284,17 +305,35 @@ public class ModerationController {
         // Resolving an appeal reverses a moderation sanction (can restore a suspended
         // account), so it is reserved to ADMIN — moderators may review the queue only.
         UUID adminId = requireAdmin(userId, roles);
-        return AppealResponse.from(
-                moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(), true,
-                        hasSuperAdminRole(roles)));
+        Appeal resolved = moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(),
+                true, hasSuperAdminRole(roles));
+        return AppealResponse.from(resolved, null, staffIdsShown(Stream.of(resolved.resolverModeratorId())));
     }
 
-    /** Staff case views, with how each case's spot ended where it ended while published. */
+    /**
+     * Staff case views, with how each case's spot ended where it ended while published, who decided each
+     * case, and whether its approval came too late to publish the spot.
+     */
     private List<CaseResponse> staffView(List<ModerationCase> listed) {
         Map<UUID, SpotEnding> endings = moderationService.spotEndingsOf(listed);
+        Map<UUID, UUID> deciders = moderationService.decidersOf(listed);
+        Set<UUID> lateApprovals = moderationService.lateApprovalsOf(listed);
+        UnaryOperator<UUID> staffShown = staffIdsShown(Stream.concat(
+                listed.stream().map(ModerationCase::assignedModeratorId), deciders.values().stream()));
         return listed.stream()
-                .map(c -> CaseResponse.from(c, endings.get(c.targetId())))
+                .map(c -> CaseResponse.from(c, endings.get(c.targetId()), deciders.get(c.id()),
+                        lateApprovals.contains(c.id()), staffShown))
                 .toList();
+    }
+
+    /**
+     * How a staff answer shows the given staff ids: one whose account was erased as the erased-account sentinel
+     * (owner decision D-P7), also where an erasure before that rule left it stored. One read per answer.
+     */
+    private UnaryOperator<UUID> staffIdsShown(Stream<UUID> staffIds) {
+        Set<UUID> erased = moderationService.erasedAmong(
+                staffIds.filter(Objects::nonNull).collect(Collectors.toSet()));
+        return id -> id != null && erased.contains(id) ? AccountErasureHandler.ERASED_USER_SENTINEL : id;
     }
 
     private CaseResponse staffView(ModerationCase moderationCase) {

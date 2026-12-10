@@ -15,6 +15,10 @@ import java.util.UUID;
  * reason as a code the clients translate. It carries no moderator id, no note and no free text.
  * It is a type of its own because moderation-service opens a case from the legacy
  * {@code ParkingSpotRejected}.
+ *
+ * <p>{@code wasPublished} says whether other users could see the spot at any time before the
+ * rejection (it was published: {@link ParkingSpot#activatedAt()} is set, also for spots older than
+ * the field). The owner is charged only for a spot that was published.
  */
 public record ParkingSpotRejectionAppliedEvent(
         UUID eventId,
@@ -22,7 +26,9 @@ public record ParkingSpotRejectionAppliedEvent(
         UUID ownerUserId,
         Source source,
         RejectionReasonCode reasonCode,
-        Instant occurredAt) implements ParkingEvent {
+        Instant occurredAt,
+        boolean appliedAfterEnd,
+        boolean wasPublished) implements ParkingEvent {
 
     public static final String TYPE = "ParkingSpotRejectionApplied";
 
@@ -35,7 +41,18 @@ public record ParkingSpotRejectionAppliedEvent(
     public static ParkingSpotRejectionAppliedEvent of(ParkingSpot spot, Source source, Instant occurredAt) {
         ParkingSpotRejection rejection = spot.rejection();
         return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot.id(), spot.ownerUserId(), source,
-                rejection != null ? rejection.code() : RejectionReasonCode.OTHER, occurredAt);
+                rejection != null ? rejection.code() : RejectionReasonCode.OTHER, occurredAt, false,
+                spot.activatedAt() != null);
+    }
+
+    /**
+     * A moderator's case rejection that reached a published spot after it ended (expired or taken): the
+     * spot keeps its final state, and the owner is charged and told as for a live spot.
+     */
+    public static ParkingSpotRejectionAppliedEvent afterEnd(ParkingSpot spot, Instant occurredAt) {
+        return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot.id(), spot.ownerUserId(),
+                Source.MODERATOR, RejectionReasonCode.MANUAL_MODERATOR_REJECTION, occurredAt, true,
+                spot.activatedAt() != null);
     }
 
     @Override

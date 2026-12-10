@@ -27,9 +27,10 @@ type Phase = 'provisioning' | 'saving-profile';
  * (via a Kafka `UserRegistered` event), so protected calls can briefly fail with
  * 403 ACCOUNT_NOT_ACTIVE. This page polls `/auth/me` during a short grace window
  * (the store's `provisioning` flag suppresses the global suspended screen for that
- * window only). Once the profile is ready it persists any registration-captured
- * profile fields (display name / phone) via `PATCH /users/me` and completes the
- * provisioning lifecycle. The fields are only applied when the `/auth/me`
+ * window only). Once the profile is ready it completes the provisioning lifecycle. The name typed
+ * at registration goes with the registration (D-D5); for an auth-service that ignored it, the
+ * pending profile's name is written via `PATCH /users/me` over the default name user-service gave
+ * the profile, never over another. The name is only applied when the `/auth/me`
  * identity, the still-current session generation and the pending profile's
  * registered owner all name the same account; the pending profile is claimed
  * (cleared) before the request so a duplicate run cannot re-apply it.
@@ -50,7 +51,6 @@ export function AccountPreparingPage() {
   const [signingOut, setSigningOut] = useState(false);
   const [phase, setPhase] = useState<Phase>('provisioning');
   const [profileWarning, setProfileWarning] = useState(false);
-  const [phoneReentryNotice, setPhoneReentryNotice] = useState(false);
 
   const activeRef = useRef(true);
   /** Identifies the latest readiness run; results of superseded runs are ignored. */
@@ -114,21 +114,9 @@ export function AccountPreparingPage() {
         endProvisioning();
         return;
       }
-      const displayName =
-        pending.displayName && isDefaultDisplayName(profile.displayName, profile.email ?? user.email, user.id)
-          ? pending.displayName
-          : undefined;
-      const phoneNumber = pending.phoneNumber && !profile.phoneNumber ? pending.phoneNumber : undefined;
-      const requestPhoneReentry = Boolean(
-        pending.needsPhoneReentry && !pending.phoneNumber && !profile.phoneNumber,
-      );
-
-      if (!displayName && !phoneNumber) {
-        if (requestPhoneReentry) {
-          setPhoneReentryNotice(true);
-        } else {
-          endProvisioning();
-        }
+      // A current auth-service took the name with the registration, and a name set since is the user's.
+      if (!isDefaultDisplayName(profile.displayName, profile.email ?? user.email, user.id)) {
+        endProvisioning();
         return;
       }
 
@@ -141,13 +129,9 @@ export function AccountPreparingPage() {
               return state.accessToken === refreshedAccessToken && state.user?.id === user.id;
             },
           },
-          { displayName, phoneNumber },
+          { displayName: pending.displayName },
         );
         if (!isCurrentRun(runId) || !sessionUnchanged()) return;
-        if (requestPhoneReentry) {
-          setPhoneReentryNotice(true);
-          return;
-        }
         endProvisioning();
       } catch {
         if (!isCurrentRun(runId) || !sessionUnchanged()) return;
@@ -212,7 +196,6 @@ export function AccountPreparingPage() {
   const onRetry = () => {
     clearTimer();
     setProfileWarning(false);
-    setPhoneReentryNotice(false);
     setPhase('provisioning');
     runReadiness();
   };
@@ -232,7 +215,7 @@ export function AccountPreparingPage() {
     }
   };
 
-  if (profileWarning || phoneReentryNotice) {
+  if (profileWarning) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-lg bg-background px-md py-xl text-on-background">
         <Surface level="card" className="w-full max-w-md p-lg text-center">
@@ -241,9 +224,7 @@ export function AccountPreparingPage() {
           </span>
           <h1 className="m-0 text-headline-md text-on-surface">{t('auth:preparing.readyTitle')}</h1>
           <p className="m-0 mt-sm text-body-md text-on-surface-variant">
-            {phoneReentryNotice && !profileWarning
-              ? t('auth:preparing.phoneReentry')
-              : t('auth:preparing.profileWarning')}
+            {t('auth:preparing.profileWarning')}
           </p>
           <div className="mt-lg flex justify-center">
             <Button onClick={onContinue}>

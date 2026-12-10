@@ -6,8 +6,9 @@
 ## 1. Status
 
 **Implementation complete.** DATA-WP-12A (hosted-beta leave-on gate) is **complete**
-(ACCEPT WITH NON-BLOCKING NOTES): hosted-beta runtime left with
-`duplicate-presentation=true`; production profile remains pinned `false`.
+(ACCEPT WITH NON-BLOCKING NOTES): the running production deployment has
+`duplicate-presentation=true` since then. The `prod` Spring profile pins `false` but is not
+active in any deployment (owner decision D-F1, 2026-12-10).
 
 DATA-WP-07 / DATA-WP-07A remain closed (policy implemented and live-tested). This package
 only flips the existing master switch defaults.
@@ -24,8 +25,8 @@ shape, detail endpoint behavior, or any write path.
 | Surface | Duplicate-presentation default | Notes |
 |---------|--------------------------------|-------|
 | Canonical `application.yml` | **true** (`PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED:true`) | Local / generic runtime |
-| `application-prod.yml` (`prod` profile) | **false** (env default re-pinned) | Production remains explicit false until separate approval |
-| Azure hosted-beta Compose | **true** (`:-true`) | Prepares leave-on gate; DATA-WP-12A validates |
+| `application-prod.yml` (`prod` profile) | **false** (env default re-pinned) | Not active in any deployment today; template of a stricter future production environment |
+| Production Compose (hosted-beta / Azure overlay) | **true** (`:-true`) | The running production value since DATA-WP-12A |
 | Test `src/test/resources/application.yml` | **false** | Isolates non-discovery SpringBootTests |
 
 Property: `parkio.municipal.discovery.duplicate-presentation-enabled`  

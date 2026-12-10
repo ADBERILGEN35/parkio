@@ -295,6 +295,10 @@
     "tr": "Fotoğraf şu anda güvenlik taramasından geçirilemiyor. Lütfen daha sonra yeniden deneyin.",
     "en": "The photo cannot be security-scanned right now. Please try again later."
   },
+  "MEDIA_UNAVAILABLE": {
+    "tr": "Fotoğraf artık kullanılamıyor. Lütfen fotoğrafı yeniden yükleyin.",
+    "en": "The photo is no longer available. Please upload the photo again."
+  },
   "METHOD_NOT_ALLOWED": {
     "tr": "Bu işlem desteklenmiyor.",
     "en": "This action is not supported."
@@ -478,6 +482,10 @@
   "SPOT_NOT_VERIFIABLE": {
     "tr": "Bu yer artık doğrulanamaz.",
     "en": "This spot can no longer be verified."
+  },
+  "SPOT_REPORT_WINDOW_CLOSED": {
+    "tr": "Bu yer çok önce sona erdi; artık bildirilemez.",
+    "en": "This spot ended too long ago to be reported."
   },
   "TOKEN_REVOKED": {
     "tr": "Oturumunuz sonlandırıldı. Lütfen tekrar giriş yapın.",

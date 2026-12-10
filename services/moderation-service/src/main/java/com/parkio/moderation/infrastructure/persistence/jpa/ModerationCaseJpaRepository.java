@@ -21,10 +21,16 @@ public interface ModerationCaseJpaRepository extends JpaRepository<ModerationCas
     boolean existsByTargetTypeAndTargetIdAndResolutionActionIn(
             ModerationTargetType targetType, UUID targetId, List<ModerationAction> actions);
 
-    /** Cases in {@code first} before every other case; newest first within each group. */
-    @Query("SELECT c FROM ModerationCaseEntity c "
-            + "ORDER BY CASE WHEN c.status IN :first THEN 0 ELSE 1 END, c.openedAt DESC, c.id")
-    List<ModerationCaseEntity> findAllStatusesFirst(@Param("first") List<ModerationStatus> first, Pageable page);
+    /**
+     * The staff case list without a status: waiting cases (OPEN, IN_REVIEW) before every other case, newest
+     * first within each group. The statuses are written out, not bound, so the order is the expression
+     * {@code idx_moderation_cases_staff_order} (V23) holds and a page reads only its rows.
+     */
+    String ACTIVE_FIRST_SQL = "SELECT * FROM moderation_cases "
+            + "ORDER BY CASE WHEN status IN ('OPEN', 'IN_REVIEW') THEN 0 ELSE 1 END, opened_at DESC, id";
+
+    @Query(value = ACTIVE_FIRST_SQL, nativeQuery = true)
+    List<ModerationCaseEntity> findAllActiveFirst(Pageable page);
 
     List<ModerationCaseEntity> findByStatusOrderByOpenedAtDesc(ModerationStatus status);
 

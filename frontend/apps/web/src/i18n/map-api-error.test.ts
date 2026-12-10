@@ -49,6 +49,30 @@ const RETRY_SENTENCE_CUT: readonly string[] = [
 ];
 
 /**
+ * The closing sentences a known wait replaces, word for word. A listed code whose closing sentence
+ * is reworded ("Please slow down or try again later." would be cut whole) fails the test below
+ * until the new sentence is read and listed here, and a sentence no code uses any more fails it too.
+ */
+const RETRY_SENTENCES = {
+  en: [
+    'Please try again.',
+    'Please try again later.',
+    'Please try again shortly.',
+    'Please try again in a few seconds.',
+    'Please wait a moment.',
+    'Please wait a moment and try again.',
+  ],
+  tr: [
+    'Lütfen yeniden deneyin.',
+    'Lütfen daha sonra yeniden deneyin.',
+    'Lütfen biraz sonra yeniden deneyin.',
+    'Lütfen birkaç saniye sonra yeniden deneyin.',
+    'Lütfen biraz bekleyin.',
+    'Lütfen bir süre bekleyip yeniden deneyin.',
+  ],
+} as const;
+
+/**
  * #674: the web error renderer takes its messages from the shared catalogue, which maps every code
  * the services and the gateway emit. It never shows a backend's English `message`.
  */
@@ -185,16 +209,25 @@ describe('describeLocalizedApiError with a wait', () => {
     ] as const) {
       const translate = i18n.getFixedT(language);
       const cut: string[] = [];
+      const replaced = new Set<string>();
       for (const code of CATALOGUED) {
         const message = describeLocalizedApiError(limited(503, code, 2_000), translate).message;
-        const whole = `${API_ERROR_CATALOGUE[code][language]} ${wait}`;
+        const text = API_ERROR_CATALOGUE[code][language];
+        const whole = `${text} ${wait}`;
         expect(message.endsWith(wait), `${language} ${code}: ${message}`).toBe(true);
         if (message !== whole) {
           cut.push(code);
-          expect(message.slice(0, -wait.length), `${language} ${code}: ${message}`).not.toMatch(instruction);
+          const lead = message.slice(0, -wait.length).trimEnd();
+          expect(lead, `${language} ${code}: ${message}`).not.toMatch(instruction);
+          // What the wait took the place of: the rest of the message, a known closing sentence.
+          expect(text.startsWith(lead), `${language} ${code}: ${message}`).toBe(true);
+          const sentence = text.slice(lead.length).trim();
+          expect(RETRY_SENTENCES[language], `${language} ${code}: ${sentence}`).toContain(sentence);
+          replaced.add(sentence);
         }
       }
       expect(cut, language).toEqual(RETRY_SENTENCE_CUT);
+      expect([...replaced].sort(), language).toEqual([...RETRY_SENTENCES[language]].sort());
       // Sentences that say more than the retry stay, whatever the wait.
       for (const code of [
         'UNAUTHORIZED',

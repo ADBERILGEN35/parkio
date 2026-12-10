@@ -64,6 +64,12 @@ function buildFixtureImage(scenario) {
   const manifestLocation = scenario === 'untyped-manifest'
     ? ''
     : '  location = /manifest.webmanifest { types { } default_type application/manifest+json; }';
+  // Without these locations the app link paths fall to the SPA shell (200 text/html).
+  const appLinkLocations = scenario === 'app-links-spa-fallback'
+    ? []
+    : ['/.well-known/assetlinks.json', '/.well-known/apple-app-site-association'].map(
+      (path) => `  location = ${path} { types { } default_type application/json; try_files $uri =404; }`,
+    );
   writeFileSync(
     join(context, 'Dockerfile'),
     'FROM nginx:1.27-alpine\nCOPY default.conf /etc/nginx/conf.d/default.conf\nCOPY public/ /usr/share/nginx/html/\n',
@@ -86,6 +92,7 @@ function buildFixtureImage(scenario) {
       `  location / { ${spaFallback} }`,
       `  location = /index.html { ${csp} ${noCache} }`,
       manifestLocation,
+      ...appLinkLocations,
       '}',
       '',
     ].filter((line) => line !== '').join('\n'),
@@ -153,6 +160,7 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['query-in-access-log', false, /access log must not record the query string or the referrer/],
     ['request-in-error-log', false, /must not end in an nginx error log line/],
     ['access-log-off', false, /access log did not record the probe requests/],
+    ['app-links-spa-fallback', false, /\/\.well-known\/assetlinks\.json must be 404 \(no identity values\) or 200 application\/json/],
   ];
 
   try {

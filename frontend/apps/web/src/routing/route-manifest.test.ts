@@ -629,6 +629,24 @@ describe('derived route classifications', () => {
     );
   });
 
+  // E2E-WA-14: the router matches a path whatever the case of its letters, so /LOGIN shows the
+  // sign-in page. The lookup behind its title, its session restore and the return target agrees.
+  it('finds a route whatever the case of the letters in its path, as the router does', () => {
+    expect(findRouteManifestEntryByPath('/LOGIN')?.id).toBe(ROUTE_IDS.LOGIN);
+    expect(getRouteDocumentTitleKey('/LOGIN')).toBe(getRouteDocumentTitleKey('/login'));
+    expect(findRouteManifestEntryByPath('/Admin/Users')?.id).toBe(ROUTE_IDS.ADMIN_USERS);
+    expect(
+      findRouteManifestEntryByPath(`/SPOTS/${validUuid.toUpperCase()}`)?.id,
+    ).toBe(ROUTE_IDS.SPOT_DETAIL);
+    expect(classifyRoutePath('/MAP')).toBe('protected');
+    expect(isRedirectEligiblePath('/PROFILE?tab=account')).toBe(true);
+    expect(isRedirectEligiblePath(`/Spots/${validUuid}`)).toBe(true);
+    expect(isRedirectEligiblePath('/LOGIN')).toBe(false);
+
+    // Only the letters A to Z fold, as in the router: a look-alike character is another path.
+    expect(findRouteManifestEntryByPath('/checK-email')?.id).toBe(ROUTE_IDS.NOT_FOUND);
+  });
+
   it('owns the existing redirect-eligible protected route set', () => {
     expect(getRedirectEligibleRouteIds()).toEqual([
       ROUTE_IDS.AUTHENTICATED_ENTRY,
@@ -683,7 +701,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "b8ae27dd",
+        "fingerprint": "f71353a7",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",

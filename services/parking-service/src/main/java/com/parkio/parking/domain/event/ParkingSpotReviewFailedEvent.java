@@ -51,6 +51,12 @@ public record ParkingSpotReviewFailedEvent(
      */
     public static final String REASON_OWNER_ERASED = "OWNER_ERASED";
 
+    /**
+     * The owner's account was suspended while the spot waited for review. Emitted live; no penalty, and
+     * the owner is not told about this ending.
+     */
+    public static final String REASON_OWNER_SUSPENDED = ParkingSpotExpiredEvent.REASON_OWNER_SUSPENDED;
+
     public static ParkingSpotReviewFailedEvent of(ParkingSpot spot, ParkingSpotStatus previousStatus,
                                                   String reason, Instant occurredAt) {
         return new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot.id(), spot.ownerUserId(),

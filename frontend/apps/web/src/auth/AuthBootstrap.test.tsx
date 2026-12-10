@@ -130,9 +130,13 @@ describe('AuthBootstrap', () => {
   );
 
   // #811: a signed-in visitor who loads public Explore (or a missing page) directly must not be
-  // offered sign-in, so these public routes restore the session too, without waiting on it.
+  // offered sign-in, so these public routes restore the session too, without waiting on it. D-D6:
+  // so do the sign-in and registration pages, which send a signed-in visitor on. Reset and
+  // verification links do not: they must work in a browser signed in as someone else.
   it('silently restores only on the public routes that show who is signed in', () => {
     expect(PUBLIC_RESTORE_ENTRY_CASES.map(([routeId]) => routeId)).toEqual([
+      ROUTE_IDS.LOGIN,
+      ROUTE_IDS.REGISTER,
       ROUTE_IDS.PUBLIC_EXPLORE,
       ROUTE_IDS.NOT_FOUND,
     ]);

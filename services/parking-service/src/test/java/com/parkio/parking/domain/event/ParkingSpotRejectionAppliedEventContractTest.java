@@ -29,18 +29,21 @@ class ParkingSpotRejectionAppliedEventContractTest {
         UUID owner = UUID.randomUUID();
         ParkingSpotRejectionAppliedEvent event = new ParkingSpotRejectionAppliedEvent(
                 eventId, spotId, owner, ParkingSpotRejectionAppliedEvent.Source.MODERATOR,
-                RejectionReasonCode.MANUAL_MODERATOR_REJECTION, NOW);
+                RejectionReasonCode.MANUAL_MODERATOR_REJECTION, NOW, false, true);
 
         JsonNode json = objectMapper.valueToTree(event);
 
         assertThat(event.eventType()).isEqualTo("ParkingSpotRejectionApplied");
         assertThat(event.aggregateType()).isEqualTo("ParkingSpot");
         assertThat(event.aggregateId()).isEqualTo(spotId);
-        // No moderator id, no note, no free text: nothing but these six fields goes out.
+        // No moderator id, no note, no free text: nothing but these fields goes out.
         List<String> fields = new ArrayList<>();
         json.fieldNames().forEachRemaining(fields::add);
         assertThat(fields).containsExactly(
-                "eventId", "parkingSpotId", "ownerUserId", "source", "reasonCode", "occurredAt");
+                "eventId", "parkingSpotId", "ownerUserId", "source", "reasonCode", "occurredAt",
+                "appliedAfterEnd", "wasPublished");
+        assertThat(json.get("appliedAfterEnd").asBoolean()).isFalse();
+        assertThat(json.get("wasPublished").asBoolean()).isTrue();
         assertThat(json.get("eventId").asText()).isEqualTo(eventId.toString());
         assertThat(json.get("parkingSpotId").asText()).isEqualTo(spotId.toString());
         assertThat(json.get("ownerUserId").asText()).isEqualTo(owner.toString());

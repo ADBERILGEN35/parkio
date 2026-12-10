@@ -64,7 +64,8 @@ class ModerationActionsKafkaConsumerTest {
         UUID eventId = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
 
-        consumer.onMessage(record(eventId, spotId), "UserSuspended", null, ack);
+        // A restored account brings none of its ended spots back.
+        consumer.onMessage(record(eventId, spotId), "UserRestored", null, ack);
 
         verify(parking, never()).rejectSpotByModerator(
                 org.mockito.ArgumentMatchers.eq(spotId),
@@ -182,6 +183,40 @@ class ModerationActionsKafkaConsumerTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void userSuspendedEndsTheOwnersOpenSpotsOnce() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(jdbc.update(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(eventId),
+                org.mockito.ArgumentMatchers.eq("UserSuspended"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(1, 0);
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("caseId", UUID.randomUUID().toString());
+        payload.put("userId", userId.toString());
+        payload.put("moderatorId", MODERATOR.toString());
+        payload.put("occurredAt", "2026-06-09T12:00:00Z");
+        ObjectNode envelope = objectMapper.createObjectNode();
+        envelope.put("eventId", eventId.toString());
+        envelope.put("eventType", "UserSuspended");
+        envelope.put("aggregateType", "User");
+        envelope.put("aggregateId", userId.toString());
+        envelope.put("occurredAt", "2026-06-09T12:00:00Z");
+        envelope.put("version", 1);
+        envelope.set("payload", payload);
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(ModerationActionsKafkaConsumer.TOPIC, 0, 0,
+                userId.toString(), objectMapper.writeValueAsString(envelope));
+
+        consumer.onMessage(record, "UserSuspended", null, ack);
+        consumer.onMessage(record, "UserSuspended", null, ack);
+
+        verify(parking).endOpenSpotsOfSuspendedOwner(userId, Instant.parse("2026-06-09T12:00:00Z"));
+        verify(ack, org.mockito.Mockito.times(2)).acknowledge();
     }
 
     private ConsumerRecord<String, String> record(UUID eventId, UUID spotId) throws Exception {

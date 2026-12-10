@@ -46,6 +46,15 @@ public final class ParkingSpot {
     static final double INITIAL_CONFIDENCE = 1.0;
     static final double CONFIDENCE_PENALTY = 0.4;
     static final double SUSPICIOUS_CONFIDENCE_THRESHOLD = 0.5;
+    /**
+     * Confidence above this carries no penalty, and above {@link #ONE_PENALTY_FLOOR} exactly one. The
+     * score starts at 1.0 and only {@link #CONFIDENCE_PENALTY} steps lower it (1.0, 0.6, 0.2, 0.0), so the
+     * thresholds sit between the steps. The nearby and count queries repeat them.
+     */
+    static final double NO_PENALTY_FLOOR = 0.8;
+    static final double ONE_PENALTY_FLOOR = 0.4;
+    /** Negative reports from different drivers that hide a spot whose status still lists it. */
+    static final int NEGATIVE_REPORTS_TO_HIDE = 2;
 
     private final UUID id;
     private final UUID ownerUserId;
@@ -417,8 +426,16 @@ public final class ParkingSpot {
 
     /** A non-owner claims an available spot, marking it filled. */
     public void claim(UUID claimerUserId, Instant now) {
+        claim(claimerUserId, now, false);
+    }
+
+    /**
+     * A non-owner claims a listed spot, marking it filled. A spot with one negative report is listed,
+     * and so claimable, unless {@code singleReportHides}.
+     */
+    public void claim(UUID claimerUserId, Instant now, boolean singleReportHides) {
         ensureNotOwner(claimerUserId, ParkingErrorCode.OWNER_CANNOT_CLAIM);
-        if (status != ParkingSpotStatus.ACTIVE && status != ParkingSpotStatus.VERIFIED) {
+        if (!isListedStatus(singleReportHides)) {
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_CLAIMABLE, "Spot is not claimable.");
         }
         if (isTimeExpired(now)) {
@@ -426,6 +443,28 @@ public final class ParkingSpot {
         }
         this.status = ParkingSpotStatus.FILLED;
         this.updatedAt = now;
+    }
+
+    /**
+     * Takes back a claim: the spot returns to {@code statusBeforeClaim} with its original expiry. Only a
+     * spot taken by a claim, whose lifetime has not ended at {@code now} and which still has its photo
+     * (an erased owner's spot keeps none), is re-opened.
+     *
+     * @return {@code true} if the spot was re-opened
+     */
+    public boolean undoClaim(ParkingSpotStatus statusBeforeClaim, Instant now) {
+        if (status != ParkingSpotStatus.FILLED
+                || (statusBeforeClaim != ParkingSpotStatus.ACTIVE
+                        && statusBeforeClaim != ParkingSpotStatus.VERIFIED
+                        && statusBeforeClaim != ParkingSpotStatus.SUSPICIOUS)
+                || mediaId == null
+                || expiresAt == null
+                || !now.isBefore(expiresAt)) {
+            return false;
+        }
+        this.status = statusBeforeClaim;
+        this.updatedAt = now;
+        return true;
     }
 
     /**
@@ -529,7 +568,8 @@ public final class ParkingSpot {
 
     private void applyNegativeSignal() {
         confidenceScore = Math.max(0.0, confidenceScore - CONFIDENCE_PENALTY);
-        if (confidenceScore < SUSPICIOUS_CONFIDENCE_THRESHOLD
+        // A second negative report hides the spot even when a confirmation came in between.
+        if ((confidenceScore < SUSPICIOUS_CONFIDENCE_THRESHOLD || negativeReportCount() >= NEGATIVE_REPORTS_TO_HIDE)
                 && status != ParkingSpotStatus.FILLED
                 && status != ParkingSpotStatus.REJECTED) {
             status = ParkingSpotStatus.SUSPICIOUS;
@@ -582,11 +622,71 @@ public final class ParkingSpot {
         return !status.isPendingModeration() && expiresAt != null && !now.isBefore(expiresAt);
     }
 
-    /** Whether this spot should appear in nearby search at {@code now}. */
+    /** Whether this spot should appear in nearby search at {@code now}, under the default report rule. */
     public boolean isVisibleForSearch(Instant now) {
-        return (status == ParkingSpotStatus.ACTIVE || status == ParkingSpotStatus.VERIFIED)
+        return isVisibleForSearch(now, false);
+    }
+
+    /**
+     * Whether this spot appears in nearby search and opens for other users at {@code now}: listed
+     * ({@link #isListedStatus}), within its lifetime, and not declared illegal or risky by its owner.
+     * The nearby and count queries repeat this rule.
+     */
+    public boolean isVisibleForSearch(Instant now, boolean singleReportHides) {
+        return isListedStatus(singleReportHides)
                 && !isTimeExpired(now)
                 && legalStatus != LegalStatus.ILLEGAL_OR_RISKY;
+    }
+
+    /**
+     * Whether other users must not learn that this spot exists: it was never public (waiting for
+     * review, failed review, declared illegal or risky by its owner) or moderation or the community
+     * hid it (rejected, two negative reports). A spot that was public and has ended (taken, expired)
+     * is not hidden: its end was public too.
+     */
+    public boolean isHiddenFromOthers(boolean singleReportHides) {
+        if (legalStatus == LegalStatus.ILLEGAL_OR_RISKY) {
+            return true;
+        }
+        return switch (status) {
+            case ACTIVE, VERIFIED, FILLED, EXPIRED -> false;
+            case SUSPICIOUS -> !isListedStatus(singleReportHides);
+            case PENDING_VALIDATION, PENDING_REVIEW, REJECTED, REVIEW_FAILED -> true;
+        };
+    }
+
+    /**
+     * The warning other drivers see on a listed spot with one negative report: {@code MAYBE_TAKEN} for
+     * a "filled" report, {@code REPORTED_RISKY} for an "illegal or risky" one; {@code null} otherwise. A
+     * driver's "available" since the report lists the spot as verified again, without a warning.
+     */
+    public CommunityWarning communityWarning(Instant now, boolean singleReportHides) {
+        if (status != ParkingSpotStatus.SUSPICIOUS || !isVisibleForSearch(now, singleReportHides)) {
+            return null;
+        }
+        return filledReportCount > 0 ? CommunityWarning.MAYBE_TAKEN : CommunityWarning.REPORTED_RISKY;
+    }
+
+    /**
+     * Negative reports on this spot, counted up to {@link #NEGATIVE_REPORTS_TO_HIDE}: its "filled" reports
+     * plus the confidence penalties of its other negative reports. One verification per driver and
+     * spot, so each counted report is from a different driver.
+     */
+    public int negativeReportCount() {
+        int penalties = confidenceScore > NO_PENALTY_FLOOR ? 0 : confidenceScore > ONE_PENALTY_FLOOR ? 1 : 2;
+        return filledReportCount + penalties;
+    }
+
+    /**
+     * Whether the status lists the spot: published and confirmed or unreported, or (unless
+     * {@code singleReportHides}) suspicious through exactly one negative report.
+     */
+    private boolean isListedStatus(boolean singleReportHides) {
+        return status == ParkingSpotStatus.ACTIVE
+                || status == ParkingSpotStatus.VERIFIED
+                || (!singleReportHides
+                        && status == ParkingSpotStatus.SUSPICIOUS
+                        && negativeReportCount() == 1);
     }
 
     /**

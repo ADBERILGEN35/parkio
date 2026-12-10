@@ -57,6 +57,26 @@ class ExposureShadowApplicationServiceTest {
         assertThat(observer.comparison).isNotNull();
     }
 
+    /** The evidence follows the configured visibility rule: what users were actually shown. */
+    @Test
+    void evidenceVisibilityFollowsTheConfiguredSingleReportRule() {
+        ParkingSpot oneFilledReport = new ParkingSpot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                41.0, 29.0, "Street", "Desc", false, Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING,
+                LegalStatus.LEGAL, Set.of(), ParkingSpotStatus.SUSPICIOUS, 1.0, 0, 1,
+                NOW.plusSeconds(600), NOW.minusSeconds(120), NOW.minusSeconds(60), 1L, NOW.minusSeconds(120),
+                null, 0, null, null, null);
+
+        List<com.parkio.parking.exposure.ExposureEvidence> listed =
+                com.parkio.parking.application.exposure.SearchExposureEvidenceFactory.fromSearchResults(
+                        List.of(oneFilledReport), 41.0, 29.0, 1500, NOW, false);
+        List<com.parkio.parking.exposure.ExposureEvidence> hidden =
+                com.parkio.parking.application.exposure.SearchExposureEvidenceFactory.fromSearchResults(
+                        List.of(oneFilledReport), 41.0, 29.0, 1500, NOW, true);
+
+        assertThat(listed).singleElement().satisfies(e -> assertThat(e.searchableVisible()).isTrue());
+        assertThat(hidden).singleElement().satisfies(e -> assertThat(e.searchableVisible()).isFalse());
+    }
+
     @Test
     void timeBudgetExceededReturnsFailedWithoutThrowing() {
         RecordingObserver observer = new RecordingObserver();

@@ -91,6 +91,16 @@ public class ParkingSessionRepositoryAdapter implements ParkingSessionRepository
     }
 
     @Override
+    public Optional<ParkingSession> findLatestCommunityClaim(UUID spotId, UUID userId) {
+        return jpa.findFirstByCommunitySpotIdAndUserIdOrderByStartedAtDescIdDesc(spotId, userId);
+    }
+
+    @Override
+    public boolean existsUndoneCommunityClaim(UUID spotId, UUID userId) {
+        return jpa.existsByCommunitySpotIdAndUserIdAndClaimUndoneAtIsNotNull(spotId, userId);
+    }
+
+    @Override
     public Optional<ParkingSessionStatus> findStatusByIdAndUserId(UUID id, UUID userId) {
         return jpa.findStatusByIdAndUserId(
                 Objects.requireNonNull(id, "id"),

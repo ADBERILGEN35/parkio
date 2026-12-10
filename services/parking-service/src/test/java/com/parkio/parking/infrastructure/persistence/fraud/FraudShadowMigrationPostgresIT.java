@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -60,7 +61,7 @@ class FraudShadowMigrationPostgresIT {
         full.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "fraud_evaluation_ledger")).isTrue();
             assertThat(foreignKeyExists(connection, "fraud_evaluation_ledger", "fk_fraud_evaluation_ledger_outcome")).isTrue();
         }

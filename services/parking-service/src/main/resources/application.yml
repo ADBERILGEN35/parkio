@@ -156,8 +156,9 @@ parkio:
     enabled: ${PARKIO_MUNICIPAL_ENABLED:false}
     manual-sync-enabled: ${PARKIO_MUNICIPAL_MANUAL_SYNC_ENABLED:false}
     discovery:
-      # DATA-WP-12: nearby duplicate-presentation (canonical default on).
-      # Production profile pins false until a separate rollout approval.
+      # DATA-WP-12: nearby duplicate-presentation (canonical default on). On in the running
+      # production deployment since DATA-WP-12A. The `prod` profile pins false, but no
+      # deployment activates that profile today (see application-prod.yml).
       duplicate-presentation-enabled: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED:true}
       duplicate-radius-meters: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_RADIUS_METERS:100}
       overfetch-factor: ${PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_FACTOR:2}
@@ -170,8 +171,9 @@ parkio:
       reviewed-linking-enabled: ${PARKIO_MUNICIPAL_REGISTRY_REVIEWED_LINKING_ENABLED:false}
       # Intentionally hardcoded off. RegistryProperties rejects any attempt to bind true.
       automatic-linking-enabled: false
-      # DATA-WP-11: public nearby/detail provenance (canonical default on).
-      # Production profile pins false until a separate rollout approval.
+      # DATA-WP-11: public nearby/detail provenance (canonical default on). On in the running
+      # production deployment; the DATA-WP-11A observation step is still open (owner). The
+      # `prod` profile pins false, but no deployment activates that profile today.
       provenance-publication-enabled: ${PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED:true}
       # DATA-WP-10: ingest provenance writes (default on). Independent of publication.
       provenance-ingest-write-enabled: ${PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED:true}
@@ -607,6 +609,22 @@ parkio:
       # publishing a fresh TTL for an old report, and a spot still pending at this age fails
       # the same way on the next moderation-timeout run (owner decision 2026-12-02, #807).
       max-publishable-age: ${PARKIO_MODERATION_MAX_PUBLISHABLE_AGE:30m}
+      # A moderator's case rejection that reaches a published spot after it expired or was taken is
+      # confirmed (ParkingSpotRejectionApplied with appliedAfterEnd=true), without changing the spot.
+      confirm-rejection-after-end: ${PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END:true}
+    verification:
+      # true restores the visibility rule that one negative report hides a published spot. It does not
+      # restore the old verify answers: a hidden spot still answers SPOT_NOT_FOUND to every report, so a
+      # spot hidden by one "filled" report waits for its expiry instead of a second "filled" report.
+      # false: one report keeps the spot listed ("filled" and "illegal or risky" add communityWarning);
+      # a second driver's report hides it.
+      single-report-hides: ${PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES:false}
+    claim:
+      # Cancelling the parking record of a claim within this window re-opens the spot; PT0S switches it off.
+      undo-window: ${PARKIO_PARKING_CLAIM_UNDO_WINDOW:PT5M}
+    suspension:
+      # A suspension (UserSuspended) ends the owner's open spots: published EXPIRED, pending REVIEW_FAILED.
+      end-open-spots: ${PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS:true}
   kafka:
     # Topic provisioning via NewTopic beans (KafkaTopicsConfig). Replication factor is
     # configurable for production; 1 is the local/dev default (single-broker compose).
