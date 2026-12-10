@@ -134,6 +134,8 @@
     },
     "detail": {
       "title": "Kullanıcı",
+      "invalidIdTitle": "Geçersiz kullanıcı bağlantısı",
+      "invalidIdDescription": "Bu bağlantı bir kullanıcıyı göstermiyor. Kullanıcıyı listeden açın.",
       "breadcrumbUsers": "Kullanıcılar",
       "backToUsers": "Kullanıcı listesine dön",
       "overview": "Genel bakış",

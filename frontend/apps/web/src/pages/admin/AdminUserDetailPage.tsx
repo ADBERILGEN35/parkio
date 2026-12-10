@@ -11,6 +11,7 @@ import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
+import { isValidRouteParameter } from '@/routing/route-manifest';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { auditActionLabel, auditResultLabel, usersListSearch } from './adminPageHelpers';
@@ -34,6 +35,8 @@ export function AdminUserDetailPage() {
   const { adminApi } = useParkioSdk();
   const { t } = useTranslation('admin');
   const { id = '' } = useParams();
+  // A malformed id can never name an account: no request, no retry that cannot work (VWB-02).
+  const idValid = isValidRouteParameter('uuid', id);
   const backToUsers = usersListSearch(useLocation().state);
   const roles = useAuthStore((s) => s.roles);
   const signedInUserId = useAuthStore((s) => s.user?.id);
@@ -52,7 +55,7 @@ export function AdminUserDetailPage() {
   const detail = useQuery({
     queryKey: adminKeys.userDetail(id),
     queryFn: () => adminApi.getUser(id),
-    enabled: Boolean(id),
+    enabled: idValid,
   });
 
   const mutate = useMutation({
@@ -110,6 +113,23 @@ export function AdminUserDetailPage() {
     setRefusal(null);
     setPending(action);
   };
+
+  if (!idValid) {
+    return (
+      <PageShell title={t('users.detail.title')}>
+        <div className="flex flex-col items-start gap-md" data-testid="admin-user-invalid-id">
+          <EmptyState
+            icon="link_off"
+            title={t('users.detail.invalidIdTitle')}
+            description={t('users.detail.invalidIdDescription')}
+          />
+          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+            {t('users.detail.backToUsers')}
+          </Link>
+        </div>
+      </PageShell>
+    );
+  }
 
   if (detail.isPending) {
     return (
