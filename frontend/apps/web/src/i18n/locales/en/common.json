@@ -16,6 +16,10 @@
     "signOut": "Sign out",
     "signIn": "Sign in"
   },
+  "lazyMap": {
+    "failed": "The map could not load. The rest of the page still works.",
+    "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”."
+  },
   "relative": {
     "justNow": "just now",
     "expired": "Expired",

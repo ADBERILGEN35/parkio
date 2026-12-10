@@ -16,6 +16,10 @@
     "signOut": "Çıkış yap",
     "signIn": "Giriş yap"
   },
+  "lazyMap": {
+    "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
+    "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz."
+  },
   "relative": {
     "justNow": "az önce",
     "expired": "Süresi doldu",
