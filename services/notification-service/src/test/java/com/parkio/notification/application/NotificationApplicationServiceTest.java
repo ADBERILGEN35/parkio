@@ -1364,11 +1364,12 @@ class NotificationApplicationServiceTest {
         assertThat(preferences.byUser).isEmpty(); // read did not persist
 
         NotificationPreference updated = service.updateMyPreferences(user,
-                new UpdatePreferencesCommand(null, false, null));
+                new UpdatePreferencesCommand(null, false, false));
 
-        assertThat(updated.emailEnabled()).isFalse();
+        // D-H6 (NOTIF-12): there is no e-mail channel and the in-app list is never off, so neither is settable.
+        assertThat(updated.emailEnabled()).isEqualTo(defaults.emailEnabled());
         assertThat(updated.pushEnabled()).isTrue(); // the notifications switch, unchanged
-        assertThat(updated.inAppEnabled()).isTrue(); // unchanged
+        assertThat(updated.inAppEnabled()).isTrue();
         assertThat(preferences.byUser).containsKey(user);
     }
 

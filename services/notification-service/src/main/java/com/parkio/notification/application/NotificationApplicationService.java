@@ -661,9 +661,11 @@ public class NotificationApplicationService {
     }
 
     /**
-     * Updates the email/in-app channel preferences. Push on/off is the notifications switch in
-     * user preferences ({@code PATCH /api/v1/users/me/preferences}), its one source (#666), so a
-     * {@code pushEnabled} here is refused instead of creating a second on/off that could disagree.
+     * Nothing here is settable any more. Push on/off is the notifications switch in user preferences
+     * ({@code PATCH /api/v1/users/me/preferences}), its one source (#666), so a {@code pushEnabled} here is refused
+     * instead of creating a second on/off that could disagree. {@code emailEnabled} and {@code inAppEnabled} are
+     * accepted for installed clients and change nothing (NOTIF-12, D-H6): there is no e-mail channel, and the in-app
+     * list is never off.
      */
     public NotificationPreference updateMyPreferences(UUID userId, UpdatePreferencesCommand command) {
         if (command.pushEnabled() != null) {
@@ -676,7 +678,6 @@ public class NotificationApplicationService {
         Instant now = clock.instant();
         NotificationPreference preference = preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreference.createDefault(userId, now));
-        preference.update(null, command.emailEnabled(), command.inAppEnabled(), now);
         return preferences.save(preference);
     }
 
