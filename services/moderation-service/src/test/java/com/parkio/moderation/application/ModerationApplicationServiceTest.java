@@ -723,6 +723,77 @@ class ModerationApplicationServiceTest {
                 ModerationCaseResolvedEvent.class, UserSuspendedEvent.class);
     }
 
+    /** A suspension or restoration through a case names the case's reason, so auth-service can record why. */
+    @Test
+    void aSuspensionAndARestorationThroughACaseCarryTheCasesReason() {
+        UUID targetUser = UUID.randomUUID();
+        UUID suspendCase = openSeriousCase(ModerationTargetType.USER, targetUser);
+        service.resolveCase(new ResolveCaseCommand(suspendCase, UUID.randomUUID(), ModerationAction.SUSPEND_USER,
+                null, true));
+        UUID restoreCase = service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.USER,
+                targetUser, ModerationReason.ILLEGAL_OR_RISKY, null)).caseId();
+        // The suspension case is closed, so this report opened a new case about the account.
+        assertThat(restoreCase).isNotEqualTo(suspendCase);
+        service.resolveCase(new ResolveCaseCommand(restoreCase, UUID.randomUUID(), ModerationAction.RESTORE_USER,
+                null, true));
+
+        assertThat(outbox.events).filteredOn(UserSuspendedEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserSuspendedEvent) e).caseReason()).isEqualTo("ABUSE_REPORT"));
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserRestoredEvent) e).caseReason()).isEqualTo("ILLEGAL_OR_RISKY"));
+    }
+
+    @Test
+    void anAcceptedAppealRestoresTheAccountWithTheReversedCasesReason() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.SUSPEND_USER, "x",
+                true));
+        Appeal appeal = service.createAppeal(user, caseId, "sorry");
+        outbox.events.clear();
+
+        service.resolveAppeal(appeal.id(), UUID.randomUUID(), true, "ok", true);
+
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
+                .satisfies(e -> assertThat(((UserRestoredEvent) e).caseReason()).isEqualTo("ABUSE_REPORT"));
+    }
+
+    /** Staff read who decided a case; a case nobody decided has no decider. */
+    @Test
+    void staffSeeWhoDecidedEachCase() {
+        UUID moderator = UUID.randomUUID();
+        UUID decided = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        UUID open = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        service.resolveCase(new ResolveCaseCommand(decided, moderator, ModerationAction.REDUCE_TRUST, null, true));
+
+        Map<UUID, UUID> deciders = service.decidersOf(List.of(cases.byId.get(decided), cases.byId.get(open)));
+
+        assertThat(deciders).containsExactly(Map.entry(decided, moderator));
+    }
+
+    /**
+     * An approval that reached parking-service after the spot's publishable deadline did not publish the spot:
+     * parking-service ended its review as STALE_BEFORE_PUBLICATION. The case says so.
+     */
+    @Test
+    void anApprovalThatCameTooLateIsMarkedOnItsCase() {
+        UUID lateSpot = UUID.randomUUID();
+        UUID publishedSpot = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
+        ModerationCase late = service.decideSpotReview(new DecideSpotReviewCommand(lateSpot, UUID.randomUUID(),
+                ModerationAction.APPROVE, null));
+        ModerationCase published = service.decideSpotReview(new DecideSpotReviewCommand(publishedSpot,
+                UUID.randomUUID(), ModerationAction.APPROVE, null));
+        ModerationCase rejected = service.decideSpotReview(new DecideSpotReviewCommand(rejectedSpot,
+                UUID.randomUUID(), ModerationAction.REJECT, null));
+        for (UUID spot : List.of(lateSpot, rejectedSpot)) {
+            service.handleParkingSpotReviewFailed(new ParkingSpotReviewFailedEvent(UUID.randomUUID(), spot, null,
+                    "PENDING_REVIEW", "STALE_BEFORE_PUBLICATION", NOW));
+        }
+
+        assertThat(service.lateApprovalsOf(List.of(late, published, rejected))).containsExactly(late.id());
+    }
+
     @Test
     void userAppealsOwnResolvedCase() {
         UUID targetUser = UUID.randomUUID();
@@ -2771,6 +2842,16 @@ class ModerationApplicationServiceTest {
             saved.add(decision);
             return decision;
         }
+
+        @Override
+        public Map<UUID, UUID> findDeciders(java.util.Collection<UUID> caseIds) {
+            Map<UUID, UUID> deciders = new HashMap<>();
+            saved.stream()
+                    .filter(d -> caseIds.contains(d.caseId()))
+                    .sorted(java.util.Comparator.comparing(ModerationDecision::createdAt))
+                    .forEach(d -> deciders.put(d.caseId(), d.moderatorId()));
+            return deciders;
+        }
     }
 
     private static final class FakeInbox implements InboxEventRepository {
@@ -2817,6 +2898,14 @@ class ModerationApplicationServiceTest {
         @Override
         public Optional<String> findReason(UUID parkingSpotId) {
             return Optional.ofNullable(reasonBySpot.get(parkingSpotId));
+        }
+
+        @Override
+        public Map<UUID, String> findReasons(java.util.Collection<UUID> parkingSpotIds) {
+            Map<UUID, String> found = new HashMap<>();
+            parkingSpotIds.stream().filter(reasonBySpot::containsKey)
+                    .forEach(spot -> found.put(spot, reasonBySpot.get(spot)));
+            return found;
         }
 
         @Override

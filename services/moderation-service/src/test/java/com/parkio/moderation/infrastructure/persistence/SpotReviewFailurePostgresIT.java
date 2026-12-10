@@ -9,9 +9,13 @@ import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.application.port.ModerationDecisionRepository;
 import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
+import com.parkio.moderation.domain.ModerationDecision;
+import com.parkio.moderation.domain.ModerationReason;
+import com.parkio.moderation.domain.ModerationSeverity;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
@@ -19,6 +23,7 @@ import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.infrastructure.lifecycle.SpotReviewFailureExpiryJob;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -88,6 +93,9 @@ class SpotReviewFailurePostgresIT {
     private SpotReviewFailureRepository spotReviewFailures;
 
     @Autowired
+    private ModerationDecisionRepository decisions;
+
+    @Autowired
     private SpotReviewFailureExpiryJob expiryJob;
 
     @Autowired
@@ -102,6 +110,33 @@ class SpotReviewFailurePostgresIT {
 
         assertThat(spotReviewFailures.hasFailed(spot)).isTrue();
         assertThat(spotReviewFailures.hasFailed(UUID.randomUUID())).isFalse();
+    }
+
+    /**
+     * The staff case view reads both from the stored records: who decided each case, and an approval
+     * that reached parking-service after the spot's publishable deadline (the spot's review then failed
+     * with STALE_BEFORE_PUBLICATION). A rejection of such a spot is not an approval that came too late.
+     */
+    @Test
+    void theStaffViewReadsWhoDecidedAndAnApprovalThatCameTooLate() {
+        UUID approver = UUID.randomUUID();
+        UUID rejecter = UUID.randomUUID();
+        ModerationCase lateApproval = cases.save(decidedSpotCase(ModerationStatus.REJECTED, ModerationAction.APPROVE));
+        ModerationCase rejection = cases.save(decidedSpotCase(ModerationStatus.RESOLVED, ModerationAction.REJECT));
+        ModerationCase approval = cases.save(decidedSpotCase(ModerationStatus.REJECTED, ModerationAction.APPROVE));
+        decisions.save(ModerationDecision.record(lateApproval.id(), approver, ModerationAction.APPROVE, null, NOW));
+        decisions.save(ModerationDecision.record(rejection.id(), rejecter, ModerationAction.REJECT, null, NOW));
+        for (ModerationCase failed : List.of(lateApproval, rejection)) {
+            inTransaction(() -> spotReviewFailures.record(failed.targetId(), "STALE_BEFORE_PUBLICATION", NOW, NOW));
+        }
+        List<ModerationCase> listed = List.of(lateApproval, rejection, approval);
+
+        assertThat(spotReviewFailures.findReasons(List.of(lateApproval.targetId(), approval.targetId())))
+                .containsOnly(Map.entry(lateApproval.targetId(), "STALE_BEFORE_PUBLICATION"));
+        assertThat(service.lateApprovalsOf(listed)).containsExactly(lateApproval.id());
+        // The third case has no stored decision (as if the record were missing): it shows no decider.
+        assertThat(service.decidersOf(listed))
+                .containsOnly(Map.entry(lateApproval.id(), approver), Map.entry(rejection.id(), rejecter));
     }
 
     @Test
@@ -227,6 +262,12 @@ class SpotReviewFailurePostgresIT {
     private static AiValidationCompletedEvent legalRiskWarning(UUID media, UUID spot) {
         return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
                 "WARNING", 70, 55, 80, 70, List.of("FIRE_HYDRANT"), NOW);
+    }
+
+    private static ModerationCase decidedSpotCase(ModerationStatus status, ModerationAction action) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), null,
+                ModerationReason.AI_UNCERTAIN, ModerationSeverity.LOW, status, null, 0, action, null, NOW, NOW, NOW,
+                null);
     }
 
     private void inTransaction(Runnable work) {

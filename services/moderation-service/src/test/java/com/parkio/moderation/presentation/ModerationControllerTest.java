@@ -826,6 +826,32 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$.spotEndedAt").exists());
     }
 
+    /** Additive fields: who decided the case, and whether its approval came too late to publish the spot. */
+    @Test
+    void staffSeeWhoDecidedACaseAndWhetherItsApprovalCameTooLate() throws Exception {
+        Instant now = CLOCK.instant();
+        UUID moderator = UUID.randomUUID();
+        ModerationCase late = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID(), null, ModerationReason.AI_UNCERTAIN, ModerationSeverity.LOW,
+                ModerationStatus.REJECTED, null, 0, ModerationAction.APPROVE, null, now, now, now, 0L);
+        ModerationCase open = new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                null, ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.OPEN, null, 1, null,
+                null, now, now, null, 0L);
+        when(service.listCases(null, null, null)).thenReturn(List.of(late, open));
+        when(service.decidersOf(List.of(late, open))).thenReturn(java.util.Map.of(late.id(), moderator));
+        when(service.lateApprovalsOf(List.of(late, open))).thenReturn(java.util.Set.of(late.id()));
+
+        mockMvc.perform(get("/api/v1/moderation/cases")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].resolvedBy").value(moderator.toString()))
+                .andExpect(jsonPath("$[0].approvalTooLate").value(true))
+                .andExpect(jsonPath("$[0].resolutionAction").value("APPROVE"))
+                .andExpect(jsonPath("$[1].resolvedBy").value(nullValue()))
+                .andExpect(jsonPath("$[1].approvalTooLate").value(false));
+    }
+
     @Test
     void staffReadTheAppealedDecisionWithEachAppeal() throws Exception {
         Instant now = CLOCK.instant();

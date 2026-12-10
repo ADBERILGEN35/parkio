@@ -289,11 +289,17 @@ public class ModerationController {
                         hasSuperAdminRole(roles)));
     }
 
-    /** Staff case views, with how each case's spot ended where it ended while published. */
+    /**
+     * Staff case views, with how each case's spot ended where it ended while published, who decided each
+     * case, and whether its approval came too late to publish the spot.
+     */
     private List<CaseResponse> staffView(List<ModerationCase> listed) {
         Map<UUID, SpotEnding> endings = moderationService.spotEndingsOf(listed);
+        Map<UUID, UUID> deciders = moderationService.decidersOf(listed);
+        Set<UUID> lateApprovals = moderationService.lateApprovalsOf(listed);
         return listed.stream()
-                .map(c -> CaseResponse.from(c, endings.get(c.targetId())))
+                .map(c -> CaseResponse.from(c, endings.get(c.targetId()), deciders.get(c.id()),
+                        lateApprovals.contains(c.id())))
                 .toList();
     }
 

@@ -36,16 +36,28 @@ public record CaseResponse(
          */
         Instant spotEndedAt,
         /** How that spot ended: {@code EXPIRED}, {@code FILLED}, {@code CLAIMED}, or parking-service's expiry reason. */
-        String spotEndReason) {
+        String spotEndReason,
+        /**
+         * The staff member who decided the case, from the decision record; null while nobody decided it. The
+         * erased-account sentinel when that staff account was erased.
+         */
+        UUID resolvedBy,
+        /**
+         * True for a spot case whose approval came too late to publish the spot: parking-service ended the
+         * spot's review because its publishable deadline passed first ({@code STALE_BEFORE_PUBLICATION}).
+         */
+        boolean approvalTooLate) {
 
     public static CaseResponse from(ModerationCase c) {
-        return from(c, null);
+        return from(c, null, null, false);
     }
 
-    public static CaseResponse from(ModerationCase c, SpotEnding spotEnding) {
+    public static CaseResponse from(ModerationCase c, SpotEnding spotEnding, UUID resolvedBy,
+                                    boolean approvalTooLate) {
         return new CaseResponse(c.id(), c.targetType(), c.targetId(), c.reason(), c.severity(), c.status(),
                 c.assignedModeratorId(), c.reportCount(), c.resolutionAction(), c.resolutionNote(),
                 c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason(),
-                spotEnding == null ? null : spotEnding.endedAt(), spotEnding == null ? null : spotEnding.reason());
+                spotEnding == null ? null : spotEnding.endedAt(), spotEnding == null ? null : spotEnding.reason(),
+                resolvedBy, approvalTooLate);
     }
 }

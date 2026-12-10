@@ -101,6 +101,8 @@ public class ModerationApplicationService {
     public static final String SPOT_CLAIMED = "ParkingSpotClaimed";
     /** Length of spot_review_failures.reason and moderation_cases.expiry_reason (V17). */
     private static final int REVIEW_FAILURE_REASON_MAX_LENGTH = 64;
+    /** parking-service's review failure reason for a spot whose publishable deadline passed before it was published. */
+    static final String STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
 
     private final ModerationCaseRepository cases;
     private final UserReportRepository reports;
@@ -579,10 +581,10 @@ public class ModerationApplicationService {
         if (moderationCase.targetType() == ModerationTargetType.USER) {
             if (action == ModerationAction.SUSPEND_USER) {
                 outbox.append(UserSuspendedEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        moderatorId, now));
+                        moderatorId, now, moderationCase.reason().name()));
             } else if (action == ModerationAction.RESTORE_USER) {
                 outbox.append(UserRestoredEvent.of(moderationCase.id(), moderationCase.targetId(),
-                        moderatorId, now));
+                        moderatorId, now, moderationCase.reason().name()));
             }
             if (action.isUserPenalty()) {
                 if (ownerFence.admitWrite(moderationCase.targetId())) {
@@ -653,7 +655,8 @@ public class ModerationApplicationService {
                 }
                 if (reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER) {
-                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now));
+                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
+                            reversed.reason().name()));
                 }
             });
         }
@@ -680,6 +683,39 @@ public class ModerationApplicationService {
                 .distinct()
                 .toList();
         return spots.isEmpty() ? Map.of() : spotEndings.findBySpotIds(spots);
+    }
+
+    /** Who decided each of the given cases, by case id, for staff; cases nobody decided are absent. */
+    @Transactional(readOnly = true)
+    public Map<UUID, UUID> decidersOf(Collection<ModerationCase> listed) {
+        List<UUID> decided = listed.stream()
+                .filter(c -> c.resolutionAction() != null)
+                .map(ModerationCase::id)
+                .distinct()
+                .toList();
+        return decided.isEmpty() ? Map.of() : decisions.findDeciders(decided);
+    }
+
+    /**
+     * The given cases whose approval came too late to publish their spot, by case id: the case approved the
+     * spot, and parking-service then ended the spot's review because its publishable deadline had passed
+     * ({@code STALE_BEFORE_PUBLICATION}), so the spot was never published.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> lateApprovalsOf(Collection<ModerationCase> listed) {
+        List<ModerationCase> approvals = listed.stream()
+                .filter(c -> c.targetType() == ModerationTargetType.PARKING_SPOT
+                        && c.resolutionAction() == ModerationAction.APPROVE)
+                .toList();
+        if (approvals.isEmpty()) {
+            return Set.of();
+        }
+        Map<UUID, String> failures = spotReviewFailures.findReasons(
+                approvals.stream().map(ModerationCase::targetId).distinct().toList());
+        return approvals.stream()
+                .filter(c -> STALE_BEFORE_PUBLICATION.equals(failures.get(c.targetId())))
+                .map(ModerationCase::id)
+                .collect(Collectors.toSet());
     }
 
     // --- Event handlers (called by the Kafka consumers in infrastructure/messaging) ---
