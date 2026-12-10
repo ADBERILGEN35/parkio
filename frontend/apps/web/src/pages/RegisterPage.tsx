@@ -7,13 +7,16 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
+import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { forgetRegisterDraft, keepRegisterDraft, registerDraftFor } from '@/pages/auth/registerDraft';
 import { setPendingProfile } from '@/auth/pendingProfile';
+import { authPageReturnTarget } from '@/auth/redirect';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { localeFromSearchParam } from '@/i18n/localeFromSearchParam';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { useLinkLocalePhase } from '@/i18n/useLinkLocale';
@@ -70,8 +73,10 @@ export function RegisterPage() {
   const { authApi } = sdk;
   const { t, i18n } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
-  const { key: entryKey } = useLocation();
+  const { key: entryKey, state: locationState } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  // D-D6: a visitor who is signed in is sent on, and a direct load restores the session first.
+  const publicAuth = usePublicAuthState();
   const [draft] = useState(() => registerDraftFor(authStore, entryKey));
   useEffect(() => {
     forgetRegisterDraft(authStore);
@@ -116,6 +121,10 @@ export function RegisterPage() {
   const passwordState = passwordRequirementState(passwordValue);
 
   useEffect(() => {
+    // The link is for a visitor who is signed out: a signed-in one is sent on with it unused (D-D6).
+    if (publicAuth !== 'signed-out') {
+      return;
+    }
     const token = searchParams.get('invite')?.trim() || null;
     // Only a settled signed-out visitor takes the link's language. Until the restore settles it
     // stays in the address (the layout shows it without storing it); a session never takes it.
@@ -140,7 +149,7 @@ export function RegisterPage() {
     if (changed) {
       setSearchParams(next, { replace: true });
     }
-  }, [linkPhase, searchParams, setSearchParams, setLocale]);
+  }, [publicAuth, linkPhase, searchParams, setSearchParams, setLocale]);
 
   // Only on the server's word: "closed" is also the guess before its answer and after a failed
   // check, and dropping the invite then would lose it on a reload.
@@ -213,6 +222,13 @@ export function RegisterPage() {
       });
     }
   });
+
+  if (publicAuth === 'signed-in') {
+    return <Navigate to={authPageReturnTarget(searchParams, locationState)} replace />;
+  }
+  if (publicAuth === 'restoring') {
+    return <AuthPageRestoring />;
+  }
 
   if (registrationMode === 'CHECKING') {
     return (

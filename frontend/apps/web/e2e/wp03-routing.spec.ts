@@ -256,6 +256,10 @@ class MockWp03Backend {
         this.currentUser = null;
         return json(null);
       }
+      // A verification link of another account than the one signed in (D-D6).
+      if (method === 'POST' && path === '/auth/verify-email') {
+        return json({ ...users.user, id: '9a9a9a9a-0000-4000-8000-00000000009a', email: 'link-owner@parkio.dev' });
+      }
       if (method === 'GET' && path === '/auth/me') {
         if (!this.profileReady) {
           return json(
@@ -1015,9 +1019,9 @@ test.describe('WP-03 canonical routing acceptance', () => {
     );
     expect(bypassRoutes.every((route) => route.bypass)).toBe(true);
 
+    // The visitor is signed in, so the sign-in and registration pages send them on to the map (D-D6).
+    const sentOnToMap = new Set(['/login', '/register']);
     const headings: Record<string, string | RegExp> = {
-      '/login': 'Welcome back',
-      '/register': 'Create your account',
       '/forgot-password': 'Reset your password',
       // Visited without a token: the page explains the link cannot be used instead of a dead form.
       '/reset-password': 'This link cannot be used',
@@ -1047,6 +1051,11 @@ test.describe('WP-03 canonical routing acceptance', () => {
       }
       await clickNavigate(page, route.path);
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      if (sentOnToMap.has(route.path)) {
+        await expect(page).toHaveURL(/\/map$/);
+        await expect(page.getByLabel('Search location')).toBeVisible();
+        continue;
+      }
       await expect(page).toHaveURL(new RegExp(`${route.path}$`));
       await expect(
         page.getByRole('heading', { name: headings[route.path] }),
@@ -1200,5 +1209,64 @@ test.describe('WP-03 canonical routing acceptance', () => {
     await expect(unverified).not.toHaveURL(/\/map$/);
     assertHermeticNetwork(unverified);
     await unverified.close();
+  });
+
+  // D-D6: a direct load of the sign-in or registration page restores the session, and a signed-in
+  // visitor goes on to the return target or the map, in place of the page.
+  test('signed-in visitors are sent on from the sign-in and registration pages', async ({
+    page,
+  }) => {
+    await installMockApi(page, { user: users.user });
+
+    await page.goto('/privacy');
+    await page.goto('/login?return=%2Fnotifications');
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/privacy$/);
+
+    await page.goto('/register');
+    await expect(page).toHaveURL(/\/map$/);
+    await expect(page.getByLabel('Search location')).toBeVisible();
+
+    await spaGoto(page, '/login');
+    await expect(page).toHaveURL(/\/map$/);
+    await expect(page.getByLabel('Search location')).toBeVisible();
+  });
+
+  // D-D6: signing in takes the sign-in page out of history, so Back does not return to the form.
+  test('Back after signing in skips the sign-in page', async ({ page }) => {
+    await installMockApi(page, { bootstrap: 'anonymous' });
+
+    await page.goto('/privacy');
+    await expect(page.getByRole('heading', { name: 'Privacy Policy' })).toBeVisible();
+    await spaGoto(page, '/notifications');
+    await expectLoginRedirectWithReturn(page, '/notifications');
+    await page.getByLabel('Email').fill(users.user.email);
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/notifications$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toHaveCount(0);
+  });
+
+  // D-D6: reset and verification links are for whoever holds them, so they open as they are in a
+  // browser signed in as someone else.
+  test('reset and verification links open in a browser signed in as someone else', async ({
+    page,
+  }) => {
+    await installMockApi(page, { user: users.user });
+    await page.goto('/map');
+    await expect(page.getByLabel('Search location')).toBeVisible();
+
+    await page.goto('/reset-password?token=wp03-reset-token');
+    await expect(page).toHaveURL(/\/reset-password\?token=wp03-reset-token$/);
+    await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+
+    await page.goto('/verify-email?token=wp03-verify-token');
+    await expect(page).toHaveURL(/\/verify-email\?token=wp03-verify-token$/);
+    await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible();
   });
 });

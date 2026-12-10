@@ -338,11 +338,15 @@ test('SDK retry: another tab signs in as B while A\'s PATCH awaits a 401; the re
     }
   };
 
-  await login(page, accountA);
-  await firstPatch;
-  // A real second tab signs in as B, replacing the shared refresh cookie.
+  // A real second tab, open on the sign-in page before anyone signs in: once A is signed in, a new
+  // load of that page would send its visitor on as A (D-D6).
   const other = await context.newPage();
   await other.goto('/login');
+  await expect(other.getByRole('button', { name: 'Sign in' })).toBeVisible();
+
+  await login(page, accountA);
+  await firstPatch;
+  // The second tab signs in as B, replacing the shared refresh cookie.
   await login(other, accountB);
   await expect(other).toHaveURL(/\/map$/);
   releasePatch();

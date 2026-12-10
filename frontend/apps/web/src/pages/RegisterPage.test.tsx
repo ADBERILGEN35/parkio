@@ -153,6 +153,41 @@ describe('RegisterPage', () => {
     expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
   });
 
+  // D-D6 (E2E-WA-13): a visitor who is signed in is sent on, in place of the registration page.
+  it('sends a visitor who is signed in on to the map, without the form', async () => {
+    const { router } = renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+        <Route path="/explore" element={<div>Explore page stub</div>} />
+      </Routes>,
+      { authRoles: ['USER'], initialEntries: ['/explore', '/register?invite=invite-token-1'] },
+    );
+
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+    // The invite is not taken up for a visitor who cannot use it here.
+    expect(sessionStorage.getItem('parkio.registerInvite')).toBeNull();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+  });
+
+  it('shows neither the form nor the app while the page load restores the session', async () => {
+    const runtime = createTestAppRuntime(undefined, ['/register'], { bootstrapPending: true });
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/register'] },
+    );
+
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+
+    act(() => runtime.authStore.getState().endBootstrap());
+    expect(await screen.findByLabelText('Full name')).toBeInTheDocument();
+  });
+
   it('requires a display name', async () => {
     let registerCalls = 0;
     server.use(

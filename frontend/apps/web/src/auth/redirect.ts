@@ -103,6 +103,18 @@ export function sanitizeInternalRedirect(
   return `${target.pathname}${target.search}`;
 }
 
+/**
+ * Where the sign-in and registration pages send a visitor who is signed in (D-D6), and where a
+ * sign-in goes: the `return` target, else the route the visitor was sent from, else the map.
+ */
+export function authPageReturnTarget(search: URLSearchParams, locationState: unknown): string {
+  const from =
+    locationState !== null && typeof locationState === 'object'
+      ? (locationState as { from?: unknown }).from
+      : undefined;
+  return sanitizeInternalRedirect(search.get(AUTH_RETURN_QUERY_PARAM), from);
+}
+
 export function createSanitizedLoginReturnSearch(value: unknown): string {
   const params = new URLSearchParams();
   params.set(AUTH_RETURN_QUERY_PARAM, sanitizeInternalRedirect(value));

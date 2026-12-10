@@ -92,7 +92,8 @@ export type RouteAccessPolicy = 'inherit' | 'public' | 'protected';
  * What a direct load of the route does with the session in the browser's refresh cookie:
  * - `public-immediate`: nothing; the page load settles signed out.
  * - `public-restore`: restores it through the SDK coordinator, without waiting for it or
- *   redirecting; for the public pages that show who is signed in (#811).
+ *   redirecting; for the public pages that show who is signed in (#811), and for the sign-in and
+ *   registration pages, which send a signed-in visitor on (D-D6).
  * - `protected-await`: restores it, and the route waits for that before it decides.
  */
 export type RouteBootstrapPolicy =
@@ -323,7 +324,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '/login',
     componentKey: ROUTE_COMPONENT_KEYS.LOGIN_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',
@@ -340,7 +341,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     path: '/register',
     componentKey: ROUTE_COMPONENT_KEYS.REGISTER_PAGE,
     access: 'public',
-    bootstrap: 'public-immediate',
+    bootstrap: 'public-restore',
     lifecycle: 'public',
     role: 'none',
     shell: 'none',

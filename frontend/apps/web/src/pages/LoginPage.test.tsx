@@ -371,6 +371,108 @@ describe('LoginPage', () => {
     expect(screen.queryByText(/^Your session has ended/)).not.toBeInTheDocument();
   });
 
+  // D-D6: a visitor who is signed in is sent on, in place of the sign-in page.
+  it('sends a visitor who is signed in on to the return target, without the form', async () => {
+    const { router } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/profile" element={<ProfileRouteProbe />} />
+        <Route path="/explore" element={<div>Explore page stub</div>} />
+      </Routes>,
+      {
+        authRoles: ['USER'],
+        initialEntries: ['/explore', loginEntryWithReturn('/profile?tab=security')],
+      },
+    );
+
+    expect(await screen.findByText('Profile page stub /profile?tab=security')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+  });
+
+  // D-D6: a direct load restores the session first; until it answers there is nothing to sign in to.
+  it('shows neither the form nor the app while the page load restores the session', async () => {
+    const runtime = createTestAppRuntime(undefined, ['/login'], { bootstrapPending: true });
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+      </Routes>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
+
+    act(() => runtime.authStore.getState().setSession('access-1', authResponse.user));
+    expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+  });
+
+  it('shows the form once the page load finds no session', () => {
+    const runtime = createTestAppRuntime(undefined, ['/login'], { bootstrapPending: true });
+    renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+      </Routes>,
+      { runtime, initialEntries: ['/login'] },
+    );
+
+    act(() => runtime.authStore.getState().endBootstrap());
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  // D-D6: the visitor asked to sign in. A session the page load's restore finds while that sign-in
+  // waits for its turn does not send them on before it: their own sign-in goes ahead.
+  it('lets the visitor finish their own sign-in when the restore finds a session meanwhile', async () => {
+    const restoredUser = { ...authResponse.user, id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', email: 'other@parkio.dev' };
+    server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
+    const lock = holdSessionLock();
+
+    try {
+      const { runtime } = renderLogin();
+      await fillAndSubmit('tester@parkio.dev', 'password-1');
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WAITING_TEXT));
+
+      await act(async () => {
+        runtime.authStore.getState().setSession('restored-1', restoredUser);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.queryByText('Map page stub')).not.toBeInTheDocument();
+
+      lock.release();
+      expect(await screen.findByText('Map page stub')).toBeInTheDocument();
+      expect(runtime.authStore.getState().user?.id).toBe(authResponse.user.id);
+    } finally {
+      lock.release();
+    }
+  });
+
+  // D-D6: Back after signing in does not return to the form.
+  it.each([
+    ['the return target', false, 'Profile page stub /profile'],
+    ['account preparation', true, 'Preparing page stub'],
+  ])('takes the sign-in page out of history when it goes on to %s', async (_label, pending, landing) => {
+    if (pending) setPendingProfile({ displayName: 'Tester' }, authResponse.user.id);
+    server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
+    const { router } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/profile" element={<ProfileRouteProbe />} />
+        <Route path="/preparing" element={<div>Preparing page stub</div>} />
+        <Route path="/explore" element={<div>Explore page stub</div>} />
+      </Routes>,
+      { initialEntries: ['/explore', loginEntryWithReturn('/profile')] },
+    );
+
+    await fillAndSubmit('tester@parkio.dev', 'password-1');
+    expect(await screen.findByText(landing)).toBeInTheDocument();
+
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('Explore page stub')).toBeInTheDocument();
+  });
+
   it('returns to a recognized internal route and preserves safe query state after login', async () => {
     server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
     renderWithProviders(

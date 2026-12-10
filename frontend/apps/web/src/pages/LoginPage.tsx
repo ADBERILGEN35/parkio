@@ -11,17 +11,16 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { CheckEmailState } from '@/pages/CheckEmailPage';
 import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
+import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
-import {
-  AUTH_RETURN_QUERY_PARAM,
-  sanitizeInternalRedirect,
-} from '@/auth/redirect';
+import { authPageReturnTarget } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { useRegistrationMode } from '@/auth/useRegistrationMode';
 import { createLoginSchema } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
@@ -59,6 +58,10 @@ export function LoginPage() {
   useEffect(() => {
     if (endedElsewhereNow) sessionEndNoticeShown();
   }, [endedElsewhereNow, sessionEndNoticeShown]);
+  // D-D6: a visitor who is signed in is sent on, and a direct load restores the session first.
+  const publicAuth = usePublicAuthState();
+  /** This page's own sign-in is under way or done: the page moves the visitor itself then. */
+  const [signingIn, setSigningIn] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [waitingForTurn, setWaitingForTurn] = useState(false);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -82,12 +85,14 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
+  const returnTarget = authPageReturnTarget(searchParams, location.state);
+  // The sign-in page leaves history once the visitor is in: Back does not return to the form (D-D6).
   const navigateToReturnTarget = () => {
-    const from = (location.state as { from?: unknown } | null)?.from;
-    navigate(sanitizeInternalRedirect(searchParams.get(AUTH_RETURN_QUERY_PARAM), from));
+    navigate(returnTarget, { replace: true });
   };
 
   const onSubmit = handleSubmit(async (values) => {
+    setSigningIn(true);
     setApiError(null);
     setTraceId(undefined);
     setUnverifiedEmail(null);
@@ -121,11 +126,12 @@ export function LoginPage() {
       }
       showSuccess(t('auth:login.success'));
       if (preparing) {
-        navigate('/preparing');
+        navigate('/preparing', { replace: true });
       } else {
         navigateToReturnTarget();
       }
     } catch (error) {
+      setSigningIn(false);
       if (signal?.aborted && isCancelled(error)) {
         // The visitor left while the sign-in still waited for its turn: no login went out (#778).
         trackProductEvent('auth_login_cancelled');
@@ -162,6 +168,13 @@ export function LoginPage() {
       setWaitingForTurn(false);
     }
   });
+
+  if (publicAuth === 'signed-in' && !signingIn) {
+    return <Navigate to={returnTarget} replace />;
+  }
+  if (publicAuth === 'restoring') {
+    return <AuthPageRestoring />;
+  }
 
   return (
     <AuthSplitLayout title={t('auth:login.title')} subtitle={t('auth:login.subtitle')}>
