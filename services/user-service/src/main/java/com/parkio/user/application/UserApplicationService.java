@@ -11,6 +11,7 @@ import com.parkio.user.application.event.PointsEarnedEvent;
 import com.parkio.user.application.event.TrustScoreUpdatedEvent;
 import com.parkio.user.application.event.UserLevelChangedEvent;
 import com.parkio.user.application.event.UserRegisteredEvent;
+import com.parkio.user.application.event.UserRegistrationRestartedEvent;
 import com.parkio.user.application.event.UserRestoredEvent;
 import com.parkio.user.application.event.UserSuspendedEvent;
 import com.parkio.user.application.port.InboxEventRepository;
@@ -200,6 +201,37 @@ public class UserApplicationService {
                     : defaultDisplayName(event.userId(), locale);
             createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
         }
+    }
+
+    /**
+     * D-D3 amendment (e): auth-service started an unverified account's registration again. The profile takes the
+     * name of that registration (stripped) when it is valid by the profile's name rule, otherwise the default
+     * name, and the registration language. Missing profile (its {@code UserRegistered} never arrived): created
+     * as {@link #handleUserRegistered} would, without an address. Inbox-deduplicated, so a replay changes nothing.
+     * No {@code PreferredLocaleChanged} goes back: auth-service already holds this language.
+     */
+    public void handleUserRegistrationRestarted(UserRegistrationRestartedEvent event) {
+        if (!claimEvent(event.eventId(), UserRegistrationRestartedEvent.TYPE)) {
+            return;
+        }
+        if (!admitWrite(event.userId())) {
+            return;
+        }
+        PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
+        String displayName = UserProfile.isValidDisplayName(event.displayName())
+                ? event.displayName().strip()
+                : defaultDisplayName(event.userId(), locale);
+        Optional<UserProfile> existing = profiles.findByAuthUserId(event.userId());
+        if (existing.isEmpty()) {
+            createProfile(new CreateProfileCommand(event.userId(), null, displayName, null, null), locale);
+            return;
+        }
+        UserProfile profile = existing.get();
+        profile.update(displayName, null, null);
+        profiles.save(profile);
+        UserPreference preference = requirePreferences(profile.id());
+        preference.update(null, null, locale);
+        preferences.save(preference);
     }
 
     /**

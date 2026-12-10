@@ -10,6 +10,7 @@ import com.parkio.user.application.command.UpdateProfileCommand;
 import com.parkio.user.application.command.UpdateSmartReturnSettingsCommand;
 import com.parkio.user.application.command.UpsertVehicleCommand;
 import com.parkio.user.application.event.UserRegisteredEvent;
+import com.parkio.user.application.event.UserRegistrationRestartedEvent;
 import com.parkio.user.application.event.UserRestoredEvent;
 import com.parkio.user.application.event.UserSuspendedEvent;
 import com.parkio.user.application.port.InboxEventRepository;
@@ -149,6 +150,48 @@ class UserApplicationServiceTest {
         assertThat(profile.displayName()).doesNotContainIgnoringCase("john").doesNotContainIgnoringCase("doe");
         assertThat(profile.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(inbox.claimed).contains(event.eventId());
+    }
+
+    /**
+     * D-D3 amendment (e), test 8: a restarted registration sets the profile's name and language; a replay of the
+     * same event changes nothing (a name changed since stays); a null name gives the default name.
+     */
+    @Test
+    void aRestartedRegistrationSetsTheNameAndLanguageOnceAndANullNameGivesTheDefault() {
+        UUID authUserId = UUID.fromString("3c4d5e6f-0000-4000-8000-000000000006");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "restart@example.com", NOW, "tr", "First Name"));
+        UserRegistrationRestartedEvent named = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "  Second Name  ", "en", NOW.plusSeconds(60));
+
+        service.handleUserRegistrationRestarted(named);
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Second Name");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).email()).isEqualTo("restart@example.com");
+
+        service.updateMyProfile(authUserId, new UpdateProfileCommand("Changed Later", null, null));
+        service.handleUserRegistrationRestarted(named); // replay
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Changed Later");
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, null, "tr", NOW.plusSeconds(120)));
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 3C4D");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        assertThat(profiles.byId).hasSize(1);
+    }
+
+    /** D-D3 amendment (e): a restart whose UserRegistered never arrived creates the profile, without an address. */
+    @Test
+    void aRestartedRegistrationWithoutAProfileCreatesIt() {
+        UUID authUserId = UUID.fromString("4d5e6f70-0000-4000-8000-000000000007");
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "\u0000Bad", "en", NOW));
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Driver 4D5E");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).email()).isNull();
     }
 
     @Test

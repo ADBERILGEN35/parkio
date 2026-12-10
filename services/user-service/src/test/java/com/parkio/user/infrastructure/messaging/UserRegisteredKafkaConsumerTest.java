@@ -41,6 +41,27 @@ class UserRegisteredKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /** D-D3 amendment (e): UserRegistrationRestarted on the same topic reaches its own handler and is acked. */
+    @Test
+    void aRestartedRegistrationGoesToItsHandler() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        ConsumerRecord<String, String> record =
+                record(eventId, userId, null, "UserRegistrationRestarted", "en");
+
+        consumer.onMessage(record, "UserRegistrationRestarted", ack);
+
+        ArgumentCaptor<com.parkio.user.application.event.UserRegistrationRestartedEvent> captor =
+                ArgumentCaptor.forClass(com.parkio.user.application.event.UserRegistrationRestartedEvent.class);
+        verify(userService).handleUserRegistrationRestarted(captor.capture());
+        assertThat(captor.getValue().eventId()).isEqualTo(eventId);
+        assertThat(captor.getValue().userId()).isEqualTo(userId);
+        assertThat(captor.getValue().locale()).isEqualTo("en");
+        assertThat(captor.getValue().displayName()).isNull();
+        verify(userService, never()).handleUserRegistered(org.mockito.ArgumentMatchers.any());
+        verify(ack).acknowledge();
+    }
+
     @Test
     void readsTheOptionalRegistrationLocale() throws Exception {
         ConsumerRecord<String, String> record =
