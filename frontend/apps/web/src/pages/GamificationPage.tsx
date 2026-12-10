@@ -73,7 +73,7 @@ function LevelHero() {
       {query.isPending ? (
         <LoadingState label={t('gamification.loadingProgress')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <LevelHeroContent level={query.data} />
       )}
@@ -192,7 +192,7 @@ function RecentActivityCard() {
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.recentTransactions.length === 0 ? (
         <EmptyState
           icon="receipt_long"
@@ -277,7 +277,7 @@ function BenefitsCard() {
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <BenefitsContent policy={query.data} />
       )}
@@ -372,7 +372,7 @@ function LevelsCard() {
       {levels.isPending ? (
         <LoadingState label={t('gamification.loading')} />
       ) : levels.data === undefined ? (
-        <FriendlyApiErrorMessage error={levels.error} />
+        <FriendlyApiErrorMessage error={levels.error} onRetry={levels.refetch} retrying={levels.isFetching} />
       ) : levels.data.length === 0 ? (
         <EmptyState icon="stairs" title={t('gamification.noLevelsDefined')} />
       ) : (

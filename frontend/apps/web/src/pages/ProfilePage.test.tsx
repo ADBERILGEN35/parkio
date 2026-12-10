@@ -21,6 +21,7 @@ import {
   withLocale,
 } from '@/test/utils';
 import { ProfilePage } from './ProfilePage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 let runtime: WebAppRuntime;
 
@@ -1350,5 +1351,27 @@ describe('ProfilePage', () => {
       expect(screen.getByText('Saati SS:dd biçiminde girin (ör. 18:30)')).toBeInTheDocument();
       expect(screen.queryByText(/Use HH:mm time|Choose a saved home area/)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('ProfilePage after a failed read (E2E-WE-41)', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+  });
+
+  it.each([
+    ['/users/me/stats', 'trust', 2],
+    ['/users/me/preferences', 'notifications', 1],
+    ['/users/me/vehicle', 'vehicle', 1],
+  ])('offers a retry in every box that %s fills, and one press refetches it', async (path, section, boxes) => {
+    useProfileHandlers();
+    failNextRead(path);
+    renderProfile({ initialEntries: [`/profile?section=${section}`] });
+
+    expect(await screen.findAllByRole('button', { name: 'Try again' })).toHaveLength(boxes);
+    await pressRetry();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -38,7 +38,7 @@ export function PreferencesCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <PreferencesForm preferences={query.data} />
       )}

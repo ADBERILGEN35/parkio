@@ -123,7 +123,7 @@ export function SpotDetailPage() {
               }
             />
           ) : (
-            <FriendlyApiErrorMessage error={spotQuery.error} />
+            <FriendlyApiErrorMessage error={spotQuery.error} onRetry={spotQuery.refetch} retrying={spotQuery.isFetching} />
           )}
         </Surface>
       ) : (

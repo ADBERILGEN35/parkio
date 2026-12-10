@@ -10,6 +10,7 @@ import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
 import { createWebQueryClient } from '@/providers/query-client';
 import { NotificationsPage } from './NotificationsPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 function makeNotifications(): AppNotification[] {
   return [
@@ -467,5 +468,17 @@ describe('NotificationsPage and the nav badge', () => {
     expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeEnabled();
     expect(within(desktopHeader()).getByText('2')).toBeInTheDocument();
+  });
+});
+
+describe('NotificationsPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the list', async () => {
+    useNotificationHandlers(makeNotifications());
+    failNextRead('/notifications/me');
+    renderNotifications();
+
+    await pressRetry();
+    expect(await screen.findByText('Welcome to Parkio')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

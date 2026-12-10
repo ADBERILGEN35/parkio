@@ -8,6 +8,7 @@ import * as openMaps from '@/components/parking/openParkingMaps';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 
@@ -565,5 +566,17 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByText('Live occupancy is not shared')).toBeInTheDocument();
     expect(screen.queryByText(/ETA|traffic|directions/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('MunicipalFacilityDetailPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the car park', async () => {
+    stubFacility();
+    failNextRead(`/parking/facilities/${FACILITY_ID}`);
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    await pressRetry();
+    expect(await screen.findByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

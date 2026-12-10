@@ -13,6 +13,7 @@ import {
   signInAs,
 } from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const spotMap = vi.hoisted(() => ({ fails: false }));
 
@@ -701,5 +702,17 @@ describe('SpotDetailPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Refresh photo URL' }));
 
     await waitFor(() => expect(mediaCalls).toBe(2));
+  });
+});
+
+describe('SpotDetailPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the spot', async () => {
+    useSpotHandlers();
+    failNextRead(`/parking/spots/${SPOT_ID}`);
+    renderSpotDetail();
+
+    await pressRetry();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

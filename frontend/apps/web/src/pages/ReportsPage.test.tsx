@@ -8,6 +8,7 @@ import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { NotificationsPage } from './NotificationsPage';
 import { ReportsPage } from './ReportsPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000s1';
 const CASE_ID = '0b8f6c3a-0000-0000-0000-0000000000c1';
@@ -333,5 +334,20 @@ describe('from a sanction notification to a submitted appeal', () => {
 
     expect(await screen.findByText('Update')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View the decision' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ReportsPage after a failed read (E2E-WE-41)', () => {
+  it.each([
+    ['/moderation/reports/me', 'Fake photo'],
+    ['/moderation/cases/me', 'No decisions about your account'],
+  ])('offers a retry for %s that refetches it', async (path, shown) => {
+    useReportsHandlers([report]);
+    failNextRead(path);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+
+    await pressRetry();
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

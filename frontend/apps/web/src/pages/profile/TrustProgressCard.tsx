@@ -20,7 +20,7 @@ export function TrustProgressCard() {
       {stats.isPending ? (
         <LoadingState label={t('trust.loading')} />
       ) : stats.data === undefined ? (
-        <FriendlyApiErrorMessage error={stats.error} />
+        <FriendlyApiErrorMessage error={stats.error} onRetry={stats.refetch} retrying={stats.isFetching} />
       ) : (
         <div className="flex flex-col gap-md">
           <div className="grid grid-cols-2 gap-md">
