@@ -196,8 +196,12 @@ KAFKA_EXPORTER_GROUP_FILTER = ("--group.filter=^.*-service", r"--group.filter=^p
 # may not decide on their own spot), and it refuses the decision when parking-service cannot answer. Only
 # moderation-service may gain the key; the check below pins it to exactly this default, the
 # parking-service of the production Compose network.
+# The appeal window and the reversal switch (owner decisions 2026-12-10): pinned to the defaults
+# application.yml uses, 30 days and reversals on.
 MODERATION_DEFAULTS = {
     "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
+    "PARKIO_MODERATION_APPEAL_WINDOW": "P30D",
+    "PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED": "true",
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
 AUTH_ALLOWED = {
@@ -523,7 +527,8 @@ check("ai-validation no longer passes the removed re-check switch (#815)",
       not ai_removed_left, ", ".join(ai_removed_left) or "none")
 menv = dis["services"].get("moderation-service", {}).get("environment", {})
 moderation_drift = {k: menv.get(k) for k, v in MODERATION_DEFAULTS.items() if menv.get(k) != v}
-check("moderation-service reaches parking-service at http://parking-service:8083 by example/default",
+check("moderation-service reaches parking-service at http://parking-service:8083, appeal window P30D and "
+      "reversals on by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
 caddy_env = dis["services"].get("caddy", {}).get("environment", {})
