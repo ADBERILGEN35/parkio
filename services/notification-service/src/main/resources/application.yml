@@ -225,9 +225,10 @@ parkio:
           connect-timeout: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:2s}
           read-timeout: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:5s}
           # NOTIF-05: Expo's push receipts (ExpoPushReceiptJob), read `delay` after a send, once per ticket, up to
-          # batch-size tickets per run (Expo takes at most 1000 per request), on the push delivery scheduler. A
-          # DeviceNotRegistered receipt deactivates the device token unless it was registered again after the send.
-          # Runs only with provider=expo.
+          # batch-size tickets per run (Expo takes at most 1000 per request), on a scheduler of its own (one thread).
+          # It asks Expo outside any transaction and records the receipts in a short one. A DeviceNotRegistered
+          # receipt deactivates the device token unless it was registered again after the send. Runs only with
+          # provider=expo.
           receipts:
             enabled: ${PARKIO_EXPO_PUSH_RECEIPTS_ENABLED:true}
             delay: ${PARKIO_EXPO_PUSH_RECEIPTS_DELAY:15m}

@@ -10,6 +10,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -17,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +33,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ResponseCreator;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -37,7 +44,8 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * NOTIF-05 on PostgreSQL against a mocked Expo: a DeviceNotRegistered receipt deactivates the device token once,
  * unless the token was registered again after the send; an ok receipt only marks the attempt; a receipt not ready
- * is asked for again; tickets too young or past Expo's day are not asked for; a failed request changes nothing.
+ * is asked for again, and tickets not ready do not hold back newer ones; tickets too young or past Expo's day are not
+ * asked for; a failed request changes nothing. Expo is asked outside any transaction, with no row held.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -54,6 +62,7 @@ class ExpoPushReceiptPostgresIT {
     private static JdbcTemplate jdbc;
 
     private MockRestServiceServer expo;
+    private RestClient rest;
     private SimpleMeterRegistry meters;
     private ExpoPushReceiptJob job;
 
@@ -69,8 +78,9 @@ class ExpoPushReceiptPostgresIT {
         jdbc.execute("TRUNCATE notification_delivery_attempts, device_tokens CASCADE");
         RestClient.Builder builder = RestClient.builder().baseUrl("https://exp.host/--/api/v2");
         expo = MockRestServiceServer.bindTo(builder).build();
+        rest = builder.build();
         meters = new SimpleMeterRegistry();
-        job = new ExpoPushReceiptJob(builder.build(), jdbc, new DataSourceTransactionManager(dataSource),
+        job = new ExpoPushReceiptJob(rest, jdbc, new DataSourceTransactionManager(dataSource),
                 Clock.fixed(NOW, ZoneOffset.UTC), meters, true, Duration.ofMinutes(15), 300);
     }
 
@@ -160,6 +170,119 @@ class ExpoPushReceiptPostgresIT {
 
         assertThat(active(token)).isTrue();
         assertThat(attemptRow(attempt).get("receipt_checked_at")).isNull();
+    }
+
+    /**
+     * Review of #987: the batch is read, Expo is asked, then the outcome is written in a short transaction. While Expo
+     * is asked, no transaction is open and the attempt row can be locked by anyone else.
+     */
+    @Test
+    void expoIsAskedOutsideATransactionWhileNoRowIsHeld() {
+        UUID token = token(NOW.minus(Duration.ofDays(3)));
+        UUID attempt = sent(token, "ticket-unheld", NOW.minus(Duration.ofMinutes(20)));
+        AtomicBoolean inTransaction = new AtomicBoolean(true);
+        AtomicBoolean rowFree = new AtomicBoolean(false);
+        expo.expect(requestTo(RECEIPTS)).andRespond(request -> {
+            inTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
+            rowFree.set(lockableNow(attempt));
+            return okReceipt("ticket-unheld").createResponse(request);
+        });
+
+        assertThat(job.checkOnce()).isEqualTo(1);
+
+        assertThat(inTransaction).as("a transaction open while Expo is asked").isFalse();
+        assertThat(rowFree).as("the attempt row free while Expo is asked").isTrue();
+        assertThat(attemptRow(attempt).get("receipt_checked_at")).isNotNull();
+    }
+
+    /** Another run recorded the receipt while this one asked Expo: it is recorded and acted on once. */
+    @Test
+    void aReceiptAnotherRunRecordedMeanwhileIsNotRecordedAgain() {
+        UUID token = token(NOW.minus(Duration.ofDays(3)));
+        UUID attempt = sent(token, "ticket-raced", NOW.minus(Duration.ofMinutes(20)));
+        Instant otherRun = NOW.minus(Duration.ofMinutes(1));
+        AtomicBoolean recordedByOtherRun = new AtomicBoolean(false);
+        expo.expect(requestTo(RECEIPTS)).andRespond(request -> {
+            recordedByOtherRun.set(recordElsewhere(attempt, otherRun));
+            return withSuccess("{\"data\":{\"ticket-raced\":{\"status\":\"error\","
+                    + "\"details\":{\"error\":\"DeviceNotRegistered\"}}}}", MediaType.APPLICATION_JSON)
+                    .createResponse(request);
+        });
+
+        assertThat(job.checkOnce()).isZero();
+
+        assertThat(recordedByOtherRun).as("the other run could record the receipt").isTrue();
+        assertThat(((Timestamp) attemptRow(attempt).get("receipt_checked_at")).toInstant()).isEqualTo(otherRun);
+        assertThat(active(token)).isTrue();
+        assertThat(meters.counter("parkio.notification.push.receipt.device_not_registered.count").count()).isZero();
+    }
+
+    /**
+     * Review of #987: receipts not ready yet stay first in line. A run that filled its batch continues after its last
+     * ticket, so the next run asks for newer tickets, and the run that finds nothing more starts from the oldest again.
+     */
+    @Test
+    void ticketsWhoseReceiptsAreNotReadyDoNotHoldBackNewerOnes() {
+        ExpoPushReceiptJob oneAtATime = new ExpoPushReceiptJob(rest, jdbc, new DataSourceTransactionManager(dataSource),
+                Clock.fixed(NOW, ZoneOffset.UTC), meters, true, Duration.ofMinutes(15), 1);
+        UUID token = token(NOW.minus(Duration.ofDays(3)));
+        UUID older = sent(token, "ticket-not-ready", NOW.minus(Duration.ofMinutes(30)));
+        UUID newer = sent(token, "ticket-ready", NOW.minus(Duration.ofMinutes(20)));
+        expo.expect(requestTo(RECEIPTS)).andExpect(jsonPath("$.ids[0]").value("ticket-not-ready"))
+                .andRespond(withSuccess("{\"data\":{}}", MediaType.APPLICATION_JSON));
+        expo.expect(requestTo(RECEIPTS)).andExpect(jsonPath("$.ids[0]").value("ticket-ready"))
+                .andRespond(okReceipt("ticket-ready"));
+        expo.expect(requestTo(RECEIPTS)).andExpect(jsonPath("$.ids[0]").value("ticket-not-ready"))
+                .andRespond(withSuccess("{\"data\":{}}", MediaType.APPLICATION_JSON));
+
+        assertThat(oneAtATime.checkOnce()).isZero();
+        assertThat(oneAtATime.checkOnce()).isEqualTo(1);
+        assertThat(oneAtATime.checkOnce()).isZero();
+
+        expo.verify();
+        assertThat(attemptRow(newer).get("receipt_checked_at")).isNotNull();
+        assertThat(attemptRow(older).get("receipt_checked_at")).isNull();
+    }
+
+    private static ResponseCreator okReceipt(String ticket) {
+        return withSuccess("{\"data\":{\"" + ticket + "\":{\"status\":\"ok\"}}}", MediaType.APPLICATION_JSON);
+    }
+
+    /** Whether another connection can lock the attempt row right now, without waiting. */
+    private static boolean lockableNow(UUID attempt) {
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            try (PreparedStatement lock = other.prepareStatement(
+                    "SELECT id FROM notification_delivery_attempts WHERE id = ? FOR UPDATE NOWAIT")) {
+                lock.setObject(1, attempt);
+                lock.executeQuery().close();
+                return true;
+            } catch (SQLException held) {
+                return false;
+            } finally {
+                other.rollback();
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    /** Another run records the attempt's receipt on its own connection; false when the row stayed locked. */
+    private static boolean recordElsewhere(UUID attempt, Instant at) {
+        try (Connection other = dataSource.getConnection(); Statement settings = other.createStatement()) {
+            settings.execute("SET lock_timeout = '2s'");
+            try (PreparedStatement record = other.prepareStatement("""
+                    UPDATE notification_delivery_attempts
+                    SET receipt_checked_at = ?, failure_reason = 'DEVICE_NOT_REGISTERED' WHERE id = ?""")) {
+                record.setTimestamp(1, Timestamp.from(at));
+                record.setObject(2, attempt);
+                return record.executeUpdate() == 1;
+            } catch (SQLException locked) {
+                return false;
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     private static UUID token(Instant lastRegisteredAt) {
