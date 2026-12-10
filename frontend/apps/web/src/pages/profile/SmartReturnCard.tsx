@@ -43,12 +43,45 @@ export interface SmartReturnCardProps {
   autoFocusToday?: boolean;
 }
 
+/** After the check time, then pauses: the server job needs up to about a minute. Three asks at most. */
+const RECHECK_DELAYS_MS = [30_000, 30_000, 60_000];
+
+/**
+ * An open card learns that today's check ran: shortly after the check time it asks the server a
+ * bounded number of times, until the answer has the completed time (E2E-WC-28). A hidden tab does
+ * not ask; the query refetches when the tab is shown again.
+ */
+function useRecheckAfterCheckTime(settings: SmartReturnSettings | undefined, refetch: () => unknown) {
+  const refetchRef = useRef(refetch);
+  useEffect(() => {
+    refetchRef.current = refetch;
+  });
+  const expected = settings?.todayReturnCheckCompletedAt ? null : (settings?.todayExpectedReturnAt ?? null);
+  const lead = settings?.reminderLeadMinutes ?? 0;
+  useEffect(() => {
+    if (!expected) return;
+    const due = checkTimeOf(expected, lead).getTime() + RECHECK_DELAYS_MS[0]! - Date.now();
+    // Opened well after the check: the page's own load already asked.
+    if (due < -2 * 60_000) return;
+    let tries = 0;
+    const ask = () => {
+      if (document.hidden) return;
+      void refetchRef.current();
+      tries += 1;
+      if (tries < RECHECK_DELAYS_MS.length) timer = setTimeout(ask, RECHECK_DELAYS_MS[tries]);
+    };
+    let timer = setTimeout(ask, due > 0 ? due : RECHECK_DELAYS_MS[1]);
+    return () => clearTimeout(timer);
+  }, [expected, lead]);
+}
+
 const SMART_RETURN_HEADING_ID = 'smart-return-heading';
 const DELETE_HOME_BUTTON_ID = 'smart-return-delete-home';
 
 export function SmartReturnCard({ autoFocusToday = false }: SmartReturnCardProps) {
   const { t } = useTranslation('settings');
   const query = useMySmartReturnTodayQuery();
+  useRecheckAfterCheckTime(query.data, query.refetch);
 
   return (
     <SettingsSectionCard

@@ -1090,6 +1090,62 @@ describe('ProfilePage', () => {
     expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
+  describe('Smart Return check on an open page (E2E-WC-28)', () => {
+    // Return 18:30 with a 15-minute lead: the server checks at 18:15.
+    const plan: SmartReturnSettings = {
+      ...enabledSmartReturn,
+      lastPromptDate: '2026-11-29',
+      todayStatus: 'LEFT_BY_CAR',
+      todayExpectedReturnAt: new Date(2026, 10, 29, 18, 30).toISOString(),
+      todayDate: '2026-11-29',
+    };
+    const completed = { ...plan, todayReturnCheckCompletedAt: new Date(2026, 10, 29, 18, 15, 40).toISOString() };
+
+    beforeEach(() => {
+      // Timers advance with real time too, so MSW, user-event and findBy keep working.
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date(2026, 10, 29, 18, 10, 0));
+    });
+
+    function useServedSettings(initial: SmartReturnSettings) {
+      const state = { answer: initial, reads: 0 };
+      useProfileHandlers(emptyVehicle, initial);
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => {
+          state.reads += 1;
+          return HttpResponse.json(state.answer);
+        }),
+      );
+      return state;
+    }
+
+    it('asks again shortly after the check time and then says the check ran', async () => {
+      const api = useServedSettings(plan);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+      const readsAtLoad = api.reads;
+
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(api.reads).toBe(readsAtLoad);
+
+      api.answer = completed;
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(api.reads).toBe(readsAtLoad + 1);
+    });
+
+    it('stops after a bounded number of asks when the check has not completed', async () => {
+      const api = useServedSettings(plan);
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+      expect(await screen.findByText("Today's Smart Return is active")).toBeInTheDocument();
+      const readsAtLoad = api.reads;
+
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(api.reads).toBe(readsAtLoad + 3);
+      expect(screen.getByText("Today's Smart Return is active")).toBeInTheDocument();
+    });
+  });
+
   describe('Smart Return across the local day boundary (#717)', () => {
     // The plan of the 29th, as fetched that evening. Device-local times throughout.
     const plan29th: SmartReturnSettings = {
