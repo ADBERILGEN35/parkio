@@ -719,9 +719,10 @@ export PARKIO_OSM_REAL_IZMIR_GEOJSON=/path/to/izmir-parking-parkio.geojson
 
 ## Nearby duplicate-presentation (DATA-WP-07 / DATA-WP-12)
 
-Canonical and Azure hosted-beta default **true** for
-`parkio.municipal.discovery.duplicate-presentation-enabled`. Production `prod`
-profile pins **false** until separate approval.
+Canonical and production Compose default **true** for
+`parkio.municipal.discovery.duplicate-presentation-enabled`, on in the running deployment
+since DATA-WP-12A. The `prod` Spring profile pins **false**, but no deployment activates it
+today (owner decision D-F1, 2026-12-10).
 
 - Nearby may suppress strong IZUM↔OSM presentation duplicates only.
 - Detail `GET /api/v1/parking/facilities/{id}` is never suppressed.
