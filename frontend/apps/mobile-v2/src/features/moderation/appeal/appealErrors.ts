@@ -4,8 +4,8 @@ import { describeApiError, type FriendlyApiError } from '@/lib/apiErrors';
 
 /**
  * The text for a refused appeal: the shared catalogue's, except CASE_NOT_APPEALABLE. The list
- * offered the appeal, so its period has most likely ended since the list was read; the catalogue
- * text says the decision was not against the user.
+ * offered the appeal, so its period has most likely ended since the list was read: this text says
+ * so, where the catalogue's says only that the decision cannot be appealed.
  */
 export function describeAppealError(error: unknown, t: Translator): FriendlyApiError {
   if (isParkioApiError(error) && error.code === 'CASE_NOT_APPEALABLE') {
