@@ -33,6 +33,9 @@ services:
       # Same defaults as application.yml: expired refresh tokens are deleted 30 days after expiry.
       PARKIO_REFRESH_TOKEN_RETENTION_ENABLED: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:-true}
       PARKIO_REFRESH_TOKEN_RETENTION: ${PARKIO_REFRESH_TOKEN_RETENTION:-P30D}
+      # AUTHINF-06: production refuses to start without a live e-mail provider and with token logging on. Set
+      # here, the production overlay, and not by a profile name, so the CI stacks keep the logging sender.
+      PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER: "true"
   user-service:
     platform: linux/amd64
     environment:

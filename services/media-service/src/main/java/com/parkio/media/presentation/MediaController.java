@@ -2,6 +2,7 @@ package com.parkio.media.presentation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.MediaDeletion;
 import com.parkio.media.application.MediaVariant;
 import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.command.SetClaimedRegionCommand;
@@ -74,13 +75,16 @@ public class MediaController {
     private final ObjectMapper objectMapper;
     private final MediaMetrics mediaMetrics;
     private final UploadSlots uploadSlots;
+    private final MediaDeletion mediaDeletion;
 
     public MediaController(MediaApplicationService mediaService,
                            IdempotencyService idempotencyService,
                            ObjectMapper objectMapper,
                            MediaMetrics mediaMetrics,
-                           UploadSlots uploadSlots) {
+                           UploadSlots uploadSlots,
+                           MediaDeletion mediaDeletion) {
         this.mediaService = mediaService;
+        this.mediaDeletion = mediaDeletion;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
         this.mediaMetrics = mediaMetrics;
@@ -193,12 +197,14 @@ public class MediaController {
                 hasModeratorRole(roles), variant == null ? MediaVariant.ORIGINAL : variant));
     }
 
-    @Operation(summary = "Delete media")
+    @Operation(summary = "Delete media",
+            description = "Refused with 409 MEDIA_IN_USE while a parking spot uses the photo, and with 503 when"
+                    + " that cannot be checked right now.")
     @SecurityRequirement(name = "bearerAuth")
     @DeleteMapping("/{mediaId}")
     public ResponseEntity<Void> delete(@RequestHeader(value = USER_ID_HEADER, required = false) String userId,
                                        @PathVariable("mediaId") UUID mediaId) {
-        mediaService.delete(mediaId, requireUserId(userId));
+        mediaDeletion.delete(mediaId, requireUserId(userId));
         return ResponseEntity.noContent().build();
     }
 

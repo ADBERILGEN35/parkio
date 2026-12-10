@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.security;
 
+import com.parkio.auth.application.LoginThrottleKeys;
 import com.parkio.auth.application.VerificationResendLimiter;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,26 +10,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class RedisVerificationResendLimiter implements VerificationResendLimiter {
 
-    private static final String PREFIX = "auth:email-verification:resend:";
+    /** v2: keyed digest of the address (v1 held the address itself). */
+    static final String PREFIX = "auth:email-verification:resend:v2:";
 
-    private final StringRedisTemplate redis;
-    private final Duration cooldown;
+    private final RedisCooldown cooldown;
 
     public RedisVerificationResendLimiter(
             StringRedisTemplate redis,
+            LoginThrottleKeys keys,
             @Value("${parkio.security.email-verification.resend-cooldown:PT5M}") Duration cooldown) {
-        this.redis = redis;
-        this.cooldown = cooldown;
+        this.cooldown = new RedisCooldown(redis, keys, PREFIX, cooldown);
     }
 
     @Override
     public boolean tryAcquire(String normalizedEmail) {
-        Boolean acquired = redis.opsForValue().setIfAbsent(PREFIX + normalizedEmail, "1", cooldown);
-        return Boolean.TRUE.equals(acquired);
+        return cooldown.tryAcquire(normalizedEmail);
     }
 
     @Override
     public void release(String normalizedEmail) {
-        redis.delete(PREFIX + normalizedEmail);
+        cooldown.release(normalizedEmail);
     }
 }

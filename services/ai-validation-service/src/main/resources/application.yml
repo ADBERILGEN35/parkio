@@ -69,6 +69,9 @@
       ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
+      # One validation writes about 25 finding and vehicle-fit rows: send them in batches.
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -157,6 +160,16 @@ parkio:
     # gateway always sends `internal-secret`; downstream accepts that plus these so the
     # old and new secret overlap with no downtime. Empty when no rotation is in progress.
     internal-accepted-secrets: ${PARKIO_GATEWAY_INTERNAL_ACCEPTED_SECRETS:}
+  ai-validation:
+    # Validation results (with their findings and vehicle-fit rows) older than the retention are removed
+    # in batches, on the retention run (fixed-delay-ms). Dry run (the default) only counts and logs them
+    # (gauge parkio_ai_validation_result_retention_dry_run_candidates); the owner switches it off.
+    # A removed result only means an identical later photo is checked again.
+    result-retention:
+      enabled: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_AI_VALIDATION_RESULT_RETENTION:P90D}
+      batch-size: ${PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE:200}
   ai:
     vision:
       # Which classifier backs the AI gate. `heuristic` is the fail-closed placeholder
@@ -173,8 +186,6 @@ parkio:
       target-longest-edge: ${PARKIO_AI_VISION_TARGET_LONGEST_EDGE:1536}
       jpeg-quality: ${PARKIO_AI_VISION_JPEG_QUALITY:0.85}
       semantic-uncertain-reuse-ttl: ${PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL:24h}
-      accept-confidence: ${PARKIO_AI_VISION_ACCEPT_CONFIDENCE:0.70}
-      reject-confidence: ${PARKIO_AI_VISION_REJECT_CONFIDENCE:0.70}
       media-client:
         # Internal media-content endpoint (GET /internal/media/{id}/content). Bytes
         # stay on the private service network; no presigned/public URL is created.

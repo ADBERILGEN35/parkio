@@ -1,5 +1,6 @@
 import {
   CLIENT_ANALYTICS_SCHEMA_VERSION,
+  type AnalyticsScreenName,
   type SpaTelemetryEventName,
   type SpaTelemetryParams,
 } from '@parkio/types';
@@ -26,6 +27,10 @@ const INCOMPLETE_KEY = 'parkio.analytics.incomplete_engagement.v1';
 
 const TEST_SINK_HOST = /(^|\.)parkio-y04a-sink\.test$/i;
 
+/** Back-off before queued events are sent again: doubles per failed attempt, up to the maximum. */
+const RESEND_BASE_MS = 5_000;
+const RESEND_MAX_MS = 5 * 60_000;
+
 function createId(prefix: string): string {
   const bytes = new Uint8Array(16);
   if (typeof globalThis.crypto?.getRandomValues === 'function') {
@@ -43,7 +48,9 @@ function createId(prefix: string): string {
  * - Disabled by default (consent unset/denied → no outbound).
  * - Opt-out discards queue; enabling later does not upload pre-consent history.
  * - Logout clears distinct id + session; never rebinds User A queue to User B.
- * - Queued events retain occurredAtMs (not receipt time).
+ * - Logout resets consent to unset: one person's choice never covers the next one.
+ * - Queued events retain occurredAtMs (not receipt time) and are sent again after a back-off,
+ *   with the next successful send, and when the app is hidden or shown.
  */
 export class ProductAnalyticsClient {
   private readonly config: ProductAnalyticsConfig;
@@ -65,6 +72,16 @@ export class ProductAnalyticsClient {
   private mirrorLocal = false;
   /** Earliest wall-clock ms to attempt vendor send after HTTP 429 (0 = no hold). */
   private retryNotBeforeMs = 0;
+  /** The next resend of the queue, while events wait. */
+  private resendTimer: ReturnType<typeof setTimeout> | null = null;
+  private failedSends = 0;
+  private flushing = false;
+  private disposed = false;
+  /**
+   * Bumped whenever the queue stops belonging to the current consent and identity: a send that
+   * started before never puts its events back.
+   */
+  private queueEpoch = 0;
 
   constructor(config: ProductAnalyticsConfig) {
     this.config = config;
@@ -153,7 +170,7 @@ export class ProductAnalyticsClient {
 
     if (next === 'denied' || next === 'unset') {
       // Discard unsent queue before flipping consent so nothing flushes.
-      this.queue.length = 0;
+      this.discardQueue();
       this.retryNotBeforeMs = 0;
       this.consent = next;
       await this.storage.setItem(CONSENT_KEY, next);
@@ -181,7 +198,7 @@ export class ProductAnalyticsClient {
     }
 
     // granted: start fresh — do NOT upload events captured before consent.
-    this.queue.length = 0;
+    this.discardQueue();
     this.consent = 'granted';
     await this.storage.setItem(CONSENT_KEY, 'granted');
     this.analyticsSessionId = createId('as');
@@ -206,6 +223,8 @@ export class ProductAnalyticsClient {
   /**
    * Logout / account switch: end session, clear distinct, rotate analytics session.
    * Queued events for the prior identity are discarded (never reassigned).
+   * Consent goes back to unset: it belongs to the person who gave it, so nothing is sent for
+   * the next person before their own explicit choice.
    */
   async resetIdentity(): Promise<void> {
     if (this.consent === 'granted') {
@@ -216,12 +235,17 @@ export class ProductAnalyticsClient {
         schemaVersion: CLIENT_ANALYTICS_SCHEMA_VERSION,
       });
     }
-    this.queue.length = 0;
+    this.discardQueue();
+    this.retryNotBeforeMs = 0;
+    this.consent = 'unset';
+    await this.storage.setItem(CONSENT_KEY, 'unset');
     this.distinctId = null;
     await this.storage.removeItem(DISTINCT_KEY);
+    await this.storage.removeItem(INCOMPLETE_KEY);
     this.analyticsSessionId = createId('as');
     await this.storage.setItem(SESSION_KEY, this.analyticsSessionId);
     this.transport.reset?.();
+    this.rebuildTransport();
     this.previousScreenName = null;
   }
 
@@ -279,6 +303,11 @@ export class ProductAnalyticsClient {
     this.previousScreenName = screenName;
   }
 
+  /** The normalised name of the screen shown now, or null before the first one. */
+  getCurrentScreenName(): AnalyticsScreenName | null {
+    return this.activeTime.getCurrentScreen();
+  }
+
   noteInteraction(): void {
     this.activeTime.noteInteraction();
   }
@@ -288,6 +317,9 @@ export class ProductAnalyticsClient {
       void this.persistIncompleteCheckpoint();
     }
     this.activeTime.setForeground(active);
+    // Hidden: the last chance before the process may be killed (the transport uses keepalive).
+    // Shown again: the network is often back.
+    void this.flush();
   }
 
   setFocused(focused: boolean): void {
@@ -329,18 +361,32 @@ export class ProductAnalyticsClient {
   }
 
   async flush(): Promise<void> {
+    if (this.disposed || this.flushing) return;
     if (this.consent !== 'granted' || this.queue.length === 0) return;
-    if (this.retryNotBeforeMs > this.wallNow()) return;
+    if (this.retryNotBeforeMs > this.wallNow()) {
+      this.scheduleResend();
+      return;
+    }
+    this.cancelResend();
+    this.flushing = true;
+    const epoch = this.queueEpoch;
     const batch = this.queue.splice(0);
     for (const event of batch) {
       event.deferred = true;
     }
     try {
       await this.transport.send(batch);
+      this.failedSends = 0;
     } catch (error) {
+      // The queue now belongs to another consent or identity: these events are not put back.
+      if (epoch !== this.queueEpoch || this.disposed) return;
+      let undelivered = batch;
       if (error instanceof PostHogSendError) {
+        // Oversized slices were thrown away for good; the settled events are not sent again.
+        this.dropCount += error.droppedCount;
+        undelivered = batch.slice(error.deliveredCount + error.droppedCount);
         if (error.kind === 'http_4xx' || error.kind === 'payload') {
-          this.dropCount += batch.length;
+          this.dropCount += undelivered.length;
           return;
         }
         if (error.kind === 'http_429') {
@@ -348,16 +394,51 @@ export class ProductAnalyticsClient {
           this.retryNotBeforeMs = Math.max(this.retryNotBeforeMs, this.wallNow() + delay);
         }
       }
-      for (const event of batch) {
+      for (const event of undelivered) {
         this.enqueue(event);
       }
+      this.scheduleResend();
+    } finally {
+      this.flushing = false;
     }
   }
 
   dispose(): void {
+    this.disposed = true;
     this.activeTime.dispose();
     this.transport.dispose?.();
+    this.discardQueue();
+  }
+
+  /** Empties the queue for good: no resend is due and no running send puts its events back. */
+  private discardQueue(): void {
     this.queue.length = 0;
+    this.queueEpoch += 1;
+    this.failedSends = 0;
+    this.cancelResend();
+  }
+
+  private cancelResend(): void {
+    if (this.resendTimer !== null) {
+      clearTimeout(this.resendTimer);
+      this.resendTimer = null;
+    }
+  }
+
+  /**
+   * Sends the queue again after a back-off (and not before a 429's Retry-After). Only while
+   * events wait, so an idle app holds no timer.
+   */
+  private scheduleResend(): void {
+    if (this.disposed || this.resendTimer !== null) return;
+    if (this.consent !== 'granted' || this.queue.length === 0) return;
+    this.failedSends += 1;
+    const backoff = Math.min(RESEND_BASE_MS * 2 ** (this.failedSends - 1), RESEND_MAX_MS);
+    const delay = Math.max(backoff, this.retryNotBeforeMs - this.wallNow());
+    this.resendTimer = setTimeout(() => {
+      this.resendTimer = null;
+      void this.flush();
+    }, delay);
   }
 
   private emitEngagement(snap: ScreenActiveTimeSnapshot): void {
@@ -402,11 +483,18 @@ export class ProductAnalyticsClient {
     if (this.retryNotBeforeMs > this.wallNow()) {
       event.deferred = true;
       this.enqueue(event);
+      this.scheduleResend();
       return;
     }
+    const epoch = this.queueEpoch;
     try {
       await this.transport.send([event]);
+      this.failedSends = 0;
+      // The vendor is reachable again: what waits goes out now, not after the back-off.
+      if (this.queue.length > 0) void this.flush();
     } catch (error) {
+      // The queue now belongs to another consent or identity: this event is not put back.
+      if (epoch !== this.queueEpoch || this.disposed) return;
       if (error instanceof PostHogSendError) {
         if (error.kind === 'http_4xx' || error.kind === 'payload') {
           // Permanent auth/payload rejection — do not retry indefinitely.
@@ -419,12 +507,14 @@ export class ProductAnalyticsClient {
           this.retryNotBeforeMs = Math.max(this.retryNotBeforeMs, this.wallNow() + delay);
           event.deferred = true;
           this.enqueue(event);
+          this.scheduleResend();
           return;
         }
       }
-      // network / timeout / 5xx — requeue. Ambiguous delivery may duplicate.
+      // network / timeout / 5xx — requeue. Ambiguous delivery may duplicate (same uuid).
       event.deferred = true;
       this.enqueue(event);
+      this.scheduleResend();
     }
   }
 

@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.parkio.media.application.port.MediaStoragePort;
+import com.parkio.media.application.port.SpotMediaUsage;
 import com.parkio.media.testsupport.TestImages;
 import java.time.Duration;
 import java.time.Instant;
@@ -57,13 +58,17 @@ class InternalMediaAccessTest {
     @MockitoBean
     private MediaStoragePort storage;
 
+    /** parking-service's answer to "which photos does a spot use"; unstubbed it says "none". */
+    @MockitoBean
+    private SpotMediaUsage spotMediaUsage;
+
     @BeforeEach
     void setUp() {
         jdbc.update("DELETE FROM idempotency_records");
         jdbc.update("DELETE FROM media_validation_results");
         jdbc.update("DELETE FROM outbox_events");
         jdbc.update("DELETE FROM media_files");
-        reset(storage);
+        reset(storage, spotMediaUsage);
         when(storage.store(anyString(), any(byte[].class), anyString()))
                 .thenAnswer(invocation -> new MediaStoragePort.StoredObject(
                         "test-bucket", invocation.getArgument(0)));

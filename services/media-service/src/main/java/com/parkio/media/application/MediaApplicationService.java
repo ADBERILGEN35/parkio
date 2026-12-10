@@ -8,6 +8,7 @@ import com.parkio.media.application.port.ObjectWriteLedger;
 import com.parkio.media.application.port.ImageDecodeLimitException;
 import com.parkio.media.application.port.ImageNormalizationException;
 import com.parkio.media.application.port.ImageNormalizer;
+import com.parkio.media.application.port.ImageTooSmallException;
 import com.parkio.media.application.port.MediaScanner;
 import com.parkio.media.application.port.MediaScannerUnavailableException;
 import com.parkio.media.application.port.MediaStoragePort;
@@ -199,6 +200,10 @@ public class MediaApplicationService {
             reject(ownerUserId, MediaValidationType.MIME_TYPE, "Image exceeds the decoder limits", null);
             throw new MediaException(MediaErrorCode.PROGRESSIVE_IMAGE_TOO_LARGE,
                     "Uploaded image is stored in several scans and is too large to decode that way.");
+        } catch (ImageTooSmallException ex) {
+            reject(ownerUserId, MediaValidationType.MIME_TYPE, "Image is smaller than the minimum size", null);
+            throw new MediaException(MediaErrorCode.IMAGE_TOO_SMALL,
+                    "Uploaded image is too small: its shorter side is below the minimum.");
         } catch (ImageNormalizationException ex) {
             reject(ownerUserId, MediaValidationType.MIME_TYPE, "Image could not be safely normalized", null);
             throw new MediaException(MediaErrorCode.INVALID_IMAGE,
@@ -411,14 +416,25 @@ public class MediaApplicationService {
     }
 
     /**
+     * The checks of an owner's delete that need no other service: the owner may write, owns the
+     * media, and no spot is known to use it ({@link MediaErrorCode#MEDIA_IN_USE} otherwise). The
+     * caller then asks parking-service, outside any transaction, before {@link #delete}.
+     */
+    public void checkOwnerMayDelete(UUID mediaId, UUID requesterUserId) {
+        requireWritableOwner(requesterUserId);
+        requireNotAttached(requireOwnedMedia(mediaId, requesterUserId));
+    }
+
+    /**
      * Soft-deletes the media (owner only; anyone else sees NOT_FOUND) and, once that has committed,
-     * best-effort removes the stored object.
+     * best-effort removes the stored object. A photo a spot is known to use is refused with
+     * {@link MediaErrorCode#MEDIA_IN_USE}; account erasure does not come through here.
      */
     public void delete(UUID mediaId, UUID requesterUserId) {
         // Fenced like every owner write: an erased owner's delete is refused, and the soft delete
         // commits before an erasure of the owner can start.
         requireWritableOwner(requesterUserId);
-        MediaFile media = requireOwnedMedia(mediaId, requesterUserId);
+        MediaFile media = requireNotAttached(requireOwnedMedia(mediaId, requesterUserId));
         media.softDelete(clock.instant());
         mediaFiles.save(media);
         removeStoredObjectAfterCommit(media);
@@ -511,6 +527,13 @@ public class MediaApplicationService {
         MediaFile media = requireActiveMedia(mediaId);
         if (!media.isOwnedBy(ownerUserId)) {
             throw new MediaException(MediaErrorCode.MEDIA_NOT_FOUND);
+        }
+        return media;
+    }
+
+    private static MediaFile requireNotAttached(MediaFile media) {
+        if (media.isAttached()) {
+            throw new MediaException(MediaErrorCode.MEDIA_IN_USE, "This photo is used by a parking spot.");
         }
         return media;
     }

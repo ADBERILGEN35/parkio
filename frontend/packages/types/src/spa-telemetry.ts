@@ -52,7 +52,9 @@ export type SpaTelemetryEventName =
   | 'auth_login_cancelled'
   | 'auth_signup_attempted'
   | 'auth_signup_api_succeeded'
-  | 'auth_signup_failed';
+  | 'auth_signup_failed'
+  /** An uncaught error, without its message (MAUTH-02). See ClientErrorParams. */
+  | 'client_error';
 
 /** Coarse count buckets — no raw counts required in payloads. */
 export type SpaCountBucket =
@@ -119,6 +121,15 @@ export type AnalyticsAuthFailureReason =
   | 'persistence'
   | 'unknown';
 
+/** Where an error event was caught. */
+export type AnalyticsErrorSource = 'boundary' | 'global_handler' | 'unhandled_rejection';
+
+/** At most this many stack frames, and this long a name, in a client_error event. */
+export const CLIENT_ERROR_MAX_FRAMES = 5;
+export const CLIENT_ERROR_NAME_MAX_LENGTH = 60;
+/** Joins the frames of errorFrames. */
+export const CLIENT_ERROR_FRAME_SEPARATOR = ' | ';
+
 export type AnalyticsRetryOutcome = 'succeeded' | 'failed' | 'abandoned';
 
 export type AnalyticsSessionEndReason =
@@ -172,6 +183,18 @@ export interface SpaTelemetryParams {
   /** True when event was queued offline and flushed later. */
   deferred?: boolean;
   checkpointSeq?: number;
+  // client_error (MAUTH-02). Never the error message: it can quote people, tokens or server data.
+  /** Constructor name: letters, digits, `_` and `$`, at most 60 characters. */
+  errorName?: string;
+  /** Short hash of the name and the top frames (8 hex digits), to group repeats. */
+  errorFingerprint?: string;
+  errorFatal?: boolean;
+  errorSource?: AnalyticsErrorSource;
+  /**
+   * At most five frames, top first, joined by ` | `: `function file:line:column` with directories
+   * and query strings removed, or `function ?` when the frame has no location.
+   */
+  errorFrames?: string;
 }
 
 export const SPA_TELEMETRY_EVENT_NAMES = [
@@ -213,6 +236,7 @@ export const SPA_TELEMETRY_EVENT_NAMES = [
   'auth_signup_attempted',
   'auth_signup_api_succeeded',
   'auth_signup_failed',
+  'client_error',
 ] as const satisfies readonly SpaTelemetryEventName[];
 
 /** client.analytics.v1 contract version for Y04 payloads. */

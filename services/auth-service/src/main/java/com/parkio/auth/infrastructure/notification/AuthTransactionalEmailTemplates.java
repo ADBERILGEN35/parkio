@@ -72,6 +72,37 @@ final class AuthTransactionalEmailTemplates {
                 resetUrl);
     }
 
+    /**
+     * D-D1: someone registered with an address that already has an account. No link: the mail only says what
+     * happened and where to go, so forwarding it or a preview opening it does nothing.
+     */
+    static Copy accountExists(EmailLocale locale) {
+        if (locale == EmailLocale.EN) {
+            return new Copy(
+                    "You already have a Parkio application account",
+                    "You already have a Parkio application account",
+                    "Registration attempt",
+                    "Someone, perhaps you, tried to create a Parkio application account with this email address. This address already has an account, so no new account was created.",
+                    "Sign in with this address. If you do not remember your password, choose \"Forgot password\" on the sign-in page.",
+                    null,
+                    null,
+                    "If this was not you, you can ignore this email: your account has not changed.",
+                    "Parkio · parkio.dev · Reply: info@parkio.dev",
+                    null);
+        }
+        return new Copy(
+                "Zaten bir Parkio uygulama hesabınız var",
+                "Zaten bir Parkio uygulama hesabınız var",
+                "Kayıt denemesi",
+                "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı oluşturmayı denedi. Bu adresin zaten bir hesabı olduğu için yeni hesap oluşturulmadı.",
+                "Bu adresle giriş yapın. Şifrenizi hatırlamıyorsanız giriş sayfasında \"Şifremi unuttum\" seçeneğini kullanın.",
+                null,
+                null,
+                "Bu siz değilseniz bu e-postayı yok sayabilirsiniz: hesabınızda bir değişiklik yapılmadı.",
+                "Parkio · parkio.dev · Yanıt: info@parkio.dev",
+                null);
+    }
+
     static String renderText(Copy copy) {
         StringBuilder text = new StringBuilder();
         text.append(copy.heading()).append("\n\n");
@@ -111,12 +142,12 @@ final class AuthTransactionalEmailTemplates {
         html.append("<p style=\"margin:0 0 16px;color:#52627b\">")
                 .append(escapeHtml(copy.body()))
                 .append("</p>");
+        if (copy.instruction() != null) {
+            html.append("<p style=\"margin:0 0 18px;color:#52627b\">")
+                    .append(escapeHtml(copy.instruction()))
+                    .append("</p>");
+        }
         if (copy.actionUrl() != null && copy.cta() != null) {
-            if (copy.instruction() != null) {
-                html.append("<p style=\"margin:0 0 18px;color:#52627b\">")
-                        .append(escapeHtml(copy.instruction()))
-                        .append("</p>");
-            }
             html.append("<p style=\"margin:0 0 22px\">")
                     .append("<a href=\"")
                     .append(escapeHtml(copy.actionUrl()))

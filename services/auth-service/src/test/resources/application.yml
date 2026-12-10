@@ -45,6 +45,11 @@ parkio:
     retention:
       outbox-enabled: false
       inbox-enabled: false
+  auth:
+    registration:
+      # No Redis in tests: no registration-mail cooldown (it would be the only Redis call of a registration).
+      # Tests of the cooldown replace the limiter.
+      notice-cooldown: PT0S
   gateway:
     internal-secret: test-only-parkio-gateway-internal-secret-0123456789
   security:

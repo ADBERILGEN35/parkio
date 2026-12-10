@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,17 +55,15 @@ public class FavouriteParkingApplicationService {
         if (favourites.countByUserProfileId(profileId) >= FavouriteParking.MAX_PER_USER) {
             throw new UserException(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
         }
-        try {
-            return favourites.save(FavouriteParking.create(
-                    profileId,
-                    FavouriteParkingTargetKind.MUNICIPAL_FACILITY,
-                    facilityId,
-                    clock.instant()));
-        } catch (DataIntegrityViolationException ex) {
-            return favourites.findByUserProfileIdAndTarget(
-                            profileId, FavouriteParkingTargetKind.MUNICIPAL_FACILITY, facilityId)
-                    .orElseThrow(() -> new UserException(UserErrorCode.FAVOURITE_CONFLICT));
-        }
+        // A concurrent identical request may insert it first: then this one returns that favourite.
+        favourites.insertIfAbsent(FavouriteParking.create(
+                profileId,
+                FavouriteParkingTargetKind.MUNICIPAL_FACILITY,
+                facilityId,
+                clock.instant()));
+        return favourites.findByUserProfileIdAndTarget(
+                        profileId, FavouriteParkingTargetKind.MUNICIPAL_FACILITY, facilityId)
+                .orElseThrow(() -> new UserException(UserErrorCode.FAVOURITE_CONFLICT));
     }
 
     public void removeMunicipalFacility(UUID authUserId, UUID facilityId) {

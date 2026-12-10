@@ -21,6 +21,6 @@ class LoggingEmailVerificationSenderTest {
         sender.sendVerificationLink("user@example.com", TOKEN);
 
         assertThat(output).doesNotContain(TOKEN);
-        assertThat(output).contains("emailHash=");
+        assertThat(output).contains("emailRef=").doesNotContain("user@example.com");
     }
 }

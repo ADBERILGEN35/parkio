@@ -19,6 +19,8 @@ export interface CapturedAnalyticsEvent {
   /** Pseudonymous distinct id when identified; omitted for anonymous. */
   distinctId?: string;
   deferred?: boolean;
+  /** Vendor event id, set on the first send attempt and kept for every resend. */
+  uuid?: string;
 }
 
 export interface AnalyticsTransport {

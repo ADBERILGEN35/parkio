@@ -89,4 +89,50 @@ class DeterministicAiValidatorTest {
                         && f.message().startsWith(DeterministicAiValidator.REASON_CODE_PREFIX
                         + "NEARBY_BARRIER_NOT_BLOCKING_TARGET"));
     }
+
+    @Test
+    void aProviderAnswerGivesTheSameResultForEveryPhotoAndInventsNothing() {
+        ModerationProvenance provenance = new ModerationProvenance(DecisionSource.AUTOMATED, "claude",
+                "claude-haiku-5-5", null, "p1", "policy-1", "t1", null, 0.9, null, null);
+        ContentRiskClassifier classifier = new ContentRiskClassifier() {
+            @Override
+            public Verdict classify(UUID mediaId) {
+                return Verdict.LIKELY_PARKING;
+            }
+
+            @Override
+            public ContentClassification classifyDetailed(UUID mediaId) {
+                return ContentClassification.semantic(Verdict.LIKELY_PARKING, "parking_context")
+                        .withProvenance(provenance);
+            }
+        };
+        DeterministicAiValidator validator = new DeterministicAiValidator(classifier);
+
+        AiValidationResult first = validator.validate(UUID.randomUUID(), UUID.randomUUID(), null, NOW);
+        AiValidationResult second = validator.validate(UUID.randomUUID(), UUID.randomUUID(), null, NOW);
+
+        for (AiValidationResult result : java.util.List.of(first, second)) {
+            assertThat(result.status()).isEqualTo(AiValidationStatus.PASSED);
+            assertThat(result.vehicleFitEstimates()).isEmpty();
+            assertThat(result.findings()).extracting(AiValidationFinding::message)
+                    .doesNotContain("Parking space is visible in the image.", "An empty space appears present.",
+                            "Space appears to fit common vehicle sizes.", "Image quality is acceptable.");
+        }
+        assertThat(second.imageQualityScore()).isEqualTo(first.imageQualityScore());
+        assertThat(second.emptySpaceConfidence()).isEqualTo(first.emptySpaceConfidence());
+        assertThat(second.legalRiskScore()).isEqualTo(first.legalRiskScore());
+        assertThat(second.aiConfidence()).isEqualTo(first.aiConfidence());
+    }
+
+    @Test
+    void placeholderScoresDoNotDependOnTheMediaId() {
+        DeterministicAiValidator validator = new DeterministicAiValidator(new HeuristicContentRiskClassifier());
+
+        AiValidationResult first = validator.validate(UUID.randomUUID(), null, null, NOW);
+        AiValidationResult second = validator.validate(UUID.randomUUID(), null, null, NOW);
+
+        assertThat(second.imageQualityScore()).isEqualTo(first.imageQualityScore());
+        assertThat(second.emptySpaceConfidence()).isEqualTo(first.emptySpaceConfidence());
+        assertThat(second.legalRiskScore()).isEqualTo(first.legalRiskScore());
+    }
 }

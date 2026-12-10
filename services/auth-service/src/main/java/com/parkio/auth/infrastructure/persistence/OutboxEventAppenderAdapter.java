@@ -1,7 +1,9 @@
 package com.parkio.auth.infrastructure.persistence;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.application.port.OutboxEventAppender;
@@ -86,6 +88,27 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 UserErasureRestoreReplayRequestedEvent.TYPE,
                 event,
                 event.occurredAt());
+    }
+
+    @Override
+    public int forgetRegistrationDetails(UUID userId, String tombstoneEmail) {
+        int rewritten = 0;
+        for (OutboxEventEntity row : jpa.findByAggregateIdAndEventType(userId, UserRegisteredEvent.TYPE)) {
+            try {
+                JsonNode payload = objectMapper.readTree(row.getPayload());
+                if (!(payload instanceof ObjectNode object)) {
+                    continue;
+                }
+                object.put("email", tombstoneEmail);
+                if (object.has("displayName")) {
+                    object.putNull("displayName");
+                }
+                rewritten += jpa.replacePayload(row.getId(), objectMapper.writeValueAsString(object));
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException("Stored UserRegistered event cannot be read", e);
+            }
+        }
+        return rewritten;
     }
 
     private void appendInternal(

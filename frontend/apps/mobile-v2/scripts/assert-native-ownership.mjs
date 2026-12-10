@@ -97,6 +97,87 @@ if (!versionCode) {
   fail('gradle versionCode missing');
 }
 
+/** The `{ ... }` block that follows the first match of `header` in `text`, braces included. */
+function blockAfter(text, header) {
+  const match = header.exec(text);
+  if (!match) return null;
+  const open = text.indexOf('{', match.index + match[0].length - 1);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(match.index, i + 1);
+    }
+  }
+  return null;
+}
+
+// Release signing: the debug keystore is public (it ships in the expo package), so the release
+// build type may name the debug signing config only behind the local verification switch, and
+// that build must carry its own application id.
+const buildTypes = blockAfter(gradle, /buildTypes\s*\{/);
+const releaseType = buildTypes ? blockAfter(buildTypes, /\brelease\s*\{/) : null;
+const debugSigning = /signingConfigs\.debug\b|getByName\(\s*['"]debug['"]\s*\)/;
+if (!releaseType) {
+  fail('gradle buildTypes.release missing');
+} else {
+  const localVerify = blockAfter(releaseType, /if\s*\(\s*allowDebugSignedRelease\s*\)\s*\{/);
+  if (localVerify && !/applicationIdSuffix\s+['"]\.localverify['"]/.test(localVerify)) {
+    fail('the debug-signed release variant must set applicationIdSuffix .localverify');
+  }
+  const outsideSwitch = localVerify ? releaseType.replace(localVerify, '') : releaseType;
+  if (debugSigning.test(outsideSwitch)) {
+    fail('release build type uses the debug signing config outside -Pparkio.allowDebugSignedRelease');
+  }
+}
+// A signing config in defaultConfig or a product flavor would reach the release variant too.
+for (const [label, header] of [['defaultConfig', /\bdefaultConfig\s*\{/], ['productFlavors', /\bproductFlavors\s*\{/]]) {
+  const block = blockAfter(gradle, header);
+  if (block && /\bsigningConfig\b/.test(block)) {
+    fail(`${label} must not name a signing config; release signing belongs to buildTypes.release`);
+  }
+}
+for (const name of [
+  'PARKIO_RELEASE_STORE_FILE',
+  'PARKIO_RELEASE_STORE_PASSWORD',
+  'PARKIO_RELEASE_KEY_ALIAS',
+  'PARKIO_RELEASE_KEY_PASSWORD',
+  'parkio.allowDebugSignedRelease',
+]) {
+  if (!gradle.includes(name)) {
+    fail(`gradle release signing must read ${name}`);
+  }
+}
+if (!/throw new GradleException\(releaseSigningMessage\)/.test(gradle)) {
+  fail('gradle must stop a release build whose signing values are missing');
+}
+const androidIgnore = read('android/.gitignore') ?? '';
+if (!/^\*\.jks$/m.test(androidIgnore) || !/^\*\.keystore$/m.test(androidIgnore)) {
+  fail('android/.gitignore must ignore *.jks and *.keystore (release keys stay outside the repository)');
+}
+
+// Distributed release builds ship the ARM ABIs only.
+if (!/ext\.reactNativeArchitectures\s*=\s*'armeabi-v7a,arm64-v8a'/.test(gradle)) {
+  fail('gradle must limit release builds to armeabi-v7a,arm64-v8a');
+}
+
+// Verified app links: exactly the pages the app shows, and only when the host is given.
+if (gradle.includes('src/appLinks/AndroidManifest.xml')) {
+  const appLinks = read('android/app/src/appLinks/AndroidManifest.xml') ?? '';
+  const paths = [...appLinks.matchAll(/android:(path|pathPrefix|pathPattern)="([^"]+)"/g)]
+    .map((m) => `${m[1]}=${m[2]}`)
+    .sort();
+  const expected = ['path=/reset-password', 'path=/verify-email', 'pathPrefix=/spots/'];
+  if (JSON.stringify(paths) !== JSON.stringify(expected)) {
+    fail(`app link paths must be ${expected.join(', ')}; got ${paths.join(', ') || '(none)'}`);
+  }
+  if (!appLinks.includes('android:autoVerify="true"') || !appLinks.includes('${parkioAppLinkHost}')) {
+    fail('app link intent filter must be autoVerify on the parkioAppLinkHost placeholder');
+  }
+}
+
 const manifest = read('android/app/src/main/AndroidManifest.xml') ?? '';
 const allowBackup = manifest.match(/android:allowBackup="([^"]+)"/);
 if (!allowBackup || allowBackup[1] !== 'false') {

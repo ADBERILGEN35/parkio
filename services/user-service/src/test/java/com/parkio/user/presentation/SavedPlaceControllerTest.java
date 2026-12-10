@@ -70,6 +70,20 @@ class SavedPlaceControllerTest {
     }
 
     @Test
+    void theEnglishDefaultLabelIsMarkedSoClientsCanShowTheirOwnWord() throws Exception {
+        SavedPlaceApplicationService savedPlaces = mock(SavedPlaceApplicationService.class);
+        when(savedPlaces.list(USER_ID)).thenReturn(List.of(sampleHome(), sampleCustom()));
+        mvc(savedPlaces, true)
+                .perform(get("/api/v1/places/saved").header(USER_ID_HEADER, USER_ID))
+                .andExpect(status().isOk())
+                // The old field stays for installed clients.
+                .andExpect(jsonPath("$.items[0].label").value("Home"))
+                .andExpect(jsonPath("$.items[0].labelIsDefault").value(true))
+                .andExpect(jsonPath("$.items[1].label").value("Market"))
+                .andExpect(jsonPath("$.items[1].labelIsDefault").value(false));
+    }
+
+    @Test
     void putHomeDelegates() throws Exception {
         SavedPlaceApplicationService savedPlaces = mock(SavedPlaceApplicationService.class);
         when(savedPlaces.upsertHome(eq(USER_ID), anyDouble(), anyDouble(), any(), any(), any(), any()))

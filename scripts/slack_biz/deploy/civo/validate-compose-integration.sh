@@ -204,6 +204,13 @@ MODERATION_DEFAULTS = {
     "PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED": "true",
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
+# D-E1/D-E2: media-service asks parking-service which photos a spot uses before the owner's delete and the
+# unattached-photo clean-up delete anything. Only media-service may gain the key; the check below pins it
+# to exactly this default, the parking-service of the production Compose network.
+MEDIA_DEFAULTS = {
+    "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
+}
+MEDIA_ALLOWED = set(MEDIA_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_REGISTRATION_MODE",
@@ -213,6 +220,8 @@ AUTH_ALLOWED = {
     # CL-F15 v3: login-throttle keyed-hashing secret (required, no default) and its rotation predecessor.
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY",
     "PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS",
+    # AUTHINF-06: production requires a live e-mail provider; pinned to "true" below.
+    "PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER",
 }
 # Settings a service reads from its application.yml that the production Compose set now passes. A
 # Compose `${VAR:-default}` overrides the YAML default, so each key leaves the drift comparison and the
@@ -253,6 +262,23 @@ YAML_PINNED = {
         "PARKIO_JWT_REFRESH_REUSE_GRACE",
         "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
         "PARKIO_REFRESH_TOKEN_RETENTION",
+        # AUTHINF-08: the connection pool, at application.yml's 8.
+        "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE",
+        # D-D1, D-D2: registration and throttle answers.
+        "PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE",
+        "PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE",
+        "PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN",
+        # D-P21 (AUTHAPI-14 / AUTHINF-05): reset-link and never-used invite clean-up, dry run by default.
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_ENABLED",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_DRY_RUN",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION",
+        "PARKIO_AUTH_PASSWORD_RESET_TOKEN_RETENTION_BATCH_SIZE",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_ENABLED",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION",
+        "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE",
+        # D-P22: PASSWORD_UNCHANGED answers per reset link.
+        "PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS",
     ),
     # media-service's image safety limits.
     "media-service": (
@@ -263,6 +289,21 @@ YAML_PINNED = {
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
+        "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE",
+        "PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS",
+    ),
+    # AIV-07 / D-P1: validation-result retention (dry run by default).
+    "ai-validation-service": (
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_ENABLED",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION",
+        "PARKIO_AI_VALIDATION_RESULT_RETENTION_BATCH_SIZE",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
@@ -278,6 +319,12 @@ YAML_PINNED = {
         "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED",
         "PARKIO_SPA_FAVOURITES_ENABLED",
         "PARKIO_SPA_RECENTS_ENABLED",
+        # D-P1: trust-score history retention, in dry run by default.
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_ENABLED",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_DRY_RUN",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_BATCH_SIZE",
+        "PARKIO_USER_TRUST_HISTORY_RETENTION_MAX_BATCHES",
     ),
 }
 
@@ -353,6 +400,10 @@ def strip_allowlisted_env(model, from_base=False):
         menv = m["services"]["moderation-service"].setdefault("environment", {})
         for k in MODERATION_ALLOWED:
             menv.pop(k, None)
+    if "media-service" in m["services"]:
+        mdenv = m["services"]["media-service"].setdefault("environment", {})
+        for k in MEDIA_ALLOWED:
+            mdenv.pop(k, None)
     if "caddy" in m["services"]:
         cenv = m["services"]["caddy"].setdefault("environment", {})
         for k in CADDY_DEFAULTS:
@@ -470,6 +521,8 @@ check("gateway full-name-required mapped", genv.get("PARKIO_WAITLIST_FULL_NAME_R
 check("gateway export row cap mapped", genv.get("PARKIO_WAITLIST_EXPORT_MAX_ROWS") == "50000")
 check("gateway consent text version required by example/default", genv.get("PARKIO_WAITLIST_CONSENT_REQUIRED") == "true")
 check("auth registration CLOSED by example/default", aenv.get("PARKIO_REGISTRATION_MODE") == "closed")
+check("auth requires a live e-mail provider in production (AUTHINF-06)",
+      aenv.get("PARKIO_EMAIL_REQUIRE_LIVE_PROVIDER") == "true")
 for svc_name, keys in sorted(YAML_PINNED.items()):
     senv = dis["services"].get(svc_name, {}).get("environment", {})
     drift = []
@@ -534,6 +587,11 @@ check("moderation-service reaches parking-service at http://parking-service:8083
       "reversals on by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+mdenv = dis["services"].get("media-service", {}).get("environment", {})
+media_drift = {k: mdenv.get(k) for k, v in MEDIA_DEFAULTS.items() if mdenv.get(k) != v}
+check("media-service reaches parking-service at http://parking-service:8083 by example/default",
+      not media_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(media_drift.items())) or f"{len(MEDIA_DEFAULTS)} keys")
 caddy_env = dis["services"].get("caddy", {}).get("environment", {})
 caddyfile = open(f"{root}/docker/caddy/Caddyfile", encoding="utf-8").read()
 caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()

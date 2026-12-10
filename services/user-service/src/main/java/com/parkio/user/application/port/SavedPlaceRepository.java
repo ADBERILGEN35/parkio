@@ -10,6 +10,12 @@ public interface SavedPlaceRepository {
 
     SavedPlace save(SavedPlace place);
 
+    /**
+     * Inserts the row now unless a row with the same unique key exists (waiting for a concurrent transaction
+     * that holds that key); true when this call inserted it. The caller re-reads the row either way.
+     */
+    boolean insertIfAbsent(SavedPlace place);
+
     Optional<SavedPlace> findByIdAndUserProfileId(UUID id, UUID userProfileId);
 
     Optional<SavedPlace> findByUserProfileIdAndKind(UUID userProfileId, SavedPlaceKind kind);

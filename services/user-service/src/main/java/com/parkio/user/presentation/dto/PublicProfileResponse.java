@@ -11,7 +11,7 @@ import java.util.UUID;
  * application layer.
  *
  * <p>{@code userId} is the platform-wide id (the {@code authUserId}); the internal
- * {@code user_profiles.id} is never exposed.
+ * {@code user_profiles.id} is never in a public profile.
  */
 public record PublicProfileResponse(
         UUID userId,

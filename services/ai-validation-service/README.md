@@ -22,11 +22,14 @@ This service follows clean architecture. Source lives under
 
 ## Responsibilities
 
-ai-validation-service owns **advisory AI/media validation results** (results, findings,
-vehicle-fit estimates). It is an **advisor, not a decision maker** (ai-context/02): it
-**never** rejects a spot, bans a user, or mutates parking, media, moderation, user or
-gamification data (ai-context/03). It records a result and emits an advisory event for
-moderation/parking to consider. `media_id` / `parking_spot_id` are external references
+ai-validation-service owns the **automatic photo check** results (results, findings,
+vehicle-fit estimates). Its rule (ai-context/02, owner decision D-B4): the check may publish
+a spot, refuses a photo only when it is clearly not a parking scene or unusable (confidence
+≥ 0.95), and sends everything uncertain to a person; a spot nobody reviews within 30 minutes
+ends as `REVIEW_FAILED`. An automatic refusal is never a sanction (no points, no Trust Score,
+nothing recorded against the user; the owner is told to share again with a new photo). It
+never bans a user or mutates parking, media, moderation, user or gamification data
+(ai-context/03); it records a result and emits an event that parking and moderation act on. `media_id` / `parking_spot_id` are external references
 (ID only); `requested_by_user_id` is the platform-wide authUserId.
 
 ### Status rule (advisory)
@@ -36,7 +39,7 @@ moderation/parking to consider. `media_id` / `parking_spot_id` are external refe
 - **PASSED** — low legal risk, acceptable image quality and AI confidence.
 - **WARNING** — legal/placement risk, poor-but-usable quality, or low confidence.
 - **FAILED** — image clearly unusable, or not a parking-related image
-  (`NOT_A_PARKING_SPOT`). `FAILED` is still advisory — it does **not** reject a spot.
+  (`NOT_A_PARKING_SPOT`); parking refuses the spot (never a sanction, see above).
 
 All scores (`empty_space_confidence`, `legal_risk_score`, `image_quality_score`,
 `ai_confidence`, finding `score`, `fit_score`) are constrained to **0-100** (domain
@@ -44,9 +47,11 @@ invariant + DB check); out-of-range values are rejected (`422`).
 
 ## Validator and vision providers
 
-`DeterministicAiValidator` assembles the advisory result: base scores are seeded from
-the media id and adjusted by the `ContentRiskClassifier` port, so non-parking or
-uncertain photos fail closed (`WARNING` → parking `PENDING_REVIEW`). The classifier is
+`DeterministicAiValidator` assembles the result from the `ContentRiskClassifier` port, so
+non-parking or uncertain photos fail closed (`WARNING` → parking `PENDING_REVIEW`). The
+scores are fixed values that only carry the verdict into the status; nothing depends on the
+media id. When a vision provider answered, the result holds only what it said (no stock
+findings, an empty vehicle-fit list); the heuristic placeholder keeps its stock findings. The classifier is
 selected by `PARKIO_AI_VISION_PROVIDER` (`parkio.ai.vision.provider`); the domain status
 rule and event contract are the same for every provider:
 
@@ -102,6 +107,13 @@ rejection reason, assessments and moderation decision.
 
 Each completed validation appends an `AiValidationCompletedEvent` to the outbox
 (published atomically with the result; payload documented in the event registry).
+
+Results older than `parkio.ai-validation.result-retention.retention` (default `P90D`) are
+removed with their findings and vehicle-fit rows in batches by `ValidationResultRetentionJob`,
+on the existing retention run. It starts in **dry run** (`...dry-run=true`,
+`PARKIO_AI_VALIDATION_RESULT_RETENTION_DRY_RUN`): it logs the count and exposes it as
+`parkio_ai_validation_result_retention_dry_run_candidates`, and removes nothing until switched
+off. Findings and vehicle-fit rows are inserted in JDBC batches.
 
 ## Backlog (not yet implemented)
 
