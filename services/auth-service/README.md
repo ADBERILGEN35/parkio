@@ -219,7 +219,16 @@ restore after suspension does not resurrect old access tokens.
 
 `POST /api/v1/auth/logout-all` (authenticated; identified by the access token, not the
 refresh cookie/body token) revokes every active refresh-token family for the caller with reason
-`LOGOUT`, bumps the session epoch, and clears both refresh cookie paths for web. It is idempotent.
+`LOGOUT`, bumps the session epoch, and clears both refresh cookie paths for web, unless the
+presented cookie is a live session of another account (another tab signed in since). It is
+idempotent.
+
+`POST /api/v1/auth/logout` takes an optional `expectedUserId` in its body: when the presented
+refresh token is a live session of another account, it ends nothing, keeps the cookie and
+answers `200 {"revoked": false}`; otherwise it works as before (`204`). Every access token of a
+session carries `sid`, the session's refresh-token family id; sign-out everywhere, password
+change and reset, operator session ends and refresh-token reuse publish `UserSessionsRevoked`
+(see `docs/architecture/event-contracts.md`).
 
 The gateway reads the current epoch from an **internal** endpoint,
 `GET /internal/auth/users/{userId}/session-epoch`, which returns only

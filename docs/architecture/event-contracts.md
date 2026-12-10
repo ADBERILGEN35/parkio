@@ -140,6 +140,50 @@ configured so the contracts above hold and evolve safely:
   account's stored `UserRegistered` rows: `email` becomes the account's tombstone address and `displayName`
   null. A row not yet published is published in that form.
 
+## UserSessionsRevokedEvent
+
+- **Producer:** `auth-service`, in the transaction that ends the sessions (topic `parkio.auth.user`, key
+  `userId`).
+- **Consumers:** `notification-service` (C23): `device_tokens.session_id` (V20) keeps the
+  `X-Parkio-Session-Id` header a device registration arrived with. On this event, once per `eventId`: when
+  `endedSessionId` is null it deactivates the account's device tokens with `lastRegisteredAt <= occurredAt`;
+  when it is set, the account's device tokens with that `session_id`. No notification is sent. `user-service`
+  reads the same topic and skips the type.
+- **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId`, `eventType=UserSessionsRevoked`.
+
+### Payload schema
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `userId` | UUID (string) | yes | The account whose sessions ended (authUserId; partition key). |
+| `reason` | string | yes | `SIGN_OUT_EVERYWHERE`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ADMIN_ENDED_ALL`, `ADMIN_ENDED_ONE` or `REFRESH_TOKEN_REUSE`. Informative: a consumer treats a value it does not know like the others. |
+| `endedSessionId` | UUID (string) or null | yes | The one session that ended: its refresh-token family id, which is the `sid` claim of its access tokens and the gateway's `X-Parkio-Session-Id`. Null when every session of the account ended. |
+| `occurredAt` | timestamp (UTC) | yes | When the sessions ended. |
+
+```json
+{
+  "eventId": "6d0e...",
+  "userId": "9f1a...",
+  "reason": "ADMIN_ENDED_ONE",
+  "endedSessionId": "c41b...",
+  "occurredAt": "2026-12-10T12:00:00Z"
+}
+```
+
+- **Version:** 1. **Compatibility:** append-only.
+- **Emitted for:** sign-out everywhere, password change, password reset (these three also when no session
+  was active), an operator ending every session (`endedSessionId` null) or one session (set), and a replayed
+  refresh token, which ends its own session (set). **Not emitted for** a sign-out on one device, a suspension
+  or an erasure (their own events reach the consumers) or a session that reaches its absolute lifetime.
+- **Session id:** every access token of a session carries `sid` = the session's refresh-token family id, from
+  sign-in and every rotation; appeal sessions and tokens issued before the claim carry none, and nothing may
+  require it. The gateway removes any client `X-Parkio-Session-Id` on every request and sets it from `sid`
+  where it sets `X-User-Id`. It is an opaque id like the user id (it may be logged where the user id is), not
+  a credential.
+- **Rollback:** an older auth-service image has no topic for the type: it records each unpublished row as a
+  failed attempt without holding back the others. Older consumers skip the type, the claim and the header.
+
 ---
 
 # User
@@ -1311,8 +1355,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 
 ## UserSuspendedEvent / UserRestoredEvent
 
-- **Producer:** `moderation-service` (topic `parkio.moderation.action`,
-  `aggregateType=User`, `aggregateId=userId`).
+- **Producers:** `moderation-service`, for its case decisions, and `auth-service`, for the admin
+  panel's suspensions and restorations and for re-emitted suspensions (topic
+  `parkio.moderation.action`, `aggregateType=User`, auth-service `AuthUser`, `aggregateId=userId`).
 - **Consumers:** `user-service` (profile account status; events arriving before the
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
@@ -1332,16 +1377,23 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
   `leaderboard_exclusions.changed_at`), so a stale
   out-of-order restore never overrides a newer suspension (and vice versa).
+- **Which suspension a restoration lifts (auth-service, D-A5):** auth-service keeps the `caseId` of
+  the suspension in place (`auth_users.suspension_case_id`; none when the event names the all-zero
+  id, and none for suspensions recorded before the column). A `UserRestored` naming the all-zero
+  id or the kept case, or arriving while none is kept, lifts the suspension and clears the column;
+  one naming another case is logged and ignored, so restoring one decision does not lift a later
+  one. An accepted appeal restores with the appealed case's id.
 
 ### Payload schema (both events)
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
-| `moderatorId` | UUID (string) | yes | The moderator who decided. |
-| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. |
+| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
+| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |
+| `origin` | string or null | no | `UserSuspended` only: `"ADMIN_PANEL"` on auth-service's admin-panel suspensions; null or absent otherwise. |
 
 - **Version:** 1. **Compatibility:** append-only.
 
