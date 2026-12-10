@@ -502,8 +502,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   rejection or the owner's suspension was recorded on it after the claim, or this user already
   took back a claim on this spot once.
 - **Expected consumers:** `gamification-service` (reverse the rewards of the claim it names,
-  planned); `notification-service`, `analytics-service` (planned). Until they consume it, the
-  claim's rewards stand.
+  planned); `notification-service` (one notice to the spot's owner, none to the claimer: see
+  "Decision notices: notification-service consumer"); `analytics-service` (planned). Until they
+  consume it, the claim's rewards stand.
 - **Transport:** topic `parkio.parking.spot`, key `spotId`; `eventType=ParkingSpotClaimUndone`,
   `aggregateType=ParkingSpot`, `aggregateId=spotId`.
 
