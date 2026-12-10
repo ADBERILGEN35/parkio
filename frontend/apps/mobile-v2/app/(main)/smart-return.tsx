@@ -210,11 +210,11 @@ export default function SmartReturnScreen() {
               {t('smartReturn.returnTime')}
             </AppText>
             <View style={styles.timeRow}>
-              <IconButton icon="minus" size={38} variant="surface" elevated accessibilityLabel="-15" onPress={() => stepTime(-15)} />
+              <IconButton icon="minus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepEarlier', { minutes: 15 })} onPress={() => stepTime(-15)} />
               <AppText variant="countdownLg" tabular>
                 {timeLabel}
               </AppText>
-              <IconButton icon="plus" size={38} variant="surface" elevated accessibilityLabel="+15" onPress={() => stepTime(15)} />
+              <IconButton icon="plus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepLater', { minutes: 15 })} onPress={() => stepTime(15)} />
               <Button label={t('common.save')} size="sm" block={false} onPress={saveTime} />
             </View>
           </Card>

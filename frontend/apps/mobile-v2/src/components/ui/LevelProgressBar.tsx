@@ -1,16 +1,20 @@
 import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface LevelProgressBarProps {
   /** Progress fraction in [0,1] toward the next level. */
   fraction: number;
   height?: number;
+  /** What a screen reader calls the bar; "Seviye ilerlemesi" by default. */
+  accessibilityLabel?: string;
 }
 
 /** Horizontal level progress: #0050CB → #0066FF gradient on the fixed-dim track. */
-export function LevelProgressBar({ fraction, height = 8 }: LevelProgressBarProps) {
+export function LevelProgressBar({ fraction, height = 8, accessibilityLabel }: LevelProgressBarProps) {
   const theme = useTheme();
+  const t = useT();
   const clamped = Math.min(1, Math.max(0, fraction));
   return (
     <View
@@ -19,6 +23,7 @@ export function LevelProgressBar({ fraction, height = 8 }: LevelProgressBarProps
         { height, borderRadius: height / 2, backgroundColor: theme.colors.ringTrack },
       ]}
       accessibilityRole="progressbar"
+      accessibilityLabel={accessibilityLabel ?? t('common.levelProgress')}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
     >
       <LinearGradient

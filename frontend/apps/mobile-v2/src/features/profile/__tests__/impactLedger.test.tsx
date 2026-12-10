@@ -89,4 +89,22 @@ describe('refund rows in the points history', () => {
     expect(en['impact.refund.penaltyRefunded']).toBe('Penalty refunded');
     expect(en['impact.refund.rewardReversed']).toBe('Reward reversed');
   });
+
+  // MPROF-10: one stop per row and per tile, with the unit spoken.
+  it('reads a row as its source, time and points in words, and a tile as value and name', async () => {
+    renderLedger([
+      entry({ sourceType: 'PENALTY_FAKE', direction: 'EARNED', points: 25, refund: true, createdAt: minutesAgo(2) }),
+      entry({ sourceType: 'PENALTY_SPAM', direction: 'DEDUCTED', points: 15, createdAt: minutesAgo(3) }),
+      entry({ sourceType: 'PENALTY_ILLEGAL_RISK', direction: 'DEDUCTED', points: 0, createdAt: minutesAgo(4) }),
+    ]);
+
+    expect(await screen.findByLabelText(/^Ceza: sahte içerik, Ceza iade edildi · .+, 25 puan kazanıldı$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Ceza: spam, .+, 15 puan düşüldü$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Ceza: riskli paylaşım, .+, 0 puan$/)).toBeTruthy();
+    expect(await screen.findByLabelText('20 sonuç')).toBeTruthy();
+    expect(screen.getByLabelText('40 görüntüleme')).toBeTruthy();
+    expect(screen.getByLabelText(/ yarıçap$/)).toBeTruthy();
+    expect(screen.getByLabelText('Seviye ilerlemesi')).toBeTruthy();
+    expect(en['impact.ledger.earned']).toBe('{points} points earned');
+  });
 });

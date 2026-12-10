@@ -46,6 +46,7 @@ export const tr = {
   'common.points': 'puan',
   'common.level': 'Seviye',
   'common.levelShort': 'Sv',
+  'common.levelProgress': 'Seviye ilerlemesi',
   'common.minuteShort': 'dk',
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar deneyin.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.',
@@ -103,6 +104,7 @@ export const tr = {
   'trust.LOW_TRUST': 'Düşük güven',
   'trust.MEDIUM_TRUST': 'Orta güven',
   'trust.HIGH_TRUST': 'Yüksek güven',
+  'trust.ring': 'Güven puanı {score} / 100',
 
   // ── Violation flags ──────────────────────────────────────────────────────
   'violation.NO_PARKING_SIGN': 'Park yasağı levhası',
@@ -695,6 +697,9 @@ export const tr = {
   'leaderboard.progressLabel': '{current} / {next}',
   'leaderboard.anonymous': 'Sürücü {id}',
   'leaderboard.pointsSuffix': 'puan',
+  // MPROF-10: what a screen reader says for a place on the board.
+  'leaderboard.row': '{rank}. sıra, {name}, Seviye {level}, {points} puan',
+  'leaderboard.rowUnranked': '{name}, sıralamada değil, Seviye {level}, {points} puan',
   'leaderboard.empty': 'Henüz sıralama yok — ilk katkıyı siz yapın.',
   'leaderboard.error': 'Sıralama yüklenemedi. Yeniden deneyin.',
   'leaderboard.retry': 'Yeniden dene',
@@ -727,6 +732,8 @@ export const tr = {
   'impact.perk.notificationPriority': 'Bildirim önceliği',
   'impact.recent.title': 'Son puan hareketleri',
   'impact.recent.empty': 'Henüz puan hareketi yok.',
+  'impact.ledger.earned': '{points} puan kazanıldı',
+  'impact.ledger.lost': '{points} puan düşüldü',
   'impact.roadmap.title': 'Seviye yol haritası',
   'impact.roadmap.perLevel': '{radius} · {results} sonuç · {views} görüntüleme',
   'impact.source.PARKING_UPLOAD': 'Park yeri paylaşıldı',
@@ -841,6 +848,8 @@ export const tr = {
   'smartReturn.deleteHome.notDeleted':
     'Ev konumunuz silinemedi; Akıllı Dönüş kapatıldı. Silmeyi daha sonra tekrar deneyin.',
   'smartReturn.returnTime': 'Varsayılan dönüş saati',
+  'smartReturn.stepEarlier': '{minutes} dakika erken',
+  'smartReturn.stepLater': '{minutes} dakika geç',
   'smartReturn.lead': 'Hatırlatma',
   'smartReturn.leadValue': '{m} dk önce',
   // D-H1: the stored preferred radius is this distance and nothing else; no level caps it.
@@ -1319,6 +1328,7 @@ export const en: Record<TranslationKey, string> = {
   'common.points': 'points',
   'common.level': 'Level',
   'common.levelShort': 'Lv',
+  'common.levelProgress': 'Level progress',
   'common.minuteShort': 'min',
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
@@ -1371,6 +1381,7 @@ export const en: Record<TranslationKey, string> = {
   'trust.LOW_TRUST': 'Low trust',
   'trust.MEDIUM_TRUST': 'Medium trust',
   'trust.HIGH_TRUST': 'High trust',
+  'trust.ring': 'Trust score {score} of 100',
 
   'violation.NO_PARKING_SIGN': 'No-parking sign',
   'violation.GARAGE_ENTRANCE': 'Garage entrance',
@@ -1942,6 +1953,8 @@ export const en: Record<TranslationKey, string> = {
   'leaderboard.progressLabel': '{current} / {next}',
   'leaderboard.anonymous': 'Driver {id}',
   'leaderboard.pointsSuffix': 'points',
+  'leaderboard.row': 'Rank {rank}, {name}, level {level}, {points} points',
+  'leaderboard.rowUnranked': '{name}, not ranked, level {level}, {points} points',
   'leaderboard.empty': 'No rankings yet — make the first contribution.',
   'leaderboard.error': 'Could not load the leaderboard. Try again.',
   'leaderboard.retry': 'Retry',
@@ -1972,6 +1985,8 @@ export const en: Record<TranslationKey, string> = {
   'impact.perk.notificationPriority': 'Notification priority',
   'impact.recent.title': 'Recent point activity',
   'impact.recent.empty': 'No point activity yet.',
+  'impact.ledger.earned': '{points} points earned',
+  'impact.ledger.lost': '{points} points deducted',
   'impact.roadmap.title': 'Level roadmap',
   'impact.roadmap.perLevel': '{radius} · {results} results · {views} views',
   'impact.source.PARKING_UPLOAD': 'Spot shared',
@@ -2079,6 +2094,8 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.deleteHome.notDeleted':
     'Your home location could not be deleted; Smart Return was turned off. Try deleting it again later.',
   'smartReturn.returnTime': 'Default return time',
+  'smartReturn.stepEarlier': '{minutes} minutes earlier',
+  'smartReturn.stepLater': '{minutes} minutes later',
   'smartReturn.lead': 'Reminder',
   'smartReturn.leadValue': '{m} min before',
   'smartReturn.distance': 'Smart Return search distance',

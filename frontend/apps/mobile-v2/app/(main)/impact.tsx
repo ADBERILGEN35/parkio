@@ -228,13 +228,16 @@ function StatTile({
   const theme = useTheme();
   return (
     <Card tone={1} padding={12} shadow={false} style={styles.statTile}>
-      <MaterialCommunityIcons name={icon} size={17} color={theme.colors.primary} />
-      <AppText variant="titleMd" tabular>
-        {value}
-      </AppText>
-      <AppText variant="labelSm" color={theme.colors.onSurfaceVariant}>
-        {label}
-      </AppText>
+      {/* One stop: "20 sonuç", not "20" then "sonuç" (MPROF-10). */}
+      <View accessible accessibilityLabel={`${value} ${label}`} style={styles.statTileContent}>
+        <MaterialCommunityIcons name={icon} size={17} color={theme.colors.primary} />
+        <AppText variant="titleMd" tabular>
+          {value}
+        </AppText>
+        <AppText variant="labelSm" color={theme.colors.onSurfaceVariant}>
+          {label}
+        </AppText>
+      </View>
     </Card>
   );
 }
@@ -255,14 +258,24 @@ function LedgerRow({
   // GAM-03: a refund keeps the source of what it undoes; say that it gives or takes it back.
   const refund = ledgerRefund(entry);
   const when = formatRelative(entry.createdAt, now, locale);
+  const source = t(`impact.source.${entry.sourceType}`);
+  const detail = refund ? `${t(`impact.refund.${refund}`)} · ${when}` : when;
+  // MPROF-10: one stop per row, with the points in words ("25 puan kazanıldı"), not "+25".
+  const points = Math.abs(entry.points);
+  const spokenAmount =
+    amount.tone === 'earned'
+      ? t('impact.ledger.earned', { points })
+      : amount.tone === 'lost'
+        ? t('impact.ledger.lost', { points })
+        : `0 ${t('common.points')}`;
   return (
-    <View style={styles.ledgerRow}>
+    <View style={styles.ledgerRow} accessible accessibilityLabel={`${source}, ${detail}, ${spokenAmount}`}>
       <View style={styles.ledgerLabels}>
         <AppText variant="bodyMd" numberOfLines={1}>
-          {t(`impact.source.${entry.sourceType}`)}
+          {source}
         </AppText>
         <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-          {refund ? `${t(`impact.refund.${refund}`)} · ${when}` : when}
+          {detail}
         </AppText>
       </View>
       <AppText
@@ -291,6 +304,7 @@ const styles = StyleSheet.create({
   section: { gap: 8 },
   statsRow: { flexDirection: 'row', gap: 8 },
   statTile: { flex: 1, alignItems: 'center', gap: 3 },
+  statTileContent: { alignSelf: 'stretch', alignItems: 'center', gap: 3 },
   perks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   ledger: { gap: 10 },
   ledgerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
