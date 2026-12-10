@@ -4,10 +4,14 @@ import com.parkio.moderation.application.port.SpotReviewFailureRepository;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.infrastructure.persistence.jpa.SpotReviewFailureJpaRepository;
+import com.parkio.moderation.infrastructure.persistence.entity.SpotReviewFailureEntity;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +42,15 @@ public class SpotReviewFailureRepositoryAdapter implements SpotReviewFailureRepo
     @Override
     public Optional<String> findReason(UUID parkingSpotId) {
         return jpa.findReasonById(parkingSpotId);
+    }
+
+    @Override
+    public Map<UUID, String> findReasons(Collection<UUID> parkingSpotIds) {
+        if (parkingSpotIds.isEmpty()) {
+            return Map.of();
+        }
+        return jpa.findAllById(parkingSpotIds).stream().collect(Collectors.toMap(
+                SpotReviewFailureEntity::getParkingSpotId, SpotReviewFailureEntity::getReason));
     }
 
     @Override

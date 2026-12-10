@@ -9,8 +9,12 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
-/** Response view of a moderation case (moderator/admin only). */
+/**
+ * Response view of a moderation case (moderator/admin only). A staff id whose account was erased is shown as the
+ * erased-account sentinel (owner decision D-P7), also where an erasure before that rule left it stored.
+ */
 public record CaseResponse(
         UUID id,
         ModerationTargetType targetType,
@@ -36,16 +40,29 @@ public record CaseResponse(
          */
         Instant spotEndedAt,
         /** How that spot ended: {@code EXPIRED}, {@code FILLED}, {@code CLAIMED}, or parking-service's expiry reason. */
-        String spotEndReason) {
+        String spotEndReason,
+        /**
+         * The staff member who decided the case, from the decision record; null while nobody decided it. The
+         * erased-account sentinel when that staff account was erased, also before D-P7 replaced the stored id.
+         */
+        UUID resolvedBy,
+        /**
+         * True for a spot case whose approval came too late to publish the spot: parking-service ended the
+         * spot's review because its publishable deadline passed first ({@code STALE_BEFORE_PUBLICATION}).
+         */
+        boolean approvalTooLate) {
 
     public static CaseResponse from(ModerationCase c) {
-        return from(c, null);
+        return from(c, null, null, false, UnaryOperator.identity());
     }
 
-    public static CaseResponse from(ModerationCase c, SpotEnding spotEnding) {
+    /** {@code staffShown} gives how each staff id is shown: the sentinel for an erased account. */
+    public static CaseResponse from(ModerationCase c, SpotEnding spotEnding, UUID resolvedBy,
+                                    boolean approvalTooLate, UnaryOperator<UUID> staffShown) {
         return new CaseResponse(c.id(), c.targetType(), c.targetId(), c.reason(), c.severity(), c.status(),
-                c.assignedModeratorId(), c.reportCount(), c.resolutionAction(), c.resolutionNote(),
-                c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason(),
-                spotEnding == null ? null : spotEnding.endedAt(), spotEnding == null ? null : spotEnding.reason());
+                staffShown.apply(c.assignedModeratorId()), c.reportCount(), c.resolutionAction(),
+                c.resolutionNote(), c.openedAt(), c.updatedAt(), c.resolvedAt(), c.expiryReason(),
+                spotEnding == null ? null : spotEnding.endedAt(), spotEnding == null ? null : spotEnding.reason(),
+                staffShown.apply(resolvedBy), approvalTooLate);
     }
 }
