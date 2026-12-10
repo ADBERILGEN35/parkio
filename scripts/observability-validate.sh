@@ -43,6 +43,7 @@ promtool test rules /etc/prometheus/tests/smart-return.test.yml
 promtool test rules /etc/prometheus/tests/ai-vision.test.yml
 promtool test rules /etc/prometheus/tests/spot-moderation.test.yml
 promtool test rules /etc/prometheus/tests/gamification-rejection-penalty.test.yml
+promtool test rules /etc/prometheus/tests/redis-memory.test.yml
 
 echo "==> consumer group ids reach the exporter filter and the lag rules"
 python3 "${ROOT}/scripts/test_kafka_consumer_group_selectors.py"

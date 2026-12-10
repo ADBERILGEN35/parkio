@@ -1,7 +1,14 @@
-# Production profile: keep public municipal discovery/provenance dark until a
-# separate production rollout approval. Canonical application.yml defaults
-# enable these for local/hosted-beta; this profile re-pins env defaults to false
-# so activating `prod` without an explicit env override stays off.
+# `prod` profile: NOT ACTIVE IN ANY DEPLOYMENT TODAY. No Compose file of the production
+# set (docker/compose.production.files) and no image sets SPRING_PROFILES_ACTIVE, so the
+# running production host uses application.yml plus the Compose environment. Running
+# state there (owner decision D-F1, 2026-12-10): duplicate presentation on since
+# DATA-WP-12A; provenance publication on, with the DATA-WP-11A observation step still
+# open (owner). The preflight prints both effective values at every deploy.
+#
+# This file is the template of a future, stricter production environment: activating
+# `prod` without an explicit env override keeps the municipal surfaces below dark. The
+# PROD-MUNI-01 guard (scripts/prod-muni-01/guard-production-dark-pins.sh) reads these
+# pins; keep them until that work is decided.
 parkio:
   municipal:
     discovery:

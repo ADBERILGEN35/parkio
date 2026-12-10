@@ -36,3 +36,8 @@ printf '%s\n' \
   "VITE_FRONTEND_ERROR_REPORTING=${bake[VITE_FRONTEND_ERROR_REPORTING]:-disabled}" \
   "VERIFY_REQUIRE_PUBLIC_EXPLORE=true" \
   "VERIFY_REQUIRE_MUNICIPAL=$municipal"
+# Verified app links (D-G2), as release.yml passes them from the repository variables
+# WEB_ANDROID_CERT_SHA256 and WEB_APPLE_TEAM_ID (the caller maps them to these names in its env).
+# Present only when set; absent, the image has no app link files and both paths answer 404.
+[ -z "${PARKIO_ANDROID_CERT_SHA256:-}" ] || printf 'PARKIO_ANDROID_CERT_SHA256=%s\n' "$PARKIO_ANDROID_CERT_SHA256"
+[ -z "${PARKIO_APPLE_TEAM_ID:-}" ] || printf 'PARKIO_APPLE_TEAM_ID=%s\n' "$PARKIO_APPLE_TEAM_ID"

@@ -32,9 +32,10 @@ These switches do not affect IZUM availability collection. Do not enable IZELMAN
 ## Public provenance publication (DATA-WP-09 / DATA-WP-11)
 
 `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` defaults **true**
-(canonical `application.yml` and Azure hosted-beta Compose `:-true`). The `prod`
-Spring profile (`application-prod.yml`) re-pins the env default to **false** until a
-separate production rollout approval.
+(canonical `application.yml` and the production Compose `:-true`), and it is on in the
+running deployment; the DATA-WP-11A observation step is still open (owner). The `prod`
+Spring profile (`application-prod.yml`) re-pins the env default to **false**, but no
+deployment activates that profile today. The preflight prints the effective value.
 
 When enabled, nearby/detail DTOs may include:
 
@@ -53,9 +54,10 @@ database rewrite.
 ## Nearby duplicate-presentation (DATA-WP-07 / DATA-WP-12)
 
 `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` defaults **true**
-(canonical `application.yml` and Azure hosted-beta Compose `:-true`). The `prod`
-Spring profile (`application-prod.yml`) re-pins the env default to **false** until a
-separate production rollout approval.
+(canonical `application.yml` and the production Compose `:-true`), and it is on in the
+running deployment since DATA-WP-12A. The `prod` Spring profile (`application-prod.yml`)
+re-pins the env default to **false**, but no deployment activates that profile today. The
+preflight prints the effective value.
 
 Affects only nearby listing; detail lookup for suppressed IDs remains available.
 Kill-switch `false` restores legacy nearby immediately. Zero suppressions is valid;

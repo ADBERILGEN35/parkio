@@ -1,0 +1,96 @@
+# promtool unit tests for the Redis memory alerts in docker/prometheus/alerts.yml.
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: the gauges do not exist (an image without them) - both alerts stay silent
+    interval: 1m
+    input_series:
+      - series: 'up{job="parkio-services",service="auth-service"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RedisMemoryHigh
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RedisWritesRefused
+        exp_alerts: []
+
+  - name: memory above 80% of the limit for 10m fires RedisMemoryHigh
+    interval: 1m
+    input_series:
+      - series: 'parkio_redis_memory_used_bytes{job="parkio-services",service="auth-service"}'
+        values: "230000000x20"
+      - series: 'parkio_redis_memory_max_bytes{job="parkio-services",service="auth-service"}'
+        values: "268435456x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RedisMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: RedisMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: parkio-services
+              service: auth-service
+            exp_annotations:
+              summary: "Redis memory above 80% of its limit"
+              description: "Redis uses 85.68% of its memory limit for >10m. At the limit it refuses writes (noeviction): read INFO memory and raise PARKIO_REDIS_MAXMEMORY or find the growing key family."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#redismemoryhigh"
+
+  - name: memory below 80%, no limit (0), or NaN gauges stay silent
+    interval: 1m
+    input_series:
+      - series: 'parkio_redis_memory_used_bytes{job="parkio-services",service="auth-service",case="below"}'
+        values: "200000000x20"
+      - series: 'parkio_redis_memory_max_bytes{job="parkio-services",service="auth-service",case="below"}'
+        values: "268435456x20"
+      - series: 'parkio_redis_memory_used_bytes{job="parkio-services",service="auth-service",case="nolimit"}'
+        values: "900000000x20"
+      - series: 'parkio_redis_memory_max_bytes{job="parkio-services",service="auth-service",case="nolimit"}'
+        values: "0x20"
+      - series: 'parkio_redis_memory_used_bytes{job="parkio-services",service="auth-service",case="unreachable"}'
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN"
+      - series: 'parkio_redis_memory_max_bytes{job="parkio-services",service="auth-service",case="unreachable"}'
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RedisMemoryHigh
+        exp_alerts: []
+
+  - name: a rise of the OOM count fires RedisWritesRefused at once; a flat count does not
+    interval: 1m
+    input_series:
+      - series: 'parkio_redis_oom_errors_total{job="parkio-services",service="auth-service"}'
+        values: "0x5 3 7 7x15"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RedisWritesRefused
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: RedisWritesRefused
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: parkio-services
+              service: auth-service
+            exp_annotations:
+              summary: "Redis refuses writes: memory limit reached"
+              description: "Redis refused 7 command(s) with OOM in the last 5m. Password logins fail and the gateway rate limits are open until keys expire or the limit is raised."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#rediswritesrefused"
+      - eval_time: 20m
+        alertname: RedisWritesRefused
+        exp_alerts: []
+
+  - name: an unreachable Redis (NaN count) does not fire RedisWritesRefused
+    interval: 1m
+    input_series:
+      - series: 'parkio_redis_oom_errors_total{job="parkio-services",service="auth-service"}'
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RedisWritesRefused
+        exp_alerts: []

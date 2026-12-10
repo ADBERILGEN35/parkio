@@ -220,6 +220,19 @@ groups:
           description: "TCP probe to redis:6379 failed for >2m. Rate limiting and caches may be impaired."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#redisdown"
 
+      - alert: RedisWritesRefused
+        # Redis runs with --maxmemory-policy noeviction: at its memory limit it refuses writes with OOM
+        # instead of evicting rate-limit buckets and login-throttle counters. auth-service reports the
+        # server's count of refused commands (INFO errorstats); silent while no image reports it, and a
+        # NaN (Redis unreachable) never fires.
+        expr: increase(parkio_redis_oom_errors_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis refuses writes: memory limit reached"
+          description: "Redis refused {{ $value | humanize }} command(s) with OOM in the last 5m. Password logins fail and the gateway rate limits are open until keys expire or the limit is raised."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#rediswritesrefused"
+
       - alert: ClamAVDown
         expr: probe_success{component="clamav"} == 0
         for: 5m
@@ -379,6 +392,21 @@ groups:
   # ===================================================================== #
   - name: parkio-warning
     rules:
+      - alert: RedisMemoryHigh
+        # Used memory above 80% of --maxmemory for 10m. A max of 0 (no limit) is dropped by `> 0`, so the
+        # alert is silent then, while no image reports the gauges, and while they are NaN (Redis unreachable).
+        expr: |
+          parkio_redis_memory_used_bytes
+            / (parkio_redis_memory_max_bytes > 0)
+            > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory above 80% of its limit"
+          description: "Redis uses {{ $value | humanizePercentage }} of its memory limit for >10m. At the limit it refuses writes (noeviction): read INFO memory and raise PARKIO_REDIS_MAXMEMORY or find the growing key family."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#redismemoryhigh"
+
       - alert: HighJvmMemoryUsage
         # Heap >90% for 10m. `> 0` filter drops pools that report max=-1 (undefined).
         expr: |

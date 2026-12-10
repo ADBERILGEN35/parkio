@@ -196,6 +196,10 @@ services:
     # fails, the container exits instead of starting redis without a password. The value goes into a double-quoted
     # config string, so it must not contain a double quote, a backslash or a newline: generate it as base64 or hex.
     # scripts/test_compose_secret_interpolation.py fails if a secret is interpolated outside `environment`.
+    # Memory: a limit below the container's (384m in the hosted-beta overlay) with noeviction. At the limit,
+    # writes fail loudly instead of rate-limit buckets and login-throttle counters being evicted silently, or
+    # the process being killed and replaying the same keys. 0 means no limit. The Compose validator and the
+    # preflight check both values (docs/operations/alert-response-runbook.md#redismemoryhigh).
     command:
       - /bin/sh
       - -c
@@ -203,9 +207,9 @@ services:
         if [ -n "$$REDIS_PASSWORD" ]; then
           umask 077
           printf 'requirepass "%s"\n' "$$REDIS_PASSWORD" > /tmp/redis-auth.conf || exit 1
-          exec redis-server /tmp/redis-auth.conf --appendonly yes
+          exec redis-server /tmp/redis-auth.conf --appendonly yes --maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb} --maxmemory-policy noeviction
         else
-          exec redis-server --appendonly yes
+          exec redis-server --appendonly yes --maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb} --maxmemory-policy noeviction
         fi
     ports: ["${REDIS_PORT:-6379}:6379"]
     volumes: ["redis-data:/data"]
