@@ -184,6 +184,24 @@ describe('RegisterPage', () => {
     expect(await screen.findByLabelText('Full name')).toBeInTheDocument();
   });
 
+  // E2E-WA-12: each password field has its own control.
+  it('shows each password typed on request', async () => {
+    renderRegister();
+    const user = userEvent.setup();
+    const password = await screen.findByLabelText('Password');
+    const confirmation = screen.getByLabelText('Confirm password');
+    const [showPassword, showConfirmation] = screen.getAllByRole('button', { name: 'Show' });
+
+    expect(showPassword).toHaveAttribute('aria-controls', password.id);
+    expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
+    await user.click(showConfirmation);
+
+    expect(confirmation).toHaveAttribute('type', 'text');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('autocomplete', 'new-password');
+    expect(confirmation).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   it('requires a display name', async () => {
     let registerCalls = 0;
     server.use(

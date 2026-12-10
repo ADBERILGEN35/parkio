@@ -371,6 +371,22 @@ describe('LoginPage', () => {
     expect(screen.queryByText(/^Your session has ended/)).not.toBeInTheDocument();
   });
 
+  // E2E-WA-12: the visitor can check what they typed.
+  it('shows the password typed on request, and keeps the field a sign-in password', async () => {
+    renderLogin();
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText('Password');
+    await user.type(field, 'typed-secret-1');
+
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+
+    expect(field).toHaveAttribute('type', 'text');
+    expect(field).toHaveValue('typed-secret-1');
+    expect(field).toHaveAttribute('autocomplete', 'current-password');
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(field).toHaveAttribute('type', 'password');
+  });
+
   // D-P15 (WAUTH-09): the server refused to renew the session, and the tab signed out.
   it('says once that the session could not be renewed', () => {
     const runtime = createTestAppRuntime(undefined, ['/login']);

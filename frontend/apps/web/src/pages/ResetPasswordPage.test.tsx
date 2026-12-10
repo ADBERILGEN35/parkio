@@ -48,6 +48,22 @@ describe('ResetPasswordPage', () => {
     expect(document.documentElement.lang).toBe('en');
   });
 
+  // E2E-WA-12: each password field has its own control.
+  it('shows each new password typed on request', async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const password = await screen.findByLabelText('New password');
+    const confirmation = screen.getByLabelText('Confirm password');
+    const [showPassword, showConfirmation] = screen.getAllByRole('button', { name: 'Show' });
+
+    expect(showPassword).toHaveAttribute('aria-controls', password.id);
+    expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
+    await user.click(showPassword);
+
+    expect(password).toHaveAttribute('type', 'text');
+    expect(confirmation).toHaveAttribute('type', 'password');
+  });
+
   it('validates confirmation before submitting', async () => {
     renderPage();
     const user = userEvent.setup();

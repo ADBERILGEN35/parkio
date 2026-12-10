@@ -4,6 +4,7 @@ import type { ParkioLocale } from '@parkio/types';
 import { passwordRequirementState, type RegisterProfileFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -317,9 +318,8 @@ export function RegisterPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <Input
+        <PasswordInput
           label={t('auth:register.password')}
-          type="password"
           autoComplete="new-password"
           error={errors.password?.message}
           {...register('password')}
@@ -339,9 +339,8 @@ export function RegisterPage() {
             );
           })}
         </ul>
-        <Input
+        <PasswordInput
           label={t('auth:register.confirmPassword')}
-          type="password"
           autoComplete="new-password"
           error={errors.confirmPassword?.message}
           {...register('confirmPassword')}

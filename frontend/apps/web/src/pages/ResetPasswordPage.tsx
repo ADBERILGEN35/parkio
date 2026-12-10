@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isParkioApiError } from '@parkio/api-client';
 import { passwordRequirementState, type ResetPasswordFormValues } from '@parkio/validation';
-import { Button, Icon, Input } from '@parkio/ui';
+import { Button, Icon } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -151,9 +152,8 @@ export function ResetPasswordPage() {
       subtitle={t('auth:resetPassword.subtitle')}
     >
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
-        <Input
+        <PasswordInput
           label={t('auth:resetPassword.password')}
-          type="password"
           autoComplete="new-password"
           error={errors.password?.message}
           {...register('password')}
@@ -171,9 +171,8 @@ export function ResetPasswordPage() {
             );
           })}
         </ul>
-        <Input
+        <PasswordInput
           label={t('auth:resetPassword.confirmPassword')}
-          type="password"
           autoComplete="new-password"
           error={errors.confirmPassword?.message}
           {...register('confirmPassword')}
