@@ -645,10 +645,12 @@ done
 # A feed whose name has underscores and a digit, mapped in a scratch overlay with Kayseri's defaults:
 # the feed list takes it in, and its cases fail until the preflight checks it. A scratch copy of the
 # preflight that checks it shows the second half. With compose skipped, the preflight reads only the
-# env file and scripts/lib/cosign-pin.env from its own tree, so the copy runs in a scratch tree.
+# env file, scripts/lib/cosign-pin.env, scripts/lib/redis-memory.sh and the redis memory limit in
+# docker/docker-compose.hosted-beta.yml from its own tree, so the copy runs in a scratch tree.
 SCRATCH="${TMPDIR:-/tmp}/preflight-feed-$$"
-mkdir -p "$SCRATCH/scripts/lib"
-cp "$ROOT/scripts/lib/cosign-pin.env" "$SCRATCH/scripts/lib/"
+mkdir -p "$SCRATCH/scripts/lib" "$SCRATCH/docker"
+cp "$ROOT/scripts/lib/cosign-pin.env" "$ROOT/scripts/lib/redis-memory.sh" "$SCRATCH/scripts/lib/"
+cp "$ROOT/docker/docker-compose.hosted-beta.yml" "$SCRATCH/docker/"
 sed '/^ *PARKIO_MUNICIPAL_KAYSERI_[A-Z_]*: /{p;s/KAYSERI/SAMPLE_FEED_2/g;}' "$OVERLAY" > "$SCRATCH/overlay.yml"
 sed '/^ *municipal_feed_check KAYSERI /{p;s/KAYSERI/SAMPLE_FEED_2/;}' "$PREFLIGHT" \
   > "$SCRATCH/scripts/preflight-hosted-beta.sh"
