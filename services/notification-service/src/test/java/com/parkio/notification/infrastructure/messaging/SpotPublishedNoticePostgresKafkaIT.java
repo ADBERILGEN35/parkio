@@ -215,24 +215,29 @@ class SpotPublishedNoticePostgresKafkaIT {
     }
 
     /**
-     * Inbox rows are deleted after the retention period and notifications are kept, so a publication replayed
-     * after that (a dead-letter replay, an offset reset) meets the notice it created. It is handled like any other
-     * record: the notice stays as it is, and the record is claimed again instead of being dead-lettered.
+     * Inbox rows are deleted after the retention period and notifications are kept, so a publication and its
+     * reward replayed after that (a dead-letter replay, an offset reset) meet the notice they wrote. Both are
+     * handled like any other record: the notice stays as it is, nothing is added, and the records are claimed
+     * again instead of being dead-lettered.
      */
     @Test
-    void aPublicationReplayedAfterInboxRetentionKeepsTheOneNotice() throws Exception {
+    void aPublicationAndItsRewardReplayedAfterInboxRetentionKeepTheOneNotice() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
         UUID activation = UUID.randomUUID();
+        UUID reward = UUID.randomUUID();
         sendActivated(activation, spotId, owner);
         awaitClaimed(activation);
-        awaitClaimed(sendPointsEarned(owner, 5, 5, "PARKING_UPLOAD", activation));
+        sendPointsEarned(reward, owner, 5, 5, "PARKING_UPLOAD", activation);
+        awaitClaimed(reward);
         List<Map<String, Object>> before = notices(owner);
         // What the retention job does to rows older than the retention period.
         jdbc.update("DELETE FROM inbox_events");
 
         sendActivated(activation, spotId, owner);
         awaitClaimed(activation);
+        sendPointsEarned(reward, owner, 5, 5, "PARKING_UPLOAD", activation);
+        awaitClaimed(reward);
 
         assertThat(notices(owner)).isEqualTo(before).singleElement().satisfies(row ->
                 assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotPublished\"")
@@ -306,9 +311,15 @@ class SpotPublishedNoticePostgresKafkaIT {
     private UUID sendPointsEarned(UUID user, long points, long totalPoints, String sourceType, UUID relatedEventId)
             throws Exception {
         UUID eventId = UUID.randomUUID();
+        sendPointsEarned(eventId, user, points, totalPoints, sourceType, relatedEventId);
+        return eventId;
+    }
+
+    /** A reward under a given event id, so the same event can be sent again. */
+    private void sendPointsEarned(UUID eventId, UUID user, long points, long totalPoints, String sourceType,
+                                  UUID relatedEventId) throws Exception {
         producer.send(record(SCORE_TOPIC, "PointsEarned", eventId, user,
                 pointsEarned(eventId, user, points, totalPoints, sourceType, relatedEventId))).get();
-        return eventId;
     }
 
     /** The payload gamification-service writes, {@code aggregateVersion} included. */

@@ -1170,31 +1170,55 @@ class NotificationApplicationServiceTest {
     }
 
     /**
-     * A reward replayed after its inbox row expired is announced again, as every replayed reward is. It does not
-     * replace the publication notice, which already says what the share earned.
+     * A reward replayed after its inbox rows expired finds its points in the publication notice, so the owner is
+     * not told a second time what the share earned.
      */
     @Test
-    void anUploadRewardReplayedAfterItsInboxRowsExpiredLeavesThePublishedNoticeAlone() {
+    void anUploadRewardReplayedAfterItsInboxRowsExpiredAddsNothing() {
         UUID owner = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
+        register(owner, "ExponentPushToken[replayed-reward]");
         ParkingSpotActivatedEvent activation = activated(spotId, owner);
         PointsEarnedEvent reward = uploadReward(owner, 5, 5, activation.eventId());
         service.handleParkingSpotActivated(activation);
         service.handlePointsEarned(reward);
         Notification joined = notifications.findRecentByUserId(owner, 10).get(0);
+        service.markRead(owner, joined.id());
         inbox.claimed.clear();
 
         service.handlePointsEarned(reward);
 
-        assertThat(notifications.findById(joined.id())).get().satisfies(n -> {
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(joined.id());
             assertThat(n.type()).isEqualTo(NotificationType.SYSTEM);
             assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
                     .containsEntry("points", "5")
                     .containsEntry("deeplink", "/spots/" + spotId);
+            assertThat(n.status()).isEqualTo(NotificationStatus.READ);
         });
-        assertThat(notifications.findRecentByUserId(owner, 10))
-                .extracting(n -> n.metadata().get("messageKey"))
-                .containsExactlyInAnyOrder("spotPublished", "pointEarned");
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(1);
+    }
+
+    /** The same holds for a reward whose publication never came: its replay finds the notice it wrote. */
+    @Test
+    void anUploadRewardWithoutItsPublicationReplayedAfterItsInboxRowsExpiredAddsNothing() {
+        UUID owner = UUID.randomUUID();
+        register(owner, "ExponentPushToken[replayed-reward-alone]");
+        PointsEarnedEvent reward = uploadReward(owner, 5, 5, UUID.randomUUID());
+        service.handlePointsEarned(reward);
+        Notification announced = notifications.findRecentByUserId(owner, 10).get(0);
+        inbox.claimed.clear();
+
+        service.handlePointsEarned(reward);
+
+        assertThat(notifications.findRecentByUserId(owner, 10)).singleElement().satisfies(n -> {
+            assertThat(n.id()).isEqualTo(announced.id());
+            assertThat(n.type()).isEqualTo(NotificationType.POINT_EARNED);
+            assertThat(n.metadata()).containsEntry("messageKey", "pointEarned").containsEntry("points", "5");
+        });
+        assertThat(outbox.events).as("no second notification event").hasSize(1);
+        assertThat(deliveryAttempts.byId).as("no second push").hasSize(1);
     }
 
     /** The owner was erased after parking-service wrote the event, or parking-service named its sentinel. */

@@ -156,7 +156,8 @@ public class NotificationApplicationService {
      * The reward names the activation as its related event, so it finds the publication's notice and adds its
      * points to it in place: same row, same read state, no second push. A reward that overtakes its publication
      * is announced as any other reward, under the id the publication will look for. The key expires with the
-     * inbox rows and the notice does not, so a notice that is already there counts as much as a claimed key.
+     * inbox rows and the notice does not, so a notice that is already there counts as much as a claimed key, and
+     * a reward replayed after that finds its points in the notice and adds nothing.
      */
     public void handlePointsEarned(PointsEarnedEvent event) {
         if (!claimEvent(event.eventId(), "PointsEarned")) {
@@ -183,8 +184,12 @@ public class NotificationApplicationService {
             createInAppNotification(noticeId, userId, NotificationType.POINT_EARNED, reward, link);
             return;
         }
-        String parkingSpotId = notice
-                .filter(published -> published.isOwnedBy(userId))
+        Optional<Notification> own = notice.filter(existing -> existing.isOwnedBy(userId));
+        if (own.filter(existing -> saysReward(existing, reward)).isPresent()) {
+            // Replayed after its inbox row expired: the owner's notice already says this reward.
+            return;
+        }
+        String parkingSpotId = own
                 .filter(published -> published.metadata().get("points") == null)
                 .map(published -> published.metadata().get("parkingSpotId"))
                 .orElse(null);
@@ -633,6 +638,13 @@ public class NotificationApplicationService {
     static UUID spotPublishedNoticeId(UUID activationEventId) {
         return UUID.nameUUIDFromBytes(
                 (SPOT_PUBLISHED_NOTICE + "|notification|" + activationEventId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Whether the notice already says this reward: the same points, and the same total after them. */
+    private static boolean saysReward(Notification notice, Map<String, String> reward) {
+        Map<String, String> said = notice.metadata();
+        return reward.get("points").equals(said.get("points"))
+                && reward.get("totalPoints").equals(said.get("totalPoints"));
     }
 
     /** What the publication notice says: the spot, and the reward's points once they are known. */
