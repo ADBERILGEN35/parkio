@@ -18,7 +18,20 @@ public enum AnalyticsMetricType {
     PARKING_SESSION_HISTORY_DELETED,
     POINTS_EARNED,
     LEVEL_UP,
-    NOTIFICATION_CREATED;
+    NOTIFICATION_CREATED,
+    /**
+     * Raw-event kinds only: a penalty given back, a reward taken back, a claim undone. They are kept in
+     * {@code analytics_events} for their unique source event id and never have a snapshot row of their
+     * own, so they never appear in a metric list (clients validate the list against the types above).
+     */
+    POINTS_PENALTY_REFUNDED,
+    POINTS_REWARD_REVERSED,
+    PARKING_CLAIM_UNDONE;
+
+    /** Whether this metric has snapshot rows and is reported by the metric endpoints. */
+    public boolean isReported() {
+        return this != POINTS_PENALTY_REFUNDED && this != POINTS_REWARD_REVERSED && this != PARKING_CLAIM_UNDONE;
+    }
 
     /** Whether this metric belongs to the parking-spot funnel (drives the parking snapshot). */
     public boolean isParking() {

@@ -24,6 +24,10 @@ export const ANALYTICS_METRIC_TYPES = [
   'POINTS_EARNED',
   'LEVEL_UP',
   'NOTIFICATION_CREATED',
+  // Raw-event kinds only: the metric endpoints never report them (`isReported()` in the backend).
+  'POINTS_PENALTY_REFUNDED',
+  'POINTS_REWARD_REVERSED',
+  'PARKING_CLAIM_UNDONE',
 ] as const;
 
 export type AnalyticsMetricType = (typeof ANALYTICS_METRIC_TYPES)[number];
