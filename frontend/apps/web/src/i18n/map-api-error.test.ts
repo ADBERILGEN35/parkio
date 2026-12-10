@@ -17,6 +17,19 @@ function apiError(status: number, code: string) {
 
 const CATALOGUED = Object.keys(API_ERROR_CATALOGUE) as CataloguedErrorCode[];
 
+/** Codes whose closing sentence carries more than the retry: refresh, check the details, wait for a decision. */
+const KEPT_WHOLE: readonly string[] = [
+  'BAD_REQUEST',
+  'CASE_NOT_RESOLVED',
+  'CONFLICT',
+  'CSRF_TOKEN_REQUIRED',
+  'IDEMPOTENCY_KEY_CONFLICT',
+  'INVALID_REQUEST',
+  'REQUEST_REJECTED',
+  'WAITLIST_CONSENT_TIMESTAMP_INVALID',
+  'WAITLIST_CONSENT_VERSION_INVALID',
+];
+
 /**
  * #674: the web error renderer takes its messages from the shared catalogue, which maps every code
  * the services and the gateway emit. It never shows a backend's English `message`.
@@ -156,7 +169,12 @@ describe('describeLocalizedApiError with a wait', () => {
       for (const code of CATALOGUED) {
         const message = describeLocalizedApiError(limited(503, code, 2_000), translate).message;
         expect(message.endsWith(wait), `${language} ${code}: ${message}`).toBe(true);
-        expect(message.slice(0, -wait.length), `${language} ${code}: ${message}`).not.toMatch(instruction);
+        if (KEPT_WHOLE.includes(code)) {
+          // A closing sentence that says more than "try again" stays whole, whatever the wait.
+          expect(message, `${language} ${code}`).toBe(`${API_ERROR_CATALOGUE[code][language]} ${wait}`);
+        } else {
+          expect(message.slice(0, -wait.length), `${language} ${code}: ${message}`).not.toMatch(instruction);
+        }
       }
     }
     expect(describeLocalizedApiError(limited(503, 'ACCOUNT_SETUP_PENDING', 2_000), t).message).toBe(

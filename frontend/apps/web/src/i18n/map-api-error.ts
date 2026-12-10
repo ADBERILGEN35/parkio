@@ -31,8 +31,12 @@ export function describeRetryWait(
   return t('errors:common.retryInHours', { count: Math.ceil(seconds / 3600) });
 }
 
-/** A closing sentence that already tells the user to wait or try again, in either language. */
-const RETRY_SENTENCE = /\btry again\b|\bwait\b|deneyin|bekleyin|bekleyip/i;
+/**
+ * A closing sentence that only tells the user to wait or try again, in either language. One that
+ * says more ("Refresh the page and try again.", "wait for the decision") is kept whole.
+ */
+const RETRY_SENTENCE =
+  /^\s*(?:please |lütfen )?(?:try again(?: later| shortly| in a few seconds)?|wait a moment(?: and try again)?|(?:(?:daha|biraz|birkaç saniye) sonra )?yeniden deneyin|biraz bekleyin|bir süre bekleyip yeniden deneyin)\.$/i;
 
 /**
  * The message with the wait the server asked for, if any. The wait replaces the message's own
