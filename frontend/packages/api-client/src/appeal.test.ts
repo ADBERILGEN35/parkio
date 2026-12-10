@@ -263,6 +263,29 @@ describe('reset-link check', () => {
       ValidationError,
     );
   });
+
+  it('hands a gateway 401 to the caller as it is: no session token, no refresh, no sign-out', async () => {
+    const { storage, refresh, onAuthFailure, onAccountNotActive, setTokens, clearTokens, client } = setup();
+    storage.setTokens({ accessToken: SESSION_TOKEN });
+    setTokens.mockClear();
+    server.use(
+      http.post(`${BASE}/auth/reset-password/check`, () =>
+        HttpResponse.json(apiError('MISSING_TOKEN'), { status: 401 }),
+      ),
+    );
+
+    const failure = createPasswordResetApi(client).checkResetToken({ token: 'reset-token-1' });
+
+    await expect(failure).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(failure).rejects.toMatchObject({ status: 401, code: 'MISSING_TOKEN' });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.authorization).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onAuthFailure).not.toHaveBeenCalled();
+    expect(onAccountNotActive).not.toHaveBeenCalled();
+    expect(setTokens).not.toHaveBeenCalled();
+    expect(clearTokens).not.toHaveBeenCalled();
+  });
 });
 
 describe('taking over an assigned case', () => {

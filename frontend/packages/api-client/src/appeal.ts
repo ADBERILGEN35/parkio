@@ -25,7 +25,8 @@ export function createAppealApi(client: AxiosInstance) {
      * `POST /auth/appeal-session`. 200 for a SUSPENDED account, with `accessToken` and no refresh
      * token. Otherwise what sign-in answers (401 INVALID_CREDENTIALS, 403 USER_NOT_ACTIVE or
      * ACCOUNT_NOT_VERIFIED, 429 RATE_LIMITED with Retry-After), and 409 ACCOUNT_NOT_SUSPENDED for
-     * an active account. An older server answers 404.
+     * an active account. A gateway that does not list the path yet answers 401 MISSING_TOKEN:
+     * that means "not available yet", never "wrong password" (401 INVALID_CREDENTIALS).
      */
     startAppealSession(body: AppealSessionRequest): Promise<AppealSessionResponse> {
       return client
