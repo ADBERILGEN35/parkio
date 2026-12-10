@@ -1,7 +1,10 @@
 /**
- * Transient store for profile details captured during registration that the
- * backend's `POST /auth/register` does not accept (`displayName`, `phoneNumber`).
- * They are applied via `PATCH /users/me` from the preparing screen, then cleared.
+ * Transient store for the display name typed at registration. Registration sends the name along
+ * (D-D5, `displayName` in `POST /auth/register`), and user-service creates the profile with it. An
+ * auth-service older than that ignores the field, so the name is also kept here and applied via
+ * `PATCH /users/me` from the preparing screen, then cleared; the screen only writes it over the
+ * default name user-service gives a profile ({@link isDefaultDisplayName}), so a name the server
+ * already took is never sent twice.
  *
  * Ownership policy:
  * - Every pending profile is bound to the `user.id` returned by
@@ -12,21 +15,16 @@
  *   for a different user id, is cleared and never applied.
  *
  * Persistence policy:
- * - `displayName`, the owner id and the `needsPhoneReentry` flag are kept in
- *   `localStorage`, so that a reload, or another tab of this browser, can still
- *   complete the non-sensitive profile field for its owner. The verification
- *   email's link usually opens a new tab, which `sessionStorage` never reaches
- *   (#688). The record expires {@link PENDING_PROFILE_MAX_AGE_MS} after it was
- *   written, and every page load drops an expired record
- *   ({@link prunePendingProfile}), so it does not stay on a browser where
- *   nobody signs in again.
- * - `phoneNumber` is held in module memory only for the current JS realm, tagged
- *   with its owner. It is never written to sessionStorage, localStorage,
- *   IndexedDB, cookies, URLs, or logs. A full page reload, or another tab, drops
- *   the phone; the non-sensitive `needsPhoneReentry` flag remains so the
- *   preparing screen can ask the owner to re-enter the phone from Profile.
- *   Legacy payloads that still contain `phoneNumber` are scrubbed on every
- *   read/write (and set the re-entry flag).
+ * - `displayName` and the owner id are kept in `localStorage`, so that a reload,
+ *   or another tab of this browser, can still complete the profile field for its
+ *   owner. The verification email's link usually opens a new tab, which
+ *   `sessionStorage` never reaches (#688). The record expires
+ *   {@link PENDING_PROFILE_MAX_AGE_MS} after it was written, and every page load
+ *   drops an expired record ({@link prunePendingProfile}), so it does not stay on
+ *   a browser where nobody signs in again.
+ * - Registration no longer asks for a phone number (D-D5). Records written by
+ *   builds that did may still hold `phoneNumber` or `needsPhoneReentry`: every
+ *   read rewrites the record without them.
  */
 const STORAGE_KEY = 'parkio.pendingProfile';
 
@@ -36,30 +34,23 @@ const STORAGE_KEY = 'parkio.pendingProfile';
  */
 export const PENDING_PROFILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** Persisted shape — never include phoneNumber. */
+/** Persisted shape. */
 interface PersistedPendingProfile {
   ownerUserId?: string;
   displayName?: string;
-  /** True when a phone was captured (or scrubbed from legacy storage) but is not in memory. */
-  needsPhoneReentry?: boolean;
   /** When the record was written (epoch ms). */
   savedAt?: number;
 }
 
 export interface PendingProfileInput {
   displayName?: string;
-  /** In-memory only for the current page session; not browser-persisted. */
-  phoneNumber?: string;
-  /** Non-sensitive hint that phone must be re-entered (e.g. after reload). */
-  needsPhoneReentry?: boolean;
 }
 
-export interface PendingProfile extends PendingProfileInput {
-  /** `user.id` of the account that registered these fields. */
+export interface PendingProfile {
+  /** `user.id` of the account that registered the name. */
   ownerUserId: string;
+  displayName: string;
 }
-
-let memoryPhone: { ownerUserId: string; phoneNumber: string } | undefined;
 
 function sanitizeText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -67,17 +58,18 @@ function sanitizeText(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** Write only non-sensitive fields; drop any legacy phone key. */
+/** Write the owner, the name and the write time, nothing else. */
 function writePersisted(persisted: PersistedPendingProfile): void {
   try {
-    if (!persisted.ownerUserId || (!persisted.displayName && !persisted.needsPhoneReentry)) {
+    if (!persisted.ownerUserId || !persisted.displayName) {
       localStorage.removeItem(STORAGE_KEY);
       return;
     }
-    const payload: PersistedPendingProfile = { ownerUserId: persisted.ownerUserId };
-    if (persisted.displayName) payload.displayName = persisted.displayName;
-    if (persisted.needsPhoneReentry) payload.needsPhoneReentry = true;
-    payload.savedAt = persisted.savedAt ?? Date.now();
+    const payload: PersistedPendingProfile = {
+      ownerUserId: persisted.ownerUserId,
+      displayName: persisted.displayName,
+      savedAt: persisted.savedAt ?? Date.now(),
+    };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Non-fatal: registration still succeeds without the deferred profile save.
@@ -94,10 +86,10 @@ function isCurrent(savedAt: unknown): savedAt is number {
 }
 
 /**
- * Read localStorage, strip legacy phoneNumber (and other unknown keys), and
- * rewrite a clean payload when scrubbing was needed. Ownerless and expired
- * payloads are removed: they cannot be attributed to an account, or have
- * outlived the registration they belong to.
+ * Read localStorage, strip the phone keys of older builds (and other unknown keys), and
+ * rewrite a clean payload when scrubbing was needed. Ownerless, nameless and expired
+ * payloads are removed: they cannot be attributed to an account, hold nothing to apply,
+ * or have outlived the registration they belong to.
  */
 function readAndScrubPersisted(): PersistedPendingProfile | null {
   try {
@@ -120,22 +112,17 @@ function readAndScrubPersisted(): PersistedPendingProfile | null {
     const record = parsed as Record<string, unknown>;
     const ownerUserId = sanitizeText(record.ownerUserId);
     const displayName = sanitizeText(record.displayName);
-    const hadLegacyPhone = Object.prototype.hasOwnProperty.call(record, 'phoneNumber');
-    const needsPhoneReentry = record.needsPhoneReentry === true || hadLegacyPhone;
-    const allowed = new Set(['ownerUserId', 'displayName', 'needsPhoneReentry', 'savedAt']);
+    const allowed = new Set(['ownerUserId', 'displayName', 'savedAt']);
     const extraKeys = Object.keys(record).filter((k) => !allowed.has(k));
 
-    if (!ownerUserId || (!displayName && !needsPhoneReentry) || !isCurrent(record.savedAt)) {
+    if (!ownerUserId || !displayName || !isCurrent(record.savedAt)) {
       localStorage.removeItem(STORAGE_KEY);
       return null;
     }
 
-    const clean: PersistedPendingProfile = { ownerUserId, savedAt: record.savedAt };
-    if (displayName) clean.displayName = displayName;
-    if (needsPhoneReentry) clean.needsPhoneReentry = true;
-
-    if (hadLegacyPhone || extraKeys.length > 0) {
-      // Rewrite so phone (and any stray keys) do not remain on disk.
+    const clean: PersistedPendingProfile = { ownerUserId, displayName, savedAt: record.savedAt };
+    if (extraKeys.length > 0) {
+      // Rewrite so a phone number (and any stray keys) do not remain on disk.
       writePersisted(clean);
     }
     return clean;
@@ -145,10 +132,9 @@ function readAndScrubPersisted(): PersistedPendingProfile | null {
 }
 
 /**
- * Store registration-captured fields for the account identified by
+ * Store the name typed at registration for the account identified by
  * `ownerUserId` (the `user.id` from the register response). Replaces any
- * previous pending profile, including an in-memory phone. Without an owner
- * nothing is stored.
+ * previous pending profile. Without an owner or a name nothing is stored.
  */
 export function setPendingProfile(profile: PendingProfileInput, ownerUserId: string): void {
   const owner = sanitizeText(ownerUserId);
@@ -156,39 +142,14 @@ export function setPendingProfile(profile: PendingProfileInput, ownerUserId: str
     clearPendingProfile();
     return;
   }
-  const displayName = sanitizeText(profile.displayName);
-  const phoneNumber = sanitizeText(profile.phoneNumber);
-  memoryPhone = phoneNumber ? { ownerUserId: owner, phoneNumber } : undefined;
-  const needsPhoneReentry = Boolean(phoneNumber) || profile.needsPhoneReentry === true;
-  writePersisted({
-    ownerUserId: owner,
-    displayName,
-    needsPhoneReentry: needsPhoneReentry || undefined,
-  });
+  writePersisted({ ownerUserId: owner, displayName: sanitizeText(profile.displayName) });
 }
 
 /** Current owned pending profile, regardless of which account is signed in. */
 export function getPendingProfile(): PendingProfile | null {
   const persisted = readAndScrubPersisted();
-  if (!persisted?.ownerUserId) {
-    // Nothing attributable on disk; a stray in-memory phone must not survive.
-    memoryPhone = undefined;
-    return null;
-  }
-  const phoneNumber =
-    memoryPhone?.ownerUserId === persisted.ownerUserId ? memoryPhone.phoneNumber : undefined;
-  if (!persisted.displayName && !phoneNumber && !persisted.needsPhoneReentry) {
-    return null;
-  }
-  return {
-    ownerUserId: persisted.ownerUserId,
-    displayName: persisted.displayName,
-    phoneNumber,
-    // If phone is still in memory, re-entry is not needed yet.
-    ...(Boolean(persisted.needsPhoneReentry) && !phoneNumber
-      ? { needsPhoneReentry: true as const }
-      : {}),
-  };
+  if (!persisted?.ownerUserId || !persisted.displayName) return null;
+  return { ownerUserId: persisted.ownerUserId, displayName: persisted.displayName };
 }
 
 /**
@@ -220,7 +181,7 @@ export function claimPendingProfileFor(userId: string | null | undefined): Pendi
  * name typed at registration may replace it. The profile answer has no update time, so the name
  * itself is the signal: the e-mail's local part (as user-service derives it), or "Sürücü XXXX" /
  * "Driver XXXX" with the first four hex digits of the account id. Any other name was chosen by the
- * user and is never written over.
+ * user, or taken from the registration, and is never written over.
  */
 export function isDefaultDisplayName(
   displayName: string | null | undefined,
@@ -239,13 +200,10 @@ export function isDefaultDisplayName(
 }
 
 export function hasPendingProfile(profile: PendingProfile | null): profile is PendingProfile {
-  return Boolean(
-    profile && (profile.displayName || profile.phoneNumber || profile.needsPhoneReentry),
-  );
+  return Boolean(profile?.displayName);
 }
 
 export function clearPendingProfile(): void {
-  memoryPhone = undefined;
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -255,17 +213,12 @@ export function clearPendingProfile(): void {
 }
 
 /**
- * Clears the pending profile of `userId`, whose session ended: its record, and its phone in this
- * tab's memory. Another account's record stays for that account, even when this tab still holds
- * the ended account's phone because another tab replaced the record (#778).
+ * Clears the pending profile of `userId`, whose session ended. Another account's record stays for
+ * that account (#778).
  */
 export function clearPendingProfileOf(userId: string): void {
   if (readAndScrubPersisted()?.ownerUserId === userId) {
     clearPendingProfile();
-    return;
-  }
-  if (memoryPhone?.ownerUserId === userId) {
-    memoryPhone = undefined;
   }
 }
 
@@ -289,27 +242,4 @@ function removeLegacyTabCopy(): void {
   } catch {
     // ignore
   }
-}
-
-/** Test-only: drop in-memory phone without touching localStorage (reload sim). */
-export function resetPendingProfileMemoryForTests(): void {
-  memoryPhone = undefined;
-}
-
-/** Test-only: whether localStorage or sessionStorage holds a phoneNumber key for this record. */
-export function pendingProfileStorageContainsPhoneForTests(): boolean {
-  return [localStorage, sessionStorage].some((storage) => {
-    try {
-      const raw = storage.getItem(STORAGE_KEY);
-      if (!raw) return false;
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      return (
-        parsed != null &&
-        typeof parsed === 'object' &&
-        Object.prototype.hasOwnProperty.call(parsed, 'phoneNumber')
-      );
-    } catch {
-      return false;
-    }
-  });
 }

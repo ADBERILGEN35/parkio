@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.parkio.parking.testsupport.ParkingMigrations;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import org.testcontainers.utility.DockerImageName;
 
@@ -35,7 +36,7 @@ class CalibrationShadowMigrationPostgresIT {
         flyway.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "calibration_observation")).isTrue();
             assertThat(tableExists(connection, "calibration_report")).isTrue();
             assertThat(tableExists(connection, "calibration_readiness_assessment")).isTrue();
@@ -68,7 +69,7 @@ class CalibrationShadowMigrationPostgresIT {
         full.migrate();
 
         try (Connection connection = openConnection()) {
-            assertThat(currentFlywayVersion(connection)).isEqualTo("47");
+            assertThat(currentFlywayVersion(connection)).isEqualTo(ParkingMigrations.latestVersion());
             assertThat(tableExists(connection, "calibration_observation")).isTrue();
             assertThat(tableExists(connection, "calibration_report")).isTrue();
             assertThat(tableExists(connection, "calibration_readiness_assessment")).isTrue();

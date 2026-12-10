@@ -77,6 +77,9 @@ const METRIC_ICON: Record<AnalyticsMetricType, string> = {
   POINTS_EARNED: 'stars',
   LEVEL_UP: 'military_tech',
   NOTIFICATION_CREATED: 'notifications',
+  POINTS_PENALTY_REFUNDED: 'add_circle',
+  POINTS_REWARD_REVERSED: 'remove_circle',
+  PARKING_CLAIM_UNDONE: 'do_not_disturb_on',
 };
 
 function OverviewCard() {

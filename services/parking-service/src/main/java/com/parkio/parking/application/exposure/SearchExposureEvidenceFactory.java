@@ -28,6 +28,20 @@ public final class SearchExposureEvidenceFactory {
             double queryLongitude,
             double radiusMeters,
             Instant evaluatedAt) {
+        return fromSearchResults(legacyOrder, queryLatitude, queryLongitude, radiusMeters, evaluatedAt, false);
+    }
+
+    /**
+     * {@code singleReportHides}: the configured visibility rule, so the evidence records what users were
+     * actually shown (with it on, one negative report hides a spot).
+     */
+    public static List<ExposureEvidence> fromSearchResults(
+            List<ParkingSpot> legacyOrder,
+            double queryLatitude,
+            double queryLongitude,
+            double radiusMeters,
+            Instant evaluatedAt,
+            boolean singleReportHides) {
         Objects.requireNonNull(legacyOrder, "legacyOrder");
         Objects.requireNonNull(evaluatedAt, "evaluatedAt");
         int radius = boundedRadius(radiusMeters);
@@ -35,7 +49,7 @@ public final class SearchExposureEvidenceFactory {
         for (ParkingSpot spot : legacyOrder) {
             int distance = GeographyDistanceMeters.haversineMeters(
                     queryLatitude, queryLongitude, spot.latitude(), spot.longitude());
-            evidence.add(single(spot, distance, radius, evaluatedAt));
+            evidence.add(single(spot, distance, radius, evaluatedAt, singleReportHides));
         }
         return evidence;
     }
@@ -58,8 +72,9 @@ public final class SearchExposureEvidenceFactory {
             ParkingSpot spot,
             int distanceMeters,
             int requestRadiusMeters,
-            Instant evaluatedAt) {
-        boolean visible = spot.isVisibleForSearch(evaluatedAt);
+            Instant evaluatedAt,
+            boolean singleReportHides) {
+        boolean visible = spot.isVisibleForSearch(evaluatedAt, singleReportHides);
         ExposurePublicationQuality publicationQuality = publicationQuality(spot.status());
         ExposureAvailabilityState availability = availabilityState(spot, evaluatedAt, visible);
         Instant publishedAt = spot.activatedAt() != null ? spot.activatedAt() : spot.createdAt();

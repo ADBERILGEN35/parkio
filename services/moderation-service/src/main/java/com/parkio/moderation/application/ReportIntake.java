@@ -52,6 +52,8 @@ public class ReportIntake {
     }
 
     public UserReport file(CreateReportCommand command) {
+        // A user over the report limit is refused before parking-service is asked anything.
+        moderation.refuseOverReportLimit(command.reporterUserId());
         if (command.targetType() == ModerationTargetType.PARKING_SPOT) {
             refuseUnknownOrOwnSpot(command.targetId(), command.reporterUserId());
         } else if (command.targetType() == ModerationTargetType.MEDIA) {

@@ -109,6 +109,7 @@ class DecisionAuthorityApplicationServiceTest {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
+                SpotRuleSettings.DEFAULTS,
                 mock(PlatformTransactionManager.class),
                 clock);
     }
@@ -390,12 +391,37 @@ class DecisionAuthorityApplicationServiceTest {
         public long countNearbyVisible(double latitude, double longitude, double radiusMeters) {
             return 0L;
         }
+
+        @Override
+        public Optional<ParkingSpot> lockById(UUID id) {
+            return findById(id);
+        }
+
+        @Override
+        public List<ParkingSpot> lockOpenOrRecentlyFilledByOwner(UUID ownerUserId, Instant filledSince) {
+            return List.of();
+        }
+
+        @Override
+        public Set<UUID> findMediaIdsInUse(java.util.Collection<UUID> mediaIds) {
+            return Set.of();
+        }
     }
 
     private static final class FakeHistory implements ParkingSpotStatusHistoryRepository {
         @Override
         public ParkingSpotStatusHistory save(ParkingSpotStatusHistory history) {
             return history;
+        }
+
+        @Override
+        public Optional<ParkingSpotStatusHistory> findLatest(UUID spotId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean existsBySpotIdAndReason(UUID spotId, String reason) {
+            return false;
         }
     }
 

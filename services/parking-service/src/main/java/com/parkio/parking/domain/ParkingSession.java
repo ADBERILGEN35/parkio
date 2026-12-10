@@ -83,6 +83,18 @@ public class ParkingSession {
     @Column(name = "reminder_stage", nullable = false)
     private int reminderStage = 0;
 
+    /** The community spot this record was started by claiming; null for every other record. */
+    @Column(name = "community_spot_id", updatable = false)
+    private UUID communitySpotId;
+
+    /** Until when cancelling this record re-opens {@link #communitySpotId}; null when it cannot. */
+    @Column(name = "claim_undo_until", updatable = false)
+    private Instant claimUndoUntil;
+
+    /** When cancelling this record re-opened {@link #communitySpotId}. */
+    @Column(name = "claim_undone_at")
+    private Instant claimUndoneAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -161,6 +173,50 @@ public class ParkingSession {
                 startedAt,
                 startedAt,
                 null);
+    }
+
+    /**
+     * Starts the COMMUNITY record of a claim on {@code spotId}. Cancelling it before
+     * {@code claimUndoUntil} (null: never) may re-open the spot.
+     */
+    public static ParkingSession startCommunityClaim(UUID userId,
+                                                     UUID spotId,
+                                                     double latitude,
+                                                     double longitude,
+                                                     Instant claimUndoUntil,
+                                                     Instant now) {
+        ParkingSession session = start(userId, ParkingSource.COMMUNITY, latitude, longitude, null, null, now);
+        session.communitySpotId = Objects.requireNonNull(spotId, "spotId");
+        session.claimUndoUntil = claimUndoUntil;
+        return session;
+    }
+
+    /**
+     * Whether cancelling this record at {@code now} may take back its claim: it is ACTIVE, started by a
+     * claim, and {@code now} is strictly before the end of its undo window.
+     */
+    public boolean isClaimUndoableAt(Instant now) {
+        return isActive() && communitySpotId != null && claimUndoUntil != null && now.isBefore(claimUndoUntil);
+    }
+
+    /**
+     * Whether this record of a claim was cancelled strictly before the end of its undo window and has
+     * not taken its claim back yet.
+     */
+    public boolean cancelledInsideClaimUndoWindow() {
+        return status == ParkingSessionStatus.CANCELLED
+                && communitySpotId != null
+                && claimUndoUntil != null
+                && claimUndoneAt == null
+                && endedAt.isBefore(claimUndoUntil);
+    }
+
+    /** Records that cancelling this record re-opened its spot. Only for a cancelled claim record. */
+    public void markClaimUndone(Instant now) {
+        if (status != ParkingSessionStatus.CANCELLED || communitySpotId == null || claimUndoneAt != null) {
+            throw new IllegalStateException("Only a cancelled claim record can take back its claim once.");
+        }
+        this.claimUndoneAt = Objects.requireNonNull(now, "now");
     }
 
     /**
@@ -382,6 +438,18 @@ public class ParkingSession {
 
     public ParkingSessionReminderStage getReminderStage() {
         return ParkingSessionReminderStage.fromWire(reminderStage);
+    }
+
+    public UUID getCommunitySpotId() {
+        return communitySpotId;
+    }
+
+    public Instant getClaimUndoUntil() {
+        return claimUndoUntil;
+    }
+
+    public Instant getClaimUndoneAt() {
+        return claimUndoneAt;
     }
 
     public Instant getCreatedAt() {

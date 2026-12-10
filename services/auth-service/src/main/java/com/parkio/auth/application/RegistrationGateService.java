@@ -7,13 +7,14 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
 import java.time.Clock;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 /**
- * Enforces controlled registration policy (closed, invite-only, open) and consumes
- * registration invites in the same transaction as account creation.
+ * Enforces controlled registration policy (closed, invite-only, open) and holds the registration invite in
+ * the same transaction as account creation.
  */
 @Service
 public class RegistrationGateService {
@@ -53,17 +54,19 @@ public class RegistrationGateService {
         }
     }
 
-    public void consumeInviteIfRequired(String normalizedEmail, String inviteToken) {
-        if (isPriv001aSyntheticBypass(normalizedEmail)) {
-            return;
-        }
-        if (properties.getMode() != RegistrationMode.INVITE) {
-            return;
+    /**
+     * Locks the invite this registration needs (INVITE mode), or empty when it needs none. An invite that is
+     * spent, expired or unknown is refused before anything is looked up about the address (CL-F14.1). The caller
+     * reserves it for the account that registers (D-D4); it is spent when that account verifies its address.
+     */
+    public Optional<RegistrationInviteRepository.HeldInvite> holdInviteIfRequired(String normalizedEmail,
+                                                                                  String inviteToken) {
+        if (isPriv001aSyntheticBypass(normalizedEmail) || properties.getMode() != RegistrationMode.INVITE) {
+            return Optional.empty();
         }
         String tokenHash = refreshTokenHasher.hash(inviteToken);
-        if (!registrationInvites.consumeIfValid(tokenHash, clock.instant())) {
-            throw new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID);
-        }
+        return Optional.of(registrationInvites.lockUsable(tokenHash, clock.instant())
+                .orElseThrow(() -> new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID)));
     }
 
     private boolean isPriv001aSyntheticBypass(String normalizedEmail) {

@@ -1,0 +1,76 @@
+import { http, HttpResponse } from 'msw';
+import { afterEach, describe, expect, it } from 'vitest';
+import { API_BASE, server } from '@/test/server';
+import { createTestAppRuntime, signInAs } from '@/test/utils';
+import type { WebAppRuntime } from './runtime';
+
+const runtimes: WebAppRuntime[] = [];
+
+function signedInRuntime() {
+  const runtime = createTestAppRuntime();
+  runtimes.push(runtime);
+  signInAs(runtime, ['USER']);
+  return runtime;
+}
+
+afterEach(() => {
+  runtimes.splice(0).forEach((runtime) => runtime.dispose());
+});
+
+describe('Web SDK', () => {
+  it('checks a reset link through the app gateway without the signed-in session', async () => {
+    const seen: { path: string; authorization: string | null; body: unknown }[] = [];
+    server.use(
+      http.post(`${API_BASE}/auth/reset-password/check`, async ({ request }) => {
+        seen.push({
+          path: new URL(request.url).pathname,
+          authorization: request.headers.get('authorization'),
+          body: await request.json(),
+        });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const runtime = signedInRuntime();
+
+    await expect(
+      runtime.sdk.passwordResetApi.checkResetToken({ token: 'reset-token-1' }),
+    ).resolves.toBeUndefined();
+
+    expect(seen).toEqual([
+      { path: '/api/v1/auth/reset-password/check', authorization: null, body: { token: 'reset-token-1' } },
+    ]);
+  });
+
+  it('opens an appeal session with its own token, never the signed-in one', async () => {
+    const seen: { path: string; authorization: string | null }[] = [];
+    server.use(
+      http.post(`${API_BASE}/auth/appeal-session`, ({ request }) => {
+        seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
+        return HttpResponse.json({
+          accessToken: 'appeal-token-1',
+          tokenType: 'Bearer',
+          accessTokenExpiresAt: null,
+          refreshTokenExpiresAt: null,
+          user: { id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', email: 'appeal@example.test', status: 'SUSPENDED', roles: ['USER'] },
+        });
+      }),
+      http.get(`${API_BASE}/moderation/cases/me`, ({ request }) => {
+        seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
+        return HttpResponse.json([]);
+      }),
+    );
+    const runtime = signedInRuntime();
+
+    const session = await runtime.sdk.appealApi.startAppealSession({
+      email: 'appeal@example.test',
+      password: 'wrong-password',
+    });
+    await runtime.sdk.appealApi.getCasesAboutMe(session.accessToken ?? '');
+
+    expect(seen).toEqual([
+      { path: '/api/v1/auth/appeal-session', authorization: null },
+      { path: '/api/v1/moderation/cases/me', authorization: 'Bearer appeal-token-1' },
+    ]);
+    expect(runtime.authStore.getState().accessToken).toBe('test-access-token');
+  });
+});

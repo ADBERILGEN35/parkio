@@ -79,12 +79,70 @@ auth-service has not confirmed the erasure evidence bucket's settings (Object Re
 parkio_erasure_store_bucket_check_age_seconds{service="auth-service"}
 ```
 
+## RedisMemoryHigh
+
+Used memory above 80% of the Redis limit for 10 minutes (warning).
+
+Redis runs with `--maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb} --maxmemory-policy noeviction`
+(`docker/docker-compose.yml`), below the container's `mem_limit: 384m`. At the limit Redis keeps
+every key and refuses writes with `OOM command not allowed`; reads, `DEL`, `EXPIRE` and `PING`
+keep working. Before this limit, a full Redis was killed by the container limit and replayed the
+same keys from its append-only file.
+
+What a refused write means (checked against the services at e4bfef6a):
+
+- gateway request rate limits fail **open** (the limiter's script errors; Spring Cloud Gateway
+  lets the request through), as with Redis down;
+- waitlist sign-ups fail **closed**, as with Redis down;
+- password logins fail with 500 (the login-throttle counters cannot be written), as with Redis
+  down; refresh-token rotation keeps working;
+- password-reset and verification e-mails are not sent; the responses stay the same;
+- the geocoding cache degrades to misses.
+
+Both Redis memory alerts read the `parkio_redis_*` gauges that auth-service reports; both
+stay silent while no running image reports them, while Redis is unreachable (NaN) and when the
+limit is 0.
+
+1. Read the state (the password stays in the container's environment):
+
+   ```bash
+   docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO memory' \
+     | grep -E '^(used_memory|used_memory_human|maxmemory|maxmemory_human|maxmemory_policy):'
+   docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO errorstats'
+   ```
+
+2. Find the growing key family before raising anything:
+
+   ```bash
+   docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --bigkeys'
+   ```
+
+   Rate-limit and throttle keys expire on their own; a family without a TTL is a bug to report.
+3. Raise the limit when the growth is real load: set `PARKIO_REDIS_MAXMEMORY` (for example
+   `300mb`) in the host env file, run the preflight and the Compose validator (both refuse a value
+   at or above the container limit), then recreate only redis:
+   `docker compose ... up -d --no-deps redis`. A larger value than the container allows needs the
+   `mem_limit` in `docker/docker-compose.hosted-beta.yml` raised first (`runtime-sizing.md`).
+4. To switch the limit off in an emergency, set `PARKIO_REDIS_MAXMEMORY=0` and recreate redis; the
+   preflight warns. The container limit then applies again, as before this change.
+
+**Before the first deploy with the limit**, read `used_memory` (step 1) on the running host. If it
+is above 256 MB, set `PARKIO_REDIS_MAXMEMORY` above it (and below 384mb) first: Redis loads an
+append-only file larger than the limit, then refuses every write.
+
+## RedisWritesRefused
+
+Redis refused at least one command with OOM in the last 5 minutes (critical): the effects listed
+under [RedisMemoryHigh](#redismemoryhigh) are happening now. Follow its steps; when step 2 shows
+real load, raise the limit (step 3) before looking further.
+
 ## Infra: Postgres / Redis / MinIO / ClamAV {#postgresdown}
 
 | Alert | Check |
 |-------|--------|
 | PostgresDown | `docker compose ps postgres-*`; disk space; volume mounts |
 | RedisDown | `docker exec parkio-redis redis-cli ping` |
+| RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
 | MinIODown | `curl http://127.0.0.1:9000/minio/health/live` (tunnel) |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 

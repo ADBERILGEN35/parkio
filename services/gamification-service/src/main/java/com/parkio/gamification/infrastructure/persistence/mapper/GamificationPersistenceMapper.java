@@ -1,18 +1,18 @@
 package com.parkio.gamification.infrastructure.persistence.mapper;
 
-import com.parkio.gamification.domain.ContributionSnapshot;
 import com.parkio.gamification.domain.LevelRule;
 import com.parkio.gamification.domain.PenaltyRule;
 import com.parkio.gamification.domain.PointTransaction;
 import com.parkio.gamification.domain.RewardRule;
+import com.parkio.gamification.domain.TrustAdjustment;
 import com.parkio.gamification.domain.TrustRule;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
-import com.parkio.gamification.infrastructure.persistence.entity.ContributionSnapshotEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.LevelRuleEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.PenaltyRuleEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.PointTransactionEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.RewardRuleEntity;
+import com.parkio.gamification.infrastructure.persistence.entity.TrustAdjustmentEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.TrustRuleEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.TrustScoreEntity;
 import com.parkio.gamification.infrastructure.persistence.entity.UserLevelProgressEntity;
@@ -38,12 +38,14 @@ public final class GamificationPersistenceMapper {
 
     public static PointTransaction toDomain(PointTransactionEntity e) {
         return new PointTransaction(e.getId(), e.getUserId(), e.getIdempotencyKey(), e.getSourceType(),
-                e.getDirection(), e.getPoints(), e.getRelatedEventId(), e.getRelatedSpotId(), e.getCreatedAt());
+                e.getDirection(), e.getPoints(), e.getRelatedEventId(), e.getRelatedSpotId(), e.getRelatedCaseId(),
+                e.getReversesTransactionId(), e.getCreatedAt());
     }
 
     public static PointTransactionEntity toEntity(PointTransaction t) {
         return new PointTransactionEntity(t.id(), t.userId(), t.idempotencyKey(), t.sourceType(),
-                t.direction(), t.points(), t.relatedEventId(), t.relatedSpotId(), t.createdAt());
+                t.direction(), t.points(), t.relatedEventId(), t.relatedSpotId(), t.relatedCaseId(),
+                t.reversesTransactionId(), t.createdAt());
     }
 
     public static LevelRule toDomain(LevelRuleEntity e) {
@@ -71,7 +73,14 @@ public final class GamificationPersistenceMapper {
         return new TrustScoreEntity(s.userId(), s.score(), s.createdAt(), s.updatedAt(), s.version());
     }
 
-    public static ContributionSnapshotEntity toEntity(ContributionSnapshot s) {
-        return new ContributionSnapshotEntity(s.id(), s.userId(), s.score(), s.capturedAt());
+    public static TrustAdjustment toDomain(TrustAdjustmentEntity e) {
+        return new TrustAdjustment(e.getId(), e.getUserId(), e.getIdempotencyKey(), e.getRuleKey(),
+                e.getDeltaApplied(), e.getRelatedEventId(), e.getRelatedCaseId(), e.getRelatedSpotId(),
+                e.getReversesAdjustmentId(), e.getCreatedAt());
+    }
+
+    public static TrustAdjustmentEntity toEntity(TrustAdjustment a) {
+        return new TrustAdjustmentEntity(a.id(), a.userId(), a.idempotencyKey(), a.ruleKey(), a.deltaApplied(),
+                a.relatedEventId(), a.relatedCaseId(), a.relatedSpotId(), a.reversesAdjustmentId(), a.createdAt());
     }
 }

@@ -32,6 +32,13 @@ public class RegistrationInviteEntity {
     @Column(name = "created_by", nullable = false, updatable = false, length = 200)
     private String createdBy;
 
+    /** Written only by the reservation queries of the repository (V32). */
+    @Column(name = "reserved_by_user_id")
+    private UUID reservedByUserId;
+
+    @Column(name = "reserved_at")
+    private Instant reservedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -78,6 +85,14 @@ public class RegistrationInviteEntity {
 
     public String getCreatedBy() {
         return createdBy;
+    }
+
+    public UUID getReservedByUserId() {
+        return reservedByUserId;
+    }
+
+    public Instant getReservedAt() {
+        return reservedAt;
     }
 
     public Long getVersion() {

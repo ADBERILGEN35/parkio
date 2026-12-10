@@ -892,7 +892,22 @@ class ParkingSessionPostgisIntegrationTest {
                 .andExpect(jsonPath("$.status").value("FILLED"))
                 .andReturn();
 
-        assertThat(result.getResponse().getContentAsString()).doesNotContain("parkingSession");
+        // The claim answers with the spot: the parking record is named by its id and undo deadline only,
+        // never embedded with its own fields.
+        String answer = result.getResponse().getContentAsString();
+        assertThat(answer).doesNotContain("\"parkingSession\":")
+                .doesNotContain("\"parkingSource\"")
+                .doesNotContain("\"startedAt\"")
+                .doesNotContain("\"estimatedFee\"")
+                .doesNotContain("\"lastConfirmedAt\"")
+                .doesNotContain("\"reminderAt\"");
+        var record = jdbc.queryForMap(
+                "SELECT id, started_at FROM parking_sessions WHERE user_id = ? AND community_spot_id = ?",
+                claimerId, spot.id());
+        Instant claimedAt = ((java.sql.Timestamp) record.get("started_at")).toInstant();
+        assertThat((String) JsonPath.read(answer, "$.parkingSessionId")).isEqualTo(record.get("id").toString());
+        assertThat(Instant.parse(JsonPath.read(answer, "$.claimUndoableUntil")))
+                .isEqualTo(claimedAt.plus(Duration.ofMinutes(5)));
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM parking_spots WHERE id = ?", String.class, spot.id()))
                 .isEqualTo("FILLED");

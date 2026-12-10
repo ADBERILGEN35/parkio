@@ -355,6 +355,22 @@ class ParkingSessionStaleLifecycleHardeningTest {
         }
 
         @Override
+        public Optional<ParkingSession> findLatestCommunityClaim(UUID spotId, UUID userId) {
+            return byId.values().stream()
+                    .filter(session -> spotId.equals(session.getCommunitySpotId()))
+                    .filter(session -> session.getUserId().equals(userId))
+                    .reduce((first, second) -> second);
+        }
+
+        @Override
+        public boolean existsUndoneCommunityClaim(UUID spotId, UUID userId) {
+            return byId.values().stream()
+                    .anyMatch(session -> spotId.equals(session.getCommunitySpotId())
+                            && session.getUserId().equals(userId)
+                            && session.getClaimUndoneAt() != null);
+        }
+
+        @Override
         public Optional<ParkingSessionStatus> findStatusByIdAndUserId(UUID id, UUID userId) {
             return Optional.ofNullable(byId.get(id))
                     .filter(session -> session.getUserId().equals(userId))

@@ -42,8 +42,8 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or one's own spot is refused (`403 FORBIDDEN`), and a spot parking-service does not know (`404 SPOT_NOT_FOUND`); a spot report `spot_owners` does not know is checked with parking-service's submitter check before the report's transaction, and taken unchecked while parking-service cannot answer (an outage must not lose safety signals; counted in `parkio.moderation.report.unchecked` by failure kind); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`) |
-| `GET /reports/me` | The caller's own reports |
+| `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or one's own spot is refused (`403 FORBIDDEN`), and a spot parking-service does not know (`404 SPOT_NOT_FOUND`); a spot report `spot_owners` does not know is checked with parking-service's submitter check before the report's transaction, and taken unchecked while parking-service cannot answer (an outage must not lose safety signals; counted in `parkio.moderation.report.unchecked` by failure kind); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`). One user files at most 30 reports in 24 hours (D-P6, `parkio.moderation.report-limit.*`); the next is refused with `429 RATE_LIMITED` and `Retry-After` (whole seconds until the oldest counted report leaves the window), before parking-service is asked anything. A spot that ended while published can be reported for 24 hours after it ended (`parkio.moderation.ended-spot-report-window`), later `409 SPOT_REPORT_WINDOW_CLOSED`. A USER or MEDIA target is not looked up in another service: a report naming an unknown id opens a case staff dismiss, and the limit bounds a flood. The answer is the report as `GET /reports/me` shows it, `caseState` included |
+| `GET /reports/me` | The caller's own reports, newest first, each with `caseState`: `null` when the report fed no case, `OPEN` while its case waits or is in review, `CLOSED` once the case is resolved, dismissed or expired; nothing about the outcome, the action or who decided |
 | `GET /cases/me` | The newest 50 decisions about the caller: RESOLVED cases about their account, and rejections of spots whose recorded owner they are; each with `appealable`, `appealStatus` and the additive `targetType` (`USER` / `PARKING_SPOT`), `spotId` (null for account cases) and `appealDeadline` (null when the decision cannot be appealed by the caller or the window is `PT0S`). Needs only `X-User-Id` (no role), so the restricted appeal session reaches it |
 | `POST /appeals` | Appeal a decision listed there while it is `appealable` (note at most 1000 characters); past the window or not a decision against the caller `409 CASE_NOT_APPEALABLE`. Needs only `X-User-Id` |
 
@@ -53,13 +53,13 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `GET /cases` (optional `?status=`, `?page=`, `?size=`) | List cases, or filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`, `EXPIRED`). Without a status, still-open cases come first, then the rest, newest first. `OPEN` / `IN_REVIEW` without paging return every such case; other lists are paged (page 0-10000, else `400`; size 1-200, default 200) |
 | `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
-| `GET /cases/{caseId}/reports` (optional `?page=`, `?size=`) | The reports that fed the case, newest first: `id`, `reporterUserId`, `targetType`, `targetId`, `reason`, `description`, `caseId`, `createdAt` (page 0-10000, size 1-200, default 200; ties ordered by id); `404 CASE_NOT_FOUND`; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot or a photo of it (`403 OWN_SPOT_DECISION`; `503 PARKING_UNAVAILABLE` when parking-service cannot say) is refused. Reporter ids are shown to staff only; `description` is null when the reporter or a USER target was erased |
+| `GET /cases/{caseId}/reports` (optional `?page=`, `?size=`) | The reports that fed the case, newest first: `id`, `reporterUserId`, `targetType`, `targetId`, `reason`, `description`, `caseId`, `createdAt` and `caseState` as in `GET /reports/me` (page 0-10000, size 1-200, default 200; ties ordered by id); `404 CASE_NOT_FOUND`; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot or a photo of it (`403 OWN_SPOT_DECISION`; `503 PARKING_UNAVAILABLE` when parking-service cannot say) is refused. Reporter ids are shown to staff only; `description` is null when the reporter or a USER target was erased |
 | `GET /reports` (optional `?withoutCase=true`, `?page=`, `?size=`) | Every report, newest first, or with `withoutCase=true` only those that opened or fed no case (non-serious reasons, reports on a spot whose review ended); reports about the caller's own account (except for `SUPER_ADMIN`), spots moderation knows to be theirs and photos linked to them are left out before paging; a spot or photo report whose owner moderation cannot tell locally is listed with `reporterUserId` and `description` null (except for `SUPER_ADMIN`; `GET /cases/{caseId}/reports` shows it in full once parking-service settles the owner); same fields, paging and `description` rule |
-| `GET /cases`, `GET /cases/{caseId}` and every staff answer with a case | A spot case whose spot ended while published (expired, filled, claimed) carries the additive `spotEndedAt` and `spotEndReason` (`EXPIRED`, `FILLED`, `CLAIMED`, or parking-service's expiry reason such as `OWNER_SUSPENDED`); the case stays open and decidable (D-B6) |
+| `GET /cases`, `GET /cases/{caseId}` and every staff answer with a case | A spot case whose spot ended while published (expired, filled, claimed) carries the additive `spotEndedAt` and `spotEndReason` (`EXPIRED`, `FILLED`, `CLAIMED`, or parking-service's expiry reason such as `OWNER_SUSPENDED`); the case stays open and decidable (D-B6). Every case also carries the additive `resolvedBy` (the staff member of the case's decision record; null while nobody decided it, the erased-account sentinel after that staff account's erasure; `assignedModeratorId` too, also for an erasure before D-P7) and `approvalTooLate` (`true` for a spot case approved after the spot's publishable deadline: parking-service ended the spot's review as `STALE_BEFORE_PUBLICATION`, so the approval published nothing) |
 | `POST /cases/{caseId}/assign` (optional `?takeOver=true`) | Claim the case (assigns it to the caller, → `IN_REVIEW`); a case another moderator holds, or one another moderator took at the same moment, `409 CASE_ASSIGNED` unless `takeOver=true`; `409 CASE_EXPIRED` for an expired case; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot (`403 OWN_SPOT_DECISION`, from `spot_owners` first, then parking-service; when parking-service cannot answer the take goes through) is refused |
 | `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`); `MARK_FILLED` and `MARK_RISKY` are retired and refused for every role (`409 INVALID_CASE_STATE`; stored `MARK_RISKY` decisions still load, are listed and stay appealable); an action that has no effect on the case's target is refused (`409 INVALID_CASE_STATE`: account actions only on USER cases, `REJECT` / `MARK_RISKY` only on spot cases, photo cases only `APPROVE`); a case about the moderator's own account is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`), and one about a spot they submitted or a photo of it (`403 OWN_SPOT_DECISION`); note at most 1000 characters; a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
 | `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case when no user report fed it, or else opens and resolves its `AI_UNCERTAIN` review case (a case users reported stays open for staff); `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot, `404 SPOT_NOT_FOUND` when parking-service does not know it |
-| `GET /appeals` (optional `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first (size 1-200, default 200); each appeal carries the appealed decision (additive `caseTargetType`, `caseTargetId`, `caseReason`, `caseResolutionAction`, `caseResolvedAt`) |
+| `GET /appeals` (optional `?status=`, `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first; with `status` (`OPEN`, `ACCEPTED`, `REJECTED`; anything else `400 MALFORMED_REQUEST`) only the appeals with it, newest first (page 0-10000, size 1-200, default 200); each appeal carries the appealed decision (additive `caseTargetType`, `caseTargetId`, `caseReason`, `caseResolutionAction`, `caseResolvedAt`); `note` is null when the appellant was erased, and `resolverModeratorId` is the erased-account sentinel when that staff account was erased, also before this release (D-P7) |
 
 ### Admin only (`ADMIN`)
 
@@ -146,7 +146,8 @@ atomically with the change; `ModerationOutboxRelay` publishes it to Kafka). Emit
 `ParkingSpotRejectedByModeratorEvent` (PARKING_SPOT case resolved with
 `REJECT`/`MARK_RISKY`), `ParkingSpotApprovedByModeratorEvent` (PARKING_SPOT case
 resolved with `APPROVE`; both carry `fromReviewQueue`, `true` for a spot review queue
-decision), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
+decision), `UserSuspendedEvent` / `UserRestoredEvent` (USER case; with the additive `caseReason`,
+the case's reason code, never its free text),
 `AppealCreatedEvent`, `AppealResolvedEvent`, `ModerationDecisionReversedEvent` (on
 `parkio.moderation.action`, keyed by the case id, with the reversed decision's `caseReason` and
 `caseResolvedAt`, once per accepted appeal, unless
@@ -195,6 +196,15 @@ The owner-decisions release (2026-12-10) adds V22 (`spot_endings`, spot ids only
 and reads the column as before. It also emits `ModerationDecisionReversed`, which an earlier
 image cannot route: drain the outbox before rolling back or accept those rows as dead-lettered.
 Earlier images are still unusable because of `AI_UNCERTAIN` / `EXPIRED`: forward fix only.
+
+The same release adds V23 and V24, two indexes built with `lock_timeout` (`idx_moderation_cases_staff_order`
+for the staff case list order, `idx_media_spot_links_spot`), which an earlier image does not need and does
+not notice. The spot-notes retention job ships in dry run: it only counts until
+`PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN=false`, and the `spot_owners` rows it then deletes are gone for
+good (a rollback cannot bring them back); `spot_endings` rows are never deleted. Erased staff ids shown as the
+sentinel, the report limit, the ended-spot report window, `resolvedBy`,
+`approvalTooLate`, the appeal `status` filter and `caseReason` are code only; consumers ignore the new field.
+Rollback stays forward fix only.
 
 ## Event handling (inbox)
 
@@ -248,6 +258,11 @@ copies** of producers' payloads (contracts are duplicated, never shared):
 Handlers open a case only if no active one already exists for the target, and never on a spot
 whose review ended.
 
+A record whose handling fails is retried: while the database cannot be reached (a transient data
+access, resource or transaction failure anywhere in the cause chain) with a back-off from 1 s doubling
+up to 30 s, for up to 5 minutes; any other failure twice, 500 ms apart. Then it goes to
+`parkio.dlt.moderation`.
+
 ## Backlog (not yet implemented)
 
 - Threshold-based case opening for accumulated non-serious reports.
@@ -262,6 +277,15 @@ whose review ended.
 | `parkio.moderation.review-failure-expiry.fixed-delay-ms` | `PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS` | `900000` | Pause between its passes (first pass a minute after start) |
 | `parkio.moderation.review-failure-expiry.batch-size` | `PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE` | `200` | Spots closed per pass at most; the rest wait for the next pass |
 | `parkio.moderation.appeal.window` | `PARKIO_MODERATION_APPEAL_WINDOW` | `P30D` | How long after a decision it can be appealed; `PT0S` closes new appeals |
+| `parkio.moderation.report-limit.max-reports` | `PARKIO_MODERATION_REPORT_LIMIT_MAX_REPORTS` | `30` | Reports one user may file in the window (D-P6); at least 1 |
+| `parkio.moderation.report-limit.window` | `PARKIO_MODERATION_REPORT_LIMIT_WINDOW` | `PT24H` | The window of that limit; must be positive |
+| `parkio.moderation.ended-spot-report-window` | `PARKIO_MODERATION_ENDED_SPOT_REPORT_WINDOW` | `PT24H` | How long after a spot ended while published it can still be reported; `PT0S` refuses at once |
+| `parkio.moderation.spot-notes-retention.enabled` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_ENABLED` | `true` | Runs `SpotNotesRetentionJob` (D-P1): the `spot_owners` row of a spot gone long ago whose last case closed long ago; `spot_endings` stay (they name no one and keep the ended-spot report window, D-P6) |
+| `parkio.moderation.spot-notes-retention.dry-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_DRY_RUN` | `true` | Only counts (gauge `parkio_moderation_spot_notes_retention_dry_run_candidates`, one log line); `false` deletes |
+| `parkio.moderation.spot-notes-retention.retention` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION` | `P90D` | How long after the spot's last case closed (and its end) the rows stay; never shorter than the appeal window, and never while a case is open or an appeal waits |
+| `parkio.moderation.spot-notes-retention.unended-spot-margin` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN` | `P1D` | A spot without a recorded end, review failure or staff rejection counts as gone this long after its owner was noted (ISO-8601, not negative); a spot is visible for minutes |
+| `parkio.moderation.spot-notes-retention.batch-size` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE` | `1000` | Spots per delete batch |
+| `parkio.moderation.spot-notes-retention.max-batches-per-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES` | `50` | Batches per run; the rest wait for the next run (every 6 hours, first 5 minutes after start) |
 | `parkio.moderation.appeal.reversal-enabled` | `PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED` | `true` | An accepted appeal emits `ModerationDecisionReversed` (refunds); `false` stops it, suspensions are still lifted |
 
 ## Run locally

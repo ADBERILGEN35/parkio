@@ -147,5 +147,10 @@ class UserSuspendedReemissionServiceTest {
         @Override
         public void append(UserErasureRestoreReplayRequestedEvent event) {
         }
+
+        @Override
+        public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {
+            return 0;
+        }
     }
 }

@@ -296,17 +296,37 @@ describe('refresh handler (real coordinator + store)', () => {
     expect(runtime.authStore.getState().restriction).toBe('ACCOUNT_NOT_VERIFIED');
   });
 
-  it('preserves a valid authenticated session when refresh reports FORBIDDEN', async () => {
+  // D-P15 (WAUTH-09): before, the session stayed and every call failed as expired. A CSRF refusal is
+  // retried once with a fresh token first; a refusal that stays ends the session in this tab, and
+  // nothing is revoked.
+  it.each([
+    ['FORBIDDEN', 1],
+    ['CSRF_TOKEN_REQUIRED', 2],
+  ])('ends the session in this tab when the refresh is refused with %s, without revoking it', async (code, refreshes) => {
     runtime.authStore.getState().setSession('valid-token', authResponse('valid-token').user);
+    let refreshCalls = 0;
+    let logoutCalls = 0;
     server.use(
-      http.post(REFRESH_URL, () =>
-        HttpResponse.json(apiErrorBody('FORBIDDEN', 'forbidden'), { status: 403 }),
-      ),
+      http.get(ME_URL, () => HttpResponse.json(apiErrorBody('INVALID_TOKEN', 'expired'), { status: 401 })),
+      http.get(`${API_BASE}/auth/csrf`, () => HttpResponse.json({ token: 'csrf-token-1' })),
+      http.post(REFRESH_URL, () => {
+        refreshCalls += 1;
+        return HttpResponse.json(apiErrorBody(code, 'refused'), { status: 403 });
+      }),
+      http.post(`${API_BASE}/auth/logout`, () => {
+        logoutCalls += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
     );
 
-    await expect(refreshSession()).resolves.toBeNull();
+    await expect(runtime.sdk.authApi.me()).rejects.toBeInstanceOf(UnauthorizedError);
 
-    expect(runtime.authStore.getState().lifecycle).toBe('authenticated');
-    expect(runtime.authStore.getState().accessToken).toBe('valid-token');
+    expect(refreshCalls).toBe(refreshes);
+    expect(runtime.authStore.getState()).toMatchObject({
+      lifecycle: 'anonymous',
+      accessToken: null,
+      sessionRenewalRefused: true,
+    });
+    expect(logoutCalls).toBe(0);
   });
 });

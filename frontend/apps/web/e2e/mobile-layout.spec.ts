@@ -22,6 +22,9 @@ function authResponse() {
 }
 
 async function installMocks(page: Page) {
+  // A fresh browser holds no session: the refresh answers 401 until the test signs in. A session
+  // here would send the visitor on from the sign-in page (D-D6), and the test signs in there.
+  let signedIn = false;
   await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
     route.abort(),
   );
@@ -33,8 +36,14 @@ async function installMocks(page: Page) {
     const json = (data: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
 
-    if (method === 'POST' && path === '/auth/refresh-token') return json(authResponse());
-    if (method === 'POST' && path === '/auth/login') return json(authResponse());
+    if (method === 'POST' && path === '/auth/refresh-token') {
+      if (signedIn) return json(authResponse());
+      return json({ code: 'INVALID_TOKEN', message: 'No session', traceId: 'e2e-mobile-layout' }, 401);
+    }
+    if (method === 'POST' && path === '/auth/login') {
+      signedIn = true;
+      return json(authResponse());
+    }
     if (method === 'GET' && path === '/auth/me') return json(user);
     if (method === 'GET' && path === '/notifications/me') {
       return json([

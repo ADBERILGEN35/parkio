@@ -1,5 +1,6 @@
 package com.parkio.moderation.presentation;
 
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -9,15 +10,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationReason;
@@ -26,6 +31,7 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
+import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
 import org.springframework.http.MediaType;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +40,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -88,7 +95,7 @@ class ModerationControllerTest {
     @Test
     void staffListsTakeOptionalPagingAndStayPlainArrays() throws Exception {
         when(service.listCases(ModerationStatus.RESOLVED, 1, 50)).thenReturn(List.of());
-        when(service.listAppeals(2, 10)).thenReturn(List.of());
+        when(service.listAppeals(null, 2, 10)).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/moderation/cases").param("status", "RESOLVED").param("page", "1")
                         .param("size", "50")
@@ -102,7 +109,28 @@ class ModerationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
         verify(service).listCases(ModerationStatus.RESOLVED, 1, 50);
-        verify(service).listAppeals(2, 10);
+        verify(service).listAppeals(null, 2, 10);
+    }
+
+    /** Additive: the appeal list takes an optional status; an unknown one is a bad request. */
+    @Test
+    void staffPickTheAppealsWithOneStatus() throws Exception {
+        when(service.listAppeals(AppealStatus.OPEN, 0, 50)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("status", "OPEN").param("page", "0")
+                        .param("size", "50")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        mockMvc.perform(get("/api/v1/moderation/appeals").param("status", "WITHDRAWN")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        // Only the first request reached the service.
+        verify(service, org.mockito.Mockito.times(1)).listAppeals(any(), any(), any());
+        verify(service).listAppeals(AppealStatus.OPEN, 0, 50);
     }
 
     // --- #667: the decisions about the caller are user-facing ---
@@ -133,7 +161,9 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].appealDeadline").exists())
                 // The moderator's identity and note stay internal.
                 .andExpect(jsonPath("$[0].assignedModeratorId").doesNotExist())
+                .andExpect(jsonPath("$[0].resolvedBy").doesNotExist())
                 .andExpect(jsonPath("$[0].resolutionNote").doesNotExist());
+        verify(service, never()).decidersOf(any());
     }
 
     @Test
@@ -218,6 +248,26 @@ class ModerationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accepted\":true,\"note\":\"ok\"}"))
                 .andExpect(status().isOk());
+    }
+
+    /** D-P7: the resolve answer shows a resolver whose account was erased as the sentinel, like every staff answer. */
+    @Test
+    void theResolveAnswerShowsAnErasedResolverAsTheSentinel() throws Exception {
+        UUID admin = UUID.randomUUID();
+        Appeal resolved = Appeal.create(UUID.randomUUID(), UUID.randomUUID(), "unfair", CLOCK.instant());
+        resolved.resolve(false, admin, "stands", CLOCK.instant());
+        when(service.resolveAppeal(any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(resolved);
+        when(service.erasedAmong(java.util.Set.of(admin))).thenReturn(java.util.Set.of(admin));
+
+        mockMvc.perform(post("/api/v1/moderation/appeals/" + resolved.id() + "/resolve")
+                        .header("X-User-Id", admin.toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accepted\":false,\"note\":\"stands\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolverModeratorId")
+                        .value(AccountErasureHandler.ERASED_USER_SENTINEL.toString()));
     }
 
     // --- #808: deciding a spot waiting in the review queue ---
@@ -459,6 +509,37 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    /** The report limit answers like every other throttle: 429 RATE_LIMITED with Retry-After in whole seconds. */
+    @Test
+    void aReporterOverTheLimitGets429WithRetryAfter() throws Exception {
+        when(reportIntake.file(any())).thenThrow(new ModerationRateLimitedException(
+                "You filed the most reports allowed in 24 hours.", java.time.Duration.ofMillis(90_500)));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"ABUSE_REPORT\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "91"))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+    }
+
+    @Test
+    void aReportOnASpotThatEndedTooLongAgoIsAConflictWithItsOwnCode() throws Exception {
+        when(reportIntake.file(any())).thenThrow(new ModerationException(
+                ModerationErrorCode.SPOT_REPORT_WINDOW_CLOSED, "The spot ended too long ago to be reported."));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"PARKING_SPOT\",\"targetId\":\"" + UUID.randomUUID()
+                                + "\",\"reason\":\"FAKE_PHOTO\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(header().doesNotExist("Retry-After"))
+                .andExpect(jsonPath("$.code").value("SPOT_REPORT_WINDOW_CLOSED"));
+    }
+
     @Test
     void aDecisionAboutOnesOwnAccountIsForbiddenWithItsOwnCode() throws Exception {
         when(service.assignCase(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new ModerationException(
@@ -563,7 +644,7 @@ class ModerationControllerTest {
                     .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         }
         verify(service, never()).listCases(any(), any(), any());
-        verify(service, never()).listAppeals(any(), any());
+        verify(service, never()).listAppeals(any(), any(), any());
     }
 
     @Test
@@ -599,6 +680,147 @@ class ModerationControllerTest {
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verify(reportIntake, never()).file(any());
+    }
+
+    // --- a reporter sees whether the case their report fed is still open, and nothing more ---
+
+    /** A report that fed no case says so with a null {@code caseState}; the field is always there. */
+    @Test
+    void aReportThatFedNoCaseHasANullCaseState() throws Exception {
+        UUID reporter = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), reporter, ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.SPAM_BEHAVIOR, "not serious enough for a case", null, CLOCK.instant());
+        when(service.getMyReports(reporter)).thenReturn(List.of(report));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseId").value(nullValue()))
+                .andExpect(jsonPath("$[0]").value(hasKey("caseState")))
+                .andExpect(jsonPath("$[0].caseState").value(nullValue()));
+    }
+
+    @Test
+    void aReportOnAnOpenCaseSaysOpen() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.OPEN, "OPEN");
+    }
+
+    @Test
+    void aReportOnACaseInReviewSaysOpen() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.IN_REVIEW, "OPEN");
+    }
+
+    @Test
+    void aReportOnAResolvedCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.RESOLVED, "CLOSED");
+    }
+
+    @Test
+    void aReportOnADismissedCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.REJECTED, "CLOSED");
+    }
+
+    @Test
+    void aReportOnAnExpiredCaseSaysClosed() throws Exception {
+        expectCaseStateOfMyReport(ModerationStatus.EXPIRED, "CLOSED");
+    }
+
+    /**
+     * The reporter's exact view of a report on an open case and one on a closed case: the state and nothing
+     * about the outcome, with the states of the whole list asked for once.
+     */
+    @Test
+    void theReporterSeesOpenOrClosedAndNothingAboutTheOutcome() throws Exception {
+        UUID reporter = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UUID openCase = UUID.fromString("00000000-0000-4000-8000-0000000000d1");
+        UUID closedCase = UUID.fromString("00000000-0000-4000-8000-0000000000d2");
+        com.parkio.moderation.domain.UserReport onOpen = new com.parkio.moderation.domain.UserReport(
+                UUID.fromString("00000000-0000-4000-8000-0000000000a1"), reporter, ModerationTargetType.PARKING_SPOT,
+                UUID.fromString("00000000-0000-4000-8000-0000000000c1"), ModerationReason.FAKE_PHOTO,
+                "not this street", openCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport onClosed = new com.parkio.moderation.domain.UserReport(
+                UUID.fromString("00000000-0000-4000-8000-0000000000a2"), reporter, ModerationTargetType.USER,
+                UUID.fromString("00000000-0000-4000-8000-0000000000c2"), ModerationReason.ABUSE_REPORT,
+                "abusive messages", closedCase, CLOCK.instant().minusSeconds(3600));
+        when(service.getMyReports(reporter)).thenReturn(List.of(onOpen, onClosed));
+        when(service.caseStatusesOf(List.of(onOpen, onClosed))).thenReturn(java.util.Map.of(
+                openCase, ModerationStatus.IN_REVIEW, closedCase, ModerationStatus.RESOLVED));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"id":"00000000-0000-4000-8000-0000000000a1",
+                          "reporterUserId":"00000000-0000-4000-8000-0000000000b1",
+                          "targetType":"PARKING_SPOT","targetId":"00000000-0000-4000-8000-0000000000c1",
+                          "reason":"FAKE_PHOTO","description":"not this street",
+                          "caseId":"00000000-0000-4000-8000-0000000000d1",
+                          "createdAt":"2026-06-08T12:00:00Z","caseState":"OPEN"},
+                         {"id":"00000000-0000-4000-8000-0000000000a2",
+                          "reporterUserId":"00000000-0000-4000-8000-0000000000b1",
+                          "targetType":"USER","targetId":"00000000-0000-4000-8000-0000000000c2",
+                          "reason":"ABUSE_REPORT","description":"abusive messages",
+                          "caseId":"00000000-0000-4000-8000-0000000000d2",
+                          "createdAt":"2026-06-08T11:00:00Z","caseState":"CLOSED"}]
+                        """, JsonCompareMode.STRICT));
+        verify(service, org.mockito.Mockito.times(1)).caseStatusesOf(any());
+    }
+
+    /** The answer to a new report and both staff report lists carry the same field, asked for once per answer. */
+    @Test
+    void aNewReportAndTheStaffReportListsCarryTheCaseState() throws Exception {
+        UUID openCase = UUID.randomUUID();
+        UUID closedCase = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport filed = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", openCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport decided = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(),
+                ModerationReason.FAKE_PHOTO, "not this street", closedCase, CLOCK.instant());
+        com.parkio.moderation.domain.UserReport withoutCase = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.SPAM_BEHAVIOR, "not serious enough for a case", null, CLOCK.instant());
+        when(reportIntake.file(any())).thenReturn(filed);
+        when(service.caseStatusesOf(any())).thenReturn(java.util.Map.of(
+                openCase, ModerationStatus.OPEN, closedCase, ModerationStatus.REJECTED));
+        when(service.listReports(anyBoolean(), any(), anyBoolean(), any(), any())).thenReturn(List.of(
+                new com.parkio.moderation.application.StaffListedReport(decided, false),
+                new com.parkio.moderation.application.StaffListedReport(withoutCase, false)));
+        when(service.listCaseReports(any(), any(), anyBoolean(), any(), any())).thenReturn(List.of(decided));
+
+        mockMvc.perform(post("/api/v1/moderation/reports")
+                        .header("X-User-Id", filed.reporterUserId().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"USER\",\"targetId\":\"" + filed.targetId()
+                                + "\",\"reason\":\"ABUSE_REPORT\",\"description\":\"abusive messages\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.caseState").value("OPEN"));
+        mockMvc.perform(get("/api/v1/moderation/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseState").value("CLOSED"))
+                .andExpect(jsonPath("$[1].caseState").value(nullValue()));
+        mockMvc.perform(get("/api/v1/moderation/cases/" + closedCase + "/reports")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseState").value("CLOSED"));
+        verify(service, org.mockito.Mockito.times(3)).caseStatusesOf(any());
+    }
+
+    private void expectCaseStateOfMyReport(ModerationStatus caseStatus, String caseState) throws Exception {
+        UUID reporter = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        com.parkio.moderation.domain.UserReport report = new com.parkio.moderation.domain.UserReport(
+                UUID.randomUUID(), reporter, ModerationTargetType.USER, UUID.randomUUID(),
+                ModerationReason.ABUSE_REPORT, "abusive messages", caseId, CLOCK.instant());
+        when(service.getMyReports(reporter)).thenReturn(List.of(report));
+        when(service.caseStatusesOf(List.of(report))).thenReturn(java.util.Map.of(caseId, caseStatus));
+
+        mockMvc.perform(get("/api/v1/moderation/reports/me").header("X-User-Id", reporter.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].caseId").value(caseId.toString()))
+                .andExpect(jsonPath("$[0].caseState").value(caseState));
     }
 
     // --- staff read the reports; a user never does ---
@@ -793,6 +1015,32 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$.spotEndedAt").exists());
     }
 
+    /** Additive fields: who decided the case, and whether its approval came too late to publish the spot. */
+    @Test
+    void staffSeeWhoDecidedACaseAndWhetherItsApprovalCameTooLate() throws Exception {
+        Instant now = CLOCK.instant();
+        UUID moderator = UUID.randomUUID();
+        ModerationCase late = new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT,
+                UUID.randomUUID(), null, ModerationReason.AI_UNCERTAIN, ModerationSeverity.LOW,
+                ModerationStatus.REJECTED, null, 0, ModerationAction.APPROVE, null, now, now, now, 0L);
+        ModerationCase open = new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, UUID.randomUUID(),
+                null, ModerationReason.ABUSE_REPORT, ModerationSeverity.HIGH, ModerationStatus.OPEN, null, 1, null,
+                null, now, now, null, 0L);
+        when(service.listCases(null, null, null)).thenReturn(List.of(late, open));
+        when(service.decidersOf(List.of(late, open))).thenReturn(java.util.Map.of(late.id(), moderator));
+        when(service.lateApprovalsOf(List.of(late, open))).thenReturn(java.util.Set.of(late.id()));
+
+        mockMvc.perform(get("/api/v1/moderation/cases")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].resolvedBy").value(moderator.toString()))
+                .andExpect(jsonPath("$[0].approvalTooLate").value(true))
+                .andExpect(jsonPath("$[0].resolutionAction").value("APPROVE"))
+                .andExpect(jsonPath("$[1].resolvedBy").value(nullValue()))
+                .andExpect(jsonPath("$[1].approvalTooLate").value(false));
+    }
+
     @Test
     void staffReadTheAppealedDecisionWithEachAppeal() throws Exception {
         Instant now = CLOCK.instant();
@@ -801,7 +1049,7 @@ class ModerationControllerTest {
                 ModerationReason.SPAM_BEHAVIOR, ModerationSeverity.MEDIUM, ModerationStatus.RESOLVED, null, 1,
                 ModerationAction.DEDUCT_POINTS, null, now, now, now, 0L);
         Appeal appeal = Appeal.create(user, decided.id(), "unfair", now);
-        when(service.listAppeals(null, null)).thenReturn(List.of(appeal));
+        when(service.listAppeals(null, null, null)).thenReturn(List.of(appeal));
         when(service.casesOfAppeals(List.of(appeal))).thenReturn(java.util.Map.of(decided.id(), decided));
 
         mockMvc.perform(get("/api/v1/moderation/appeals")
@@ -812,6 +1060,45 @@ class ModerationControllerTest {
                 .andExpect(jsonPath("$[0].caseReason").value("SPAM_BEHAVIOR"))
                 .andExpect(jsonPath("$[0].caseResolutionAction").value("DEDUCT_POINTS"))
                 .andExpect(jsonPath("$[0].caseResolvedAt").exists());
+    }
+
+    /**
+     * D-P7: staff never read the note of an appellant who was erased. Erasure deletes it now; an erasure from
+     * before that rule left it stored under the sentinel, and it stays hidden.
+     */
+    @Test
+    void staffDoNotReadTheNoteOfAnErasedAppellant() throws Exception {
+        Instant now = CLOCK.instant();
+        Appeal byErased = Appeal.create(AccountErasureHandler.ERASED_USER_SENTINEL, UUID.randomUUID(),
+                "words of an erased user", now);
+        Appeal byUser = Appeal.create(UUID.randomUUID(), UUID.randomUUID(), "unfair", now);
+        when(service.listAppeals(null, null, null)).thenReturn(List.of(byErased, byUser));
+
+        mockMvc.perform(get("/api/v1/moderation/appeals")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].appealUserId").value(AccountErasureHandler.ERASED_USER_SENTINEL.toString()))
+                .andExpect(jsonPath("$[0].note").value(nullValue()))
+                .andExpect(jsonPath("$[1].note").value("unfair"));
+    }
+
+    /** The answer to an appeal the user files names no staff member: no decider, no resolver. */
+    @Test
+    void anAppealTheUserFilesNamesNoStaff() throws Exception {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        when(service.createAppeal(user, caseId, "unfair"))
+                .thenReturn(Appeal.create(user, caseId, "unfair", CLOCK.instant()));
+
+        mockMvc.perform(post("/api/v1/moderation/appeals").header("X-User-Id", user.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caseId\":\"" + caseId + "\",\"note\":\"unfair\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resolvedBy").doesNotExist())
+                .andExpect(jsonPath("$.resolverModeratorId").value(nullValue()));
+        verify(service, never()).decidersOf(any());
+        verify(service, never()).erasedAmong(any());
     }
 
     /** The restricted appeal session forwards a user id and no roles: the two appeal routes work with that. */

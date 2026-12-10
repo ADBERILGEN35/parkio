@@ -7,7 +7,11 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** JPA mapping for {@code contribution_snapshots} (append-only). */
+/**
+ * JPA mapping for {@code contribution_snapshots}. Nothing writes the table any more (nothing read
+ * it); it keeps the rows of earlier releases until account erasure deletes them, and the mapping
+ * keeps the table in the schema the tests generate.
+ */
 @Entity
 @Table(name = "contribution_snapshots")
 public class ContributionSnapshotEntity {

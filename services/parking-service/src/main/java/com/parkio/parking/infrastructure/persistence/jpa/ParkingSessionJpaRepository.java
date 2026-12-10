@@ -18,6 +18,11 @@ public interface ParkingSessionJpaRepository extends JpaRepository<ParkingSessio
 
     Optional<ParkingSession> findByIdAndUserId(UUID id, UUID userId);
 
+    Optional<ParkingSession> findFirstByCommunitySpotIdAndUserIdOrderByStartedAtDescIdDesc(
+            UUID communitySpotId, UUID userId);
+
+    boolean existsByCommunitySpotIdAndUserIdAndClaimUndoneAtIsNotNull(UUID communitySpotId, UUID userId);
+
     @Query("""
             SELECT parkingSession.status
             FROM ParkingSession parkingSession

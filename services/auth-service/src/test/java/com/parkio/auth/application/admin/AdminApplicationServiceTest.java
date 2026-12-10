@@ -523,7 +523,12 @@ class AdminApplicationServiceTest {
                 Duration.ofHours(1),
                 raw -> "next-" + raw,
                 Duration.ZERO,
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                new NoopRegistrationInviteRepository(),
+                email -> true,
+                (email, locale) -> { },
+                com.parkio.auth.application.LoginThrottleKeys.ephemeral(),
+                true);
     }
 
     private static RegistrationGateService openRegistrationGate() {
@@ -767,6 +772,11 @@ class AdminApplicationServiceTest {
         @Override
         public void append(com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent event) {
         }
+
+        @Override
+        public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {
+            return 0;
+        }
     }
 
     private static final class FakeInboxEventRepository implements InboxEventRepository {
@@ -785,7 +795,26 @@ class AdminApplicationServiceTest {
         }
 
         @Override
-        public boolean consumeIfValid(String tokenHash, Instant now) {
+        public java.util.Optional<HeldInvite> lockUsable(String tokenHash, Instant now) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public void reserve(UUID inviteId, UUID userId, Instant now) {
+        }
+
+        @Override
+        public int releaseReservationsOf(UUID userId, UUID keptInviteId) {
+            return 0;
+        }
+
+        @Override
+        public boolean spendReservedFor(UUID inviteId, UUID userId, Instant now) {
+            return false;
+        }
+
+        @Override
+        public boolean isReservedUnspentFor(UUID inviteId, UUID userId) {
             return false;
         }
     }
@@ -804,6 +833,11 @@ class AdminApplicationServiceTest {
         @Override
         public int consumeActiveForUser(UUID userId, Instant consumedAt) {
             return 0;
+        }
+
+        @Override
+        public boolean recordUnchangedPasswordAnswer(String tokenHash, int maxAnswers, Instant now) {
+            return false;
         }
     }
 

@@ -4,6 +4,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.analytics.application.AnalyticsApplicationService;
+import com.parkio.analytics.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Component;
  * lifecycle metrics. Idempotency is enforced by the inbox inside each handler (dedupe by
  * {@code eventId}); the offset is acknowledged only after the handler's transaction commits.
  *
- * <p>{@code ParkingSpotCreated/Verified/Claimed/Rejected/RejectionApplied} are projected; {@code
+ * <p>{@code ParkingSpotCreated/Verified/Claimed/Rejected/RejectionApplied/ClaimUndone} are projected; {@code
  * ParkingSpotMarkedFilled}, {@code ParkingSpotExpired} and unknown future types are
  * ignored and acked. On failure the record is retried and ultimately dead-lettered by the
  * container's error handler (reuses the service's
@@ -69,6 +70,8 @@ public class ParkingEventsKafkaConsumer {
                     payload(envelope, ParkingSpotClaimedEvent.class));
             case SPOT_REJECTED -> analyticsService.handleParkingSpotRejected(
                     payload(envelope, ParkingSpotRejectedEvent.class));
+            case ParkingSpotClaimUndoneEvent.TYPE -> analyticsService.handleParkingSpotClaimUndone(
+                    payload(envelope, ParkingSpotClaimUndoneEvent.class));
             case ParkingSpotRejectionAppliedEvent.TYPE -> analyticsService.handleParkingSpotRejectionApplied(
                     payload(envelope, ParkingSpotRejectionAppliedEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, PARKING_SPOT_TOPIC);

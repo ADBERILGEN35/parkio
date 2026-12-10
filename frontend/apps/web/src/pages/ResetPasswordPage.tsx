@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isParkioApiError } from '@parkio/api-client';
 import { passwordRequirementState, type ResetPasswordFormValues } from '@parkio/validation';
-import { Button, Icon, Input } from '@parkio/ui';
+import { Button, Icon } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
-import { useMemo, useState } from 'react';
+import { PasswordInput } from '@/components/auth/PasswordInput';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -16,10 +17,16 @@ import {
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess } from '@/lib/toast';
 
+/** What the server said of a link's token before the form (C12). */
+interface LinkCheck {
+  readonly token: string;
+  readonly refused: boolean;
+}
+
 export function ResetPasswordPage() {
   const {
     authSession,
-    sdk: { authApi },
+    sdk: { authApi, passwordResetApi },
   } = useAppRuntime();
   const { t } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const [searchParams] = useSearchParams();
@@ -29,6 +36,33 @@ export function ResetPasswordPage() {
   const [traceId, setTraceId] = useState<string | undefined>();
   /** The server refused the link's token: it was used, replaced or has expired. */
   const [linkRefused, setLinkRefused] = useState(false);
+  const [linkCheck, setLinkCheck] = useState<LinkCheck | null>(null);
+
+  // E2E-WA-32: a dead link is explained before the visitor types a new password.
+  useEffect(() => {
+    if (!token) return;
+    let current = true;
+    passwordResetApi.checkResetToken({ token }).then(
+      () => {
+        if (current) setLinkCheck({ token, refused: false });
+      },
+      (error: unknown) => {
+        // Only INVALID_RESET_TOKEN says the link is dead. Any other answer (an older gateway's 401, no
+        // connection, a server error) says nothing about it: the form shows and the reset decides.
+        if (current) {
+          setLinkCheck({
+            token,
+            refused: isParkioApiError(error) && error.code === 'INVALID_RESET_TOKEN',
+          });
+        }
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [passwordResetApi, token]);
+  const checkingLink = Boolean(token) && linkCheck?.token !== token;
+  const refused = linkRefused || (linkCheck?.token === token && linkCheck.refused);
 
   const schema = useMemo(() => createResetPasswordSchema(t), [t]);
   const requirements = useMemo(() => getPasswordRequirements(t), [t]);
@@ -59,6 +93,12 @@ export function ResetPasswordPage() {
         setLinkRefused(true);
         return;
       }
+      if (isParkioApiError(error) && error.code === 'PASSWORD_UNCHANGED') {
+        // D-P22: the account's current password. The user's to fix, under the field: no diagnostic id.
+        // A link gives this answer a few times only, then the reset answers as for a used link.
+        setError('password', { message: t('errors:code.PASSWORD_UNCHANGED') }, { shouldFocus: true });
+        return;
+      }
       if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
         // The user's to fix, under the field it concerns: no diagnostic id.
         setError('password', { message: t('validation:password.weak') }, { shouldFocus: true });
@@ -78,12 +118,12 @@ export function ResetPasswordPage() {
     }
   });
 
-  // There is no endpoint to check a token before use, so a dead link shows here once refused.
-  if (!token || linkRefused) {
+  // A link without a token, or one the server refused (on load, or at the reset itself).
+  if (!token || refused) {
     return (
       <AuthSplitLayout
         title={t('auth:resetPassword.linkUnusableTitle')}
-        subtitle={t(linkRefused ? 'auth:resetPassword.linkRefused' : 'auth:resetPassword.missingToken')}
+        subtitle={t(refused ? 'auth:resetPassword.linkRefused' : 'auth:resetPassword.missingToken')}
       >
         <Link
           to="/forgot-password"
@@ -95,15 +135,25 @@ export function ResetPasswordPage() {
     );
   }
 
+  if (checkingLink) {
+    return (
+      <AuthSplitLayout title={t('auth:resetPassword.title')} subtitle={t('auth:resetPassword.subtitle')}>
+        <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant" role="status">
+          <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+          {t('auth:resetPassword.checkingLink')}
+        </p>
+      </AuthSplitLayout>
+    );
+  }
+
   return (
     <AuthSplitLayout
       title={t('auth:resetPassword.title')}
       subtitle={t('auth:resetPassword.subtitle')}
     >
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
-        <Input
+        <PasswordInput
           label={t('auth:resetPassword.password')}
-          type="password"
           autoComplete="new-password"
           error={errors.password?.message}
           {...register('password')}
@@ -121,9 +171,8 @@ export function ResetPasswordPage() {
             );
           })}
         </ul>
-        <Input
+        <PasswordInput
           label={t('auth:resetPassword.confirmPassword')}
-          type="password"
           autoComplete="new-password"
           error={errors.confirmPassword?.message}
           {...register('confirmPassword')}

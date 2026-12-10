@@ -68,6 +68,9 @@
     "PARKING_SESSION_HISTORY_DELETED": "Parking history deleted",
     "POINTS_EARNED": "Points earned",
     "LEVEL_UP": "Level up",
-    "NOTIFICATION_CREATED": "Notification created"
+    "NOTIFICATION_CREATED": "Notification created",
+    "POINTS_PENALTY_REFUNDED": "Penalty points refunded",
+    "POINTS_REWARD_REVERSED": "Reward points taken back",
+    "PARKING_CLAIM_UNDONE": "Parking claim undone"
   }
 }

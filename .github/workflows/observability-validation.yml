@@ -6,6 +6,11 @@ on:
     branches: [api]
     paths:
       - "docker/prometheus/**"
+      - "docker/caddy/**"
+      - "scripts/validate-hosted-beta-compose.sh"
+      - "scripts/lib/caddy-gateway-snippet.sh"
+      - "scripts/lib/redis-memory.sh"
+      - "scripts/test-caddy-gateway-snippet.sh"
       - "docker/alertmanager/**"
       - "docker/blackbox/**"
       - "docker/grafana/**"
@@ -72,6 +77,11 @@ on:
   pull_request:
     paths:
       - "docker/prometheus/**"
+      - "docker/caddy/**"
+      - "scripts/validate-hosted-beta-compose.sh"
+      - "scripts/lib/caddy-gateway-snippet.sh"
+      - "scripts/lib/redis-memory.sh"
+      - "scripts/test-caddy-gateway-snippet.sh"
       - "docker/alertmanager/**"
       - "docker/blackbox/**"
       - "docker/grafana/**"
@@ -331,6 +341,7 @@ jobs:
           ./scripts/test-production-recovery-evidence.sh
           bash scripts/test-preflight-cosign-pin.sh
           bash scripts/test-preflight-hosted-beta.sh
+          bash scripts/test-caddy-gateway-snippet.sh
           bash scripts/test-probe-ispark-access-windows.sh
           bash scripts/ops/test-r01-target-override.sh
 

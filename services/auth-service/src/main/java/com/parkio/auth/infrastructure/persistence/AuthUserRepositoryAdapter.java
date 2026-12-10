@@ -124,6 +124,11 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
         return jpa.applyPreferredLocale(userId, locale.code(), occurredAt) == 1;
     }
 
+    @Override
+    public void touchForRegistration(UUID userId) {
+        jpa.touchForRegistration(userId);
+    }
+
     private static Specification<AuthUserEntity> buildSearchSpec(AdminUserSearchQuery query) {
         return (root, cq, cb) -> {
             List<Predicate> predicates = new ArrayList<>();

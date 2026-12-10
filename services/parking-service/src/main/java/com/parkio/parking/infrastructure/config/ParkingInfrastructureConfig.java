@@ -177,6 +177,15 @@ public class ParkingInfrastructureConfig {
     }
 
     @Bean
+    public com.parkio.parking.application.SpotRuleSettings spotRuleSettings(ParkingProperties properties) {
+        return new com.parkio.parking.application.SpotRuleSettings(
+                properties.getVerification().isSingleReportHides(),
+                properties.getClaim().getUndoWindow(),
+                properties.getSuspension().isEndOpenSpots(),
+                properties.getModeration().isConfirmRejectionAfterEnd());
+    }
+
+    @Bean
     public ModerationPolicy moderationPolicy(ParkingProperties properties) {
         ParkingProperties.Moderation moderation = properties.getModeration();
         return new ModerationPolicy(

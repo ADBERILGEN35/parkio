@@ -120,15 +120,47 @@ class AnalyticsControllerTest {
     }
 
     @Test
-    void anInvalidDailyRangeIsABadRequest() throws Exception {
+    void anInvertedDailyRangeIsABadRequestNamingTheParameter() throws Exception {
         when(service.getDailySnapshots(LocalDate.parse("2026-05-31"), LocalDate.parse("2026-05-01")))
                 .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
                         com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
-                        "from must not be after to"));
+                        "from must not be after to", "from"));
 
         mockMvc.perform(get("/api/v1/analytics/daily?from=2026-05-31&to=2026-05-01").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("from must not be after to"));
+    }
+
+    @Test
+    void aTooLongDailyRangeIsABadRequestNamingTheParameter() throws Exception {
+        when(service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-05-01")))
+                .thenThrow(new com.parkio.analytics.domain.exception.AnalyticsException(
+                        com.parkio.analytics.domain.exception.AnalyticsErrorCode.INVALID_REQUEST,
+                        "The range may cover at most 366 days", "from"));
+
+        mockMvc.perform(get("/api/v1/analytics/daily?from=2025-01-01&to=2026-05-01").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("The range may cover at most 366 days"));
+    }
+
+    @Test
+    void pointsRefundsAreAdminOnlyAndPassTheRange() throws Exception {
+        when(service.getDailyPointsRefunds(LocalDate.parse("2026-05-01"), null)).thenReturn(List.of(
+                new com.parkio.analytics.domain.DailyPointsRefunds(LocalDate.parse("2026-05-02"), 1, 20, 2, 25)));
+
+        mockMvc.perform(get("/api/v1/analytics/points-refunds?from=2026-05-01").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].date").value("2026-05-02"))
+                .andExpect(jsonPath("$[0].penaltyRefunds").value(1))
+                .andExpect(jsonPath("$[0].penaltyRefundPoints").value(20))
+                .andExpect(jsonPath("$[0].rewardReversals").value(2))
+                .andExpect(jsonPath("$[0].rewardReversalPoints").value(25));
+        mockMvc.perform(get("/api/v1/analytics/points-refunds").header("X-User-Roles", "MODERATOR"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -145,7 +177,12 @@ class AnalyticsControllerTest {
     void aMalformedDateIsABadRequest() throws Exception {
         mockMvc.perform(get("/api/v1/analytics/daily?from=yesterday").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("must be a date in the form yyyy-MM-dd"));
+        mockMvc.perform(get("/api/v1/analytics/daily?to=2026-02-30").header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("to"));
     }
 
     @Test

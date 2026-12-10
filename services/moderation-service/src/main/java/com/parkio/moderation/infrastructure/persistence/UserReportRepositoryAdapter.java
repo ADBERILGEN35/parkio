@@ -6,12 +6,18 @@ import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.infrastructure.persistence.jpa.UserReportJpaRepository;
 import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersistenceMapper;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Adapts the {@link UserReportRepository} port to Spring Data JPA. */
 @Component
@@ -34,6 +40,27 @@ public class UserReportRepositoryAdapter implements UserReportRepository {
     public boolean existsByReporterAndTargetAndReason(UUID reporterUserId, ModerationTargetType targetType,
                                                       UUID targetId, ModerationReason reason) {
         return jpa.existsByReporterUserIdAndTargetTypeAndTargetIdAndReason(reporterUserId, targetType, targetId, reason);
+    }
+
+    /** A transaction-level advisory lock keyed by the reporter, as {@link CaseTargetLockAdapter} keys targets. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockReporter(UUID reporterUserId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> null, "moderation-reporter:" + reporterUserId);
+    }
+
+    /** Served by {@code idx_user_reports_reporter (reporter_user_id, created_at DESC)}. */
+    @Override
+    public Optional<Instant> findNthNewestReportTimeSince(UUID reporterUserId, Instant since, int n) {
+        List<Instant> found = jdbc.query("""
+                SELECT created_at FROM user_reports
+                WHERE reporter_user_id = ? AND created_at > ?
+                ORDER BY created_at DESC
+                LIMIT 1 OFFSET ?
+                """, (rs, rowNum) -> rs.getTimestamp("created_at").toInstant(),
+                reporterUserId, OffsetDateTime.ofInstant(since, ZoneOffset.UTC), n - 1);
+        return found.stream().findFirst();
     }
 
     @Override
