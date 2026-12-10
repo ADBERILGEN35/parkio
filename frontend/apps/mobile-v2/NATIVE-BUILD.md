@@ -68,7 +68,10 @@ could sign an update of the same application id with it. `assembleRelease` /
 | `PARKIO_RELEASE_KEY_PASSWORD` | key password |
 
 When one is missing the build stops with `Release signing is not configured:
-missing …`. The store track uses Play App Signing: this key is the upload key,
+missing …`. That includes the EAS release profiles (`preview`,
+`hosted-beta`, `production`): set the four values as EAS secrets (the keystore as
+a file secret) or build releases outside EAS; EAS-managed credentials alone no
+longer pass. The store track uses Play App Signing: this key is the upload key,
 Google holds the app signing key. Testers uninstall the earlier debug-signed
 beta once, because the certificate changes.
 
@@ -85,10 +88,18 @@ distributed app. Never distribute it.
   emulator).
 - The store artefact is the AAB (`:app:bundleRelease`, EAS `production`); Play
   serves each device its own ABI.
-- R8 code shrinking and resource shrinking are on for the release build type
-  (`android/gradle.properties`, keep rules in `android/app/proguard-rules.pro`).
-  Switch them off with `-Pandroid.enableMinifyInReleaseBuilds=false
-  -Pandroid.enableShrinkResourcesInReleaseBuilds=false`.
+- R8 code shrinking and resource shrinking are prepared but **off** by default
+  (`android/gradle.properties`; the libraries bring their own consumer keep rules,
+  app rules go in `android/app/proguard-rules.pro`). Build a shrunk release with
+  `-Pandroid.enableMinifyInReleaseBuilds=true
+  -Pandroid.enableShrinkResourcesInReleaseBuilds=true`. Turn the default on only
+  after a smoke run of such a build, signed in, has covered: sign-in and token
+  storage (restart the app, still signed in); the map with a marker tap (WebView
+  to app messages); the share wizard with the camera, the gallery picker and the
+  photo resize up to the upload; notifications (permission, token registration,
+  one delivered notification with its icon); and `adb logcat` without `FATAL` or
+  `ReactNativeJS` errors. A start-up, signed-out smoke run passed on 2026-12-10
+  (x86_64, emulator); the signed-in part is still missing.
 
 ## Verified app links
 
