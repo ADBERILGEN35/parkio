@@ -209,13 +209,16 @@ parkio:
     # POST /internal/parking/media-usage that no spot uses it (asked again just before the objects
     # are removed). No answer, an unclear answer, or a parking-service without the endpoint: the
     # photo is kept. dry-run (the default) only counts and logs them (gauges
-    # parkio.media.unattached.candidates and
-    # parkio_media_unattached_cleanup_dry_run_candidates) and deletes nothing. retention: the 24-hour
+    # parkio.media.unattached.candidates, parkio_media_unattached_cleanup_dry_run_candidates and
+    # parkio_media_unattached_cleanup_usage_unknown) and deletes nothing. retention: the 24-hour
     # mobile draft plus a margin for an outage.
     unattached-cleanup:
       enabled: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:true}
       dry-run: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN:true}
       retention: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION:P3D}
+      # A withdrawn photo is removed for good only this long after its withdrawal, and only after
+      # parking-service says once more that no spot uses it (a value under PT10M is raised to PT10M).
+      removal-grace: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE:PT24H}
       # Photos per question to parking-service (at most 200) and per step.
       batch-size: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE:100}
       max-batches-per-run: 50

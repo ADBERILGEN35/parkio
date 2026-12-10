@@ -8,10 +8,16 @@
 --   released_at            when the last spot that used it failed review
 --   unattached_expired_at  set when the clean-up withdrew the photo (status DELETED); cleared when
 --                          the photo is restored because parking-service still uses it
+--   unattached_removal_started_at  set just before the clean-up deletes the stored objects: from then
+--                          on the row is only ever removed, never restored (its objects may be gone)
+-- lock_timeout bounds the wait for the ACCESS EXCLUSIVE lock behind a long writer: the migration fails
+-- and the service retries at its next start instead of queueing every request behind the ALTER.
+SELECT set_config('lock_timeout', '5s', true);
 ALTER TABLE media_files ADD COLUMN IF NOT EXISTS attached_spot_id UUID;
 ALTER TABLE media_files ADD COLUMN IF NOT EXISTS attached_at TIMESTAMPTZ;
 ALTER TABLE media_files ADD COLUMN IF NOT EXISTS released_at TIMESTAMPTZ;
 ALTER TABLE media_files ADD COLUMN IF NOT EXISTS unattached_expired_at TIMESTAMPTZ;
+ALTER TABLE media_files ADD COLUMN IF NOT EXISTS unattached_removal_started_at TIMESTAMPTZ;
 
 -- Candidates of the clean-up: ready photos no spot is known to use, oldest first.
 CREATE INDEX IF NOT EXISTS idx_media_files_unattached_ready

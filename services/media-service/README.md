@@ -364,21 +364,46 @@ media-service consumes `parkio.parking.spot` (group `parkio.media.spot`):
 single-use: nothing frees it for another upload of the same file.
 
 `UnattachedMediaCleanupJob` (own thread, hourly) handles ready photos no spot is known to
-use that are older than `parkio.media.unattached-cleanup.retention` (default `P3D`). It asks
-parking-service (`POST /internal/parking/media-usage`, at most 200 ids) and withdraws only
-the photos it clearly reports as unused, each in a short transaction behind the owner's
-erasure fence; it asks again before removing every stored version of the photo and of its
-small copy, and then the row. No answer, an unclear answer, an erased owner or a
-parking-service without the endpoint keeps the photo. On by default in **dry-run**
-(`parkio.media.unattached-cleanup.dry-run=true`): it counts and logs (gauges
-`parkio.media.unattached.candidates` and
-`parkio_media_unattached_cleanup_dry_run_candidates`) and deletes nothing.
+use that are older than `parkio.media.unattached-cleanup.retention` (default `P3D`), in two
+steps:
+
+1. **Withdraw.** It asks parking-service (`POST /internal/parking/media-usage`, at most 200
+   ids) and withdraws only the photos it clearly reports as unused, each in a short
+   transaction behind the owner's erasure fence: the photo is no longer served, its files are
+   kept.
+2. **Remove**, no sooner than `removal-grace` (default `PT24H`, at least `PT10M`) after the
+   withdrawal: parking-service is asked again in that run. A photo now in use is restored and
+   served again. For the others the row is marked as being removed, every stored version of
+   the photo and of its small copy is deleted, then the row. A marked row is only ever
+   finished, never restored, so a crash or a storage failure cannot leave a ready row without
+   its files.
+
+No answer, an unclear answer, an erased owner or a parking-service without the endpoint keeps
+the photo. On by default in **dry run** (`parkio.media.unattached-cleanup.dry-run=true`): it
+counts and logs and deletes nothing. Gauges:
+
+- `parkio_media_unattached_cleanup_dry_run_candidates`: photos parking-service confirmed as used
+  by no spot (what a run would withdraw). A run in which parking-service gave no clear answer
+  leaves it unchanged.
+- `parkio_media_unattached_cleanup_usage_unknown`: rows skipped in the last run because
+  parking-service gave no clear answer (log line "unknown: parking-service gave no answer").
+- `parkio.media.unattached.candidates`: all candidates of the last run. A run stops after
+  `max-batches-per-run` batches per step; the log line then says the count is capped.
+
+**Owner step:** switch dry run off only when `usage_unknown` is 0 and the
+`dry_run_candidates` number was read. **Switching back:** with dry run on again, or
+`enabled=false`, rows already withdrawn stay withdrawn (not served, files kept), neither
+restored nor removed, until the job runs with dry run off again (or the owner's account is
+erased). A photo whose owner stored the same file again while it was withdrawn and that a spot
+turns out to use stays deleted with its files (counter
+`parkio_media_unattached_cleanup_restore_conflicts_total`).
 
 | Setting (`parkio.media.unattached-cleanup.*`) | Env | Default |
 |---|---|---|
 | `enabled` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED` | `true` |
 | `dry-run` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN` | `true` |
 | `retention` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION` | `P3D` |
+| `removal-grace` (≥ `PT10M`) | `PARKIO_MEDIA_UNATTACHED_CLEANUP_REMOVAL_GRACE` | `PT24H` |
 | `batch-size` (≤ 200) | `PARKIO_MEDIA_UNATTACHED_CLEANUP_BATCH_SIZE` | `100` |
 | `fixed-delay-ms` | `PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS` | `3600000` |
 

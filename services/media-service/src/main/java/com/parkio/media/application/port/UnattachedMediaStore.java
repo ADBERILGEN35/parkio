@@ -14,9 +14,12 @@ public interface UnattachedMediaStore {
     record Candidate(UUID mediaId, UUID ownerUserId, Instant createdAt) {
     }
 
-    /** A withdrawn photo whose objects and row are still to be removed. */
+    /**
+     * A withdrawn photo whose objects and row are still to be removed. {@code removalStarted}: the
+     * clean-up began deleting its objects, so the row is only ever removed from then on.
+     */
     record Withdrawn(UUID mediaId, UUID ownerUserId, String objectKey, String smallObjectKey,
-                     Instant withdrawnAt) {
+                     Instant withdrawnAt, boolean removalStarted) {
     }
 
     /**
@@ -31,12 +34,22 @@ public interface UnattachedMediaStore {
      */
     boolean withdraw(UUID mediaId, Instant cutoff, Instant now);
 
-    /** Up to {@code limit} withdrawn photos, oldest withdrawal first, after {@code after} (null: from the start). */
-    List<Withdrawn> withdrawn(Withdrawn after, int limit);
+    /**
+     * Up to {@code limit} photos withdrawn before {@code withdrawnBefore}, oldest withdrawal first, after
+     * {@code after} (null: from the start).
+     */
+    List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit);
 
     /**
-     * Makes a withdrawn photo ready again. Inside the caller's transaction, after the owner's fence.
-     * Fails with a data integrity error when the owner stored the same photo again meanwhile.
+     * Records that the objects of a withdrawn photo are about to be deleted. Inside the caller's
+     * transaction, after the owner's fence. False when the row is no longer withdrawn.
+     */
+    boolean markRemovalStarted(UUID mediaId, Instant now);
+
+    /**
+     * Makes a withdrawn photo ready again, unless its removal started. Inside the caller's transaction,
+     * after the owner's fence. Fails with a data integrity error when the owner stored the same photo
+     * again meanwhile.
      */
     boolean restore(UUID mediaId, Instant now);
 

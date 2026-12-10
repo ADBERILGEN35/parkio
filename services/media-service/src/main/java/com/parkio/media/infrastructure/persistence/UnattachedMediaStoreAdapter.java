@@ -28,21 +28,27 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
             SET status = 'DELETED', deleted_at = ?, updated_at = ?, unattached_expired_at = ?, version = version + 1
             WHERE id = ? AND
             """ + CANDIDATE_FILTER;
-    private static final String WITHDRAWN_COLUMNS =
-            "SELECT id, owner_user_id, object_key, small_object_key, unattached_expired_at FROM media_files ";
+    private static final String WITHDRAWN_COLUMNS = "SELECT id, owner_user_id, object_key, small_object_key,"
+            + " unattached_expired_at, unattached_removal_started_at FROM media_files ";
     private static final String WITHDRAWN_FIRST = WITHDRAWN_COLUMNS
-            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' ORDER BY unattached_expired_at, id LIMIT ?";
+            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
+            + " ORDER BY unattached_expired_at, id LIMIT ?";
     private static final String WITHDRAWN_AFTER = WITHDRAWN_COLUMNS
-            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED'"
+            + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
             + " AND (unattached_expired_at > ? OR (unattached_expired_at = ? AND id > ?))"
             + " ORDER BY unattached_expired_at, id LIMIT ?";
+    private static final String MARK_REMOVAL_STARTED = """
+            UPDATE media_files SET unattached_removal_started_at = COALESCE(unattached_removal_started_at, ?)
+            WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL
+            """;
     private static final String RESTORE = """
             UPDATE media_files
             SET status = 'READY', deleted_at = NULL, updated_at = ?, unattached_expired_at = NULL, version = version + 1
             WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL
+              AND unattached_removal_started_at IS NULL
             """;
-    private static final String KEEP_WITHDRAWN =
-            "UPDATE media_files SET unattached_expired_at = NULL WHERE id = ? AND unattached_expired_at IS NOT NULL";
+    private static final String KEEP_WITHDRAWN = "UPDATE media_files SET unattached_expired_at = NULL"
+            + " WHERE id = ? AND unattached_expired_at IS NOT NULL AND unattached_removal_started_at IS NULL";
     private static final String WITHDRAWN_ROW = "SELECT 1 FROM media_files"
             + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL";
     private static final String DELETE_VALIDATIONS =
@@ -75,12 +81,19 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
     }
 
     @Override
-    public List<Withdrawn> withdrawn(Withdrawn after, int limit) {
+    public List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit) {
+        Timestamp before = Timestamp.from(withdrawnBefore);
         if (after == null) {
-            return jdbc.query(WITHDRAWN_FIRST, UnattachedMediaStoreAdapter::withdrawn, limit);
+            return jdbc.query(WITHDRAWN_FIRST, UnattachedMediaStoreAdapter::withdrawn, before, limit);
         }
         Timestamp at = Timestamp.from(after.withdrawnAt());
-        return jdbc.query(WITHDRAWN_AFTER, UnattachedMediaStoreAdapter::withdrawn, at, at, after.mediaId(), limit);
+        return jdbc.query(WITHDRAWN_AFTER, UnattachedMediaStoreAdapter::withdrawn, before, at, at, after.mediaId(),
+                limit);
+    }
+
+    @Override
+    public boolean markRemovalStarted(UUID mediaId, Instant now) {
+        return jdbc.update(MARK_REMOVAL_STARTED, Timestamp.from(now), mediaId) == 1;
     }
 
     @Override
@@ -107,6 +120,7 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
     private static Withdrawn withdrawn(ResultSet rs, int row) throws SQLException {
         return new Withdrawn(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
                 rs.getString("object_key"), rs.getString("small_object_key"),
-                rs.getTimestamp("unattached_expired_at").toInstant());
+                rs.getTimestamp("unattached_expired_at").toInstant(),
+                rs.getTimestamp("unattached_removal_started_at") != null);
     }
 }

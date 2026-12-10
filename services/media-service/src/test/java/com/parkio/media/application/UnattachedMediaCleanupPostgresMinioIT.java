@@ -47,9 +47,9 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * The unattached-photo clean-up and the spot attachment marks on real PostgreSQL (Flyway, V22) and a
- * versioned MinIO bucket, with parking-service's answer stubbed. Removal takes every version of the
- * photo and of its small copy and then the row; every case that must keep the photo is pinned with
- * dry-run off.
+ * versioned MinIO bucket, with parking-service's answer stubbed. A run withdraws; a later run, past the
+ * removal grace, asks again and removes every version of the photo and of its small copy and then the
+ * row; every case that must keep the photo is pinned with dry-run off.
  */
 @Tag("integration")
 @SpringBootTest
@@ -60,6 +60,7 @@ class UnattachedMediaCleanupPostgresMinioIT {
     private static final String SECRET_KEY = "parkio-test-secret";
     private static final String BUCKET = "parkio-media-unattached-it";
     private static final Duration RETENTION = Duration.ofDays(3);
+    private static final Duration GRACE = Duration.ofHours(24);
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -118,12 +119,27 @@ class UnattachedMediaCleanupPostgresMinioIT {
         }
         // Earlier tests' photos must not be candidates of this one.
         jdbc.update("UPDATE media_files SET attached_spot_id = ? WHERE attached_spot_id IS NULL", UUID.randomUUID());
+        // ... and their withdrawn photos must not be removed by this one.
+        jdbc.update("UPDATE media_files SET unattached_expired_at = NULL WHERE unattached_expired_at IS NOT NULL");
         reset(usage);
         when(usage.inUse(any())).thenReturn(Set.of());
     }
 
     private UnattachedMediaCleanup cleanup() {
-        return new UnattachedMediaCleanup(store, usage, fence, storage, transactionManager, clock, RETENTION, 100, 50);
+        return new UnattachedMediaCleanup(store, usage, fence, storage, transactionManager, clock, RETENTION, GRACE,
+                100, 50);
+    }
+
+    /** Withdraws, moves every withdrawal past the grace, then runs the removing step. */
+    private UnattachedMediaCleanup.Report withdrawThenRemove() {
+        cleanup().run(false);
+        pastTheGrace();
+        return cleanup().run(false);
+    }
+
+    private void pastTheGrace() {
+        jdbc.update("UPDATE media_files SET unattached_expired_at = unattached_expired_at - INTERVAL '25 hours'"
+                + " WHERE unattached_expired_at IS NOT NULL");
     }
 
     @Test
@@ -132,6 +148,11 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(photo.smallKey).isNotNull();
         assertThat(versions(photo.objectKey)).isNotEmpty();
 
+        UnattachedMediaCleanup.Report first = cleanup().run(false);
+        assertThat(first.withdrawn()).isEqualTo(1);
+        assertThat(first.removed()).isZero();
+        assertThat(versions(photo.objectKey)).isNotEmpty();
+        pastTheGrace();
         UnattachedMediaCleanup.Report report = cleanup().run(false);
 
         assertThat(report.removed()).isEqualTo(1);
@@ -147,8 +168,7 @@ class UnattachedMediaCleanupPostgresMinioIT {
         Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(60));
         when(usage.inUse(any())).thenReturn(Set.of(photo.id));
 
-        cleanup().run(false);
-        cleanup().run(false);
+        withdrawThenRemove();
 
         assertReadyWithObjects(photo);
     }
@@ -168,8 +188,9 @@ class UnattachedMediaCleanupPostgresMinioIT {
         Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(4));
         when(usage.inUse(any())).thenThrow(new SpotMediaUsage.UsageUnknownException("unreachable"));
 
-        cleanup().run(false);
+        UnattachedMediaCleanup.Report report = withdrawThenRemove();
 
+        assertThat(report.usageUnknown()).isEqualTo(1);
         assertReadyWithObjects(photo);
     }
 
@@ -177,7 +198,7 @@ class UnattachedMediaCleanupPostgresMinioIT {
     void aPhotoYoungerThanTheRetentionIsKept() {
         Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(2));
 
-        cleanup().run(false);
+        withdrawThenRemove();
 
         assertReadyWithObjects(photo);
     }
@@ -188,7 +209,7 @@ class UnattachedMediaCleanupPostgresMinioIT {
         Photo photo = oldPhoto(owner, Duration.ofDays(4));
         jdbc.update("INSERT INTO erased_user_tombstones (auth_user_id, erased_at) VALUES (?, now())", owner);
 
-        cleanup().run(false);
+        withdrawThenRemove();
 
         assertReadyWithObjects(photo);
     }
@@ -243,7 +264,7 @@ class UnattachedMediaCleanupPostgresMinioIT {
         attachments.attach(UUID.randomUUID(), recently.id, spotB, created);
         attachments.release(UUID.randomUUID(), recently.id, spotB, Instant.now().minus(Duration.ofDays(1)));
 
-        cleanup().run(false);
+        withdrawThenRemove();
 
         assertThat(rowCount(longAgo.id)).isZero();
         assertReadyWithObjects(recently);
@@ -261,14 +282,15 @@ class UnattachedMediaCleanupPostgresMinioIT {
             if (questions.incrementAndGet() == 1) {
                 return Set.of();
             }
-            // Between the two questions the owner stores the same photo again, and a spot takes the old id.
+            // While the photo is withdrawn the owner stores it again, and a spot takes the old id.
             media.upload(new UploadMediaCommand(owner, "image/jpeg", image));
             return Set.of(id);
         });
 
-        UnattachedMediaCleanup.Report report = cleanup().run(false);
+        UnattachedMediaCleanup.Report report = withdrawThenRemove();
 
         assertThat(report.restored()).isZero();
+        assertThat(report.restoreConflicts()).isEqualTo(1);
         assertThat(report.removed()).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, id))
                 .isEqualTo("DELETED");
@@ -278,17 +300,49 @@ class UnattachedMediaCleanupPostgresMinioIT {
     }
 
     @Test
-    void aPhotoASpotTookBetweenTheTwoQuestionsIsServedAgain() {
+    void aSpotCommittedBetweenTheWithdrawalAndTheRemovalKeepsItsPhotoAndItIsServedAgain() {
         Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(4));
         AtomicInteger questions = new AtomicInteger();
         when(usage.inUse(any())).thenAnswer(invocation ->
                 questions.incrementAndGet() == 1 ? Set.of() : Set.of(photo.id));
 
-        UnattachedMediaCleanup.Report report = cleanup().run(false);
+        UnattachedMediaCleanup.Report report = withdrawThenRemove();
 
         assertThat(report.restored()).isEqualTo(1);
         assertReadyWithObjects(photo);
         assertThat(media.getStatusForInternalCaller(photo.id).name()).isEqualTo("READY");
+    }
+
+    @Test
+    void nothingIsRemovedBeforeTheGrace() {
+        Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(4));
+
+        cleanup().run(false);
+        UnattachedMediaCleanup.Report second = cleanup().run(false);
+
+        assertThat(second.removed()).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, photo.id))
+                .isEqualTo("DELETED");
+        assertThat(versions(photo.objectKey)).isNotEmpty();
+    }
+
+    @Test
+    void aRemovalCutShortAfterTheObjectsWereDeletedIsFinishedAndNeverRestored() {
+        Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofDays(4));
+        cleanup().run(false);
+        pastTheGrace();
+        // As if the previous run died after marking the row and deleting the objects.
+        jdbc.update("UPDATE media_files SET unattached_removal_started_at = now() WHERE id = ?", photo.id);
+        storage.delete(photo.objectKey);
+        // Even an "in use" answer must not make it a ready row without objects.
+        when(usage.inUse(any())).thenReturn(Set.of(photo.id));
+
+        UnattachedMediaCleanup.Report report = cleanup().run(false);
+
+        assertThat(report.restored()).isZero();
+        assertThat(report.removed()).isEqualTo(1);
+        assertThat(rowCount(photo.id)).isZero();
+        assertThat(versions(photo.smallKey)).isEmpty();
     }
 
     private record Photo(UUID id, String objectKey, String smallKey) {

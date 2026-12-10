@@ -91,6 +91,9 @@ public class MediaFileEntity {
     @Column(name = "unattached_expired_at", insertable = false, updatable = false)
     private Instant unattachedExpiredAt;
 
+    @Column(name = "unattached_removal_started_at", insertable = false, updatable = false)
+    private Instant unattachedRemovalStartedAt;
+
     protected MediaFileEntity() {
         // for JPA
     }

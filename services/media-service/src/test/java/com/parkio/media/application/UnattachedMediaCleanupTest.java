@@ -7,10 +7,8 @@ import com.parkio.media.application.port.MediaOwnerFence;
 import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.application.port.SpotMediaUsage;
 import com.parkio.media.application.port.UnattachedMediaStore;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -29,23 +27,37 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 /**
  * Decision rules of the unattached-photo clean-up with in-memory ports. Every path that must not delete
  * is pinned: dry-run, a spot uses the photo (with or without a local mark), parking-service cannot be
- * asked or answers unclearly, the owner is being erased, the photo is younger than the retention, a
- * spot took the photo between the two questions. The SQL itself is covered by
+ * asked or answers unclearly, the owner is being erased, the photo is younger than the retention, the
+ * removal grace has not passed, a spot committed between the withdrawal and the removal, a storage
+ * failure in the middle of a removal. The SQL itself is covered by
  * {@code UnattachedMediaCleanupPostgresMinioIT}.
  */
 class UnattachedMediaCleanupTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Duration RETENTION = Duration.ofDays(3);
+    private static final Duration GRACE = Duration.ofHours(24);
 
+    private final MutableClock clock = new MutableClock(NOW);
     private final FakeStore store = new FakeStore();
     private final FakeUsage usage = new FakeUsage();
     private final FakeFence fence = new FakeFence();
     private final FakeStorage storage = new FakeStorage();
 
     private UnattachedMediaCleanup cleanup(int batchSize) {
+        return cleanup(batchSize, 50);
+    }
+
+    private UnattachedMediaCleanup cleanup(int batchSize, int maxBatches) {
         return new UnattachedMediaCleanup(store, usage, fence, storage, new NoOpTransactionManager(),
-                Clock.fixed(NOW, ZoneOffset.UTC), RETENTION, batchSize, 50);
+                clock, RETENTION, GRACE, batchSize, maxBatches);
+    }
+
+    /** Runs once (withdraws), moves past the grace and runs again (removes). */
+    private void withdrawThenRemove() {
+        cleanup(100).run(false);
+        clock.advance(GRACE.plusMinutes(1));
+        cleanup(100).run(false);
     }
 
     @Test
@@ -58,6 +70,7 @@ class UnattachedMediaCleanupTest {
 
         assertThat(report.candidates()).isEqualTo(2);
         assertThat(report.notInUse()).isEqualTo(1);
+        assertThat(report.usageUnknown()).isZero();
         assertThat(report.withdrawn()).isZero();
         assertThat(report.removed()).isZero();
         assertThat(old.state).isEqualTo(State.READY);
@@ -65,17 +78,50 @@ class UnattachedMediaCleanupTest {
     }
 
     @Test
-    void anUnusedOldPhotoLosesBothObjectsAndThenItsRow() {
+    void anUnusedOldPhotoIsFirstOnlyWithdrawnAndRemovedAfterTheGrace() {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
 
-        UnattachedMediaCleanup.Report report = cleanup(100).run(false);
+        UnattachedMediaCleanup.Report first = cleanup(100).run(false);
 
-        assertThat(report.withdrawn()).isEqualTo(1);
-        assertThat(report.removed()).isEqualTo(1);
+        assertThat(first.withdrawn()).isEqualTo(1);
+        assertThat(first.removed()).isZero();
+        assertThat(old.state).isEqualTo(State.WITHDRAWN);
+        assertThat(storage.deleted).isEmpty();
+
+        clock.advance(GRACE.minusMinutes(1));
+        assertThat(cleanup(100).run(false).removed()).isZero();
+        assertThat(storage.deleted).isEmpty();
+
+        clock.advance(Duration.ofMinutes(2));
+        UnattachedMediaCleanup.Report removal = cleanup(100).run(false);
+
+        assertThat(removal.removed()).isEqualTo(1);
         assertThat(storage.deleted).containsExactly(old.objectKey, old.smallObjectKey);
         assertThat(store.photos).doesNotContainKey(old.id);
-        // Asked once before the withdrawal and once more before the objects went.
-        assertThat(usage.questions).hasSize(2);
+    }
+
+    @Test
+    void aSpotCommittedBetweenWithdrawalAndRemovalKeepsItsPhoto() {
+        Photo old = store.add(NOW.minus(Duration.ofDays(4)));
+        cleanup(100).run(false);
+        assertThat(old.state).isEqualTo(State.WITHDRAWN);
+
+        // Parking checked the photo while it was still ready; its spot committed after the withdrawal.
+        usage.used.add(old.id);
+        clock.advance(GRACE.plusMinutes(1));
+        UnattachedMediaCleanup.Report report = cleanup(100).run(false);
+
+        assertThat(report.restored()).isEqualTo(1);
+        assertThat(old.state).isEqualTo(State.READY);
+        assertThat(storage.deleted).isEmpty();
+    }
+
+    @Test
+    void aRemovalGraceBelowTenMinutesIsRaised() {
+        UnattachedMediaCleanup cleanup = new UnattachedMediaCleanup(store, usage, fence, storage,
+                new NoOpTransactionManager(), clock, RETENTION, Duration.ofSeconds(1), 100, 50);
+
+        assertThat(cleanup.removalGrace()).isEqualTo(Duration.ofMinutes(10));
     }
 
     @Test
@@ -83,8 +129,7 @@ class UnattachedMediaCleanupTest {
         Photo attachedBeforeThisRelease = store.add(NOW.minus(Duration.ofDays(40)));
         usage.used.add(attachedBeforeThisRelease.id);
 
-        cleanup(100).run(false);
-        cleanup(100).run(false);
+        withdrawThenRemove();
 
         assertThat(attachedBeforeThisRelease.state).isEqualTo(State.READY);
         assertThat(storage.deleted).isEmpty();
@@ -113,13 +158,18 @@ class UnattachedMediaCleanupTest {
     }
 
     @Test
-    void whenParkingCannotBeAskedNothingIsWithdrawn() {
+    void whenParkingCannotBeAskedNothingIsWithdrawnAndTheRowsCountAsUnknown() {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
+        store.add(NOW.minus(Duration.ofDays(5)));
         usage.unreachable = true;
 
-        UnattachedMediaCleanup.Report report = cleanup(100).run(false);
+        UnattachedMediaCleanup.Report report = cleanup(1).run(false);
 
         assertThat(report.parkingUnanswered()).isTrue();
+        assertThat(report.usageUnknown()).isEqualTo(2);
+        assertThat(report.notInUse()).isZero();
+        // Asked once; the rest of the run only counts.
+        assertThat(usage.questions).hasSize(1);
         assertThat(old.state).isEqualTo(State.READY);
         assertThat(storage.deleted).isEmpty();
     }
@@ -127,43 +177,36 @@ class UnattachedMediaCleanupTest {
     @Test
     void aWithdrawnPhotoKeepsItsObjectsWhileParkingCannotBeAskedAgain() {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
-        usage.unreachableFromQuestion = 2;
-
         cleanup(100).run(false);
+        usage.unreachable = true;
+        clock.advance(GRACE.plusMinutes(1));
 
+        UnattachedMediaCleanup.Report report = cleanup(100).run(false);
+
+        assertThat(report.usageUnknown()).isGreaterThanOrEqualTo(1);
         assertThat(old.state).isEqualTo(State.WITHDRAWN);
         assertThat(storage.deleted).isEmpty();
 
-        // The next run, with parking-service back, finishes it.
-        usage.unreachableFromQuestion = Integer.MAX_VALUE;
+        usage.unreachable = false;
         cleanup(100).run(false);
         assertThat(store.photos).doesNotContainKey(old.id);
     }
 
     @Test
-    void aPhotoASpotTookBetweenTheTwoQuestionsIsMadeReadyAgain() {
+    void aPhotoASpotTookAfterTheOwnerStoredItAgainStaysDeletedWithItsObjectsAndIsCounted() {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
-        usage.usedFromQuestion.put(old.id, 2);
+        cleanup(100).run(false);
+        usage.used.add(old.id);
+        store.restoreConflicts = true;
+        clock.advance(GRACE.plusMinutes(1));
 
         UnattachedMediaCleanup.Report report = cleanup(100).run(false);
 
-        assertThat(report.restored()).isEqualTo(1);
-        assertThat(old.state).isEqualTo(State.READY);
-        assertThat(storage.deleted).isEmpty();
-    }
-
-    @Test
-    void aPhotoASpotTookAfterTheOwnerStoredItAgainStaysDeletedWithItsObjects() {
-        Photo old = store.add(NOW.minus(Duration.ofDays(4)));
-        usage.usedFromQuestion.put(old.id, 2);
-        store.restoreConflicts = true;
-
-        cleanup(100).run(false);
-
+        assertThat(report.restoreConflicts()).isEqualTo(1);
         assertThat(old.state).isEqualTo(State.KEPT_DELETED);
         assertThat(storage.deleted).isEmpty();
         // Outside the clean-up for good.
-        usage.usedFromQuestion.clear();
+        usage.used.clear();
         cleanup(100).run(false);
         assertThat(store.photos).containsKey(old.id);
         assertThat(storage.deleted).isEmpty();
@@ -174,24 +217,30 @@ class UnattachedMediaCleanupTest {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
         fence.erased.add(old.owner);
 
-        cleanup(100).run(false);
+        withdrawThenRemove();
 
         assertThat(old.state).isEqualTo(State.READY);
         assertThat(storage.deleted).isEmpty();
     }
 
     @Test
-    void aFailedObjectRemovalKeepsTheRowForTheNextRun() {
+    void aFailedObjectRemovalIsFinishedLaterAndNeverEndsAsAReadyRowWithoutObjects() {
         Photo old = store.add(NOW.minus(Duration.ofDays(4)));
+        cleanup(100).run(false);
         storage.failing = true;
+        clock.advance(GRACE.plusMinutes(1));
 
         cleanup(100).run(false);
         assertThat(old.state).isEqualTo(State.WITHDRAWN);
-        assertThat(store.photos).containsKey(old.id);
+        assertThat(old.removalStarted).isTrue();
 
+        // Even if parking now says a spot uses it, a row whose removal started is only finished.
+        usage.used.add(old.id);
         storage.failing = false;
         cleanup(100).run(false);
+
         assertThat(store.photos).doesNotContainKey(old.id);
+        assertThat(store.everReadyAfterRemovalStarted).isFalse();
     }
 
     @Test
@@ -204,10 +253,24 @@ class UnattachedMediaCleanupTest {
         usage.used.add(photos.get(1).id);
 
         cleanup(2).run(false);
+        clock.advance(GRACE.plusMinutes(1));
+        cleanup(2).run(false);
 
         assertThat(usage.questions).allMatch(question -> question.size() <= 2);
         assertThat(photos.subList(0, 2)).allMatch(photo -> photo.state == State.READY);
         assertThat(photos.subList(2, 5)).allMatch(photo -> !store.photos.containsKey(photo.id));
+    }
+
+    @Test
+    void aRunThatStopsAtItsBatchLimitSaysTheCountIsCapped() {
+        for (int i = 0; i < 5; i++) {
+            store.add(NOW.minus(Duration.ofDays(10)).plusSeconds(i));
+        }
+
+        UnattachedMediaCleanup.Report report = cleanup(2, 2).run(true);
+
+        assertThat(report.capped()).isTrue();
+        assertThat(report.candidates()).isEqualTo(4);
     }
 
     @Test
@@ -226,6 +289,7 @@ class UnattachedMediaCleanupTest {
         private UUID attachedSpot;
         private State state = State.READY;
         private Instant withdrawnAt;
+        private boolean removalStarted;
 
         private Photo(Instant createdAt) {
             this.createdAt = createdAt;
@@ -237,6 +301,7 @@ class UnattachedMediaCleanupTest {
     private static final class FakeStore implements UnattachedMediaStore {
         private final Map<UUID, Photo> photos = new LinkedHashMap<>();
         private boolean restoreConflicts;
+        private boolean everReadyAfterRemovalStarted;
 
         Photo add(Instant createdAt) {
             Photo photo = new Photo(createdAt);
@@ -269,12 +334,24 @@ class UnattachedMediaCleanupTest {
         }
 
         @Override
-        public List<Withdrawn> withdrawn(Withdrawn after, int limit) {
+        public List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit) {
             Comparator<Withdrawn> order = Comparator.comparing(Withdrawn::withdrawnAt).thenComparing(Withdrawn::mediaId);
-            return photos.values().stream().filter(photo -> photo.state == State.WITHDRAWN)
-                    .map(p -> new Withdrawn(p.id, p.owner, p.objectKey, p.smallObjectKey, p.withdrawnAt))
+            return photos.values().stream()
+                    .filter(photo -> photo.state == State.WITHDRAWN && photo.withdrawnAt.isBefore(withdrawnBefore))
+                    .map(p -> new Withdrawn(p.id, p.owner, p.objectKey, p.smallObjectKey, p.withdrawnAt,
+                            p.removalStarted))
                     .filter(w -> after == null || order.compare(w, after) > 0)
                     .sorted(order).limit(limit).toList();
+        }
+
+        @Override
+        public boolean markRemovalStarted(UUID mediaId, Instant now) {
+            Photo photo = photos.get(mediaId);
+            if (photo == null || photo.state != State.WITHDRAWN) {
+                return false;
+            }
+            photo.removalStarted = true;
+            return true;
         }
 
         @Override
@@ -283,7 +360,8 @@ class UnattachedMediaCleanupTest {
                 throw new DataIntegrityViolationException("uq_media_files_owner_checksum_live");
             }
             Photo photo = photos.get(mediaId);
-            if (photo == null || photo.state != State.WITHDRAWN) {
+            if (photo == null || photo.state != State.WITHDRAWN || photo.removalStarted) {
+                everReadyAfterRemovalStarted |= photo != null && photo.removalStarted;
                 return false;
             }
             photo.state = State.READY;
@@ -292,7 +370,10 @@ class UnattachedMediaCleanupTest {
 
         @Override
         public void keepWithdrawn(UUID mediaId) {
-            photos.get(mediaId).state = State.KEPT_DELETED;
+            Photo photo = photos.get(mediaId);
+            if (!photo.removalStarted) {
+                photo.state = State.KEPT_DELETED;
+            }
         }
 
         @Override
