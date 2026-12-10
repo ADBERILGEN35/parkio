@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from './client';
 import { CORRELATION_HEADER } from './correlation';
-import { NotFoundError, ServerError } from './errors';
+import { AccountNotActiveError, NotFoundError, ServerError } from './errors';
 import { MemoryTokenStorage } from './token-storage';
 
 const BASE = 'http://api.test/api/v1';
@@ -126,5 +126,22 @@ describe('correlation id of an error', () => {
     const error = await client().get('/broken').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ServerError);
     expect(error).toMatchObject({ traceId: '' });
+  });
+
+  it('maps a body without traceId to its own code once the header supplies one', async () => {
+    // Before the header fallback such a body fell back to UNKNOWN_ERROR, so a 403 USER_NOT_ACTIVE
+    // never reached onAccountNotActive.
+    const onAccountNotActive = vi.fn();
+    capture('get', '/me', () =>
+      HttpResponse.json(
+        { code: 'USER_NOT_ACTIVE', message: 'x', timestamp: '2026-12-10T10:00:00Z' },
+        { status: 403, headers: { [CORRELATION_HEADER]: minted } },
+      ),
+    );
+    const api = createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage(), onAccountNotActive });
+    const error = await api.get('/me').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AccountNotActiveError);
+    expect(error).toMatchObject({ code: 'USER_NOT_ACTIVE', traceId: minted });
+    expect(onAccountNotActive).toHaveBeenCalledTimes(1);
   });
 });
