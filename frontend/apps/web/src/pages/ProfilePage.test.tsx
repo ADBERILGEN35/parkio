@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
 import {
   createTestAppRuntime,
@@ -1267,6 +1267,25 @@ describe('ProfilePage', () => {
     it('gives focus back to the delete button when the home was not deleted', async () => {
       useProfileHandlers(emptyVehicle, serverSettings);
       captureClearableSaves({ honoursClear: false });
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(showError).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Delete saved home area' })).toHaveFocus(),
+      );
+    });
+
+    it('gives focus back to the delete button when the delete request fails', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves();
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, () =>
+          HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 }),
+        ),
+      );
       const user = await openSettings();
 
       await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));

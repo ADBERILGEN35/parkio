@@ -644,6 +644,9 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
 
   const deleteHome = () => {
     setConfirming(false);
+    // The button is disabled while the request runs, so the dialog's focus return missed it.
+    const refocus = () =>
+      requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
     // mutateAsync settles even when this control has unmounted (the settings view closes on success).
     mutation.mutateAsync({ enabled: false, clearHome: true }).then(
       (next) => {
@@ -651,7 +654,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         // The card may re-render in another view, so focus is placed by id, not by element.
         if (next.homeLatitude !== null || next.homeLongitude !== null) {
           showError(t('smartReturn.deleteHomeFailed'));
-          requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
+          refocus();
           return;
         }
         showSuccess(t('smartReturn.homeDeleted'));
@@ -659,7 +662,10 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         const heading = document.getElementById(SMART_RETURN_HEADING_ID);
         if (heading) focusTarget(heading);
       },
-      () => showError(t('smartReturn.saveError')),
+      () => {
+        showError(t('smartReturn.saveError'));
+        refocus();
+      },
     );
   };
 
