@@ -58,7 +58,7 @@
     "email": "Email",
     "status": "Status",
     "roles": "Roles",
-    "authUserId": "Auth user id",
+    "authUserId": "Account ID",
     "changePassword": "Change password",
     "changePasswordHelp": "Updating your password signs this browser out after the server accepts the change.",
     "currentPassword": "Current password",

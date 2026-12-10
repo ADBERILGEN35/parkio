@@ -58,7 +58,7 @@
     "email": "E-posta",
     "status": "Durum",
     "roles": "Roller",
-    "authUserId": "Kimlik kullanıcı kimliği",
+    "authUserId": "Hesap kimliği",
     "changePassword": "Şifreyi değiştir",
     "changePasswordHelp": "Şifrenizi güncelledikten sonra sunucu değişikliği kabul ettiğinde bu tarayıcı oturumu kapanır.",
     "currentPassword": "Mevcut şifre",
