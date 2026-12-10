@@ -435,8 +435,8 @@ class AccountErasureAckOutboxPostgresIT {
     private void seed(UUID user) {
         UUID token = UUID.randomUUID();
         UUID notification = UUID.randomUUID();
-        jdbc.update("INSERT INTO device_tokens (id, user_id, token, platform) VALUES (?, ?, ?, 'ANDROID')",
-                token, user, "synthetic-token-" + token);
+        jdbc.update("INSERT INTO device_tokens (id, user_id, token, platform, session_id) VALUES (?, ?, ?, 'ANDROID', ?)",
+                token, user, "synthetic-token-" + token, sessionOf(user));
         jdbc.update("""
                 INSERT INTO notifications (id, user_id, type, channel, title, body, status)
                 VALUES (?, ?, 'SYSTEM', 'PUSH', 'Synthetic', 'Synthetic body', 'PENDING')
@@ -448,10 +448,17 @@ class AccountErasureAckOutboxPostgresIT {
         jdbc.update("INSERT INTO notification_preferences (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING", user);
     }
 
+    /** The sign-in session the seeded device token was registered from (C23): erased with the token. */
+    private static UUID sessionOf(UUID user) {
+        return UUID.nameUUIDFromBytes(("synthetic-session-" + user).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     /** Rows that still identify the user, per erased column (deleted or anonymized). */
     private Map<String, Long> userRows(UUID user) {
         Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("device_tokens.user_id", count("SELECT COUNT(*) FROM device_tokens WHERE user_id = ?", user));
+        counts.put("device_tokens.session_id",
+                count("SELECT COUNT(*) FROM device_tokens WHERE session_id = ?", sessionOf(user)));
         counts.put("notifications.user_id", count("SELECT COUNT(*) FROM notifications WHERE user_id = ?", user));
         counts.put("notification_delivery_attempts.user_id", count("SELECT COUNT(*) FROM notification_delivery_attempts WHERE user_id = ?", user));
         counts.put("notification_preferences.user_id", count("SELECT COUNT(*) FROM notification_preferences WHERE user_id = ?", user));

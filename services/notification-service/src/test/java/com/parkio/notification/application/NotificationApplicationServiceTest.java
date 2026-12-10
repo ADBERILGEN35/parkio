@@ -23,6 +23,7 @@ import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
+import com.parkio.notification.application.event.UserSessionsRevokedEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
@@ -1859,6 +1860,90 @@ class NotificationApplicationServiceTest {
 
             assertThat(notifications.byId).isEmpty();
             assertThat(outbox.events).isEmpty();
+        }
+    }
+
+    /** C23 (MAUTH-12): an ended session stops the pushes of the device it ran on, and tells nobody anything. */
+    @Nested
+    class EndedSessionsStopPushes {
+
+        private DeviceToken registerIn(Instant at, UUID user, String token, UUID session) {
+            return serviceAt(at).registerDeviceToken(
+                    new RegisterDeviceTokenCommand(user, token, DevicePlatform.ANDROID, session));
+        }
+
+        private UserSessionsRevokedEvent revoked(UUID user, UUID endedSession, Instant at) {
+            return new UserSessionsRevokedEvent(UUID.randomUUID(), user,
+                    endedSession == null ? "SIGN_OUT_EVERYWHERE" : "ADMIN_ENDED_ONE", endedSession, at);
+        }
+
+        private List<String> activeTokens(UUID user) {
+            return deviceTokens.findActiveByUserId(user).stream().map(DeviceToken::token).sorted().toList();
+        }
+
+        @Test
+        void aRegistrationKeepsItsSessionAndARepeatedOneWithAnotherSessionReplacesIt() {
+            UUID user = UUID.randomUUID();
+            UUID first = UUID.randomUUID();
+            UUID second = UUID.randomUUID();
+
+            assertThat(registerIn(NOW, user, "ExponentPushToken[phone]", first).sessionId()).isEqualTo(first);
+            assertThat(registerIn(NOW.plusSeconds(60), user, "ExponentPushToken[phone]", second).sessionId())
+                    .isEqualTo(second);
+            assertThat(registerIn(NOW.plusSeconds(120), user, "ExponentPushToken[phone]", null).sessionId())
+                    .as("a registration without a session keeps the one stored").isEqualTo(second);
+            assertThat(deviceTokens.findByUserIdAndToken(user, "ExponentPushToken[phone]")).get()
+                    .extracting(DeviceToken::sessionId).isEqualTo(second);
+        }
+
+        /** Every session at that moment ended: each token registered until then stops, with a session or without. */
+        @Test
+        void endingEverySessionStopsTheTokensRegisteredUntilThen() {
+            UUID user = UUID.randomUUID();
+            UUID other = UUID.randomUUID();
+            registerIn(NOW.minusSeconds(120), user, "ExponentPushToken[with-session]", UUID.randomUUID());
+            registerIn(NOW.minusSeconds(60), user, "ExponentPushToken[without-session]", null);
+            registerIn(NOW.plusSeconds(60), user, "ExponentPushToken[signed-in-again]", UUID.randomUUID());
+            registerIn(NOW.minusSeconds(60), other, "ExponentPushToken[someone-else]", null);
+
+            serviceAt(NOW.plusSeconds(120)).handleUserSessionsRevoked(revoked(user, null, NOW));
+
+            assertThat(activeTokens(user)).containsExactly("ExponentPushToken[signed-in-again]");
+            assertThat(activeTokens(other)).containsExactly("ExponentPushToken[someone-else]");
+            assertThat(notifications.byId).isEmpty();
+            assertThat(outbox.events).isEmpty();
+        }
+
+        /** One session ended: only the tokens registered from it stop; a token without a session cannot be told. */
+        @Test
+        void endingOneSessionStopsOnlyItsTokens() {
+            UUID user = UUID.randomUUID();
+            UUID ended = UUID.randomUUID();
+            registerIn(NOW.minusSeconds(60), user, "ExponentPushToken[ended]", ended);
+            registerIn(NOW.minusSeconds(60), user, "ExponentPushToken[other-session]", UUID.randomUUID());
+            registerIn(NOW.minusSeconds(60), user, "ExponentPushToken[no-session]", null);
+
+            service.handleUserSessionsRevoked(revoked(user, ended, NOW));
+
+            assertThat(activeTokens(user))
+                    .containsExactly("ExponentPushToken[no-session]", "ExponentPushToken[other-session]");
+            assertThat(notifications.byId).isEmpty();
+        }
+
+        /** Once per event: a redelivery does not stop a token registered again after the event was applied. */
+        @Test
+        void aRevocationIsAppliedOncePerEvent() {
+            UUID user = UUID.randomUUID();
+            UUID ended = UUID.randomUUID();
+            registerIn(NOW.minusSeconds(60), user, "ExponentPushToken[phone]", ended);
+            UserSessionsRevokedEvent event = revoked(user, ended, NOW);
+            service.handleUserSessionsRevoked(event);
+            assertThat(activeTokens(user)).isEmpty();
+            registerIn(NOW.plusSeconds(60), user, "ExponentPushToken[phone]", ended);
+
+            serviceAt(NOW.plusSeconds(120)).handleUserSessionsRevoked(event);
+
+            assertThat(activeTokens(user)).containsExactly("ExponentPushToken[phone]");
         }
     }
 

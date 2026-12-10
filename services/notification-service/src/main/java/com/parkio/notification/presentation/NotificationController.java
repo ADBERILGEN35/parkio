@@ -39,7 +39,10 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>The authenticated user id is read from the {@code X-User-Id} header
  * (gateway-injected). Requests without a valid id fail closed. A user may only
- * read/modify their own notifications and device tokens.
+ * read/modify their own notifications and device tokens. A device-token registration also reads the
+ * {@code X-Parkio-Session-Id} header, the sign-in session the gateway names for the request (C23), so ending that
+ * session stops the device's pushes; a request without one, or with a value that is no session id, registers the
+ * token all the same.
  */
 @Tag(name = "Notifications", description = "In-app notifications, device tokens and preferences")
 @StandardApiResponses
@@ -48,6 +51,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class NotificationController {
 
     private static final String USER_ID_HEADER = "X-User-Id";
+    private static final String SESSION_ID_HEADER = "X-Parkio-Session-Id";
     private static final int RECENT_LIMIT = 50;
 
     private final NotificationApplicationService notificationService;
@@ -107,9 +111,10 @@ public class NotificationController {
     @PostMapping("/device-token")
     public ResponseEntity<DeviceTokenResponse> registerDeviceToken(
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = SESSION_ID_HEADER, required = false) String sessionId,
             @Valid @RequestBody RegisterDeviceTokenRequest request) {
-        DeviceToken token = notificationService.registerDeviceToken(
-                new RegisterDeviceTokenCommand(requireUserId(userId), request.token(), request.platform()));
+        DeviceToken token = notificationService.registerDeviceToken(new RegisterDeviceTokenCommand(
+                requireUserId(userId), request.token(), request.platform(), sessionIdOrNull(sessionId)));
         return ResponseEntity
                 .created(URI.create("/api/v1/notifications/device-token/" + token.id()))
                 .body(DeviceTokenResponse.from(token));
@@ -145,6 +150,18 @@ public class NotificationController {
     }
 
     /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */
+    /** Never refuses a registration: a session that cannot be read only leaves the token without one. */
+    private static UUID sessionIdOrNull(String headerValue) {
+        if (headerValue == null || headerValue.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(headerValue.trim());
+        } catch (IllegalArgumentException notASessionId) {
+            return null;
+        }
+    }
+
     private static UUID requireUserId(String headerValue) {
         if (headerValue == null || headerValue.isBlank()) {
             throw new NotificationException(NotificationErrorCode.MISSING_USER_ID, "Missing authenticated user id.");

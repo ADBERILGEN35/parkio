@@ -19,6 +19,7 @@ import com.parkio.notification.application.event.PointsEarnedEvent;
 import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
 import com.parkio.notification.application.event.UserRestoredEvent;
+import com.parkio.notification.application.event.UserSessionsRevokedEvent;
 import com.parkio.notification.application.event.UserSuspendedEvent;
 import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
@@ -494,6 +495,34 @@ public class NotificationApplicationService {
                 Map.of("parkingSpotId", event.spotId().toString()), true);
     }
 
+    // --- Auth user events (parkio.auth.user) ---
+
+    /**
+     * Sessions of the user ended (C23, MAUTH-12), so the devices they ran on stop receiving the user's pushes: a
+     * device whose session ended cannot deactivate its own token. With no session named, every session that existed
+     * at {@code occurredAt} ended, so each active token registered until then goes, with a session or without; a
+     * device that signed in again and registered after it keeps its token. With one session named, the tokens last
+     * registered from it go; a token registered without a session cannot be attributed and stays until the next
+     * "every session" event or its next registration. Once per event, and no notification: the user ended the
+     * sessions, or is told by whoever did.
+     */
+    public void handleUserSessionsRevoked(UserSessionsRevokedEvent event) {
+        if (!claimEvent(event.eventId(), UserSessionsRevokedEvent.TYPE) || event.userId() == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        UUID endedSessionId = event.endedSessionId();
+        for (DeviceToken token : deviceTokens.findActiveByUserId(event.userId())) {
+            boolean ended = endedSessionId == null
+                    ? event.occurredAt() == null || !token.lastRegisteredAt().isAfter(event.occurredAt())
+                    : endedSessionId.equals(token.sessionId());
+            if (ended) {
+                token.deactivate(now);
+                deviceTokens.save(token);
+            }
+        }
+    }
+
     // --- Moderation case events (parkio.moderation.case) ---
 
     /**
@@ -589,10 +618,15 @@ public class NotificationApplicationService {
         DeviceToken registered = deviceTokens.findByUserIdAndToken(command.userId(), command.token())
                 .map(existing -> {
                     existing.reactivate(now);
+                    existing.recordSession(command.sessionId());
                     return deviceTokens.save(existing);
                 })
-                .orElseGet(() -> deviceTokens.save(
-                        DeviceToken.register(command.userId(), command.token(), command.platform(), now)));
+                .orElseGet(() -> {
+                    DeviceToken created = DeviceToken.register(command.userId(), command.token(), command.platform(),
+                            now);
+                    created.recordSession(command.sessionId());
+                    return deviceTokens.save(created);
+                });
         // Over the limit, the tokens not registered again for longest go: most likely reinstalled or replaced devices.
         List<DeviceToken> others = deviceTokens.findActiveByUserId(command.userId()).stream()
                 .filter(token -> !token.id().equals(registered.id()))
