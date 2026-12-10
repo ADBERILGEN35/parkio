@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
+import { isValidPhoneNumber, normalizePhoneNumber } from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -37,13 +38,26 @@ function storedFields(profile: Profile): ProfileFields {
 }
 
 /**
+ * Whether two values of `field` are the same as user-service stores them: trimmed, and the phone in
+ * its normalised form (C15), so a stored phone typed again in another format is no change.
+ */
+function sameValue(field: keyof ProfileFields, a: string, b: string): boolean {
+  return field === 'phoneNumber' ? normalizePhoneNumber(a) === normalizePhoneNumber(b) : a.trim() === b.trim();
+}
+
+/** A changed value as it is sent: the phone normalised (C15; empty removes it), the others trimmed. */
+function sentValue(field: keyof ProfileFields, value: string): string {
+  return field === 'phoneNumber' ? normalizePhoneNumber(value) : value.trim();
+}
+
+/**
  * Each field the user has not changed since `before` takes the newer stored value. Compared as
- * user-service stores them (trimmed), so a saved "Ankara " counts as the stored "Ankara".
+ * user-service stores them, so a saved "Ankara " counts as the stored "Ankara".
  */
 function followUntouched(current: ProfileFields, before: ProfileFields | null, stored: ProfileFields): ProfileFields {
   const next = { ...current };
   for (const field of PROFILE_FIELDS) {
-    if (before === null || current[field].trim() === before[field].trim()) next[field] = stored[field];
+    if (before === null || sameValue(field, current[field], before[field])) next[field] = stored[field];
   }
   return next;
 }
@@ -51,7 +65,7 @@ function followUntouched(current: ProfileFields, before: ProfileFields | null, s
 function changedFields(current: ProfileFields, stored: ProfileFields): UpdateProfileRequest {
   const body: UpdateProfileRequest = {};
   for (const field of PROFILE_FIELDS) {
-    if (current[field].trim() !== stored[field].trim()) body[field] = current[field].trim();
+    if (!sameValue(field, current[field], stored[field])) body[field] = sentValue(field, current[field]);
   }
   return body;
 }
@@ -90,6 +104,9 @@ export default function ProfileEditScreen() {
   const changes = loaded ? changedFields(values, loaded) : {};
   const nothingToSave = Object.keys(changes).length === 0;
   const { displayName, phoneNumber: phone, city } = values;
+  // C15: only a phone the user changed is checked; one stored before the rule never blocks a save.
+  const phoneInvalid = 'phoneNumber' in changes && !isValidPhoneNumber(phone);
+  const [phoneError, setPhoneError] = useState(false);
 
   const save = useMutation({
     // `sent`: the form as it was when Save was pressed.
@@ -155,13 +172,25 @@ export default function ProfileEditScreen() {
             label={t('profile.account.phone')}
             keyboardType="phone-pad"
             value={phone}
-            onChangeText={setField('phoneNumber')}
+            onChangeText={(value) => {
+              setField('phoneNumber')(value);
+              setPhoneError(false);
+            }}
+            onBlur={() => setPhoneError(phoneInvalid)}
             maxLength={32}
+            helper={t('profile.account.phoneRule')}
+            error={phoneError ? t('profile.account.phoneInvalid') : null}
           />
           <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
           <Button
             label={t('common.save')}
-            onPress={() => save.mutate({ body: changes, sent: values })}
+            onPress={() => {
+              if (phoneInvalid) {
+                setPhoneError(true);
+                return;
+              }
+              save.mutate({ body: changes, sent: values });
+            }}
             loading={save.isPending}
             disabled={nothingToSave || ('displayName' in changes && displayName.trim().length < 2)}
           />
