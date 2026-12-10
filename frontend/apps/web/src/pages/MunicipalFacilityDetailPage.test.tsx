@@ -8,6 +8,7 @@ import * as openMaps from '@/components/parking/openParkingMaps';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 
@@ -23,38 +24,38 @@ const spotMapBehavior = vi.hoisted(() => ({
   mountCount: 0,
 }));
 
-vi.mock('@/components/map/SpotMap', () => ({
-  SpotMap: (props: {
-    latitude: number;
-    longitude: number;
-    ariaLabel?: string;
-    markerPresentation?: string;
-    onError?: () => void;
-  }) => {
-    spotMapBehavior.lastProps = {
-      latitude: props.latitude,
-      longitude: props.longitude,
-      ariaLabel: props.ariaLabel,
-      markerPresentation: props.markerPresentation,
-    };
-    spotMapBehavior.mountCount += 1;
-    if (spotMapBehavior.throwOnRender) {
-      throw new Error('simulated map render failure');
-    }
-    if (spotMapBehavior.failViaOnError) {
-      queueMicrotask(() => props.onError?.());
-      return null;
-    }
-    return (
-      <div
-        data-testid="spot-map"
-        data-latitude={String(props.latitude)}
-        data-longitude={String(props.longitude)}
-        aria-label={props.ariaLabel}
-      />
-    );
-  },
-}));
+vi.mock('@/components/map/SpotMap', () => ({ SpotMap: StubSpotMap }));
+
+function StubSpotMap(props: {
+  latitude: number;
+  longitude: number;
+  ariaLabel?: string;
+  markerPresentation?: string;
+  onError?: () => void;
+}) {
+  spotMapBehavior.lastProps = {
+    latitude: props.latitude,
+    longitude: props.longitude,
+    ariaLabel: props.ariaLabel,
+    markerPresentation: props.markerPresentation,
+  };
+  spotMapBehavior.mountCount += 1;
+  if (spotMapBehavior.throwOnRender) {
+    throw new Error('simulated map render failure');
+  }
+  if (spotMapBehavior.failViaOnError) {
+    queueMicrotask(() => props.onError?.());
+    return null;
+  }
+  return (
+    <div
+      data-testid="spot-map"
+      data-latitude={String(props.latitude)}
+      data-longitude={String(props.longitude)}
+      aria-label={props.ariaLabel}
+    />
+  );
+}
 
 function renderDetail(
   path: string | { pathname: string; search?: string; state?: unknown },
@@ -420,16 +421,26 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(mapsSpy).toHaveBeenCalledOnce();
   });
 
-  it('keeps textual detail when map render throws', async () => {
-    spotMapBehavior.throwOnRender = true;
-    stubFacility();
+  // A failed file load ends in the same boundary (lazyMaps.test).
+  it.each(['throwOnRender'] as const)(
+    'keeps textual detail and offers a retry in the map box (%s, D955-02)',
+    async (failure) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      spotMapBehavior[failure] = true;
+      stubFacility();
 
-    renderDetail(`/facilities/${FACILITY_ID}`);
+      renderDetail(`/facilities/${FACILITY_ID}`);
 
-    expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
-    expect(await screen.findByTestId('municipal-facility-map-unavailable')).toBeInTheDocument();
-    expect(screen.getByTestId('municipal-facility-open-in-maps')).toBeInTheDocument();
-  });
+      expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
+      expect(await screen.findByTestId('map-unavailable')).toHaveTextContent('The map could not load.');
+      expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+      expect(screen.getByTestId('municipal-facility-open-in-maps')).toBeInTheDocument();
+
+      spotMapBehavior[failure] = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
+    },
+  );
 
   it('does not render location map UI when discovery flag is off', async () => {
     let detailHits = 0;
@@ -555,5 +566,17 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByText('Live occupancy is not shared')).toBeInTheDocument();
     expect(screen.queryByText(/ETA|traffic|directions/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('MunicipalFacilityDetailPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the car park', async () => {
+    stubFacility();
+    failNextRead(`/parking/facilities/${FACILITY_ID}`);
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    await pressRetry();
+    expect(await screen.findByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

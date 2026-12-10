@@ -495,3 +495,20 @@ describe('AdminUserDetailPage after an action', () => {
     expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
   });
 });
+
+describe('AdminUserDetailPage with a malformed id (VWB-02)', () => {
+  it('asks nothing of the server, says the link is invalid and leads back to the list', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    renderWithProviders(
+      <Routes>
+        <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+      </Routes>,
+      { authRoles: ['ADMIN'], initialEntries: ['/admin/users/not-a-uuid'] },
+    );
+
+    expect(await screen.findByText('Invalid user link')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the users list' })).toHaveAttribute('href', '/admin/users');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(getUser).not.toHaveBeenCalled();
+  });
+});

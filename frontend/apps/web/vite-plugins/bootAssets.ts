@@ -93,6 +93,10 @@ export function lazyModulesInBoot(
  * The staff-only code: the staff catalogue and namespaces, and the staff pages with their parts.
  * Part of {@link PROTECTED_ON_DEMAND}; the build also keeps it out of small-chunk folding
  * (vite-plugins/staffOnDemand.ts).
+ *
+ * The rules go by path. Staff-only code placed elsewhere (say a helper in `src/features/admin/`)
+ * is caught by neither the start-up guard nor that plugin: keep it under `src/pages/admin/`, or
+ * add a rule for its folder here.
  */
 export const STAFF_ONLY: readonly RegExp[] = [
   /\/src\/i18n\/catalogues\/staff\.ts$/,
@@ -102,6 +106,12 @@ export const STAFF_ONLY: readonly RegExp[] = [
   /\/src\/pages\/admin\//,
   /\/src\/pages\/ModerationPage(\.[\w-]+)*\.tsx?$/,
   /\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/,
+];
+
+/** The English catalogue: Turkish is the default language, English loads when chosen. */
+export const ENGLISH_CATALOGUE: readonly RegExp[] = [
+  /\/src\/i18n\/catalogues\/en\.ts$/,
+  /\/src\/i18n\/locales\/en\//,
 ];
 
 /**
@@ -119,13 +129,100 @@ export const STAFF_ONLY: readonly RegExp[] = [
  * that use it are protected by their own rules.
  */
 export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
-  /\/src\/i18n\/catalogues\/en\.ts$/,
-  /\/src\/i18n\/locales\/en\//,
+  ...ENGLISH_CATALOGUE,
   ...STAFF_ONLY,
   /\/node_modules\/maplibre-gl\//,
   /\/node_modules\/react-map-gl\//,
   /\/node_modules\/@vis\.gl\/react-maplibre\//,
 ];
+
+/**
+ * Code that may reach a chunk through a static import only from a chunk of its own kind: staff
+ * code from staff code, the English catalogue from itself. Anything else imports it with
+ * `import()`, so it loads on the routes (or with the language) that need it. A static import from
+ * a public page (a page that takes one small shared component out of a staff page's chunk, after
+ * Rollup merged that component into it) would make every visitor of that page download staff
+ * code, though no start-up file holds it.
+ *
+ * The map library is not a group: the map components' chunks (NearbySpotsMap, MapPicker) import
+ * it statically, and those are loaded with `import()`. Its rule is the start-up one
+ * (PROTECTED_ON_DEMAND).
+ */
+export const STATIC_IMPORT_GROUPS: readonly { name: string; rules: readonly RegExp[] }[] = [
+  { name: 'staff-only', rules: STAFF_ONLY },
+  { name: 'English catalogue', rules: ENGLISH_CATALOGUE },
+];
+
+export interface StaticImportViolation {
+  group: string;
+  /** The chunk with code of the group. */
+  chunk: string;
+  /** A module of the group in it. */
+  module: string;
+  /** The chunk that imports it statically and holds no code of the group. */
+  importer: string;
+}
+
+/** Static imports of a chunk with code of a group by a chunk without code of that group. */
+export function staticImportsOutOfGroup(
+  bundle: OutputBundle,
+  groups: readonly { name: string; rules: readonly RegExp[] }[] = STATIC_IMPORT_GROUPS,
+): StaticImportViolation[] {
+  const chunks = Object.values(bundle).filter(isChunk);
+  const violations: StaticImportViolation[] = [];
+  for (const group of groups) {
+    const ofGroup = (id: string) => group.rules.some((rule) => rule.test(modulePath(id)));
+    for (const target of chunks) {
+      const module = target.moduleIds.find(ofGroup);
+      if (!module) continue;
+      for (const importer of chunks) {
+        if (importer.imports.includes(target.fileName) && !importer.moduleIds.some(ofGroup)) {
+          violations.push({ group: group.name, chunk: target.fileName, module, importer: importer.fileName });
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+/** A route page module: `<Name>Page.tsx` anywhere under `src/pages/`. */
+const PAGE_MODULE = /\/src\/pages\/(?:[\w-]+\/)*[A-Z]\w*Page\.tsx$/;
+
+export interface PageMixViolation {
+  group: string;
+  /** The chunk that holds code of the group and a page of another kind. */
+  chunk: string;
+  /** A module of the group in it. */
+  module: string;
+  /** The page module of another kind in the same chunk. */
+  page: string;
+}
+
+/**
+ * Chunks that hold code of a group together with a page that is not of the group. A public page
+ * that imports a staff-only module statically gets it in its own chunk, which no static import
+ * crosses ({@link staticImportsOutOfGroup} sees nothing): every visitor of that page downloads
+ * staff code.
+ */
+export function groupCodeWithOtherPages(
+  bundle: OutputBundle,
+  groups: readonly { name: string; rules: readonly RegExp[] }[] = STATIC_IMPORT_GROUPS,
+): PageMixViolation[] {
+  const violations: PageMixViolation[] = [];
+  for (const group of groups) {
+    const ofGroup = (id: string) => group.rules.some((rule) => rule.test(modulePath(id)));
+    for (const target of Object.values(bundle).filter(isChunk)) {
+      const module = target.moduleIds.find(ofGroup);
+      if (!module) continue;
+      for (const page of target.moduleIds) {
+        if (PAGE_MODULE.test(modulePath(page)) && !ofGroup(page)) {
+          violations.push({ group: group.name, chunk: target.fileName, module, page });
+        }
+      }
+    }
+  }
+  return violations;
+}
 
 /** A module id as the rules read it: forward slashes, without a `?query` suffix. */
 export function modulePath(id: string): string {
@@ -275,6 +372,28 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
               'module imports one of them statically, or names it in manualChunks; import it with ' +
               'import() from the page that needs it.',
+          );
+        }
+        const crossings = staticImportsOutOfGroup(bundle);
+        if (crossings.length > 0) {
+          this.error(
+            'on-demand code imported statically by chunks that are not of its kind:' +
+              crossings
+                .map(({ group, chunk, module, importer }) => `\n  ${importer} -> ${chunk} (${group}: ${module})`)
+                .join('') +
+              '\nEvery visitor of the importing pages downloads that code (STATIC_IMPORT_GROUPS in ' +
+              'vite-plugins/bootAssets.ts). Usually Rollup merged a small shared module into the ' +
+              'chunk; vite-plugins/staffOnDemand.ts keeps staff chunks out of that merge.',
+          );
+        }
+        const mixed = groupCodeWithOtherPages(bundle);
+        if (mixed.length > 0) {
+          this.error(
+            'on-demand code in the chunk of a page that is not of its kind:' +
+              mixed.map(({ group, chunk, module, page }) => `\n  ${chunk}: ${page} with ${module} (${group})`).join('') +
+              '\nThat page imports it statically, so every visitor of the page downloads it ' +
+              '(STATIC_IMPORT_GROUPS in vite-plugins/bootAssets.ts). Import it with import(), or move ' +
+              'what the page needs out of the staff code.',
           );
         }
       },

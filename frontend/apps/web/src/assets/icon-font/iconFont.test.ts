@@ -9,6 +9,7 @@ import {
   readWoff,
   readWoff2,
   subsetIconFont,
+  withoutComments,
   writeWoff2,
 } from '../../../scripts/icon-font/subset';
 import committedNames from './icon-names.json';
@@ -66,6 +67,78 @@ describe('icon font subset', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it('leaves out names that only appear in comments', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
+    try {
+      writeFileSync(
+        path.join(directory, 'Commented.tsx'),
+        [
+          "// The old badge used 'bookmark'.",
+          "export const a = 'garage'; // was 'delete'",
+          "/* 'settings' and",
+          "   'search' were dropped */ export const b = 'local_parking';",
+          '/** Shows the `"menu"` icon. */',
+          "export const c = 'map'; /* 'close' */ export const d = 'home';",
+        ].join('\r\n'),
+      );
+      expect(iconNamesInSource([directory], fullFontNames)).toEqual(['garage', 'home', 'local_parking', 'map']);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps every literal after a // or /* inside a string, a template or an expression in a template', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
+    try {
+      writeFileSync(
+        path.join(directory, 'Strings.tsx'),
+        [
+          "export const url = 'https://example.test//a'; export const a = 'garage';",
+          'export const glob = "src/**/*.ts"; export const b = "local_parking";',
+          "export const t = `https://example.test/${open ? 'map' : `x//${'home'}`}`; export const c = 'search';",
+          "export const q = 'it\\'s //'; export const d = 'close';",
+          "export const o = `${{ k: 'menu' }.k}`; // 'delete'",
+        ].join('\n'),
+      );
+      expect(iconNamesInSource([directory], fullFontNames)).toEqual([
+        'close',
+        'garage',
+        'home',
+        'local_parking',
+        'map',
+        'menu',
+        'search',
+      ]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the literals after a // in a regular expression literal or in JSX text', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
+    try {
+      writeFileSync(
+        path.join(directory, 'Literals.tsx'),
+        [
+          "export const slashes = /\\/\\//g; export const a = 'garage';",
+          "export const quote = /['\"]/; export const b = 'local_parking'; // 'delete'",
+          "export const p = <p>Read https://example.test // or call</p>; export const c = 'map';",
+          "export const q = <p>// not a comment {'home'}</p>;",
+        ].join('\n'),
+      );
+      expect(iconNamesInSource([directory], fullFontNames)).toEqual(['garage', 'home', 'local_parking', 'map']);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the source layout when it blanks comments', () => {
+    const source = "a // x\r\nb /* y\nz */ c '//' `/*`";
+    const cleaned = withoutComments(source);
+    expect(cleaned).toHaveLength(source.length);
+    expect(cleaned).toBe("a     \r\nb     \n     c '//' `/*`");
   });
 
   it('is never given an icon name built at run time, which the scan cannot see', () => {

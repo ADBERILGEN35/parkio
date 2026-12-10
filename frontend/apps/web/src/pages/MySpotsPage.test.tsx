@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const spot: Spot = {
   id: '0b8f6c3a-0000-0000-0000-0000000000s1',
@@ -160,5 +161,17 @@ describe('MySpotsPage', () => {
     const list = screen.getByRole('list');
     expect(list.children).toHaveLength(2);
     expect([...list.children].every((child) => child.tagName === 'LI')).toBe(true);
+  });
+});
+
+describe('MySpotsPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the list', async () => {
+    useMySpotsHandlers([spot]);
+    failNextRead('/parking/my-spots');
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    await pressRetry();
+    expect(await screen.findByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

@@ -16,9 +16,14 @@
     "signOut": "Sign out",
     "signIn": "Sign in"
   },
+  "lazyMap": {
+    "failed": "The map could not load. The rest of the page still works.",
+    "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”."
+  },
   "relative": {
     "justNow": "just now",
     "expired": "Expired",
+    "lessThanMinuteLeft": "<1m left",
     "minutesLeft_one": "{{count}}m left",
     "minutesLeft_other": "{{count}}m left",
     "hoursLeft_one": "{{count}}h left",
@@ -26,8 +31,14 @@
     "daysLeft_one": "{{count}}d left",
     "daysLeft_other": "{{count}}d left"
   },
+  "toasts": {
+    "region": "Notifications",
+    "close": "Close notification"
+  },
   "language": {
-    "englishUnavailable": "English could not be loaded, so the page is shown in Turkish. Check your connection and choose English again."
+    "englishUnavailable": "English could not be loaded, so the page is shown in Turkish. Check your connection and choose English again.",
+    "newVersion": "A new version of Parkio is available, and English needs it. Reload the page to switch; anything typed on this page will be lost.",
+    "reload": "Reload"
   },
   "status": {
     "online": "Online",

@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { brotliCompressSync, brotliDecompressSync, constants, inflateSync } from 'node:zlib';
+import ts from 'typescript';
 
 export type FontTables = Map<string, Buffer>;
 
@@ -426,9 +427,49 @@ function buildGsub(ligatures: Ligature[], lookupFlag: number, featureTag: string
 }
 
 /**
+ * The source with the text of its line and block comments replaced by spaces. The comments are the
+ * ones TypeScript's parser finds between tokens, so a `//` in a string, a template, a regular
+ * expression literal or JSX text is not taken for one.
+ */
+export function withoutComments(source: string, fileName = 'source.tsx'): string {
+  const file = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const comments = new Map<number, number>();
+  const collect = (ranges: readonly ts.CommentRange[] | undefined) => {
+    for (const range of ranges ?? []) comments.set(range.pos, range.end);
+  };
+  // JSX text has no trivia: a `//` in it is text, whichever node starts there.
+  const jsxTexts: (readonly [number, number])[] = [];
+  const visit = (node: ts.Node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) jsxTexts.push([node.pos, node.end]);
+    const start = node.getFullStart();
+    collect(ts.getLeadingCommentRanges(source, start));
+    collect(ts.getTrailingCommentRanges(source, start));
+    // Tokens are children too (getChildren), and the end-of-file token holds the last comments.
+    for (const child of node.getChildren(file)) visit(child);
+  };
+  visit(file);
+  const inJsxText = (pos: number) => jsxTexts.some(([from, to]) => pos >= from && pos < to);
+  let out = '';
+  let at = 0;
+  for (const [pos, end] of [...comments].sort(([a], [b]) => a - b)) {
+    if (pos < at || inJsxText(pos)) continue;
+    out += source.slice(at, pos) + source.slice(pos, end).replace(/[^\r\n]/g, ' ');
+    at = end;
+  }
+  return out + source.slice(at);
+}
+
+/**
  * Every string literal of the app's source that is an icon name of the full font. Names reach
  * `<Icon name>` through props, maps and ternaries, so the scan does not look for `<Icon` but for
  * the literals the names come from; a word that is also an icon name only costs one glyph.
+ * Comments are left out (withoutComments): an icon named in a comment ships no glyph.
  */
 export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlySet<string>): string[] {
   const found = new Set<string>();
@@ -438,7 +479,7 @@ export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlyS
       return;
     }
     if (!/\.tsx?$/.test(file) || /\.(test|spec)\.tsx?$/.test(file)) return;
-    const source = readFileSync(file, 'utf8');
+    const source = withoutComments(readFileSync(file, 'utf8'), file);
     for (const match of source.matchAll(/(['"`])([a-z0-9_]+)\1/g)) {
       if (fontNames.has(match[2])) found.add(match[2]);
     }

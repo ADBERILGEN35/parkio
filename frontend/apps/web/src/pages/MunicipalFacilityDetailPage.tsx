@@ -468,7 +468,7 @@ export function MunicipalFacilityDetailPage({
                 />
               </div>
             ) : (
-              <FriendlyApiErrorMessage error={detailQuery.error} />
+              <FriendlyApiErrorMessage error={detailQuery.error} onRetry={detailQuery.refetch} retrying={detailQuery.isFetching} />
             )}
           </Surface>
         </div>

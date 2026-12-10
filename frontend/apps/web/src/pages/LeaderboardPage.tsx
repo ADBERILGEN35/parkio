@@ -111,7 +111,7 @@ export function LeaderboardPage() {
       {query.isPending ? (
         <LeaderboardSkeleton />
       ) : rows === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : entries.length === 0 ? (
         <EmptyState
           icon="leaderboard"

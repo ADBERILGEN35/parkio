@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
 
 /**
@@ -82,6 +83,7 @@ function useFocusReturnOnlyOnClose() {
 
 export function AppToaster() {
   const sectionRef = useFocusReturnOnlyOnClose();
+  const { t } = useTranslation('common');
   return (
     <Toaster
       ref={sectionRef}
@@ -92,9 +94,12 @@ export function AppToaster() {
       // control row (--parkio-phone-toast-top in styles/index.css), which they used to cover.
       mobileOffset={{ top: 'var(--parkio-phone-toast-top)' }}
       style={TOAST_TEXT_COLORS}
+      // Sonner's own names are English ("Notifications", "Close toast") in every language.
+      containerAriaLabel={t('toasts.region')}
       toastOptions={{
         duration: 4500,
         className: 'font-sans',
+        closeButtonAriaLabel: t('toasts.close'),
       }}
     />
   );

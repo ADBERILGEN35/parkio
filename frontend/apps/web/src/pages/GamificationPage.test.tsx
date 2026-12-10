@@ -15,6 +15,7 @@ import {
   signInAs,
 } from '@/test/utils';
 import { GamificationPage } from './GamificationPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 let runtime: WebAppRuntime;
 
@@ -201,5 +202,27 @@ describe('GamificationPage', () => {
 
     expect(await screen.findByText('Level 3')).toBeInTheDocument();
     expect(screen.queryByText('Locked')).not.toBeInTheDocument();
+  });
+});
+
+describe('GamificationPage after a failed read (E2E-WE-41)', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+  });
+
+  it.each([
+    ['/gamification/me/level', () => screen.findByRole('heading', { name: 'Level 3' })],
+    ['/gamification/me/points', () => screen.findByText('Spot verified')],
+    ['/gamification/me/access-policy', () => screen.findByText('2000 m')],
+    ['/gamification/levels', () => screen.findByText('Results per search')],
+  ] as const)('offers a retry for %s that refetches it', async (path, shown) => {
+    useGamificationHandlers();
+    failNextRead(path);
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    await pressRetry();
+    expect(await shown()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

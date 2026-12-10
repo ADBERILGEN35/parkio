@@ -83,7 +83,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <main className="min-h-screen bg-background px-md py-xl text-on-background">
         <section className="mx-auto flex min-h-[70vh] max-w-xl flex-col justify-center">
-          <p className="m-0 text-label-md font-semibold uppercase tracking-wider text-primary">
+          {/* The brand is not Turkish: upper-cased under lang="tr" it would read "PARKİO". */}
+          <p lang="en" className="m-0 text-label-md font-semibold uppercase tracking-wider text-primary">
             Parkio
           </p>
           <h1 className="m-0 mt-sm text-headline-lg-mobile text-on-surface md:text-headline-lg">

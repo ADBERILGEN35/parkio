@@ -13,10 +13,17 @@ import {
   signInAs,
 } from '@/test/utils';
 import { SpotDetailPage } from './SpotDetailPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
+
+const spotMap = vi.hoisted(() => ({ fails: false }));
 
 // Leaflet needs real DOM sizing/canvas that jsdom lacks; the map is not under test here.
+// `spotMap.fails` makes the map fail (a failed file load ends in the same boundary: lazyMaps.test).
 vi.mock('@/components/map/SpotMap', () => ({
-  SpotMap: () => null,
+  SpotMap: () => {
+    if (spotMap.fails) throw new Error('WebGL context lost');
+    return <div data-testid="spot-map" />;
+  },
 }));
 
 const SPOT_ID = '0b8f6c3a-0000-0000-0000-000000000001';
@@ -98,7 +105,23 @@ function renderSpotDetail() {
 
 describe('SpotDetailPage', () => {
   afterEach(() => {
+    spotMap.fails = false;
     vi.useRealTimers();
+  });
+
+  it('keeps the spot and its actions when the map fails, and retries in the box (D955-02)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    spotMap.fails = true;
+    useSpotHandlers();
+    renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(await screen.findByText('The map could not load. The rest of the page still works.')).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong/i)).not.toBeInTheDocument();
+
+    spotMap.fails = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
   });
 
   it('titles the page with the spot and links back to the map search it came from', async () => {
@@ -120,6 +143,25 @@ describe('SpotDetailPage', () => {
       'href',
       '/map?lat=41.01&lng=29.02&sort=distance',
     );
+  });
+
+  it('shows the distance the result card handed over, and none when opened directly (VWB-01)', async () => {
+    useSpotHandlers();
+    const view = renderWithProviders(
+      <Routes>
+        <Route path="/spots/:spotId" element={<SpotDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['USER'],
+        initialEntries: [{ pathname: `/spots/${SPOT_ID}`, state: { mapSearch: '?lat=41.01', distanceMeters: 191 } }],
+      },
+    );
+    expect(await screen.findByTestId('spot-distance')).toHaveTextContent('Distance 191 m');
+    view.unmount();
+
+    renderSpotDetail();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('spot-distance')).not.toBeInTheDocument();
   });
 
   it('links back to the plain map when opened from a copied link', async () => {
@@ -679,5 +721,17 @@ describe('SpotDetailPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Refresh photo URL' }));
 
     await waitFor(() => expect(mediaCalls).toBe(2));
+  });
+});
+
+describe('SpotDetailPage after a failed read (E2E-WE-41)', () => {
+  it('offers a retry that refetches the spot', async () => {
+    useSpotHandlers();
+    failNextRead(`/parking/spots/${SPOT_ID}`);
+    renderSpotDetail();
+
+    await pressRetry();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

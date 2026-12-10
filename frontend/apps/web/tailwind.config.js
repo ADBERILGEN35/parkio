@@ -111,8 +111,11 @@ export default {
         'body-md': ['14px', { lineHeight: '1.5', fontWeight: '400' }],
         'body-sm': ['13px', { lineHeight: '1.385', fontWeight: '400' }],
         'label-lg': ['14px', { lineHeight: '1.2', letterSpacing: '0.01em', fontWeight: '600' }],
-        'label-md': ['12px', { lineHeight: '1', letterSpacing: '0.01em', fontWeight: '600' }],
-        'label-sm': ['11px', { lineHeight: '1', fontWeight: '500' }],
+        // Labels need the glyph box as their line: Inter's ascender to descender is 1.21 em, and with
+        // a line height of 1 a truncated label (overflow hidden) cut the tails of g, y, p and the
+        // cedillas of ç and ş (E2E-WE-34).
+        'label-md': ['12px', { lineHeight: '1.25', letterSpacing: '0.01em', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '1.25', fontWeight: '500' }],
       },
       boxShadow: {
         soft: '0px 4px 20px rgba(0, 0, 0, 0.05)',

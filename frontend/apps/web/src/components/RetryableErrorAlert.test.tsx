@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, withLocale } from '@/test/utils';
-import { RetryableErrorAlert } from './RetryableErrorAlert';
+import { RETRY_WAIT_LIMIT_MS, RetryableErrorAlert } from './RetryableErrorAlert';
 
 /** Answers the reads one by one: each call waits until the test settles it. */
 function controlledReads() {
@@ -152,5 +153,111 @@ describe('RetryableErrorAlert when the page shows its loading state instead', ()
     expect(await screen.findByText('42 spots')).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(elsewhere).toHaveFocus();
+  });
+});
+
+describe('RetryableErrorAlert with a retry that misbehaves', () => {
+  const offline = new Error('offline');
+
+  it('keeps the alert and the button when the retry throws, and announces it again', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn(() => {
+      throw new Error('refetch is not available');
+    });
+    renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} retrying={false} />);
+    const firstAlert = screen.getByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByRole('alert')).not.toBe(firstAlert);
+    await user.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a returned promise, and is ready again when it rejects', async () => {
+    const user = userEvent.setup();
+    let reject: (error: Error) => void = () => undefined;
+    const onRetry = vi.fn(
+      () =>
+        new Promise((_resolve, rejectRetry) => {
+          reject = rejectRetry;
+        }),
+    );
+    renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} retrying={false} />);
+    const firstAlert = screen.getByRole('alert');
+    const retry = screen.getByRole('button', { name: 'Try again' });
+
+    await user.click(retry);
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('Trying again…');
+    await user.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await act(async () => reject(new Error('still offline')));
+
+    await waitFor(() => expect(retry).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.getByRole('alert')).not.toBe(firstAlert);
+    await user.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not stay inert when the retry never ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const onRetry = vi.fn();
+      // A page whose flag stays on: the read hangs, or nothing resets it.
+      renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} retrying />);
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      await user.click(retry);
+      expect(onRetry).not.toHaveBeenCalled();
+
+      act(() => vi.advanceTimersByTime(RETRY_WAIT_LIMIT_MS));
+
+      expect(retry).toHaveAttribute('aria-disabled', 'false');
+      await user.click(retry);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      // The new press waits again, and the limit starts again from it.
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+      act(() => vi.advanceTimersByTime(RETRY_WAIT_LIMIT_MS - 1_000));
+      await user.click(retry);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(retry).toHaveAttribute('aria-disabled', 'false');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for the last press only: an earlier promise settling late does not end it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let settleFirst!: () => void;
+      const first = new Promise<void>((resolve) => {
+        settleFirst = resolve;
+      });
+      const second = new Promise<void>(() => {});
+      const onRetry = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+      renderWithProviders(<RetryableErrorAlert error={offline} onRetry={onRetry} retrying={false} />);
+      const retry = screen.getByRole('button', { name: 'Try again' });
+
+      await user.click(retry);
+      act(() => vi.advanceTimersByTime(RETRY_WAIT_LIMIT_MS));
+      await user.click(retry);
+      expect(onRetry).toHaveBeenCalledTimes(2);
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+
+      await act(async () => {
+        settleFirst();
+        await first;
+      });
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

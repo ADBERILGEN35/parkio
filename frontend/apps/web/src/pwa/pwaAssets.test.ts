@@ -14,6 +14,9 @@ describe('PWA assets', () => {
       display: string;
       start_url: string;
       theme_color?: string;
+      background_color?: string;
+      lang?: string;
+      id?: string;
       icons: Array<{ type?: string; sizes?: string; purpose?: string }>;
     };
 
@@ -21,6 +24,10 @@ describe('PWA assets', () => {
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
     expect(manifest.theme_color?.toLowerCase()).toBe('#0050cb');
+    // WX-22: the app's language and background, and a stable identity across start_url changes.
+    expect(manifest.lang).toBe('tr');
+    expect(manifest.id).toBe('/');
+    expect(manifest.background_color?.toLowerCase()).toBe('#f8f9ff');
     expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
     expect(
       manifest.icons.some((icon) => icon.type === 'image/png' && icon.sizes === '192x192'),

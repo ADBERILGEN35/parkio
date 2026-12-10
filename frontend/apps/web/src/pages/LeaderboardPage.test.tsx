@@ -13,6 +13,7 @@ import {
 } from '@/test/utils';
 import { gamificationKeys } from '@/data/keys';
 import { LeaderboardPage } from './LeaderboardPage';
+import { failNextRead, pressRetry } from '@/test/failedRead';
 
 let runtime: WebAppRuntime;
 
@@ -300,5 +301,22 @@ describe('LeaderboardPage', () => {
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
 
     expect(await screen.findByText('No contributors yet')).toBeInTheDocument();
+  });
+});
+
+describe('LeaderboardPage after a failed read (E2E-WE-41)', () => {
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+  });
+
+  it('offers a retry that refetches the ranking', async () => {
+    useLeaderboardHandlers();
+    failNextRead('/gamification/leaderboard');
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    await pressRetry();
+    expect(await screen.findByRole('region', { name: 'Top contributors' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

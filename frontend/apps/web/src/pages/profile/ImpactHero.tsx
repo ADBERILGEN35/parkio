@@ -89,7 +89,7 @@ export function ImpactHero() {
           ))}
         </div>
       ) : stats.data === undefined ? (
-        <FriendlyApiErrorMessage error={stats.error} />
+        <FriendlyApiErrorMessage error={stats.error} onRetry={stats.refetch} retrying={stats.isFetching} />
       ) : (
         <div className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4">
           <MetricCard dense label={t('impact.totalPoints')} value={stats.data.totalPoints} icon="stars" />

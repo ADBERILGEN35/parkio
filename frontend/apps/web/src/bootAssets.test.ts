@@ -8,6 +8,9 @@ import {
   measureBundle,
   protectedModulesInBoot,
   PROTECTED_ON_DEMAND,
+  STATIC_IMPORT_GROUPS,
+  staticImportsOutOfGroup,
+  groupCodeWithOtherPages,
   unmatchedRules,
   foldedModuleSizes,
   type BundleBudget,
@@ -194,5 +197,111 @@ describe('boot assets', () => {
       { id: '/src/lib/fieldErrorMessage.ts', bytes: 420 },
       { id: '/src/components/product/ProductCard.tsx', bytes: 310 },
     ]);
+  });
+
+  describe('static imports of on-demand code', () => {
+    const app = '/repo/frontend/apps/web/src';
+    const graph = (...chunks: Array<[string, string[], string[], string[]?]>) =>
+      Object.fromEntries(
+        chunks.map(([fileName, moduleIds, imports, dynamicImports = []]) => [
+          fileName,
+          { ...chunk(fileName, imports, dynamicImports), moduleIds },
+        ]),
+      ) as unknown as Rollup.OutputBundle;
+
+    it('refuses a public page that imports a staff page chunk statically, as the status badge made the map do', () => {
+      // Rollup merged the small shared badge into the staff system page's chunk.
+      const bundle = graph(
+        ['assets/App-1.js', [`${app}/App.tsx`], [], ['assets/MapPage-1.js', 'assets/AdminSystemPage-1.js']],
+        ['assets/MapPage-1.js', [`${app}/pages/MapPage.tsx`], ['assets/AdminSystemPage-1.js']],
+        [
+          'assets/AdminSystemPage-1.js',
+          [`${app}/pages/admin/AdminSystemPage.tsx`, '/repo/frontend/packages/ui/src/components/SoftBadge.tsx'],
+          [],
+        ],
+      );
+
+      expect(staticImportsOutOfGroup(bundle)).toEqual([
+        {
+          group: 'staff-only',
+          chunk: 'assets/AdminSystemPage-1.js',
+          module: `${app}/pages/admin/AdminSystemPage.tsx`,
+          importer: 'assets/MapPage-1.js',
+        },
+      ]);
+    });
+
+    it('allows dynamic imports from anywhere and static imports between staff chunks', () => {
+      const bundle = graph(
+        ['assets/App-1.js', [`${app}/App.tsx`], [], ['assets/AdminUsersPage-1.js', 'assets/en-1.js']],
+        ['assets/AdminUsersPage-1.js', [`${app}/pages/admin/AdminUsersPage.tsx`], ['assets/AdminShell-1.js']],
+        ['assets/AdminShell-1.js', [`${app}/pages/admin/AdminShell.tsx`], []],
+        ['assets/en-1.js', [`${app}/i18n/catalogues/en.ts`, `${app}/i18n/locales/en/map.json`], []],
+      );
+
+      expect(staticImportsOutOfGroup(bundle)).toEqual([]);
+    });
+
+    it('refuses a static import of the English catalogue, Windows ids included', () => {
+      const bundle = graph(
+        ['assets/i18n-1.js', ['C:\\repo\\frontend\\apps\\web\\src\\i18n\\index.ts'], ['assets/en-1.js']],
+        ['assets/en-1.js', ['C:\\repo\\frontend\\apps\\web\\src\\i18n\\catalogues\\en.ts'], []],
+      );
+
+      expect(staticImportsOutOfGroup(bundle).map(({ group, importer }) => `${group} ${importer}`)).toEqual([
+        'English catalogue assets/i18n-1.js',
+      ]);
+      expect(STATIC_IMPORT_GROUPS.map(({ name }) => name)).toEqual(['staff-only', 'English catalogue']);
+    });
+
+    it('refuses staff code that a public page imports statically into its own chunk', () => {
+      // No static import crosses chunks here: only the chunk's contents show it.
+      const bundle = graph(
+        ['assets/App-1.js', [`${app}/App.tsx`], [], ['assets/ProfilePage-1.js', 'assets/AdminUsersPage-1.js']],
+        [
+          'assets/ProfilePage-1.js',
+          [`${app}/pages/ProfilePage.tsx`, `${app}/pages/admin/adminPageHelpers.ts`],
+          [],
+        ],
+        ['assets/AdminUsersPage-1.js', [`${app}/pages/admin/AdminUsersPage.tsx`, `${app}/lib/format.ts`], []],
+        ['assets/en-1.js', [`${app}/i18n/catalogues/en.ts`], []],
+      );
+
+      expect(staticImportsOutOfGroup(bundle)).toEqual([]);
+      expect(groupCodeWithOtherPages(bundle)).toEqual([
+        {
+          group: 'staff-only',
+          chunk: 'assets/ProfilePage-1.js',
+          module: `${app}/pages/admin/adminPageHelpers.ts`,
+          page: `${app}/pages/ProfilePage.tsx`,
+        },
+      ]);
+    });
+
+    it('allows a staff page with shared code, and finds a page in an English chunk, Windows ids included', () => {
+      const bundle = graph(
+        [
+          'assets/ModerationPage-1.js',
+          [
+            `${app}/pages/ModerationPage.tsx`,
+            `${app}/pages/ModerationPage.reports.tsx`,
+            `${app}/components/moderation/DecisionPanel.tsx`,
+          ],
+          [],
+        ],
+        [
+          'assets/en-1.js',
+          [
+            'C:\\repo\\frontend\\apps\\web\\src\\i18n\\catalogues\\en.ts',
+            'C:\\repo\\frontend\\apps\\web\\src\\pages\\profile\\LanguagePage.tsx',
+          ],
+          [],
+        ],
+      );
+
+      expect(groupCodeWithOtherPages(bundle).map(({ group, page }) => `${group} ${page}`)).toEqual([
+        'English catalogue C:\\repo\\frontend\\apps\\web\\src\\pages\\profile\\LanguagePage.tsx',
+      ]);
+    });
   });
 });

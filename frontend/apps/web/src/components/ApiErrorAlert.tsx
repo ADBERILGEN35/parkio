@@ -16,6 +16,7 @@ export function ApiErrorAlert({ error, mapper, fallback }: ApiErrorAlertProps) {
   const resolvedFallback = fallback ?? t('errors:common.generic');
   if (isParkioApiError(error)) {
     const mapped = mapper?.(error);
+    // A page's own text already says what to do and when (the upload limit names its wait).
     const described = mapped
       ? { message: mapped, code: error.code, traceId: error.traceId || undefined }
       : describeLocalizedApiError(error, t, 'errors:common.generic');

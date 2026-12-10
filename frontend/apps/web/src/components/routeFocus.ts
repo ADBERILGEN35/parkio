@@ -30,17 +30,34 @@ function findRouteTarget(): { element: HTMLElement; rank: number } | null {
   return null;
 }
 
+/**
+ * Whether nobody has used this page yet: a full page load (reload, typed URL, link from outside).
+ * Chromium matches `:focus-visible` for script focus before any input, so the heading focused for
+ * screen readers would carry a focus ring in front of every mouse user; it is focused quietly
+ * instead. After a click or key press (an in-app navigation) the ring follows the browser's rule.
+ */
+function beforeFirstInput(): boolean {
+  return typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false;
+}
+
 /** Focus a heading or region that is not focusable itself, with the route focus style. */
 export function focusTarget(target: HTMLElement) {
   const hadTabIndex = target.hasAttribute('tabindex');
   const previousTabIndex = target.getAttribute('tabindex');
   if (!hadTabIndex) target.setAttribute('tabindex', '-1');
   target.classList.add('parkio-route-focus');
+  const quiet = beforeFirstInput();
+  target.classList.toggle('parkio-route-focus-quiet', quiet);
+  // The first key press shows the ring where the focus already is: a keyboard user who starts on
+  // an element that keeps the focus (a scrollable <main>) sees it before a Tab moves on.
+  const showRing = () => target.classList.remove('parkio-route-focus-quiet');
+  if (quiet) document.addEventListener('keydown', showRing, { capture: true, once: true });
   target.focus({ preventScroll: true });
   target.addEventListener(
     'blur',
     () => {
-      target.classList.remove('parkio-route-focus');
+      document.removeEventListener('keydown', showRing, { capture: true });
+      target.classList.remove('parkio-route-focus', 'parkio-route-focus-quiet');
       if (hadTabIndex) return;
       if (previousTabIndex === null) target.removeAttribute('tabindex');
       else target.setAttribute('tabindex', previousTabIndex);

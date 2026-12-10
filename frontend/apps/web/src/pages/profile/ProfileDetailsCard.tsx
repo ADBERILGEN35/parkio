@@ -28,7 +28,7 @@ export function ProfileDetailsCard() {
       {query.isPending ? (
         <ProfileFormPlaceholder />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <ProfileForm profile={query.data} />
       )}

@@ -112,3 +112,43 @@ describe('describeLocalizedApiError with the shared error catalogue', () => {
     });
   });
 });
+
+/** The server's `Retry-After` on a 429 or 503 is shown as a wait, never acted on by itself. */
+describe('describeLocalizedApiError with a wait', () => {
+  const t = i18n.getFixedT('en');
+  const limited = (status: number, code: string, retryAfterMs?: number) =>
+    new ParkioApiError(
+      status,
+      { code, message: BACKEND_TEXT, traceId: 'trace-674', timestamp: '2026-11-30T10:00:00Z' },
+      retryAfterMs === undefined ? {} : { retryAfterMs },
+    );
+
+  it('puts the seconds, minutes or hours the server asked to wait in place of the vague sentence', () => {
+    expect(describeLocalizedApiError(limited(429, 'RATE_LIMITED', 30_000), t).message).toBe(
+      'Too many attempts. Wait 30 seconds before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(503, '', 90_000), t).message).toBe(
+      'Service is temporarily unavailable. Wait 2 minutes before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(429, '', 1_000), t).message).toBe(
+      'Too many attempts. Wait 1 second before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(429, '', 9_000_000), t).message).toBe(
+      'Too many attempts. Wait 3 hours before trying again.',
+    );
+    expect(describeLocalizedApiError(limited(429, '', 45_000), i18n.getFixedT('tr')).message).toBe(
+      'Çok fazla deneme yapıldı. 45 saniye bekleyip yeniden deneyin.',
+    );
+  });
+
+  it('keeps a message without a vague closing sentence and adds the wait after it', () => {
+    expect(describeLocalizedApiError(limited(503, 'RECOMMENDATIONS_DISABLED', 59 * 60_000), t).message).toBe(
+      'Parking recommendations are not available right now. Wait 59 minutes before trying again.',
+    );
+  });
+
+  it('adds nothing without a wait, or for other statuses', () => {
+    expect(describeLocalizedApiError(limited(429, '', undefined), t).message).toBe(t('errors:common.rateLimited'));
+    expect(describeLocalizedApiError(limited(404, '', 30_000), t).message).toBe(t('errors:common.notFound'));
+  });
+});

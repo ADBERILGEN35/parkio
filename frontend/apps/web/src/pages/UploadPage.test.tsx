@@ -33,27 +33,35 @@ let runtime: WebAppRuntime;
 let mediaApi: MediaApi;
 let parkingApi: ParkingApi;
 
+const picker = vi.hoisted(() => ({ fails: false }));
+
 // Leaflet can't render in jsdom; stub the picker with a button that simulates a
-// map click setting the location.
+// map click setting the location. `picker.fails` makes the map fail (a failed file load ends in
+// the same boundary: lazyMaps.test).
 vi.mock('@/components/map/MapPicker', () => ({
-  MapPicker: ({
-    onPick,
-    latitude,
-    longitude,
-  }: {
-    onPick: (lat: number, lng: number) => void;
-    latitude: number | null;
-    longitude: number | null;
-  }) => {
-    // The real map throws during render for a latitude outside ±90.
-    if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
-    return (
-      <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
-        stub-pick-location
-      </button>
-    );
+  MapPicker: (props: Parameters<typeof StubPicker>[0]) => {
+    if (picker.fails) throw new Error('WebGL context lost');
+    return <StubPicker {...props} />;
   },
 }));
+
+function StubPicker({
+  onPick,
+  latitude,
+  longitude,
+}: {
+  onPick: (lat: number, lng: number) => void;
+  latitude: number | null;
+  longitude: number | null;
+}) {
+  // The real map throws during render for a latitude outside ±90.
+  if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
+  return (
+    <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
+      stub-pick-location
+    </button>
+  );
+}
 
 /** Backend geocoding endpoint — the browser no longer calls Nominatim directly (ADR-014). */
 const GEOCODING_URL = `${API_BASE}/geocoding/search`;
@@ -185,7 +193,10 @@ describe('UploadPage', () => {
     server.use(http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])));
   });
 
-  afterEach(() => runtime.dispose());
+  afterEach(() => {
+    picker.fails = false;
+    runtime.dispose();
+  });
 
   it('rejects a file that exceeds the 10MB limit', async () => {
     renderUpload();
@@ -369,6 +380,23 @@ describe('UploadPage', () => {
     }
   });
 
+  it('keeps the wizard and its photo when the map picker fails, and finishes with typed coordinates (D955-02)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    picker.fails = true;
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    expect(await screen.findByText(/The map could not load\. Search for the place above/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    await completeLocationStep(user);
+    await completeDetailsStep(user);
+    expect(screen.getByRole('heading', { name: '4. Review' })).toBeInTheDocument();
+    expect(screen.getByText('41.010000, 29.020000')).toBeInTheDocument();
+    expect(screen.getByText('spot.jpg')).toBeInTheDocument();
+  });
+
   it('shows a read-only summary on the Review step', async () => {
     renderUpload();
     const user = userEvent.setup();
@@ -524,7 +552,7 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(
-      await screen.findByText(/reached today's photo upload limit.*you can upload again in 3 hours\./),
+      await screen.findByText(/^[^.]*reached today's photo upload limit.*you can upload again in 3 hours\.$/),
     ).toBeInTheDocument();
     // The draft is kept and nothing points to another photo: the same one goes up later.
     expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();

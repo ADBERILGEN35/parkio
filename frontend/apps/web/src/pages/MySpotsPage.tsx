@@ -24,7 +24,7 @@ export function MySpotsPage() {
           <LoadingState label={t('common:actions.loading')} />
         ) : query.data === undefined ? (
           // The list is polled: a failed refresh keeps the cards already shown.
-          <FriendlyApiErrorMessage error={query.error} />
+          <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.length === 0 ? (
           <EmptyState
             icon="local_parking"

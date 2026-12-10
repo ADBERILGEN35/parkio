@@ -55,6 +55,16 @@ describe('ErrorBoundary', () => {
     expect(reportFrontendError).toHaveBeenCalled();
   });
 
+  it('keeps the upper-cased brand out of Turkish case rules (WX-14: not "PARKİO")', () => {
+    render(
+      <ErrorBoundary authStore={authStore}>
+        <ThrowingChild error={new Error('render failed')} />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText('Parkio')).toHaveAttribute('lang', 'en');
+  });
+
   it('reload button calls window.location.reload', async () => {
     const location = mockLocation();
 

@@ -102,7 +102,7 @@ export function NotificationsPage() {
         <NotificationSkeleton />
       ) : query.data === undefined ? (
         <Surface level="card" className="p-lg">
-          <FriendlyApiErrorMessage error={query.error} />
+          <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         </Surface>
       ) : query.data.length === 0 ? (
         <Surface level="card" className="p-lg">

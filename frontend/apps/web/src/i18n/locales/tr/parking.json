@@ -82,6 +82,7 @@
     }
   },
   "spotDetail": {
+    "distance": "Mesafe",
     "backToMap": "Haritaya dön",
     "notFound": "Park yeri bulunamadı",
     "overview": "Genel bakış",

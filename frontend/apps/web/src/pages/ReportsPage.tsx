@@ -107,7 +107,7 @@ function CasesAboutMeCard({
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState
           icon="verified_user"
@@ -181,7 +181,7 @@ function MyReportsCard() {
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.data === undefined ? (
-        <FriendlyApiErrorMessage error={query.error} />
+        <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState
           icon="flag"

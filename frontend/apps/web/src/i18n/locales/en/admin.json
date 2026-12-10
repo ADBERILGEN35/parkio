@@ -134,6 +134,8 @@
     },
     "detail": {
       "title": "User",
+      "invalidIdTitle": "Invalid user link",
+      "invalidIdDescription": "This link does not name a user. Open the user from the users list.",
       "breadcrumbUsers": "Users",
       "backToUsers": "Back to the users list",
       "overview": "Overview",

@@ -73,6 +73,19 @@ describe('Tailwind theme tokens', () => {
     expect(missing).toEqual([]);
   });
 
+  // Inter's ascender to descender is 1.21 em. A smaller line clips g, y, p, ç and ş wherever the
+  // text is truncated (overflow hidden), as the 12 and 11 px labels were (E2E-WE-34).
+  it('gives every small type-scale token (under 14 px) a line that holds the glyph box', () => {
+    const tooTight = Object.entries(theme.fontSize).filter(([, value]) => {
+      const [size, options] = value as [string, { lineHeight: string }];
+      const line = options.lineHeight.endsWith('px')
+        ? parseFloat(options.lineHeight) / parseFloat(size)
+        : Number(options.lineHeight);
+      return parseFloat(size) < 14 && line < 1.21;
+    });
+    expect(tooTight.map(([name]) => name)).toEqual([]);
+  });
+
   it('defines every elevation shadow the app uses', () => {
     const missing = [...usages(ELEVATION_CLASS)].filter(([name]) => !(name in theme.boxShadow));
     expect(missing).toEqual([]);

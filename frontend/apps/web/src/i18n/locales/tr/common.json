@@ -16,9 +16,14 @@
     "signOut": "Çıkış yap",
     "signIn": "Giriş yap"
   },
+  "lazyMap": {
+    "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
+    "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz."
+  },
   "relative": {
     "justNow": "az önce",
     "expired": "Süresi doldu",
+    "lessThanMinuteLeft": "1 dk'dan az kaldı",
     "minutesLeft_one": "{{count}} dk kaldı",
     "minutesLeft_other": "{{count}} dk kaldı",
     "hoursLeft_one": "{{count}} sa kaldı",
@@ -26,8 +31,14 @@
     "daysLeft_one": "{{count}} gün kaldı",
     "daysLeft_other": "{{count}} gün kaldı"
   },
+  "toasts": {
+    "region": "Bildirimler",
+    "close": "Bildirimi kapat"
+  },
   "language": {
-    "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin."
+    "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin.",
+    "newVersion": "Parkio'nun yeni bir sürümü var ve İngilizce için gerekli. Geçmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",
+    "reload": "Yenile"
   },
   "status": {
     "online": "Çevrimiçi",

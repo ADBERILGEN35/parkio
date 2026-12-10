@@ -5,7 +5,15 @@
     "forbidden": "You do not have permission to perform this action.",
     "notFound": "We could not find that resource.",
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
-    "serviceUnavailable": "Service is temporarily unavailable. Please try again."
+    "serviceUnavailable": "Service is temporarily unavailable. Please try again.",
+    "retryInSeconds_one": "Wait {{count}} second before trying again.",
+    "retryInSeconds_other": "Wait {{count}} seconds before trying again.",
+    "retryInMinutes_one": "Wait {{count}} minute before trying again.",
+    "retryInMinutes_other": "Wait {{count}} minutes before trying again.",
+    "retryInHours_one": "Wait {{count}} hour before trying again.",
+    "retryInHours_other": "Wait {{count}} hours before trying again.",
+    "vagueRetry": "Please try again.",
+    "vagueWaitRetry": "Please wait a moment and try again."
   },
   "auth": {
     "rateLimited": "Too many attempts. Please wait a moment and try again.",

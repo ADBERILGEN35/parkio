@@ -1,5 +1,6 @@
 import { NetworkError, RateLimitError, TimeoutError, isParkioApiError } from '@parkio/api-client';
 import { isCataloguedErrorCode, type ApiError } from '@parkio/types';
+import { withRetryWait } from '@/i18n/map-api-error';
 
 export interface FriendlyError {
   message: string;
@@ -54,16 +55,20 @@ export function describeAuthError(
   // A catalogued code first, whatever the status, as in describeLocalizedApiError and mobile
   // describeApiError: the catalogue's 5xx messages say what failed ("E-posta şu anda gönderilemiyor").
   if (isCataloguedErrorCode(error.code)) {
-    return { message: t(`errors:code.${error.code}`), traceId, fieldErrors: error.fieldErrors };
+    return {
+      message: withRetryWait(t(`errors:code.${error.code}`), error, t),
+      traceId,
+      fieldErrors: error.fieldErrors,
+    };
   }
   // A 5xx without a catalogued code (a proxy's 502, say) gives the user nothing to act on.
   if (error.status >= 500) {
-    return { message: t('errors:auth.serviceUnavailable'), traceId };
+    return { message: withRetryWait(t('errors:auth.serviceUnavailable'), error, t), traceId };
   }
   // A 429 without a catalogued code, such as an empty one from another hop or an older gateway.
   // The gateway's own rate limiter answers RATE_LIMITED on every route (#733), mapped above.
   if (error instanceof RateLimitError) {
-    return { message: t('errors:auth.rateLimited'), traceId };
+    return { message: withRetryWait(t('errors:auth.rateLimited'), error, t), traceId };
   }
   return { message: fallback, traceId, fieldErrors: error.fieldErrors };
 }
