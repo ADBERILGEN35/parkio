@@ -79,8 +79,10 @@ let attemptInFlight: { sessionEpoch: number; promise: Promise<PushRegistration |
 export const PUSH_UNREGISTER_LIMIT_MS = 5_000;
 
 /**
- * A token sent to the server without a confirmed id: the POST failed, or its answer was lost after
- * the server stored it. Sign-out registers it again to learn the id and deactivate it.
+ * A token the server may hold without an id this process keeps: the POST failed, its answer was
+ * lost after the server stored it, or the registration was dropped to be made again because Expo
+ * could not be told about a replaced device token. Sign-out registers it again to learn the id and
+ * deactivate it.
  */
 let unconfirmed: { token: string; sessionEpoch: number } | null = null;
 
@@ -264,23 +266,38 @@ async function attemptRegistration(
       if (state.sessionEpoch !== sessionEpoch) forgetRegistration();
     });
 
-    // Token refresh: re-register the new token; the backend upserts by token.
+    // Token refresh: the push service replaced this device's token. The listener hands over the
+    // platform's own token, but the server sends through Expo and must hold the Expo push token:
+    // asking Expo for it with the new device token also points the Expo token at that device token.
+    // The backend upserts by token, so only an Expo token that changed is registered again.
     tokenRefreshSubscription?.remove();
-    tokenRefreshSubscription = Notifications.addPushTokenListener((next) => {
-      if (typeof next.data === 'string' && next.data !== registration?.token) {
-        const nextToken = next.data;
-        void registerTokenWithBackend(nextToken).then((id) => {
+    tokenRefreshSubscription = Notifications.addPushTokenListener((devicePushToken) => {
+      void Notifications.getExpoPushTokenAsync({ devicePushToken }).then(
+        (expoToken) => {
+          if (!registration || !sameSession() || expoToken.data === registration.token) return;
+          const nextToken = expoToken.data;
+          void registerTokenWithBackend(nextToken).then((id) => {
+            if (!registration || !sameSession()) return;
+            if (id) {
+              registration = { ...registration, token: nextToken, backendTokenId: id };
+            } else {
+              // Not confirmed: register again on a later attempt, and deactivate it at sign-out.
+              registration = null;
+              unconfirmed = { token: nextToken, sessionEpoch };
+              recordFailure(sessionEpoch);
+            }
+          });
+        },
+        () => {
+          // Expo was not told about the new device token and still sends to the replaced one:
+          // register again on a later attempt, which asks Expo anew; until then sign-out learns
+          // the registered token's id again to deactivate it.
           if (!registration || !sameSession()) return;
-          if (id) {
-            registration = { ...registration, token: nextToken, backendTokenId: id };
-          } else {
-            // Not confirmed: register again on a later attempt, and deactivate it at sign-out.
-            registration = null;
-            unconfirmed = { token: nextToken, sessionEpoch };
-            recordFailure(sessionEpoch);
-          }
-        });
-      }
+          unconfirmed = { token: registration.token, sessionEpoch };
+          registration = null;
+          recordFailure(sessionEpoch);
+        },
+      );
     });
     return registration;
   } catch (error) {
