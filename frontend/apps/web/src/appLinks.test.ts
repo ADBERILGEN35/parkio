@@ -127,6 +127,17 @@ describe('verified app links in the web image', () => {
     expect(components).toEqual(mobilePaths);
   });
 
+  it('gets the identity values in release builds from repository variables (empty when unset)', () => {
+    const release = readFileSync(resolve(appDir, '../../../.github/workflows/release.yml'), 'utf8');
+    expect(release).toContain(
+      "${{ matrix.service == 'web' && format('PARKIO_ANDROID_CERT_SHA256={0}', vars.WEB_ANDROID_CERT_SHA256) || '' }}",
+    );
+    expect(release).toContain(
+      "${{ matrix.service == 'web' && format('PARKIO_APPLE_TEAM_ID={0}', vars.WEB_APPLE_TEAM_ID) || '' }}",
+    );
+    expect(release).not.toMatch(/secrets\.WEB_(ANDROID_CERT_SHA256|APPLE_TEAM_ID)/);
+  });
+
   it('runs the generator after the bundle is built and verified, with empty identity defaults', () => {
     const build = dockerfile.indexOf('--filter @parkio/web build');
     const verify = dockerfile.indexOf('node apps/web/scripts/verify-bundle-env.mjs');
