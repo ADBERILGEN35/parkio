@@ -10,7 +10,16 @@ import java.util.List;
  *
  * <p>{@code sessionEpoch} is {@code null} when the claim is absent (a legacy token
  * issued before epochs existed); the edge revocation check treats that as epoch 0.
+ *
+ * <p>{@code appealSession} marks the restricted token of a suspended account (the configured
+ * appeal audience with {@code scope=appeal}). It carries no roles and reaches only the appeal
+ * routes ({@link AppealSessionRoutes}).
  */
 public record AuthenticatedUser(String userId, String email, List<String> roles, String status,
-                                Long sessionEpoch) {
+                                Long sessionEpoch, boolean appealSession) {
+
+    /** An ordinary access token (the API audience). */
+    public AuthenticatedUser(String userId, String email, List<String> roles, String status, Long sessionEpoch) {
+        this(userId, email, roles, status, sessionEpoch, false);
+    }
 }

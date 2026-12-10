@@ -109,6 +109,11 @@ public class WaitlistAdminSecurityWebFilter implements WebFilter {
 
     private Mono<Void> authorize(ServerWebExchange exchange, WebFilterChain chain,
                                  ServerHttpRequest.Builder builder, AuthenticatedUser user) {
+        if (user.appealSession()) {
+            // Carries no roles anyway; refused by name so a future role change cannot let it in.
+            return errorWriter.write(exchange, HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "You do not have permission to access this resource.");
+        }
         Set<String> roles = user.roles().stream()
                 .map(role -> role == null ? "" : role.trim().toUpperCase(Locale.ROOT))
                 .filter(role -> !role.isEmpty())

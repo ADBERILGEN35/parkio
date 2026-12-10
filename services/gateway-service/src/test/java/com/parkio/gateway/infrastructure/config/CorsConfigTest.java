@@ -3,6 +3,7 @@ package com.parkio.gateway.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.gateway.shared.GatewayHeaders;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -256,6 +257,19 @@ class CorsConfigTest {
 
         assertThat(headers.getAccessControlExposeHeaders()).contains(HttpHeaders.RETRY_AFTER,
                 "X-Parkio-Export-Row-Limit", "X-Parkio-Export-Matching-Rows", "X-Parkio-Export-Truncated");
+    }
+
+    /**
+     * The web app stops sending its own correlation id (one header less that forces a preflight); the
+     * id the gateway mints is in the response, and the app must be able to read it to show it.
+     */
+    @Test
+    void appOriginMayReadTheCorrelationId() {
+        CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(APP, MARKETING));
+
+        HttpHeaders headers = send(filter, HttpMethod.GET, "/api/v1/users/me", APP).getResponse().getHeaders();
+
+        assertThat(headers.getAccessControlExposeHeaders()).contains(GatewayHeaders.CORRELATION_ID);
     }
 
     /** Unset, no origin is public: every allowed origin keeps the configuration it has always had. */

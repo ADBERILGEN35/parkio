@@ -45,6 +45,7 @@ class WaitlistApplicationServiceTest {
         properties.setAdmissionsEnabled(true);
         properties.setConsentRequired(true);
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         when(repository.findByEmailHash(anyString())).thenReturn(java.util.Optional.empty());
         service = new WaitlistApplicationService(
                 repository,

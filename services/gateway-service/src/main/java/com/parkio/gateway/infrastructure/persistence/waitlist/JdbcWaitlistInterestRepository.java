@@ -220,6 +220,27 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
     }
 
     @Override
+    public boolean restoreFailedVerificationClaim(String emailHash, long claimVersion, String verificationTokenHash,
+                                                  String withdrawTokenHash, Instant verificationExpiresAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE waitlist_interest
+                SET verification_claimed_at = NULL,
+                    verification_token_hash = ?,
+                    withdraw_token_hash = ?,
+                    verification_expires_at = ?
+                WHERE email_hash = ?
+                  AND status = 'PENDING'
+                  AND verification_claim_version = ?
+                """,
+                verificationTokenHash,
+                withdrawTokenHash,
+                verificationExpiresAt == null ? null : Timestamp.from(verificationExpiresAt),
+                emailHash,
+                claimVersion);
+        return updated > 0;
+    }
+
+    @Override
     public long countConfirmedForExport(Instant confirmedFrom, Instant confirmedTo) {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM waitlist_interest");
