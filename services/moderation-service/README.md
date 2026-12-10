@@ -44,8 +44,8 @@ the application service (defense in depth, fail closed).
 |---------------|---------|
 | `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or one's own spot is refused (`403 FORBIDDEN`), and a spot parking-service does not know (`404 SPOT_NOT_FOUND`); a spot report `spot_owners` does not know is checked with parking-service's submitter check before the report's transaction, and taken unchecked while parking-service cannot answer (an outage must not lose safety signals; counted in `parkio.moderation.report.unchecked` by failure kind); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`) |
 | `GET /reports/me` | The caller's own reports |
-| `GET /cases/me` | The newest 50 RESOLVED cases that targeted the caller, each with `appealable` and its `appealStatus` |
-| `POST /appeals` | Appeal a resolved case that targeted the caller (note at most 1000 characters) |
+| `GET /cases/me` | The newest 50 decisions about the caller: RESOLVED cases about their account, and rejections of spots whose recorded owner they are; each with `appealable`, `appealStatus` and the additive `targetType` (`USER` / `PARKING_SPOT`), `spotId` (null for account cases) and `appealDeadline` (null when not appealable). Needs only `X-User-Id` (no role), so the restricted appeal session reaches it |
+| `POST /appeals` | Appeal a decision listed there while it is `appealable` (note at most 1000 characters); past the window or not a decision against the caller `409 CASE_NOT_APPEALABLE`. Needs only `X-User-Id` |
 
 ### Moderator (`MODERATOR` or `ADMIN`)
 
@@ -55,17 +55,18 @@ the application service (defense in depth, fail closed).
 | `GET /cases/{caseId}` | A single case; an `EXPIRED` one carries `expiryReason` |
 | `GET /cases/{caseId}/reports` (optional `?page=`, `?size=`) | The reports that fed the case, newest first: `id`, `reporterUserId`, `targetType`, `targetId`, `reason`, `description`, `caseId`, `createdAt` (page 0-10000, size 1-200, default 200; ties ordered by id); `404 CASE_NOT_FOUND`; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot or a photo of it (`403 OWN_SPOT_DECISION`; `503 PARKING_UNAVAILABLE` when parking-service cannot say) is refused. Reporter ids are shown to staff only; `description` is null when the reporter or a USER target was erased |
 | `GET /reports` (optional `?withoutCase=true`, `?page=`, `?size=`) | Every report, newest first, or with `withoutCase=true` only those that opened or fed no case (non-serious reasons, reports on a spot whose review ended); reports about the caller's own account (except for `SUPER_ADMIN`), spots moderation knows to be theirs and photos linked to them are left out before paging; a spot or photo report whose owner moderation cannot tell locally is listed with `reporterUserId` and `description` null (except for `SUPER_ADMIN`; `GET /cases/{caseId}/reports` shows it in full once parking-service settles the owner); same fields, paging and `description` rule |
-| `POST /cases/{caseId}/assign` | Claim the case (assigns it to the caller, → `IN_REVIEW`); `409 CASE_EXPIRED` for an expired case; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot (`403 OWN_SPOT_DECISION`, from `spot_owners` first, then parking-service; when parking-service cannot answer the take goes through) is refused |
-| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`/`MARK_RISKY`); `MARK_FILLED` is refused for every role (`409 INVALID_CASE_STATE`); an action that has no effect on the case's target is refused (`409 INVALID_CASE_STATE`: account actions only on USER cases, `REJECT` / `MARK_RISKY` only on spot cases, photo cases only `APPROVE`); a case about the moderator's own account is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`), and one about a spot they submitted or a photo of it (`403 OWN_SPOT_DECISION`); note at most 1000 characters; a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
+| `GET /cases`, `GET /cases/{caseId}` and every staff answer with a case | A spot case whose spot ended while published (expired, filled, claimed) carries the additive `spotEndedAt` and `spotEndReason` (`EXPIRED`, `FILLED`, `CLAIMED`, or parking-service's expiry reason such as `OWNER_SUSPENDED`); the case stays open and decidable (D-B6) |
+| `POST /cases/{caseId}/assign` (optional `?takeOver=true`) | Claim the case (assigns it to the caller, → `IN_REVIEW`); a case another moderator holds `409 CASE_ASSIGNED` unless `takeOver=true`; `409 CASE_EXPIRED` for an expired case; a case about the caller's own account (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) or own spot (`403 OWN_SPOT_DECISION`, from `spot_owners` first, then parking-service; when parking-service cannot answer the take goes through) is refused |
+| `POST /cases/{caseId}/resolve` | Resolve with a **content** action (`APPROVE`/`REJECT`); `MARK_FILLED` and `MARK_RISKY` are retired and refused for every role (`409 INVALID_CASE_STATE`; stored `MARK_RISKY` decisions still load, are listed and stay appealable); an action that has no effect on the case's target is refused (`409 INVALID_CASE_STATE`: account actions only on USER cases, `REJECT` / `MARK_RISKY` only on spot cases, photo cases only `APPROVE`); a case about the moderator's own account is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`), and one about a spot they submitted or a photo of it (`403 OWN_SPOT_DECISION`); note at most 1000 characters; a case whose spot's review ended is refused (`409 CASE_EXPIRED`, #814) |
 | `POST /spot-reviews/{spotId}/decision` | Decide a spot from the review queue (#808) with `{ "decision": "APPROVE" \| "REJECT", "note"?: string }` (note at most 1000 characters). Resolves the spot's open case when no user report fed it, or else opens and resolves its `AI_UNCERTAIN` review case (a case users reported stays open for staff); `409 INVALID_CASE_STATE` when the spot already has a moderator decision, `409 CASE_EXPIRED` when the spot's review already ended (#814), `403 OWN_SPOT_DECISION` when the moderator submitted the spot, `404 SPOT_NOT_FOUND` when parking-service does not know it |
-| `GET /appeals` (optional `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first (size 1-200, default 200) |
+| `GET /appeals` (optional `?page=`, `?size=`) | Read the appeal queue: OPEN appeals first, then the rest, newest first (size 1-200, default 200); each appeal carries the appealed decision (additive `caseTargetType`, `caseTargetId`, `caseReason`, `caseResolutionAction`, `caseResolvedAt`) |
 
 ### Admin only (`ADMIN`)
 
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR` |
-| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal (can restore a suspended account); an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
+| `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for a suspension, `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
 > events for auth/user/gamification to react to. The ADMIN gate on `resolveCase` actions
@@ -81,11 +82,20 @@ the application service (defense in depth, fail closed).
   Non-serious reports open no case (threshold-based opening is backlog); staff list them with
   `GET /reports?withoutCase=true`.
 - A report is **unique** per `(reporter, target, reason)` → duplicates return `409`.
-- Appeals are allowed **only** for a `RESOLVED` case that targeted the appealing user and
-  decided against them (`ModerationCase.isAppealableBy`); unrelated cases return `404` (no
-  information leak), un-resolved cases `409`, a decision in the user's favour
-  (`RESTORE_USER`) `409 CASE_NOT_APPEALABLE`, and a duplicate appeal `409`. The same rule
-  sets `appealable` in `GET /cases/me` and in the `ModerationCaseResolved` event.
+- Appeals (owner decisions D-A3, D-A6) are allowed **only** to the person a decision costs
+  (`ModerationCase.appellant`): a `SUSPEND_USER`, `DEDUCT_POINTS` or `REDUCE_TRUST` decision on
+  a case about their account (admin-panel suspensions included), or a `REJECT` (or stored
+  `MARK_RISKY`) of a spot whose recorded owner they are; within `parkio.moderation.appeal.window`
+  of the decision (`ModerationCase.isAppealableBy`). Unrelated cases return `404` (no
+  information leak), un-resolved cases `409`, a decision in the user's favour, one that cost
+  nothing or one past the window `409 CASE_NOT_APPEALABLE`, and a duplicate appeal `409`. The
+  same rule sets `appealable` and `appealDeadline` in `GET /cases/me` and `appealable` in the
+  `ModerationCaseResolved` event.
+- Who pays for a rejected spot (D-B2): a moderator's `REJECT` through a case names the spot's
+  owner, from the case or else from `spot_owners`, and stores it on the case; the rejection
+  event carries it and gamification charges the owner. A review-queue rejection names nobody.
+- `user_violations` is an append-only audit record: nothing reads it to decide or display
+  anything (only the erasure rewrites it), so an accepted appeal leaves it as it is.
 - `resolve` with `APPROVE` dismisses the case (`REJECTED` status); any other action
   upholds it (`RESOLVED`). Decisions and user violations are **append-only / auditable**.
 - `AI_UNCERTAIN` is a case-only reason, for the spot review queue: a report that uses it
@@ -137,8 +147,10 @@ atomically with the change; `ModerationOutboxRelay` publishes it to Kafka). Emit
 `REJECT`/`MARK_RISKY`), `ParkingSpotApprovedByModeratorEvent` (PARKING_SPOT case
 resolved with `APPROVE`; both carry `fromReviewQueue`, `true` for a spot review queue
 decision), `UserSuspendedEvent` / `UserRestoredEvent` (USER case),
-`AppealCreatedEvent`, `AppealResolvedEvent`. Accepting an appeal against a
-`SUSPEND_USER` case emits `UserRestoredEvent`.
+`AppealCreatedEvent`, `AppealResolvedEvent`, `ModerationDecisionReversedEvent` (on
+`parkio.moderation.action`, once per accepted appeal, unless
+`parkio.moderation.appeal.reversal-enabled=false`). Accepting an appeal against a
+`SUSPEND_USER` case also emits `UserRestoredEvent` with the case id.
 
 ## Rollback
 
@@ -177,6 +189,12 @@ replay for afterwards. An earlier image handles parking-service's `OWNER_ERASED`
 an ordinary review failure (clock-stamped, linked photo cases left open), so run that re-emission
 only once every moderation-service instance runs this release.
 
+The owner-decisions release (2026-12-10) adds V22 (`spot_endings`, spot ids only) and writes
+`moderation_cases.owner_user_id` on a moderator's rejection; an earlier image ignores the table
+and reads the column as before. It also emits `ModerationDecisionReversed`, which an earlier
+image cannot route: drain the outbox before rolling back or accept those rows as dead-lettered.
+Earlier images are still unusable because of `AI_UNCERTAIN` / `EXPIRED`: forward fix only.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -206,12 +224,25 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   ended, its open cases and its linked photos' cases `EXPIRED` at their own last change, no
   clock), which reaches the spots created before V20 that the erasure could not find.
 - `ParkingSpotCreated` (#841) → keeps the spot's owner in `spot_owners` (spot id, owner id, the
-  event's `occurredAt`; the first row of a spot kept). Used **only** by account erasure, to find
-  the owner's spots and close their moderation (purpose limitation, PRIV-001): it never fills a
-  case's `owner_user_id` (whom a moderator rejection penalises), opens no case and names nobody in
-  an event. The erasure deletes the owner's rows. An event whose owner was already erased writes
+  event's `occurredAt`; the first row of a spot kept). Used by account erasure, to find the
+  owner's spots and close their moderation (PRIV-001), by the own-spot checks, and (owner
+  decision D-B2) to name the owner on a moderator's rejection through a case, which is stored on
+  the case and is whom the rejection penalises and who may appeal it. It opens no case. The
+  erasure deletes the owner's rows. An event whose owner was already erased writes
   no row and closes the spot's moderation the same way (spot moderation runbook, "An erased
   owner's spots").
+
+- `ParkingSpotExpired`, `ParkingSpotMarkedFilled`, `ParkingSpotClaimed` (D-B6) → record that a
+  published spot ended (`spot_endings`, the first end kept); the spot's case is **not** closed,
+  stays decidable, and shows `spotEndedAt` / `spotEndReason` to staff. `ParkingSpotClaimUndone`
+  removes a recorded claim. Review failures, `OWNER_SUSPENDED` included, still close the case as
+  `EXPIRED` as described above.
+- `UserSuspended` on `parkio.moderation.action` (group `parkio.moderation`, D-A6) with
+  `origin = ADMIN_PANEL` (auth-service's admin panel) → records a RESOLVED `SUSPEND_USER` case
+  about the account with the event's `caseId`, decided by the admin (`moderation_decisions`) at
+  the event's `occurredAt`, reason `ABUSE_REPORT`, plus a `user_violations` row; no event. This
+  service's own events on that topic carry no origin and are ignored. Idempotent by the inbox and
+  the case id; an erased user gets no case.
 
 Handlers open a case only if no active one already exists for the target, and never on a spot
 whose review ended.
@@ -219,10 +250,6 @@ whose review ended.
 ## Backlog (not yet implemented)
 
 - Threshold-based case opening for accumulated non-serious reports.
-- Spot-owner appeals. moderation-service has no spot → owner mapping it may use for them: a case
-  names the owner only when a community rejection or verification opened it, and `spot_owners`
-  (#841) is kept for account erasure only (PRIV-001). Appeals need their own owner source and
-  their own privacy review.
 
 ## Configuration
 
@@ -233,6 +260,8 @@ whose review ended.
 | `parkio.moderation.review-failure-expiry.enabled` | `PARKIO_REVIEW_FAILURE_EXPIRY_ENABLED` | `true` | Runs `SpotReviewFailureExpiryJob`, which closes the open cases of spots whose review failed (#814) |
 | `parkio.moderation.review-failure-expiry.fixed-delay-ms` | `PARKIO_REVIEW_FAILURE_EXPIRY_FIXED_DELAY_MS` | `900000` | Pause between its passes (first pass a minute after start) |
 | `parkio.moderation.review-failure-expiry.batch-size` | `PARKIO_REVIEW_FAILURE_EXPIRY_BATCH_SIZE` | `200` | Spots closed per pass at most; the rest wait for the next pass |
+| `parkio.moderation.appeal.window` | `PARKIO_MODERATION_APPEAL_WINDOW` | `P30D` | How long after a decision it can be appealed; `PT0S` closes new appeals |
+| `parkio.moderation.appeal.reversal-enabled` | `PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED` | `true` | An accepted appeal emits `ModerationDecisionReversed` (refunds); `false` stops it, suspensions are still lifted |
 
 ## Run locally
 

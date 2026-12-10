@@ -353,7 +353,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 - **Producer:** `parking-service`
 - **Expected consumers:** `notification-service` (notify owner), `analytics-service`.
-  Planned. (Distinct from a claim — this is community filled-reports crossing the
+  Planned. `moderation-service` (`ParkingEventsKafkaConsumer`, group `parkio.moderation`) records
+  the spot's end for staff (`spotEndedAt` / `spotEndReason = FILLED`) and keeps its case open.
+  (Distinct from a claim — this is community filled-reports crossing the
   threshold, not a single claimer.)
 - **Envelope:** `eventType=ParkingSpotMarkedFilled`.
 
@@ -371,7 +373,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 - **Producer:** `parking-service`
 - **Expected consumers:** `gamification-service` (owner +claimer rewards — wired);
-  `notification-service`, `analytics-service` (planned).
+  `moderation-service` (records the spot's end for staff, `spotEndReason = CLAIMED`, case kept open;
+  a later `ParkingSpotClaimUndone` removes that record); `notification-service`,
+  `analytics-service` (planned).
 - **Envelope:** `eventType=ParkingSpotClaimed`.
 - **Semantics:** a user **successfully claimed/parked in** the spot. This is the
   authoritative "spot taken by a user" signal (vs `ParkingSpotMarkedFilled`).
@@ -513,7 +517,9 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 ## ParkingSpotExpiredEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `notification-service`, `analytics-service` (planned).
+- **Expected consumers:** `notification-service`, `analytics-service` (planned);
+  `moderation-service` (records the spot's end for staff: `spotEndReason` is the event's optional
+  `reason` when present, e.g. `OWNER_SUSPENDED`, else `EXPIRED`; the case stays open and decidable).
 - **Envelope:** `eventType=ParkingSpotExpired`.
 
 | Field | Type | Required | Meaning |
@@ -1002,7 +1008,7 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The rejected spot (partition key). |
-| `ownerUserId` | UUID (string) | no | Spot owner (authUserId). Present when the case knows the owner (including `ParkingSpotVerified` illegal/risky signals); **null** for cases opened from a user report or an AI/media signal. Consumers apply owner-targeted side effects only when present. |
+| `ownerUserId` | UUID (string) | no | Spot owner (authUserId), whom the rejection penalises. For a decision on a case (`fromReviewQueue` false) moderation-service names the owner the case records or else the one `spot_owners` knows, whatever opened the case (report, community signal, AI), and stores it on the case (owner decision D-B2, 2026-12-10). **Null** for a review-queue decision and when moderation knows no owner. Consumers apply owner-targeted side effects only when present. |
 | `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. parking-service ignores (and acknowledges) a decision whose moderator submitted the spot: moderation-service refuses one before it is recorded, so this is a backstop (#808). |
 | `moderationCaseId` | UUID (string) | yes | The resolved moderation case. |
 | `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). A decision from the spot review queue on a spot with no other open case has `AI_UNCERTAIN` (#808). |
@@ -1069,9 +1075,33 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 > `ParkingSpotReviewFailed` then closes no case (#814). An approval by the spot's own submitter
 > publishes nothing (#808), so it never leads to the upload reward.
 > `ModerationCaseResolved` carries an additive, optional `appealable` (boolean): whether the
-> case's target user can appeal the decision (`ModerationCase.isAppealableBy`, the rule
-> `POST /appeals` applies). notification-service names the case in its decision
+> person the decision costs can appeal it (`ModerationCase.isAppealableBy`, the rule
+> `POST /appeals` applies: an account penalty on a USER case, or a rejection of a spot whose
+> owner the case records, within `parkio.moderation.appeal.window`). notification-service names the case in its decision
 > notification only when it is `true`; an absent field counts as `false`.
+
+## ModerationDecisionReversedEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.action`,
+  `aggregateType=ModerationCase`, `aggregateId=caseId`), once per accepted appeal (owner decision
+  D-A4, 2026-12-10); `eventId` is derived from the appeal id, so a re-run cannot emit a second one.
+  Switched off by `parkio.moderation.appeal.reversal-enabled=false` (default `true`).
+- **Consumers:** `gamification-service` (gives back, once per case, the points and trust the
+  decision actually took). A `SUSPEND_USER` reversal needs no consumer action: the accepted appeal
+  also emits `UserRestored` with the case id.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `appealId` | UUID (string) | yes | The accepted appeal. |
+| `caseId` | UUID (string) | yes | The case whose decision is reversed. |
+| `userId` | UUID (string) | yes | The appellant: the person the decision cost (the account for a USER case, the recorded owner for a spot case). |
+| `targetType` | string (enum) | yes | `USER` or `PARKING_SPOT`. |
+| `targetId` | UUID (string) | yes | The account, or the spot id for a spot case. |
+| `resolutionAction` | string (enum) | yes | The reversed decision: `SUSPEND_USER`, `DEDUCT_POINTS`, `REDUCE_TRUST`, `REJECT` or a stored `MARK_RISKY`. |
+| `occurredAt` | timestamp (UTC) | yes | When the appeal was accepted. |
+
+- **Version:** 1. **Compatibility:** append-only. The spot is not restored.
 
 ## UserSuspendedEvent / UserRestoredEvent
 
@@ -1085,7 +1115,12 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   deactivates the user's active device tokens registered no later than its `occurredAt`),
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
-  restore, without touching points or level; skips an erased user).
+  restore, without touching points or level; skips an erased user),
+  `moderation-service` (`ModerationActionsKafkaConsumer`, group `parkio.moderation`, D-A6): only a
+  `UserSuspended` with `origin = "ADMIN_PANEL"` (auth-service's admin panel) is recorded, as a
+  RESOLVED `SUSPEND_USER` case about the account with the event's `caseId`, decided by
+  `moderatorId` at `occurredAt`; idempotent, no event emitted; the user can then appeal it.
+  moderation-service's own events carry no `origin` and are ignored.
 - **Ordering:** consumers apply a status event only when
   `occurredAt >= ` the last applied status event's `occurredAt`
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
