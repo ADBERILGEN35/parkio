@@ -89,8 +89,11 @@ describe('static start-up notice', () => {
   // The web image's policy and the edge's.
   it.each(['frontend/apps/web/nginx.conf', 'docker/caddy/Caddyfile'])('has its style block allowed by the policy in %s', (file) => {
     // The notice is styled, shown and delayed by a style block in the page. A policy without
-    // inline styles needs these rules moved to a stylesheet file first.
-    const policies = [...readFileSync(resolve(repoDir, file), 'utf8').matchAll(/style-src ([^;"]+)/g)].map((match) => match[1]);
+    // inline styles needs these rules moved to a stylesheet file first. `style-src-elem`, where a
+    // policy has it, decides for style blocks instead of `style-src`.
+    const policies = [...readFileSync(resolve(repoDir, file), 'utf8').matchAll(/style-src(?:-elem)? ([^;"]+)/g)].map(
+      (match) => match[1],
+    );
 
     expect(policies.length).toBeGreaterThan(0);
     for (const sources of policies) expect(sources).toContain("'unsafe-inline'");

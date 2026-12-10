@@ -89,6 +89,9 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
+        /* With large text on a small screen the notice scrolls, from its top, instead of losing it. */
+        justify-content: safe center;
+        overflow-y: auto;
         padding: 24px;
         text-align: center;
         font-family: system-ui, sans-serif;
@@ -126,7 +129,7 @@
         page.
       </p>
       <!-- An empty address is this page's own: the link works without any script. -->
-      <a href="">Yeniden yükle / Reload</a>
+      <a href=""><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></a>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

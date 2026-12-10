@@ -30,6 +30,7 @@ for (const [name, path, place] of [
     const notice = page.locator(place);
 
     // Nothing at first: a page that is only slow has not failed.
+    await expect(notice).toHaveCount(1);
     await expect(notice).toBeHidden();
     expect(await notice.evaluate((element) => getComputedStyle(element).animationDelay)).toBe('10s');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -58,6 +59,7 @@ test('the start-up notice is gone once the app has drawn', async ({ page }) => {
   await page.goto('/login');
   await waitForApp(page);
   const notice = page.locator('.startup-notice');
+  await expect(notice).toHaveCount(1);
   await expect(notice).toBeHidden();
   // Not waiting for its ten seconds either: it is out of the page's layout.
   expect(await notice.evaluate((element) => getComputedStyle(element).display)).toBe('none');
