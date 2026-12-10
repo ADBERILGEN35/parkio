@@ -177,7 +177,9 @@ parkio:
     # Trust-score history older than the retention period (by occurredAt) is deleted in batches (decision
     # D-P1). It starts in dry run: each run counts what it would delete, logs the number and exposes it as
     # parkio_user_trust_history_retention_dry_run_candidates, and deletes nothing until dry-run is false.
-    # Mapped in docker/docker-compose.apps.yml with the same defaults.
+    # Mapped in docker/docker-compose.apps.yml with the same defaults. retention is a duration in days, for
+    # example P365D (or 365d); a period in years or months (P1Y, P12M) is not accepted and stops the service
+    # from starting.
     trust-history-retention:
       enabled: ${PARKIO_USER_TRUST_HISTORY_RETENTION_ENABLED:true}
       dry-run: ${PARKIO_USER_TRUST_HISTORY_RETENTION_DRY_RUN:true}
