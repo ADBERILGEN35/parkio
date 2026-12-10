@@ -49,9 +49,10 @@ After the deploy tree is updated:
    docker restart parkio-caddy
    ```
 
-2. Check that Caddy runs the checked-out file:
+2. Check that Caddy runs the checked-out file (from the deploy tree, `/opt/parkio`):
 
    ```bash
+   cd /opt/parkio
    sha256sum docker/caddy/Caddyfile | cut -c1-64
    docker exec parkio-caddy sha256sum /etc/caddy/Caddyfile | cut -c1-64   # must be equal
    ```
@@ -66,8 +67,10 @@ After the deploy tree is updated:
    done
    ```
 
-   The two `edge-check` lines must match (same status, `application/json`); `actuator` is 404
-   on the API host. The web host's `/` still answers the SPA with its CSP header.
+   The two `edge-check` lines must match (same status, `application/json`). `actuator` is 404
+   on the API host and `200 text/html` on the web host: `/actuator` is outside `/api`, so the web
+   host answers it with the SPA page, as before. That is expected, not a failure. The web host's
+   `/` still answers the SPA with its CSP header.
 
 ## Release 2: the web build switch (later, after release 1 is live)
 
