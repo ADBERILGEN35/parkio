@@ -1,0 +1,230 @@
+/**
+ * MAUTH-12, client part: the sign-out on the session-restore screen has no session to deactivate
+ * this device's push token on the server with, so the device gives the token up at the push
+ * service itself. Android needs the network for that: a release that fails is kept, also across a
+ * restart, and tried again when the connection comes back while signed out, until it works or a
+ * session begins (whose registration takes the token over).
+ */
+
+// jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
+const mockUnregisterForNotificationsAsync = jest.fn();
+const mockGetExpoPushTokenAsync = jest.fn();
+const mockRegisterDeviceToken = jest.fn();
+
+jest.mock('expo-notifications', () => ({
+  unregisterForNotificationsAsync: (...args: unknown[]) => mockUnregisterForNotificationsAsync(...args),
+  getPermissionsAsync: async () => ({ granted: true, canAskAgain: true }),
+  requestPermissionsAsync: async () => ({ granted: true }),
+  getExpoPushTokenAsync: (...args: unknown[]) => mockGetExpoPushTokenAsync(...args),
+  addPushTokenListener: () => ({ remove: () => undefined }),
+}));
+
+jest.mock('@/services/api', () => ({
+  notificationsApi: {
+    registerDeviceToken: (...args: unknown[]) => mockRegisterDeviceToken(...args),
+    deactivateDeviceToken: async () => undefined,
+  },
+}));
+
+// The app's file store, kept outside the module registry so that it survives a "restart".
+const mockStoredFiles = new Map<string, string>();
+jest.mock('@/services/jsonStore', () => ({
+  readJson: async (key: string) => {
+    const stored = mockStoredFiles.get(key);
+    return stored === undefined ? null : JSON.parse(stored);
+  },
+  writeJson: async (key: string, value: unknown) => {
+    mockStoredFiles.set(key, JSON.stringify(value));
+  },
+  removeJson: async (key: string) => {
+    mockStoredFiles.delete(key);
+  },
+}));
+
+const RELEASE_KEY = 'push-device-release';
+const EXPO_TOKEN = 'ExponentPushToken[this-device]';
+
+type NetInfoListener = (state: { isConnected: boolean | null }) => void;
+
+/** A new app process: the push module with its own auth store and NetInfo, and what was stored. */
+function freshProcess() {
+  let loaded!: {
+    push: typeof import('../pushNotifications');
+    useAuthStore: typeof import('@/state/authStore').useAuthStore;
+    connection: (isConnected: boolean) => void;
+  };
+  jest.isolateModules(() => {
+    // NetInfo as the app sees it: a listener stops hearing once it unsubscribes.
+    const listeners = new Set<NetInfoListener>();
+    const NetInfo = jest.requireMock<{ addEventListener: jest.Mock }>('@react-native-community/netinfo');
+    NetInfo.addEventListener.mockImplementation((listener: NetInfoListener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const push = jest.requireActual<typeof import('../pushNotifications')>('../pushNotifications');
+    const { useAuthStore } = jest.requireActual<typeof import('@/state/authStore')>('@/state/authStore');
+    const connection = (isConnected: boolean) => {
+      for (const listener of [...listeners]) listener({ isConnected });
+    };
+    loaded = { push, useAuthStore, connection };
+  });
+  return loaded;
+}
+
+function user(id: string) {
+  return { id, email: `${id}@parkio.test`, roles: ['USER'], status: 'ACTIVE', emailVerified: true } as never;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+/** Lets the promise chains started so far run to their end. */
+async function settle() {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((done) => setTimeout(done, 0));
+  }
+}
+
+const offline = () => new Error('Unregistering for notifications failed: SERVICE_NOT_AVAILABLE');
+
+describe('push token given up on the device (MAUTH-12)', () => {
+  beforeEach(() => {
+    mockStoredFiles.clear();
+    mockUnregisterForNotificationsAsync.mockReset();
+    mockUnregisterForNotificationsAsync.mockResolvedValue(undefined);
+    mockGetExpoPushTokenAsync.mockReset();
+    mockGetExpoPushTokenAsync.mockResolvedValue({ data: EXPO_TOKEN });
+    mockRegisterDeviceToken.mockReset();
+    mockRegisterDeviceToken.mockResolvedValue({ id: 'backend-token-1' });
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('gives the token up at the push service, and keeps nothing pending once that worked', async () => {
+    const { push, useAuthStore } = freshProcess();
+    useAuthStore.setState({ status: 'restorePending', user: null });
+
+    await push.releasePushTokenOnDevice();
+
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
+  });
+
+  it('keeps a release that failed offline, and tries it again when the connection comes back', async () => {
+    const { push, useAuthStore, connection } = freshProcess();
+    useAuthStore.setState({ status: 'anonymous', user: null });
+    mockUnregisterForNotificationsAsync.mockRejectedValueOnce(offline());
+
+    await push.releasePushTokenOnDevice();
+    expect(mockStoredFiles.get(RELEASE_KEY)).toBe('true');
+
+    connection(false);
+    connection(true);
+    await settle();
+
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
+  });
+
+  it('does not take the connection state reported on subscribing for a reconnect', async () => {
+    const { push, useAuthStore, connection } = freshProcess();
+    useAuthStore.setState({ status: 'anonymous', user: null });
+    mockUnregisterForNotificationsAsync.mockRejectedValueOnce(offline());
+    await push.releasePushTokenOnDevice();
+
+    connection(true);
+    await settle();
+
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(mockStoredFiles.get(RELEASE_KEY)).toBe('true');
+  });
+
+  it('takes up a release an earlier run could not finish once the start finds nobody signed in', async () => {
+    mockStoredFiles.set(RELEASE_KEY, 'true');
+    const { push, useAuthStore } = freshProcess();
+
+    await push.resumePushTokenRelease();
+    // The stored session, if any, is still being read.
+    expect(mockUnregisterForNotificationsAsync).not.toHaveBeenCalled();
+    useAuthStore.getState().finishBootstrap();
+    await settle();
+
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
+  });
+
+  it('gives a release left by an earlier run up when the start restores a session', async () => {
+    mockStoredFiles.set(RELEASE_KEY, 'true');
+    const { push, useAuthStore } = freshProcess();
+
+    await push.resumePushTokenRelease();
+    useAuthStore.getState().setRefreshedSession(user('account-a'));
+    await settle();
+
+    expect(mockUnregisterForNotificationsAsync).not.toHaveBeenCalled();
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
+  });
+
+  it('gives a pending release up once a session begins, whose registration takes the token over', async () => {
+    const { push, useAuthStore, connection } = freshProcess();
+    useAuthStore.setState({ status: 'anonymous', user: null });
+    mockUnregisterForNotificationsAsync.mockRejectedValueOnce(offline());
+    await push.releasePushTokenOnDevice();
+
+    useAuthStore.getState().setSession(user('account-b'));
+    // That account signs out again, then the connection comes back.
+    useAuthStore.getState().clearSession();
+    connection(false);
+    connection(true);
+    await settle();
+
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
+  });
+
+  it('lets a registration wait for a release still running before it asks for a token', async () => {
+    const { push, useAuthStore } = freshProcess();
+    useAuthStore.setState({ status: 'restorePending', user: null });
+    const release = deferred<void>();
+    mockUnregisterForNotificationsAsync.mockReturnValueOnce(release.promise);
+    const signingOut = push.releasePushTokenOnDevice();
+
+    useAuthStore.getState().setSession(user('account-b'));
+    const registration = push.registerForPushNotifications();
+    await settle();
+    expect(mockGetExpoPushTokenAsync).not.toHaveBeenCalled();
+
+    release.resolve();
+
+    await expect(registration).resolves.toMatchObject({ token: EXPO_TOKEN });
+    expect(mockGetExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+    await signingOut;
+  });
+
+  it('lets the sign-out wait for the push service at most PUSH_UNREGISTER_LIMIT_MS', async () => {
+    jest.useFakeTimers();
+    const { push, useAuthStore } = freshProcess();
+    useAuthStore.setState({ status: 'restorePending', user: null });
+    mockUnregisterForNotificationsAsync.mockReturnValueOnce(new Promise(() => undefined));
+    let done = false;
+
+    void push.releasePushTokenOnDevice().then(() => {
+      done = true;
+    });
+    await jest.advanceTimersByTimeAsync(push.PUSH_UNREGISTER_LIMIT_MS - 1);
+    expect(done).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect(done).toBe(true);
+    expect(mockStoredFiles.get(RELEASE_KEY)).toBe('true');
+  });
+});

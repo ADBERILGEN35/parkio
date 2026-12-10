@@ -13,6 +13,7 @@ import RootLayout from '../../../app/_layout';
 
 // jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
 const mockRegisterForPushNotifications = jest.fn();
+const mockResumePushTokenRelease = jest.fn();
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -50,6 +51,7 @@ jest.mock('@/services/pushNotifications', () => ({
   guardNotificationRoute: (route: string) => route,
   loadHandledNotificationTaps: async () => undefined,
   registerForPushNotifications: (...args: unknown[]) => mockRegisterForPushNotifications(...args),
+  resumePushTokenRelease: (...args: unknown[]) => mockResumePushTokenRelease(...args),
 }));
 jest.mock('@/services/productAnalytics', () => ({
   initProductAnalytics: async () => undefined,
@@ -103,11 +105,9 @@ describe('push registration after every sign-in (C23 item 5)', () => {
   beforeEach(() => {
     mockRegisterForPushNotifications.mockReset();
     mockRegisterForPushNotifications.mockResolvedValue(null);
+    mockResumePushTokenRelease.mockReset();
+    mockResumePushTokenRelease.mockResolvedValue(undefined);
     useOnboardingStore.setState({ hydrated: true, hydrate: async () => undefined } as never);
-  });
-
-  afterEach(() => {
-    useAuthStore.setState({ status: 'anonymous', user: null });
   });
 
   it('registers once a session begins, and again when the device signs in after its session ended', async () => {
@@ -145,5 +145,23 @@ describe('push registration after every sign-in (C23 item 5)', () => {
     act(() => useAuthStore.getState().setRefreshedSession(user('account-a')));
 
     await waitFor(() => expect(mockRegisterForPushNotifications).toHaveBeenCalledTimes(1));
+  });
+});
+
+// MAUTH-12: a sign-out that could not give the push token up yet (offline) is finished later.
+describe('push token release that an earlier run could not finish', () => {
+  beforeEach(() => {
+    mockRegisterForPushNotifications.mockResolvedValue(null);
+    mockResumePushTokenRelease.mockReset();
+    mockResumePushTokenRelease.mockResolvedValue(undefined);
+    useOnboardingStore.setState({ hydrated: true, hydrate: async () => undefined } as never);
+  });
+
+  it('is taken up at start', async () => {
+    useAuthStore.setState({ status: 'anonymous', user: null });
+
+    await renderApp();
+
+    expect(mockResumePushTokenRelease).toHaveBeenCalledTimes(1);
   });
 });
