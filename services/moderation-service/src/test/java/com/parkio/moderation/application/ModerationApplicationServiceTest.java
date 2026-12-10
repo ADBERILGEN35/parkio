@@ -2,6 +2,7 @@ package com.parkio.moderation.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
@@ -2672,6 +2673,39 @@ class ModerationApplicationServiceTest {
 
         assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance).singleElement()
                 .satisfies(e -> assertThat(((UserRestoredEvent) e).caseId()).isEqualTo(adminPanel));
+    }
+
+    /**
+     * C3 amendment ("Appeal outcome"): AppealResolved says whether the appeal restored the account, from the same
+     * in-force check that sends UserRestored with the case id (D-A5): true for the suspension in force, false when a
+     * newer suspension stands, and false for a rejection.
+     */
+    @Test
+    void appealResolvedSaysWhetherTheAppealRestoredTheAccount() {
+        UUID inForceUser = UUID.randomUUID();
+        UUID inForce = decideAccountCase(inForceUser, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal inForceAppeal = service.createAppeal(inForceUser, inForce, "please");
+        UUID newerStandsUser = UUID.randomUUID();
+        UUID older = decideAccountCase(newerStandsUser, ModerationAction.SUSPEND_USER, NOW.minusSeconds(600));
+        decideAccountCase(newerStandsUser, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal olderAppeal = service.createAppeal(newerStandsUser, older, "the first one was wrong");
+        UUID rejectedUser = UUID.randomUUID();
+        UUID rejectedCase = decideAccountCase(rejectedUser, ModerationAction.SUSPEND_USER, NOW.minusSeconds(300));
+        Appeal rejected = service.createAppeal(rejectedUser, rejectedCase, "no");
+        outbox.events.clear();
+
+        service.resolveAppeal(inForceAppeal.id(), UUID.randomUUID(), true, "ok", true);
+        service.resolveAppeal(olderAppeal.id(), UUID.randomUUID(), true, "ok", true);
+        service.resolveAppeal(rejected.id(), UUID.randomUUID(), false, "stands", true);
+
+        assertThat(outbox.events).filteredOn(AppealResolvedEvent.class::isInstance)
+                .map(AppealResolvedEvent.class::cast)
+                .extracting(AppealResolvedEvent::appealId, AppealResolvedEvent::accountRestored)
+                .containsExactly(tuple(inForceAppeal.id(), true), tuple(olderAppeal.id(), false),
+                        tuple(rejected.id(), false));
+        assertThat(outbox.events).filteredOn(UserRestoredEvent.class::isInstance)
+                .extracting(e -> ((UserRestoredEvent) e).caseId())
+                .as("true exactly where UserRestored names the case").containsExactly(inForce);
     }
 
     /**

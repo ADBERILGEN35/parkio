@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.parkio.moderation.domain.event.AppealResolvedEvent;
 import com.parkio.moderation.domain.event.ParkingSpotApprovedByModeratorEvent;
 import com.parkio.moderation.domain.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.moderation.domain.event.UserSuspendedEvent;
@@ -57,5 +58,24 @@ class OutboxEventAppenderAdapterTest {
         assertThat(approval.path("fromReviewQueue").booleanValue()).isTrue();
         assertThat(rejection.path("fromReviewQueue").isBoolean()).isTrue();
         assertThat(rejection.path("fromReviewQueue").booleanValue()).isFalse();
+    }
+
+    @Test
+    void appealResolvedPayloadsSayWhetherTheAppealRestoredTheAccount() throws Exception {
+        // notification-service reads this field by name to tell the appeal's outcome (C3 amendment "Appeal outcome").
+        Instant at = Instant.parse("2026-12-11T00:10:00Z");
+        adapter.append(new AppealResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), true, at, true));
+        adapter.append(new AppealResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), true, at, false));
+
+        ArgumentCaptor<OutboxEventEntity> captor = ArgumentCaptor.forClass(OutboxEventEntity.class);
+        verify(jpa, Mockito.times(2)).save(captor.capture());
+        JsonNode restored = objectMapper.readTree(captor.getAllValues().get(0).getPayload());
+        JsonNode liftedNothing = objectMapper.readTree(captor.getAllValues().get(1).getPayload());
+        assertThat(restored.path("accountRestored").isBoolean()).isTrue();
+        assertThat(restored.path("accountRestored").booleanValue()).isTrue();
+        assertThat(liftedNothing.path("accountRestored").isBoolean()).isTrue();
+        assertThat(liftedNothing.path("accountRestored").booleanValue()).isFalse();
     }
 }
