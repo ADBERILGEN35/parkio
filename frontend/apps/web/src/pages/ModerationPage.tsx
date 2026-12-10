@@ -884,8 +884,26 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   };
 
   // A case another moderator holds moves only when the moderator confirms taking it over;
-  // moderation-service refuses it otherwise (CASE_ASSIGNED).
-  const [takeOverOpen, setTakeOverOpen] = useState(false);
+  // moderation-service refuses it otherwise (CASE_ASSIGNED). The case shown can be up to 30 s
+  // old, so the prompt names whoever holds it when read afresh, and lasts only while they do.
+  const [takeOverFrom, setTakeOverFrom] = useState<string | null>(null);
+  // The case was let go or changed hands before the prompt could open, or while it was open.
+  const [holderMoved, setHolderMoved] = useState<{ holder: string | null } | null>(null);
+  const checkingHolder = useRef(false);
+  const askToTakeOver = async (shownHolder: string) => {
+    if (checkingHolder.current) return;
+    checkingHolder.current = true;
+    try {
+      const fresh = await query.refetch();
+      // A failed read shows its error in place of the case, and a closed case shows as closed.
+      if (!fresh.isSuccess || isClosedModerationStatus(fresh.data.status)) return;
+      const heldBy = fresh.data.assignedModeratorId;
+      if (heldBy === shownHolder) setTakeOverFrom(heldBy);
+      else if (heldBy !== signedInUserId) setHolderMoved({ holder: heldBy });
+    } finally {
+      checkingHolder.current = false;
+    }
+  };
   const assignMutation = useMutation({
     mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
@@ -896,7 +914,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       showError(t('detail.assignError'));
       refreshAfterRefusal(error);
     },
-    onSettled: () => setTakeOverOpen(false),
+    onSettled: () => setTakeOverFrom(null),
   });
 
   const {
@@ -965,7 +983,24 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const assignedToMe =
     moderationCase.assignedModeratorId !== null &&
     moderationCase.assignedModeratorId === signedInUserId;
-  const heldByOther = moderationCase.assignedModeratorId !== null && !assignedToMe;
+  const holder = moderationCase.assignedModeratorId;
+  // Another moderator's id while one holds the case.
+  const otherHolder = assignedToMe ? null : holder;
+  // The case moved on while the prompt was open: close it for good and say why, so that it never
+  // comes back by itself about a moderator the caller was not asked about. What it says lasts only
+  // while true: once the case moves on again, the page shows it as it is.
+  if (takeOverFrom !== null && (terminal || holder !== takeOverFrom)) {
+    setTakeOverFrom(null);
+    setHolderMoved(terminal || assignedToMe ? null : { holder });
+  } else if (holderMoved !== null && (terminal || holder !== holderMoved.holder)) {
+    setHolderMoved(null);
+  }
+  const holderMovedText =
+    holderMoved === null || holderMoved.holder !== holder
+      ? null
+      : holderMoved.holder === null
+        ? t('detail.takeOverReleased')
+        : t('detail.takeOverMoved', { who: accountText(t, holderMoved.holder) });
   const selectedAction = watch('action');
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
@@ -1094,9 +1129,15 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <>
             <div className="flex flex-col items-start gap-sm">
               {assignedToMe ? null : (
+                // Not disabled while the holder is read: the button keeps focus, which the prompt
+                // gives back to it when it closes.
                 <Button
                   variant="secondary"
-                  onClick={() => (heldByOther ? setTakeOverOpen(true) : assignMutation.mutate(false))}
+                  onClick={() => {
+                    setHolderMoved(null);
+                    if (otherHolder !== null) void askToTakeOver(otherHolder);
+                    else assignMutation.mutate(false);
+                  }}
                   disabled={pending || ownSpot}
                   aria-describedby={resolveDescribedBy}
                 >
@@ -1104,6 +1145,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
                 </Button>
               )}
+              {holderMovedText ? (
+                <p role="status" className="m-0 text-label-md text-on-surface">
+                  {holderMovedText}
+                </p>
+              ) : null}
               {assignMutation.isError ? (
                 <FriendlyApiErrorMessage
                   error={assignMutation.error}
@@ -1111,15 +1157,13 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 />
               ) : null}
               <AdminConfirmDialog
-                open={takeOverOpen && heldByOther}
+                open={takeOverFrom !== null}
                 title={t('detail.takeOverTitle')}
-                description={t('detail.takeOverDescription', {
-                  who: accountText(t, moderationCase.assignedModeratorId ?? ''),
-                })}
+                description={t('detail.takeOverDescription', { who: accountText(t, takeOverFrom ?? '') })}
                 confirmLabel={t('detail.takeOver')}
                 reasonRequired={false}
                 busy={assignMutation.isPending}
-                onCancel={() => setTakeOverOpen(false)}
+                onCancel={() => setTakeOverFrom(null)}
                 onConfirm={() => assignMutation.mutate(true)}
               />
             </div>

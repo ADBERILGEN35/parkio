@@ -72,6 +72,8 @@
     "takeOverTitle": "Take over this case?",
     "takeOverDescription": "This case is assigned to another moderator ({{who}}). If you take it over, it is assigned to you.",
     "takeOver": "Take over",
+    "takeOverMoved": "This case has meanwhile been assigned to another moderator ({{who}}). It now shows as it is; try again if you still want it.",
+    "takeOverReleased": "This case is no longer assigned to anyone. It now shows as it is; assign it to yourself if you still want it.",
     "resolveWithAction": "Resolve with action",
     "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
