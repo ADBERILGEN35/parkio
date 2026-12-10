@@ -972,6 +972,7 @@ export const tr = {
   'profile.vehicle.type': 'Araç tipi',
   'profile.vehicle.plate': 'Plaka (isteğe bağlı)',
   'profile.vehicle.platePlaceholder': '35 ABC 123',
+  'profile.vehicle.plateTooLong': 'Plaka en fazla {max} karakter olabilir.',
   'profile.vehicle.plateRule': '2–10 harf veya rakam. Boşluk, - ve . yok sayılır.',
   'profile.vehicle.plateInvalid': 'Geçerli bir plaka girin: 2–10 harf veya rakam.',
   'profile.vehicle.saved': 'Araç bilgisi kaydedildi.',
@@ -991,6 +992,8 @@ export const tr = {
   'profile.prefs.enabled': 'Anlık bildirimler',
   'profile.prefs.enabledHint':
     'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Uygulamadaki bildirim listesi her zaman açık kalır.',
+  'profile.prefs.radius': 'Tercih edilen arama yarıçapı',
+  'profile.prefs.radiusHint': 'Seviyenizin izin verdiği en fazla menzil: {max}',
   'profile.prefs.saved': 'Tercihler kaydedildi.',
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
   'profile.password.title': 'Şifreyi değiştir',
@@ -2203,6 +2206,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.vehicle.type': 'Vehicle type',
   'profile.vehicle.plate': 'Plate (optional)',
   'profile.vehicle.platePlaceholder': '35 ABC 123',
+  'profile.vehicle.plateTooLong': 'The plate can have at most {max} characters.',
   'profile.vehicle.plateRule': '2 to 10 letters or digits. Spaces, - and . are ignored.',
   'profile.vehicle.plateInvalid': 'Enter a valid plate: 2 to 10 letters or digits.',
   'profile.vehicle.saved': 'Vehicle saved.',
@@ -2220,6 +2224,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.prefs.enabled': 'Push notifications',
   'profile.prefs.enabledHint':
     'When off, no push notification is sent to your phone, and Smart Return reminders stop too. The in-app notification list always stays on.',
+  'profile.prefs.radius': 'Preferred search radius',
+  'profile.prefs.radiusHint': 'Your level currently allows up to {max}',
   'profile.prefs.saved': 'Preferences saved.',
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
   'profile.password.title': 'Change password',
