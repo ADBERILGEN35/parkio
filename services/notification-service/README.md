@@ -125,7 +125,10 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   ended says so (`appliedAfterEnd`, C5). moderation-service's `ParkingSpotRejectedByModerator`,
   `ModerationCaseResolved` with `APPROVE`, and its own `UserSuspended` / `UserRestored` of a
   case tell nothing themselves; the admin panel's suspension and restoration, which belong to
-  no decision, are still told. A notice an earlier image wrote under the per-spot id is
+  no decision, are still told. A `UserSuspended` while the user's newest account-status
+  notice already says suspended (no restoration told since), such as auth-service's
+  re-emission, deactivates the device tokens and adds no second notice (review of #988).
+  A notice an earlier image wrote under the per-spot id is
   rewritten in place instead of adding a second. See
   `docs/architecture/event-contracts.md`, "Decision notices: notification-service consumer".
 - `UserSessionsRevoked` (auth-service, `parkio.auth.user`, C23) → no notification; the device
@@ -327,7 +330,8 @@ or token values.
 |----------|---------|---------|---------|
 | `parkio.notification.delivery.push.expo.access-token` | `PARKIO_EXPO_ACCESS_TOKEN` | _(empty)_ | Expo access token |
 | `parkio.notification.delivery.push.expo.base-url` | `PARKIO_EXPO_PUSH_BASE_URL` | `https://exp.host/--/api/v2` | Expo Push API base |
-| `parkio.notification.delivery.push.expo.android-channel-id` | `PARKIO_EXPO_ANDROID_CHANNEL_ID` | `default` | Android notification channel |
+| `parkio.notification.delivery.push.expo.android-channel-id` | `PARKIO_EXPO_ANDROID_CHANNEL_ID` | `default` | Android notification channel of urgent pushes |
+| `parkio.notification.delivery.push.expo.android-quiet-channel-id` | `PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID` | `quiet` | Android notification channel of every other push (D-P23); `default` puts every push back on one channel |
 | `parkio.notification.delivery.push.expo.connect-timeout` | `PARKIO_EXPO_PUSH_CONNECT_TIMEOUT` | `2s` | Bound on opening the connection, TLS handshake included, DNS lookup not included; at most `30s` |
 | `parkio.notification.delivery.push.expo.read-timeout` | `PARKIO_EXPO_PUSH_READ_TIMEOUT` | `5s` | Bound on the whole exchange, DNS lookup and connecting included; at most `60s`, and longer than the connect timeout |
 
@@ -389,17 +393,25 @@ asks senders to retry with backoff (NOTIF-12).
 delivers it while the phone dozes), `sound: default` (it rings on iOS) and a `ttl` after which Expo
 drops it instead of delivering it late: "spots near home" (`SMART_RETURN_AVAILABLE`) 15 minutes, the
 Smart Return morning prompt 3 hours (its window), the parking-session reminders
-(`parkingSessionReminder1/2`) 1 hour. Every other push keeps Expo's defaults as before: normal
-priority on Android, no sound, the provider's lifetime, so none of them rings at night while quiet
-hours are not decided (no user time zone is known here). Each push is still one request: the worker
+(`parkingSessionReminder1/2`) 1 hour; on Android they go to the `default` channel, which rings.
+Every other push never rings, at any hour (D-P23: there are no clock-based quiet hours, and no time
+zone is stored): normal priority on Android, no `sound` on iOS, the provider's lifetime, and on
+Android the channel `quiet` (`android-quiet-channel-id`), which the app creates with low importance:
+no sound, no pop-up, listed with the other notifications. An app that has not created `quiet` yet
+shows such a push on expo-notifications' fallback channel, which rings as before (expo-notifications
+56, `BaseNotificationBuilder`); nothing is dropped. Each push is still one request: the worker
 claims, sends and records one attempt per transaction (#641, #651, #659), and a 100-message request
 that times out would leave 100 outcomes unknown instead of one. At most `batch-size` per
 `fixed-delay` (100 per 30 s) is far below Expo's limit of 600 notifications a second.
 
 **Receipts (NOTIF-05).** A ticket only says Expo accepted the push. `ExpoPushReceiptJob` asks
 `/push/getReceipts` for the tickets of `SENT` attempts from `delay` (15 minutes) to 24 hours old, up
-to `batch-size` per run, every `fixed-delay-ms`, on the push delivery scheduler, holding the rows
-(`FOR UPDATE SKIP LOCKED`) while it asks. A `DeviceNotRegistered` receipt (the app was uninstalled)
+to `batch-size` per run, every `fixed-delay-ms`, on a scheduler of its own (`push-receipt-`, one
+thread), so a slow Expo holds up neither the delivery tick nor the outbox relay. It reads the batch,
+asks Expo with no transaction open and no row held, then records the receipts in one short
+transaction; a receipt another run recorded meanwhile is not recorded or acted on again. A run that
+fills its batch continues after its last ticket at the next run, so tickets whose receipts are not
+ready do not hold back newer ones. A `DeviceNotRegistered` receipt (the app was uninstalled)
 deactivates the attempt's device token, unless the token was registered again after the send, and
 records `DEVICE_NOT_REGISTERED` on the attempt; another error records `RECEIPT_ERROR`; each attempt is
 read once (`receipt_checked_at`, V21). A receipt not ready yet is asked for at the next run; a failed
@@ -424,7 +436,10 @@ Two jobs remove what is no longer needed, every `parkio.lifecycle.retention.fixe
 hour), each in batches of its own transaction, oldest first, at most 20 batches a run:
 `NotificationRetentionJob` removes notifications 90 days after they were created, with their
 delivery attempts; `DeliveryAttemptRetentionJob` removes finished delivery attempts (all but
-`PENDING`) 30 days after they were created. A notification whose metadata names a moderation case
+`PENDING`) 30 days after they were created; below two days it removes nothing, because a sent
+attempt's receipt is read up to a day after the send. The notification job also removes the facts
+held for a decision whose notice never came (C16, V22), counted with the notifications. A
+notification whose metadata names a moderation case
 (`caseId`) is kept while that case may still be appealed (`PARKIO_NOTIFICATION_APPEAL_WINDOW`, which
 the production Compose file sets from moderation-service's `PARKIO_MODERATION_APPEAL_WINDOW`, so one
 switch moves both). Both ship **in dry run**: a run counts
@@ -434,7 +449,11 @@ logs one line. After reading the numbers, the owner sets each `..._DRY_RUN` to `
 stops halfway leaves the rest for the next run; a repeated run finds nothing more. A notification
 retention below 38 days removes nothing (the run logs an error and counts as in dry run): the
 topics give an event back for up to 37 days, and a replayed event must still find its notice, or it
-would notify again (D-B8; see "Key lifetime" in `docs/architecture/event-contracts.md`). V21 adds the
+would notify again (D-B8; see "Key lifetime" in `docs/architecture/event-contracts.md`). The 38 days
+count from the notice, the topics' 37 from each event: this holds while a decision's events are
+appended within about a day of its first, as gamification-service appends the points and trust it
+moves; a later event or a dead-letter re-drive can come back after more than 38 days, which the
+default 90 days covers with 52 days to spare. V21 adds the
 age indexes the jobs read. The Compose overlay maps the settings with the same defaults, and
 `scripts/slack_biz/deploy/civo/validate-compose-integration.sh` checks that they stay equal.
 
@@ -446,7 +465,7 @@ age indexes the jobs read. The Compose overlay maps the settings with the same d
 | `PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE` | `500` | Notifications per batch |
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED` | `true` | Run the attempts job |
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN` | `true` | Count and log only |
-| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION` | `P30D` | Age of a removed finished attempt |
+| `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION` | `P30D` | Age of a removed finished attempt (below `P2D` nothing is removed) |
 | `PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE` | `500` | Attempts per batch |
 | `PARKIO_NOTIFICATION_APPEAL_WINDOW` | `P30D` | How long a notice naming a case is kept at least; Compose sets it from `PARKIO_MODERATION_APPEAL_WINDOW` |
 

@@ -420,7 +420,10 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     that finds its own `points` and `totalPoints` in the notice and adds nothing. An activation
     or a reward replayed after the notice is gone would announce it again. The topics give an
     event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
-    every notice for as long as an event of it can come back.
+    every notice for as long as an event of it can come back. The floor counts from the notice, the
+    37 days from each event's append: it holds while a reward is appended within about a day of
+    the activation. A later one, or a dead-letter re-drive (14 days and a 7-day roll after the
+    record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
   - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
     payload, throws before the inbox claim. The listener's error handler retries the record
     twice and then publishes it to `parkio.dlt.notification` and moves on.
@@ -726,7 +729,11 @@ how `notification-service` consumes it.
   the spot that it has not rewritten yet. An event replayed after the notice is gone would notify
   the owner again, which the one notice per decision of D-B8 does not allow. The topics give an
   event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
-  every notice for as long as an event of its decision can come back.
+  every notice for as long as an event of its decision can come back. The floor counts from the
+  notice, the 37 days from each event's append: it holds while a decision's events are appended
+  within about a day of the first, as gamification-service appends the points and trust a
+  decision moves. A later event, or a dead-letter re-drive (14 days and a 7-day roll after the
+  record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
 - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
   than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
   listener's error handler retries the record twice and then publishes it to
@@ -751,17 +758,25 @@ that belong to no decision are notices of their own, as before.
 | Spot rejection | `ParkingSpotRejectionApplied.eventId` (an older parking image: the per-spot id) | the applied rejection; the owner's `PointsDeducted` (`PENALTY_ILLEGAL_RISK`) and `TrustScoreUpdated` (`TRUST_SPOT_REJECTED_OWNER`, a loss) naming it | `spotRejected` (`SYSTEM`); with a charge `spotRejectedPenalty` (`WARNING`) |
 | Decision on an account | `ModerationCaseResolved.eventId` (USER case; `APPROVE` tells nothing) | the decision; the user's `PointsDeducted` (`PENALTY_FAKE`, `PENALTY_SPAM`) and `TrustScoreUpdated` (`TRUST_MODERATION_PENALTY`, a loss) naming it | `accountSuspended`, `accountRestored`, `moderationPenalty` with a charge, else `moderationCaseResolved`; `caseId` when `appealable = true` |
 | Appeal | `nameUUIDFromBytes("parkio:moderation-decision-reversed:" + appealId)`, the `eventId` of `ModerationDecisionReversed` | `AppealResolved` (accepted or rejected); `ModerationDecisionReversed` (a reversed suspension adds "account restored"); `PointsEarned` with `refund = true` and a `TrustScoreUpdated` with `refund = true` that raises the score, naming it | `appealAccepted` once something was given back, else `appealResolved` (`SYSTEM`) |
-| Undone claim | `ParkingSpotClaimUndone.eventId` | the undo (to the spot owner); the owner's `TrustScoreUpdated` (`TRUST_SPOT_CLAIMED_OWNER`, `refund = true`) naming it; the owner's `PointsDeducted` (`PARKING_CLAIMED`, `refund = true`) joins only a notice that exists | `spotClaimUndone` (`SYSTEM`); the claimer gets nothing |
+| Undone claim | `ParkingSpotClaimUndone.eventId` | the undo (to the spot owner); the owner's `TrustScoreUpdated` (`TRUST_SPOT_CLAIMED_OWNER`, `refund = true`) naming it; the owner's `PointsDeducted` (`PARKING_CLAIMED`, `refund = true`) naming it joins in either order: arriving before the notice, it is held (`held_decision_facts`, V22) until the undo or the trust refund creates the notice | `spotClaimUndone` (`SYSTEM`); the claimer gets nothing (the claimer's points refund, held as well, is removed when the owner's notice is created) |
 
 - **Silent events of a decision:** moderation-service's `ParkingSpotRejectedByModerator`, its
   `UserSuspended` and `UserRestored` that carry a case (the decision or the appeal tells them),
   auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
   with `refund = true` that name no decision. The admin panel's suspension and restoration
   (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
+  A `UserSuspended` tells nothing either while the user's newest notice about the account's
+  status (`accountSuspended`, `accountRestored`, or an appeal that restored the account) says
+  it is suspended: a re-emission under an id this service does not derive, or an event replayed
+  after its inbox row expired, adds no second notice. It still deactivates the user's device tokens.
 - **Known limit:** when gamification-service handles `ParkingSpotRejectionApplied` before
   `ParkingSpotRejectedByModerator`, it names the latter's `eventId` as the penalty's
   `relatedEventId`, so the penalty arrives as a notice of its own beside the rejection's. A
   gamification-service change (keep the applied rejection's `eventId`) closes it.
+- **Held facts:** a fact held for a decision whose notice never comes (the undo was lost, or
+  its owner was erased) is removed by notification retention (`held_at` older than the
+  notification retention, counted in its gauge) or, with the user's other data, by account
+  erasure.
 - **Rollback:** an older notification image treats these events as before (a notice per event)
   and ignores `ModerationDecisionReversed` and `ParkingSpotClaimUndone`; a `refund = true` points
   or trust event is then told as an ordinary change. Deploy notification-service before
