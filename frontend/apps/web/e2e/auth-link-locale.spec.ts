@@ -59,6 +59,8 @@ async function installMockApi(page: Page) {
       return json({ code: 'INVALID_TOKEN', message: 'No session', traceId: 'e2e-link-locale' }, 401);
     }
     if (method === 'POST' && path === '/auth/verify-email') return json(verifiedUser);
+    // C12: the reset page checks its link before the form; this one can be used.
+    if (method === 'POST' && path === '/auth/reset-password/check') return route.fulfill({ status: 204 });
     // Open registration, so the register control shows its form rather than the closed notice.
     if (method === 'GET' && path === '/auth/registration-mode') return json({ mode: 'OPEN' });
 

@@ -260,6 +260,10 @@ class MockWp03Backend {
       if (method === 'POST' && path === '/auth/verify-email') {
         return json({ ...users.user, id: '9a9a9a9a-0000-4000-8000-00000000009a', email: 'link-owner@parkio.dev' });
       }
+      // C12: the reset page checks its link before the form; this one can be used.
+      if (method === 'POST' && path === '/auth/reset-password/check') {
+        return route.fulfill({ status: 204 });
+      }
       if (method === 'GET' && path === '/auth/me') {
         if (!this.profileReady) {
           return json(
@@ -1264,6 +1268,7 @@ test.describe('WP-03 canonical routing acceptance', () => {
     await page.goto('/reset-password?token=wp03-reset-token');
     await expect(page).toHaveURL(/\/reset-password\?token=wp03-reset-token$/);
     await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+    await expect(page.getByLabel('New password')).toBeVisible();
 
     await page.goto('/verify-email?token=wp03-verify-token');
     await expect(page).toHaveURL(/\/verify-email\?token=wp03-verify-token$/);
