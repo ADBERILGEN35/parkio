@@ -428,7 +428,7 @@ async function deactivateThisSessionsToken(
  * next sign-in gets a token again and registers it for that account.
  *
  * iOS gives the token up on the device at once. Android asks Firebase, which needs the network: a
- * release that fails stays pending, also across a restart ({@link resumePushTokenRelease}), and is
+ * release that fails (or whose automatic re-registration could not be turned off) stays pending, also across a restart ({@link resumePushTokenRelease}), and is
  * tried again when the connection comes back while nobody is signed in, until it works or a
  * session begins (whose registration takes the token over). The caller waits at most
  * {@link PUSH_UNREGISTER_LIMIT_MS}; fails soft.
@@ -500,9 +500,21 @@ function attemptDeviceRelease(): Promise<void> {
       // First: while expo-notifications' automatic server registration is on (getExpoPushTokenAsync
       // turns it on), it registers the device again at the next start and points the Expo token at
       // it, which would undo the release. The next sign-in's registration turns it on again.
-      await notifications.setAutoServerRegistrationEnabledAsync(false);
+      // expo-notifications 56 rejects this on iOS (fixed upstream by expo/expo#54431, patched in
+      // frontend/patches): should it fail, the token is still given up, and the release stays
+      // pending so that turning it off is tried again.
+      const autoRegistrationOff = await notifications.setAutoServerRegistrationEnabledAsync(false).then(
+        () => true,
+        (error: unknown) => {
+          console.warn(
+            '[push] automatic push registration could not be turned off',
+            error instanceof Error ? error.message : 'error',
+          );
+          return false;
+        },
+      );
       await notifications.unregisterForNotificationsAsync();
-      if (generation === releaseGeneration) endPendingRelease();
+      if (autoRegistrationOff && generation === releaseGeneration) endPendingRelease();
     } catch (error) {
       // Android without a connection: tried again when it comes back (watchPendingRelease).
       console.warn(

@@ -137,14 +137,27 @@ describe('push token given up on the device (MAUTH-12)', () => {
     );
   });
 
-  it('keeps the release pending when the automatic re-registration cannot be turned off', async () => {
-    const { push, useAuthStore } = freshProcess();
+  // iOS with an unpatched expo-notifications 56 rejects the call (a null registration info); the
+  // worst case is then the release without it, never no release.
+  it('still gives the token up when the automatic re-registration cannot be turned off, and tries that again', async () => {
+    const { push, useAuthStore, connection } = freshProcess();
     useAuthStore.setState({ status: 'anonymous', user: null });
-    mockSetAutoServerRegistrationEnabledAsync.mockRejectedValueOnce(new Error('registration info not saved'));
+    mockSetAutoServerRegistrationEnabledAsync.mockRejectedValueOnce(
+      new Error("Argument cast failed: Cannot cast 'null' for argument 'registrationInfo' to 'String'"),
+    );
 
     await push.releasePushTokenOnDevice();
 
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(mockStoredFiles.get(RELEASE_KEY)).toBe('true');
+
+    connection(false);
+    connection(true);
+    await settle();
+
+    expect(mockSetAutoServerRegistrationEnabledAsync).toHaveBeenCalledTimes(2);
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+    expect(mockStoredFiles.has(RELEASE_KEY)).toBe(false);
   });
 
   it('keeps a release that failed offline, and tries it again when the connection comes back', async () => {
