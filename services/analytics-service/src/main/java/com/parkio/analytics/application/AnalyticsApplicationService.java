@@ -6,17 +6,20 @@ import com.parkio.analytics.application.event.ParkingHistoryDeletionScope;
 import com.parkio.analytics.application.event.ParkingSessionCancelledEvent;
 import com.parkio.analytics.application.event.ParkingSessionCompletedEvent;
 import com.parkio.analytics.application.event.ParkingSessionStartedEvent;
+import com.parkio.analytics.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
+import com.parkio.analytics.application.event.PointsDeductedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
 import com.parkio.analytics.application.port.AnalyticsEventRepository;
 import com.parkio.analytics.application.port.AnalyticsOwnerFence;
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
+import com.parkio.analytics.application.port.DailyPointsRefundRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.ProducerMilestoneRepository;
@@ -27,6 +30,7 @@ import com.parkio.analytics.domain.AnalyticsEvent;
 import com.parkio.analytics.domain.AnalyticsMetric;
 import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
+import com.parkio.analytics.domain.DailyPointsRefunds;
 import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
 import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
@@ -68,6 +72,7 @@ public class AnalyticsApplicationService {
     private final AnalyticsOwnerFence ownerFence;
     private final ProducerMilestoneRepository producerMilestones;
     private final SpotRejectionCountRepository spotRejectionCounts;
+    private final DailyPointsRefundRepository pointsRefunds;
     private final Clock clock;
 
     public AnalyticsApplicationService(AnalyticsEventRepository analyticsEvents,
@@ -78,6 +83,7 @@ public class AnalyticsApplicationService {
                                        AnalyticsOwnerFence ownerFence,
                                        ProducerMilestoneRepository producerMilestones,
                                        SpotRejectionCountRepository spotRejectionCounts,
+                                       DailyPointsRefundRepository pointsRefunds,
                                        Clock clock) {
         this.analyticsEvents = analyticsEvents;
         this.dailySnapshots = dailySnapshots;
@@ -87,6 +93,7 @@ public class AnalyticsApplicationService {
         this.ownerFence = ownerFence;
         this.producerMilestones = producerMilestones;
         this.spotRejectionCounts = spotRejectionCounts;
+        this.pointsRefunds = pointsRefunds;
         this.clock = clock;
     }
 
@@ -156,9 +163,75 @@ public class AnalyticsApplicationService {
         record(sourceEventId, AnalyticsMetricType.PARKING_REJECTED, ownerUserId, spotId, 0, occurredAt);
     }
 
+    /** Points given back after an accepted appeal or an undone claim are a refund, not earned points. */
     public void handlePointsEarned(PointsEarnedEvent event) {
+        if (event.isRefund()) {
+            countRefund(event.eventId(), "PointsEarned", AnalyticsMetricType.POINTS_PENALTY_REFUNDED,
+                    event.userId(), event.points(), event.occurredAt());
+            return;
+        }
         ingest(event.eventId(), AnalyticsMetricType.POINTS_EARNED, event.userId(),
                 null, event.points(), event.occurredAt(), "PointsEarned");
+    }
+
+    /** Deductions are not projected; only one that takes back a reward is counted, as a reversal. */
+    public void handlePointsDeducted(PointsDeductedEvent event) {
+        if (!event.isRefund()) {
+            return;
+        }
+        countRefund(event.eventId(), PointsDeductedEvent.TYPE, AnalyticsMetricType.POINTS_REWARD_REVERSED,
+                event.userId(), event.points(), event.occurredAt());
+    }
+
+    /**
+     * Takes the undone claim out of the claim count of the UTC day it was made, never below zero. The raw
+     * row keeps the event id after the inbox row is gone, so a late replay cannot take a second claim out.
+     */
+    public void handleParkingSpotClaimUndone(ParkingSpotClaimUndoneEvent event) {
+        if (!inbox.tryClaim(event.eventId(), ParkingSpotClaimUndoneEvent.TYPE, clock.instant())) {
+            return;
+        }
+        UUID claimer = event.claimerUserId();
+        if (claimer != null && !ownerFence.admitWrite(claimer)) {
+            return;
+        }
+        Instant now = clock.instant();
+        Instant occurredAt = event.occurredAt() != null ? event.occurredAt() : now;
+        Instant claimedAt = event.claimedAt() != null ? event.claimedAt() : occurredAt;
+        analyticsEvents.save(AnalyticsEvent.record(event.eventId(), AnalyticsMetricType.PARKING_CLAIM_UNDONE,
+                claimer, event.spotId(), 0, occurredAt, now));
+
+        LocalDate day = claimedAt.atZone(ZoneOffset.UTC).toLocalDate();
+        dailySnapshots.findByDateAndMetricType(day, AnalyticsMetricType.PARKING_CLAIMED)
+                .filter(daily -> daily.removeOne(now))
+                .ifPresent(dailySnapshots::save);
+        parkingSnapshots.findByMetricType(AnalyticsMetricType.PARKING_CLAIMED)
+                .filter(parking -> parking.removeOne(now))
+                .ifPresent(parkingSnapshots::save);
+        if (claimer != null) {
+            userSnapshots.findByUserIdAndMetricType(claimer, AnalyticsMetricType.PARKING_CLAIMED)
+                    .filter(user -> user.removeOne(now))
+                    .ifPresent(userSnapshots::save);
+        }
+    }
+
+    private void countRefund(UUID eventId, String eventType, AnalyticsMetricType kind, UUID userId,
+                             long points, Instant occurredAt) {
+        if (!inbox.tryClaim(eventId, eventType, clock.instant())) {
+            return;
+        }
+        if (userId != null && !ownerFence.admitWrite(userId)) {
+            return;
+        }
+        Instant now = clock.instant();
+        Instant at = occurredAt != null ? occurredAt : now;
+        analyticsEvents.save(AnalyticsEvent.record(eventId, kind, userId, null, points, at, now));
+        LocalDate day = at.atZone(ZoneOffset.UTC).toLocalDate();
+        if (kind == AnalyticsMetricType.POINTS_PENALTY_REFUNDED) {
+            pointsRefunds.addPenaltyRefund(day, points, now);
+        } else {
+            pointsRefunds.addRewardReversal(day, points, now);
+        }
     }
 
     /** Older gamification images published level decreases under this type too; they are not level-ups. */
@@ -235,7 +308,10 @@ public class AnalyticsApplicationService {
     @Transactional(readOnly = true)
     public List<AnalyticsMetric> getMetrics() {
         Map<AnalyticsMetricType, AnalyticsMetric> metrics = aggregateAllMetrics();
-        return List.of(AnalyticsMetricType.values()).stream().map(metrics::get).toList();
+        return List.of(AnalyticsMetricType.values()).stream()
+                .filter(AnalyticsMetricType::isReported)
+                .map(metrics::get)
+                .toList();
     }
 
     /**
@@ -245,16 +321,32 @@ public class AnalyticsApplicationService {
      */
     @Transactional(readOnly = true)
     public List<DailyAnalyticsSnapshot> getDailySnapshots(LocalDate from, LocalDate to) {
+        DayRange range = dayRange(from, to);
+        return dailySnapshots.findBetween(range.start(), range.end());
+    }
+
+    /** Points given back and taken back per UTC day, with the same range rules as {@link #getDailySnapshots}. */
+    @Transactional(readOnly = true)
+    public List<DailyPointsRefunds> getDailyPointsRefunds(LocalDate from, LocalDate to) {
+        DayRange range = dayRange(from, to);
+        return pointsRefunds.findBetween(range.start(), range.end());
+    }
+
+    private record DayRange(LocalDate start, LocalDate end) {
+    }
+
+    private DayRange dayRange(LocalDate from, LocalDate to) {
         LocalDate end = to != null ? to : LocalDate.now(clock.withZone(ZoneOffset.UTC));
         LocalDate start = from != null ? from : end.minusDays(DAILY_WINDOW_DAYS - 1L);
         if (start.isAfter(end)) {
-            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST, "from must not be after to");
+            throw new AnalyticsException(AnalyticsErrorCode.DATE_RANGE_INVERTED,
+                    "from must not be after to", "from");
         }
         if (ChronoUnit.DAYS.between(start, end) >= DAILY_WINDOW_DAYS) {
-            throw new AnalyticsException(AnalyticsErrorCode.INVALID_REQUEST,
-                    "The range may cover at most " + DAILY_WINDOW_DAYS + " days");
+            throw new AnalyticsException(AnalyticsErrorCode.DATE_RANGE_TOO_LONG,
+                    "The range may cover at most " + DAILY_WINDOW_DAYS + " days", "from");
         }
-        return dailySnapshots.findBetween(start, end);
+        return new DayRange(start, end);
     }
 
     @Transactional(readOnly = true)
@@ -317,6 +409,9 @@ public class AnalyticsApplicationService {
     private Map<AnalyticsMetricType, AnalyticsMetric> aggregateAllMetrics() {
         Map<AnalyticsMetricType, AnalyticsMetric> metrics = new EnumMap<>(AnalyticsMetricType.class);
         for (AnalyticsMetricType type : AnalyticsMetricType.values()) {
+            if (!type.isReported()) {
+                continue;
+            }
             metrics.put(type, AnalyticsMetric.zero(type));
         }
         for (AnalyticsMetric total : dailySnapshots.totalsByMetricType()) {

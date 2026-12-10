@@ -32,8 +32,8 @@ platform-wide authUserId.
 Upstream events (see `docs/architecture/event-contracts.md`) are ingested
 **idempotently** via `inbox_events` (dedup by `eventId`). Inbound DTOs are **local
 copies** of the producers' payloads (contracts are duplicated, never shared). For
-each event the service: records a raw `AnalyticsEvent` (audit; lets snapshots be
-recomputed), then increments the **daily**, **per-user** and (for parking metrics)
+each event the service: records a raw `AnalyticsEvent` (its unique source event id refuses a
+replay after the inbox row is gone), then increments the **daily**, **per-user** and (for parking metrics)
 **parking-funnel** snapshots — all in one transaction.
 
 | Event | Metric |
@@ -50,7 +50,9 @@ recomputed), then increments the **daily**, **per-user** and (for parking metric
 | `ParkingSessionCompleted` | `PARKING_SESSION_COMPLETED` → product `parking_session_completed` (value = duration seconds) |
 | `ParkingSessionCancelled` | `PARKING_SESSION_CANCELLED` → product `parking_session_cancelled` (value = duration seconds) |
 | `ParkingHistoryDeleted` | `PARKING_SESSION_HISTORY_DELETED` → product `parking_session_history_deleted` (value = deletedCount) |
-| `PointsEarned` | `POINTS_EARNED` (value = points) |
+| `PointsEarned` | `POINTS_EARNED` (value = points); with `refund = true` a penalty refund in `daily_points_refunds` instead |
+| `PointsDeducted` with `refund = true` | a reward reversal in `daily_points_refunds` (other deductions are not projected) |
+| `ParkingSpotClaimUndone` | one claim out of `PARKING_CLAIMED` of the UTC day of `claimedAt` (daily, funnel, claimer), never below zero |
 | `UserLevelChanged` | `LEVEL_UP` |
 | `NotificationCreated` | `NOTIFICATION_CREATED` |
 
@@ -62,6 +64,15 @@ Kafka listeners (group `parkio.analytics`):
 - `parkio.notification.notification` → `NotificationEventsKafkaConsumer`
 
 Session lifecycle details: `docs/architecture/PARKING-SESSION-ANALYTICS-INGESTION.md`.
+
+Raw `analytics_events` rows are kept 45 days after they were stored
+(`parkio.lifecycle.retention.analytics-events-retention`, `PARKIO_ANALYTICS_EVENTS_RETENTION`, default
+`P45D`: longer than the 30-day topics plus a 7-day segment roll, so the unique source event id still
+covers every redelivery after the 30-day inbox row is gone), then deleted in batches by
+`RetentionCleanupJob`. The purge ships in dry run (`PARKIO_ANALYTICS_EVENTS_RETENTION_DRY_RUN`, default
+`true`): each run logs the number of rows it would delete and sets the gauge
+`parkio_analytics_events_retention_dry_run_candidates`, and deletes nothing. Switch it off with
+`PARKIO_ANALYTICS_EVENTS_RETENTION_ENABLED=false`. Snapshots are not affected.
 
 Counts accumulate as `event_count`; `POINTS_EARNED` and terminal session metrics also accumulate
 into `sum_value` (points / duration seconds).
@@ -77,7 +88,8 @@ only lets a user view their own analytics.
 | Method & path | Access | Purpose |
 |---------------|--------|---------|
 | `GET /api/v1/analytics/overview` | `ADMIN` | Lifetime KPI totals |
-| `GET /api/v1/analytics/daily` | `ADMIN` | Daily time series (per metric) |
+| `GET /api/v1/analytics/daily` | `ADMIN` | Daily time series (per metric), `from` / `to` range |
+| `GET /api/v1/analytics/points-refunds` | `ADMIN` | Penalty refunds and reward reversals per day, same range |
 | `GET /api/v1/analytics/users/{userId}` | owner | A user's own metrics (`X-User-Id` must match; else `403`) |
 | `GET /api/v1/analytics/parking` | `ADMIN` | Parking funnel totals |
 | `GET /api/v1/analytics/metrics` | `ADMIN` | All metric totals |
@@ -86,9 +98,15 @@ only lets a user view their own analytics.
 `totalParkingClaimed`, `totalParkingRejected`, `totalPointsEarned`,
 `totalLevelUps`, `totalNotificationsCreated`.
 
+Range of `daily` and `points-refunds`: `from` and `to` are ISO dates (`yyyy-MM-dd`), UTC days, both
+inclusive and both optional. Without `to` the range ends today (UTC); without `from` it starts 365
+days before `to` (366 days in all). At most 366 days. Answers: `400 DATE_RANGE_INVERTED` (`from` after
+`to`), `400 DATE_RANGE_TOO_LONG`, `400 MALFORMED_REQUEST` (not a date); each names the parameter in
+`fieldErrors[0].field`.
+
 ## Backlog (not yet implemented)
 
-- Snapshot **recompute** job from the raw `analytics_events` log.
+- Snapshot **recompute** job (raw `analytics_events` rows only cover the last 45 days).
 - Weekly/monthly rollups (the `TimeGranularity` enum is defined; only daily is wired).
 - The `outbox_events` table is provisioned but unused (analytics emits no events yet);
   no BI tooling or dashboards are implemented here.

@@ -4,6 +4,8 @@ import com.parkio.analytics.domain.exception.AnalyticsErrorCode;
 import com.parkio.analytics.domain.exception.AnalyticsException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,14 +40,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleAnalytics(AnalyticsException ex) {
         AnalyticsErrorCode code = ex.errorCode();
         HttpStatus status = statusFor(code);
-        ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
+        ApiError body = ex.field() == null
+                ? ApiError.of(code.name(), ex.getMessage(), clock.instant())
+                : ApiError.of(code.name(), ex.getMessage(),
+                        List.of(new ApiError.FieldError(ex.field(), ex.getMessage())), clock.instant());
         return ResponseEntity.status(status).body(body);
     }
 
-    /** Invalid/missing path or query params (e.g. a malformed userId UUID). */
+    /** A path or query value of the wrong type; the field names the parameter (e.g. a date that is not yyyy-MM-dd). */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        String expected = LocalDate.class.equals(ex.getRequiredType())
+                ? "must be a date in the form yyyy-MM-dd"
+                : "has an invalid value";
+        ApiError body = ApiError.of("MALFORMED_REQUEST", "Request parameters are malformed or missing.",
+                List.of(new ApiError.FieldError(ex.getName(), expected)), clock.instant());
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    /** Missing params or an unreadable body. */
     @ExceptionHandler({
             MissingServletRequestParameterException.class,
-            MethodArgumentTypeMismatchException.class,
             HttpMessageNotReadableException.class
     })
     public ResponseEntity<ApiError> handleBadParam(Exception ex) {
@@ -89,7 +104,7 @@ public class GlobalExceptionHandler {
         return switch (code) {
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
-            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+            case DATE_RANGE_INVERTED, DATE_RANGE_TOO_LONG -> HttpStatus.BAD_REQUEST;
         };
     }
 }

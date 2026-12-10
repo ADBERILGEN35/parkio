@@ -5,16 +5,19 @@ import com.parkio.analytics.application.port.AnalyticsOwnerFence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.analytics.application.event.NotificationCreatedEvent;
+import com.parkio.analytics.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.analytics.application.event.ParkingSpotClaimedEvent;
 import com.parkio.analytics.application.event.ParkingSpotCreatedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectedEvent;
 import com.parkio.analytics.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.analytics.application.event.ParkingSpotVerifiedEvent;
+import com.parkio.analytics.application.event.PointsDeductedEvent;
 import com.parkio.analytics.application.event.PointsEarnedEvent;
 import com.parkio.analytics.application.event.UserLevelChangedEvent;
 import com.parkio.analytics.application.port.AnalyticsEventRepository;
 import com.parkio.analytics.application.port.DailyAnalyticsSnapshotRepository;
+import com.parkio.analytics.application.port.DailyPointsRefundRepository;
 import com.parkio.analytics.application.port.InboxEventRepository;
 import com.parkio.analytics.application.port.ParkingAnalyticsSnapshotRepository;
 import com.parkio.analytics.application.port.ProducerMilestoneRepository;
@@ -23,6 +26,7 @@ import com.parkio.analytics.application.result.OverviewView;
 import com.parkio.analytics.domain.AnalyticsEvent;
 import com.parkio.analytics.domain.AnalyticsMetricType;
 import com.parkio.analytics.domain.DailyAnalyticsSnapshot;
+import com.parkio.analytics.domain.DailyPointsRefunds;
 import com.parkio.analytics.domain.ParkingAnalyticsSnapshot;
 import com.parkio.analytics.domain.UserAnalyticsSnapshot;
 import java.time.Clock;
@@ -30,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.TreeMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +56,7 @@ class AnalyticsApplicationServiceTest {
     private FakeUserRepository users;
     private FakeParkingRepository parking;
     private FakeInboxRepository inbox;
+    private FakeRefunds refunds;
     private AnalyticsApplicationService service;
     private final java.util.Set<UUID> countedSpots = new java.util.HashSet<>();
 
@@ -61,12 +67,14 @@ class AnalyticsApplicationServiceTest {
         users = new FakeUserRepository();
         parking = new FakeParkingRepository();
         inbox = new FakeInboxRepository();
+        refunds = new FakeRefunds();
         service = new AnalyticsApplicationService(events, daily, users, parking, inbox,
                 new AnalyticsOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
-                new FakeMilestones(), (spot, countedAt) -> countedSpots.add(spot), Clock.fixed(NOW, ZoneOffset.UTC));
+                new FakeMilestones(), (spot, countedAt) -> countedSpots.add(spot), refunds,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -134,13 +142,39 @@ class AnalyticsApplicationServiceTest {
     }
 
     @Test
-    void anInvertedOrTooLongDailyRangeIsRejected() {
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                service.getDailySnapshots(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01")))
-                .isInstanceOf(com.parkio.analytics.domain.exception.AnalyticsException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02")))
-                .isInstanceOf(com.parkio.analytics.domain.exception.AnalyticsException.class);
+    void anInvertedOrTooLongDailyRangeIsRejectedWithItsOwnCodeAndParameter() {
+        assertRangeError(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01"),
+                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED);
+        assertRangeError(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-02"),
+                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_TOO_LONG);
+        // Only "from": the range ends today (2026-06-07, UTC).
+        assertRangeError(LocalDate.parse("2026-06-08"), null,
+                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED);
+        assertRangeError(LocalDate.parse("2025-06-06"), null,
+                com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_TOO_LONG);
+    }
+
+    @Test
+    void theLongestRangeIs366DaysWithBothEndsIncluded() {
+        createdOn("2025-01-01T00:00:00Z");
+        createdOn("2026-01-01T23:59:59Z");
+
+        assertThat(service.getDailySnapshots(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-01")))
+                .extracting(DailyAnalyticsSnapshot::snapshotDate)
+                .containsExactly(LocalDate.parse("2025-01-01"), LocalDate.parse("2026-01-01"));
+        // Only "from": the range runs to today (2026-06-07, UTC).
+        assertThat(service.getDailySnapshots(LocalDate.parse("2025-06-07"), null))
+                .extracting(DailyAnalyticsSnapshot::snapshotDate)
+                .containsExactly(LocalDate.parse("2026-01-01"));
+    }
+
+    private void assertRangeError(LocalDate from, LocalDate to,
+                                  com.parkio.analytics.domain.exception.AnalyticsErrorCode code) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getDailySnapshots(from, to))
+                .isInstanceOfSatisfying(com.parkio.analytics.domain.exception.AnalyticsException.class, ex -> {
+                    assertThat(ex.errorCode()).isEqualTo(code);
+                    assertThat(ex.field()).isEqualTo("from");
+                });
     }
 
     private void createdOn(String instant) {
@@ -313,6 +347,191 @@ class AnalyticsApplicationServiceTest {
         assertThat(service.getOverview().totalParkingRejected()).isEqualTo(1);
     }
 
+    // --- Rejected as staff see it: applied rejections, every source, once per spot ---------------
+
+    @Test
+    void appliedRejectionsFromEverySourceEachCountOnceAndRedeliveryAddsNothing() {
+        ParkingSpotRejectionAppliedEvent ai = appliedRejection(UUID.randomUUID(), "AI", NOW.minusSeconds(30));
+        ParkingSpotRejectionAppliedEvent moderator = appliedRejection(UUID.randomUUID(), "MODERATOR", NOW.minusSeconds(20));
+        // A moderator's rejection that reached a spot after it had ended, or one that was never published.
+        ParkingSpotRejectionAppliedEvent afterEnd = appliedRejection(UUID.randomUUID(), "MODERATOR", NOW.minusSeconds(10));
+        ParkingSpotRejectionAppliedEvent unknownSource = appliedRejection(UUID.randomUUID(), "SYSTEM", NOW);
+
+        for (int delivery = 0; delivery < 2; delivery++) {
+            service.handleParkingSpotRejectionApplied(ai);
+            service.handleParkingSpotRejectionApplied(moderator);
+            service.handleParkingSpotRejectionApplied(afterEnd);
+            service.handleParkingSpotRejectionApplied(unknownSource);
+        }
+
+        assertThat(service.getOverview().totalParkingRejected()).isEqualTo(4);
+        assertThat(service.getMetrics()).filteredOn(m -> m.metricType() == AnalyticsMetricType.PARKING_REJECTED)
+                .singleElement().satisfies(m -> assertThat(m.totalCount()).isEqualTo(4));
+        assertThat(parking.byType.get(AnalyticsMetricType.PARKING_REJECTED).eventCount()).isEqualTo(4);
+    }
+
+    // --- Refunds and undone claims ---------------------------------------------------------------
+
+    private PointsEarnedEvent earned(UUID user, long points, Boolean refund) {
+        return new PointsEarnedEvent(UUID.randomUUID(), user, points, "PARKING_CLAIMED", 100, UUID.randomUUID(),
+                NOW, refund);
+    }
+
+    private PointsDeductedEvent deducted(UUID user, long points, Boolean refund) {
+        return new PointsDeductedEvent(UUID.randomUUID(), user, points, "PENALTY_FAKE", 100, UUID.randomUUID(),
+                NOW, refund);
+    }
+
+    @Test
+    void aRefundedPenaltyIsNotEarnedPointsButAPenaltyRefund() {
+        UUID user = UUID.randomUUID();
+        service.handlePointsEarned(earned(user, 20, true));
+
+        assertThat(service.getOverview().totalPointsEarned()).isZero();
+        assertThat(daily.byKey).isEmpty();
+        assertThat(users.byKey).isEmpty();
+        assertThat(service.getDailyPointsRefunds(null, null))
+                .containsExactly(new DailyPointsRefunds(LocalDate.parse("2026-06-07"), 1, 20, 0, 0));
+        assertThat(events.all).singleElement().satisfies(event -> {
+            assertThat(event.metricType()).isEqualTo(AnalyticsMetricType.POINTS_PENALTY_REFUNDED);
+            assertThat(event.userId()).isEqualTo(user);
+            assertThat(event.value()).isEqualTo(20);
+        });
+    }
+
+    @Test
+    void pointsWithoutTheMarkerOrWithItFalseAreEarnedAsBefore() {
+        UUID user = UUID.randomUUID();
+        service.handlePointsEarned(earned(user, 20, null));
+        service.handlePointsEarned(earned(user, 5, false));
+
+        assertThat(service.getOverview().totalPointsEarned()).isEqualTo(25);
+        assertThat(service.getDailyPointsRefunds(null, null)).isEmpty();
+    }
+
+    @Test
+    void aReversedRewardIsCountedAsAReversalAndAPlainDeductionStaysUnprojected() {
+        UUID user = UUID.randomUUID();
+        service.handlePointsDeducted(deducted(user, 10, true));
+        service.handlePointsDeducted(deducted(user, 30, null));
+        service.handlePointsDeducted(deducted(user, 30, false));
+
+        assertThat(service.getDailyPointsRefunds(null, null))
+                .containsExactly(new DailyPointsRefunds(LocalDate.parse("2026-06-07"), 0, 0, 1, 10));
+        assertThat(events.all).extracting(AnalyticsEvent::metricType)
+                .containsExactly(AnalyticsMetricType.POINTS_REWARD_REVERSED);
+        assertThat(service.getMetrics()).extracting(m -> m.metricType())
+                .allMatch(AnalyticsMetricType::isReported)
+                .doesNotContain(AnalyticsMetricType.POINTS_PENALTY_REFUNDED,
+                        AnalyticsMetricType.POINTS_REWARD_REVERSED, AnalyticsMetricType.PARKING_CLAIM_UNDONE);
+    }
+
+    @Test
+    void aRedeliveredRefundCountsOnceAndAReplayAfterTheInboxExpiredIsRefused() {
+        PointsEarnedEvent refund = earned(UUID.randomUUID(), 20, true);
+        PointsDeductedEvent reversal = deducted(UUID.randomUUID(), 10, true);
+        service.handlePointsEarned(refund);
+        service.handlePointsEarned(refund);
+        service.handlePointsDeducted(reversal);
+        service.handlePointsDeducted(reversal);
+
+        inbox.expireAll();
+        // The raw row's unique source event id refuses the replay; the transaction rolls back.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.handlePointsEarned(refund))
+                .isInstanceOf(IllegalStateException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.handlePointsDeducted(reversal))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(service.getDailyPointsRefunds(null, null))
+                .containsExactly(new DailyPointsRefunds(LocalDate.parse("2026-06-07"), 1, 20, 1, 10));
+    }
+
+    private ParkingSpotClaimedEvent claim(UUID spot, UUID claimer, Instant at) {
+        return new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, UUID.randomUUID(), claimer, at);
+    }
+
+    private ParkingSpotClaimUndoneEvent undo(UUID spot, UUID claimer, Instant claimedAt, Instant at) {
+        return new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), spot, UUID.randomUUID(), claimer, claimedAt, at);
+    }
+
+    private long claimedOn(String day) {
+        return daily.findByDateAndMetricType(LocalDate.parse(day), AnalyticsMetricType.PARKING_CLAIMED)
+                .map(DailyAnalyticsSnapshot::eventCount).orElse(-1L);
+    }
+
+    @Test
+    void anUndoneClaimLeavesTheClaimCountOfTheDayItWasMadeOnceAndNeverBelowZero() {
+        UUID spot = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        Instant claimedAt = Instant.parse("2026-06-06T23:58:00Z");
+        service.handleParkingSpotClaimed(claim(spot, claimer, claimedAt));
+        service.handleParkingSpotClaimed(claim(UUID.randomUUID(), UUID.randomUUID(), claimedAt));
+        // Undone two minutes later, on the next UTC day: the claim's own day loses it.
+        ParkingSpotClaimUndoneEvent undone = undo(spot, claimer, claimedAt, Instant.parse("2026-06-07T00:01:00Z"));
+
+        service.handleParkingSpotClaimUndone(undone);
+        service.handleParkingSpotClaimUndone(undone); // redelivery
+
+        assertThat(claimedOn("2026-06-06")).isEqualTo(1);
+        assertThat(claimedOn("2026-06-07")).isEqualTo(-1);
+        assertThat(service.getOverview().totalParkingClaimed()).isEqualTo(1);
+        assertThat(parking.byType.get(AnalyticsMetricType.PARKING_CLAIMED).eventCount()).isEqualTo(1);
+        assertThat(users.byKey.get(key(claimer, AnalyticsMetricType.PARKING_CLAIMED)).eventCount()).isZero();
+
+        inbox.expireAll();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.handleParkingSpotClaimUndone(undone))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(claimedOn("2026-06-06")).isEqualTo(1);
+    }
+
+    @Test
+    void anUndoForADayWithoutClaimsChangesNothingAndCreatesNoRow() {
+        service.handleParkingSpotClaimUndone(undo(UUID.randomUUID(), UUID.randomUUID(),
+                Instant.parse("2026-06-01T10:00:00Z"), NOW));
+
+        assertThat(daily.byKey).isEmpty();
+        assertThat(parking.byType).isEmpty();
+        assertThat(users.byKey).isEmpty();
+        assertThat(service.getOverview().totalParkingClaimed()).isZero();
+        assertThat(events.all).extracting(AnalyticsEvent::metricType)
+                .containsExactly(AnalyticsMetricType.PARKING_CLAIM_UNDONE);
+    }
+
+    @Test
+    void whatStaffSeeAfterClaimUndoPenaltyAndAcceptedAppeal() {
+        UUID owner = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        // Claim: the claim and its rewards.
+        service.handleParkingSpotClaimed(claim(spot, claimer, NOW.minusSeconds(300)));
+        service.handlePointsEarned(earned(claimer, 10, false));
+        service.handlePointsEarned(earned(owner, 15, false));
+        // Undo: the claim goes, the rewards are taken back.
+        service.handleParkingSpotClaimUndone(undo(spot, claimer, NOW.minusSeconds(300), NOW.minusSeconds(200)));
+        service.handlePointsDeducted(deducted(claimer, 10, true));
+        service.handlePointsDeducted(deducted(owner, 15, true));
+        // Penalty on another spot, then the appeal is accepted and the penalty given back.
+        service.handleParkingSpotRejectionApplied(appliedRejection(UUID.randomUUID(), "MODERATOR", NOW.minusSeconds(100)));
+        service.handlePointsDeducted(deducted(owner, 20, false));
+        service.handlePointsEarned(earned(owner, 20, true));
+
+        OverviewView overview = service.getOverview();
+        assertThat(overview.totalParkingClaimed()).isZero();
+        assertThat(overview.totalPointsEarned()).isEqualTo(25);
+        assertThat(overview.totalParkingRejected()).isEqualTo(1);
+        assertThat(service.getDailyPointsRefunds(null, null))
+                .containsExactly(new DailyPointsRefunds(LocalDate.parse("2026-06-07"), 1, 20, 2, 25));
+    }
+
+    @Test
+    void theRefundRangeFollowsTheDailyRangeRules() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.getDailyPointsRefunds(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-02-01")))
+                .isInstanceOfSatisfying(com.parkio.analytics.domain.exception.AnalyticsException.class, ex ->
+                        assertThat(ex.errorCode())
+                                .isEqualTo(com.parkio.analytics.domain.exception.AnalyticsErrorCode.DATE_RANGE_INVERTED));
+    }
+
     private static String key(UUID userId, AnalyticsMetricType type) {
         return userId + "|" + type;
     }
@@ -336,8 +555,12 @@ class AnalyticsApplicationServiceTest {
     private static final class FakeAnalyticsEventRepository implements AnalyticsEventRepository {
         private final List<AnalyticsEvent> all = new ArrayList<>();
 
+        /** Mirrors the unique source_event_id: a second row for one event is refused. */
         @Override
         public AnalyticsEvent save(AnalyticsEvent event) {
+            if (all.stream().anyMatch(saved -> saved.sourceEventId().equals(event.sourceEventId()))) {
+                throw new IllegalStateException("duplicate source_event_id " + event.sourceEventId());
+            }
             all.add(event);
             return event;
         }
@@ -416,6 +639,33 @@ class AnalyticsApplicationServiceTest {
         @Override
         public List<ParkingAnalyticsSnapshot> findAll() {
             return new ArrayList<>(byType.values());
+        }
+    }
+
+    private static final class FakeRefunds implements DailyPointsRefundRepository {
+        private final Map<LocalDate, long[]> byDay = new TreeMap<>();
+
+        @Override
+        public void addPenaltyRefund(LocalDate day, long points, Instant now) {
+            long[] row = byDay.computeIfAbsent(day, d -> new long[4]);
+            row[0]++;
+            row[1] += points;
+        }
+
+        @Override
+        public void addRewardReversal(LocalDate day, long points, Instant now) {
+            long[] row = byDay.computeIfAbsent(day, d -> new long[4]);
+            row[2]++;
+            row[3] += points;
+        }
+
+        @Override
+        public List<DailyPointsRefunds> findBetween(LocalDate from, LocalDate to) {
+            return byDay.entrySet().stream()
+                    .filter(e -> !e.getKey().isBefore(from) && !e.getKey().isAfter(to))
+                    .map(e -> new DailyPointsRefunds(e.getKey(), e.getValue()[0], e.getValue()[1],
+                            e.getValue()[2], e.getValue()[3]))
+                    .toList();
         }
     }
 

@@ -71,6 +71,14 @@
     "tr": "Mevcut şifre hatalı.",
     "en": "Current password is incorrect."
   },
+  "DATE_RANGE_INVERTED": {
+    "tr": "Başlangıç tarihi bitiş tarihinden sonra olamaz.",
+    "en": "The start date cannot be after the end date."
+  },
+  "DATE_RANGE_TOO_LONG": {
+    "tr": "Tarih aralığı en fazla 366 gün olabilir. Daha kısa bir aralık seçin.",
+    "en": "The date range can cover at most 366 days. Choose a shorter range."
+  },
   "DEVICE_TOKEN_NOT_FOUND": {
     "tr": "Bu cihaz bildirimler için kayıtlı değil.",
     "en": "This device is not registered for notifications."
