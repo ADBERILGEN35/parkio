@@ -235,6 +235,8 @@ YAML_PINNED = {
         # #904: body limits per kind of route and the media route's response timeout.
         "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
         "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
+        # The appeal session's audience and the downstream pool's idle limit.
+        "PARKIO_JWT_APPEAL_AUDIENCE", "PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME",
     ),
     # AUTHINF-08: auth-service's database wait, Redis timeout and Resend timeouts.
     "auth-service": (
