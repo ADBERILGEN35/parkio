@@ -35,6 +35,40 @@ segments that leave `/api/` go to the SPA, not to the gateway.
 The preflight accepts both `VITE_API_BASE_URL` forms from release 1 on: on the API host
 (`PARKIO_DOMAIN`), or exactly `https://<PARKIO_WEB_DOMAIN>/api/v1`.
 
+### Applying release 1 on the host
+
+The deploy's `docker compose up -d` does **not** apply a Caddyfile-only change: Caddy gets the
+file as a single read-only bind mount, runs without `--watch`, and its service model does not
+change, so Compose leaves the running container alone. A `caddy reload` inside the container is
+not enough either: when git rewrites the file, a single-file bind mount can keep the old inode.
+After the deploy tree is updated:
+
+1. Restart Caddy (a few seconds without HTTPS on all three hosts):
+
+   ```bash
+   docker restart parkio-caddy
+   ```
+
+2. Check that Caddy runs the checked-out file:
+
+   ```bash
+   sha256sum docker/caddy/Caddyfile | cut -c1-64
+   docker exec parkio-caddy sha256sum /etc/caddy/Caddyfile | cut -c1-64   # must be equal
+   ```
+
+3. Check both hosts. An unrouted API path gets the gateway's JSON answer with the same status on
+   both; the SPA would answer `200 text/html`:
+
+   ```bash
+   for host in <api host> <web host>; do
+     curl -sS -o /dev/null -w "$host %{http_code} %{content_type}\n" "https://$host/api/v1/edge-check"
+     curl -sS -o /dev/null -w "$host actuator %{http_code}\n" "https://$host/actuator/info"
+   done
+   ```
+
+   The two `edge-check` lines must match (same status, `application/json`); `actuator` is 404
+   on the API host. The web host's `/` still answers the SPA with its CSP header.
+
 ## Release 2: the web build switch (later, after release 1 is live)
 
 1. Confirm release 1 on the running host: `curl -sS https://<web host>/api/v1/...` of a public
@@ -56,4 +90,7 @@ affected.
 
 - Release 2: rebuild or redeploy the previous web image (API host address). Users who signed in
   on the web host sign in once more.
-- Release 1: redeploy the previous Caddyfile. Only do this after release 2 is rolled back.
+- Release 1: only after release 2 is rolled back. Check out the previous Caddyfile in the deploy
+  tree, then run the three steps of "Applying release 1 on the host": `docker restart
+  parkio-caddy`, compare the two checksums, and curl both hosts. After the rollback the web
+  host's `edge-check` line is `200 text/html` (the SPA) and the API host's is unchanged.
