@@ -300,8 +300,9 @@ YAML_PINNED = {
     ),
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
     # moderation-service's variable, read by notification-service to keep a notice naming a case while it may be
-    # appealed.
+    # appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate device tokens.
     "notification-service": (
+        "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
         "PARKIO_NOTIFICATION_RETENTION_DRY_RUN",
         "PARKIO_NOTIFICATION_RETENTION",

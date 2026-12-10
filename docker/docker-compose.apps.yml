@@ -510,6 +510,9 @@ services:
       # Bounds of one Expo send (#595); the defaults match application.yml. Connect must stay shorter than read.
       PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:-2s}
       PARKIO_EXPO_PUSH_READ_TIMEOUT: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:-5s}
+      # NOTIF-05: Expo push receipts run wherever push goes through Expo; false stops them alone (a receipt can
+      # deactivate a device token). The default matches application.yml.
+      PARKIO_EXPO_PUSH_RECEIPTS_ENABLED: ${PARKIO_EXPO_PUSH_RECEIPTS_ENABLED:-true}
       # NOTIF-07 / D-P1: notification and delivery-attempt retention, dry run by default; the defaults match
       # application.yml. The appeal window is moderation-service's variable: one switch moves both.
       PARKIO_NOTIFICATION_RETENTION_ENABLED: ${PARKIO_NOTIFICATION_RETENTION_ENABLED:-true}

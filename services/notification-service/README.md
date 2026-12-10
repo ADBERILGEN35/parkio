@@ -406,8 +406,9 @@ read once (`receipt_checked_at`, V21). A receipt not ready yet is asked for at t
 request leaves the batch for the next run. A wrongly deactivated token comes back with the app's next
 registration. It runs only with the Expo sender: the owner turns it on with push itself, by setting
 `PARKIO_PUSH_DELIVERY_ENABLED=true`, `PARKIO_PUSH_DELIVERY_PROVIDER=expo` and `PARKIO_EXPO_ACCESS_TOKEN`
-in the production env file. `parkio.notification.push.receipt.device_not_registered.count` counts the
-tokens it deactivated. See the
+in the production env file. `PARKIO_EXPO_PUSH_RECEIPTS_ENABLED=false` (mapped in the production Compose
+file, pinned to the default below by `validate-compose-integration.sh`) stops the receipts alone.
+`parkio.notification.push.receipt.device_not_registered.count` counts the tokens it deactivated. See the
 [Expo send/ticket/receipt contract](https://docs.expo.dev/push-notifications/sending-notifications/).
 
 | Property | Env var | Default | Meaning |
