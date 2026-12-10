@@ -164,6 +164,50 @@ configured so the contracts above hold and evolve safely:
   acknowledges it, so the name and language it carries would be lost if auth-service published it first.
 - **Erasure (AUTHINF-11):** when an account's erasure completes, its stored rows' `displayName` becomes null.
 
+## UserSessionsRevokedEvent
+
+- **Producer:** `auth-service`, in the transaction that ends the sessions (topic `parkio.auth.user`, key
+  `userId`).
+- **Consumers:** `notification-service` (C23): `device_tokens.session_id` (V20) keeps the
+  `X-Parkio-Session-Id` header a device registration arrived with. On this event, once per `eventId`: when
+  `endedSessionId` is null it deactivates the account's device tokens with `lastRegisteredAt <= occurredAt`;
+  when it is set, the account's device tokens with that `session_id`. No notification is sent. `user-service`
+  reads the same topic and skips the type.
+- **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId`, `eventType=UserSessionsRevoked`.
+
+### Payload schema
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `userId` | UUID (string) | yes | The account whose sessions ended (authUserId; partition key). |
+| `reason` | string | yes | `SIGN_OUT_EVERYWHERE`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ADMIN_ENDED_ALL`, `ADMIN_ENDED_ONE` or `REFRESH_TOKEN_REUSE`. Informative: a consumer treats a value it does not know like the others. |
+| `endedSessionId` | UUID (string) or null | yes | The one session that ended: its refresh-token family id, which is the `sid` claim of its access tokens and the gateway's `X-Parkio-Session-Id`. Null when every session of the account ended. |
+| `occurredAt` | timestamp (UTC) | yes | When the sessions ended. |
+
+```json
+{
+  "eventId": "6d0e...",
+  "userId": "9f1a...",
+  "reason": "ADMIN_ENDED_ONE",
+  "endedSessionId": "c41b...",
+  "occurredAt": "2026-12-10T12:00:00Z"
+}
+```
+
+- **Version:** 1. **Compatibility:** append-only.
+- **Emitted for:** sign-out everywhere, password change, password reset (these three also when no session
+  was active), an operator ending every session (`endedSessionId` null) or one session (set), and a replayed
+  refresh token, which ends its own session (set). **Not emitted for** a sign-out on one device, a suspension
+  or an erasure (their own events reach the consumers) or a session that reaches its absolute lifetime.
+- **Session id:** every access token of a session carries `sid` = the session's refresh-token family id, from
+  sign-in and every rotation; appeal sessions and tokens issued before the claim carry none, and nothing may
+  require it. The gateway removes any client `X-Parkio-Session-Id` on every request and sets it from `sid`
+  where it sets `X-User-Id`. It is an opaque id like the user id (it may be logged where the user id is), not
+  a credential.
+- **Rollback:** an older auth-service image has no topic for the type: it records each unpublished row as a
+  failed attempt without holding back the others. Older consumers skip the type, the claim and the header.
+
 ---
 
 # User
@@ -1093,7 +1137,8 @@ moderation-service and parking-service.
     row with the penalty's source type); without the two fields, nothing (logged).
   - `USER` with `REDUCE_TRUST`: the trust loss recorded for the case; with none and
     `caseResolvedAt` before the ledger start, the rule's +15.
-  - `SUSPEND_USER`: nothing here; auth-service restores the account from `UserRestored`.
+  - `SUSPEND_USER`: nothing here; auth-service restores the account from `UserRestored`, which the
+    accepted appeal sends when the suspension is the one in force (D-A5).
   Trust never goes above 100. An erased appellant is fenced. The ledger start is the moment the
   ledger migration ran, recorded by gamification-service's own migration (`trust_ledger_start`).
 - **`ParkingSpotClaimUndone`** (topic `parkio.parking.spot`, producer parking-service, fields
@@ -1349,8 +1394,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   D-A4, 2026-12-10); `eventId` is derived from the appeal id, so a re-run cannot emit a second one.
   Switched off by `parkio.moderation.appeal.reversal-enabled=false` (default `true`).
 - **Consumers:** `gamification-service` (gives back, once per case, the points and trust the
-  decision actually took). A `SUSPEND_USER` reversal needs no consumer action: the accepted appeal
-  also emits `UserRestored` with the case id.
+  decision actually took). A `SUSPEND_USER` reversal needs no consumer action: when the suspension is
+  the one in force, the accepted appeal also emits `UserRestored` with the case id, and otherwise the
+  account stays as it is (D-A5, see `UserRestored` below).
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
@@ -1372,8 +1418,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 
 ## UserSuspendedEvent / UserRestoredEvent
 
-- **Producer:** `moderation-service` (topic `parkio.moderation.action`,
-  `aggregateType=User`, `aggregateId=userId`).
+- **Producers:** `moderation-service`, for its case decisions, and `auth-service`, for the admin
+  panel's suspensions and restorations and for re-emitted suspensions (topic
+  `parkio.moderation.action`, `aggregateType=User`, auth-service `AuthUser`, `aggregateId=userId`).
 - **Consumers:** `user-service` (profile account status; events arriving before the
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
@@ -1396,21 +1443,41 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   RESOLVED `SUSPEND_USER` case about the account with the event's `caseId`, decided by
   `moderatorId` at `occurredAt`; idempotent, no event emitted; the user can then appeal it.
   moderation-service's own events carry no `origin` and are ignored.
+- **When moderation-service sends `UserRestored` (D-A5):** a moderator's `RESTORE_USER` decision is an
+  explicit restore of the account and names no case: `caseId` is the all-zero id, as on an admin-panel
+  restore, so it lifts the suspension in force whatever decision set it (`caseReason` is the restore
+  case's). An accepted appeal sends `UserRestored` with the appealed case's id only when that case is the
+  suspension in force on moderation-service's record: of the account's RESOLVED `SUSPEND_USER` and
+  `RESTORE_USER` cases, admin-panel suspensions recorded as cases included, the one decided last.
+  Otherwise it sends none: a newer suspension stands, and the appeal gives back only the decision's other
+  effects (`ModerationDecisionReversed`, D-A4). Suspending, restoring, recording an admin-panel suspension
+  and accepting a suspension's appeal take the account's lock, so the check sees every such decision
+  recorded before it (an admin-panel suspension is recorded when moderation-service consumes its event).
+  moderation-service does not record admin-panel restores: an appeal accepted after one sends
+  `UserRestored` for an account that is already active (it stays active; the user can get the restore
+  notice again).
 - **Ordering:** consumers apply a status event only when
   `occurredAt >= ` the last applied status event's `occurredAt`
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
   `leaderboard_exclusions.changed_at`), so a stale
   out-of-order restore never overrides a newer suspension (and vice versa).
+- **Which suspension a restoration lifts (auth-service, D-A5):** auth-service keeps the `caseId` of
+  the suspension in place (`auth_users.suspension_case_id`; none when the event names the all-zero
+  id, and none for suspensions recorded before the column). A `UserRestored` naming the all-zero
+  id or the kept case, or arriving while none is kept, lifts the suspension and clears the column;
+  one naming another case is logged and ignored, so restoring one decision does not lift a later
+  one. An accepted appeal restores with the appealed case's id.
 
 ### Payload schema (both events)
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
-| `moderatorId` | UUID (string) | yes | The moderator who decided. |
-| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. |
+| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
+| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |
+| `origin` | string or null | no | `UserSuspended` only: `"ADMIN_PANEL"` on auth-service's admin-panel suspensions; null or absent otherwise. |
 | `caseReason` | string | no | Additive: the reason code of that case (`ModerationReason`, e.g. `ABUSE_REPORT`; for a restore after an accepted appeal, the reversed case's), so a consumer can record why without the free text. moderation-service sets it on every event it writes from this release; absent in older events and in auth-service's `ADMIN_PANEL` suspensions. Consumers ignore unknown fields. |
 
 - **Version:** 1. **Compatibility:** append-only.

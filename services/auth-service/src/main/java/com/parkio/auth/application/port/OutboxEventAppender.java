@@ -7,6 +7,7 @@ import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 
 /**
  * Port for appending domain events to the transactional outbox. The
@@ -26,6 +27,8 @@ public interface OutboxEventAppender {
     void append(UserErasureRequestedEvent event);
 
     void append(UserErasureRestoreReplayRequestedEvent event);
+
+    void append(UserSessionsRevokedEvent event);
 
     /**
      * AUTHINF-11: when an account's erasure completes, the account's stored {@code UserRegistered} events keep

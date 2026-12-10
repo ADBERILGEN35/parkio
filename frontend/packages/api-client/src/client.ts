@@ -4,7 +4,13 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { CORRELATION_HEADER, createCorrelationId } from './correlation';
-import { AccountNotActiveError, getAxiosParkioError, toSdkError, UnauthorizedError } from './errors';
+import {
+  AccountNotActiveError,
+  getAxiosParkioError,
+  readBlobErrorBody,
+  toSdkError,
+  UnauthorizedError,
+} from './errors';
 import type { TokenStorage } from './token-storage';
 
 export interface ApiClientOptions {
@@ -260,6 +266,8 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
         AuthBoundConfig &
         SessionBoundConfig &
         SessionlessConfig & { _retry?: boolean };
+      const blobBody = readBlobErrorBody(error);
+      if (blobBody) await blobBody;
       const parkioError = getAxiosParkioError(error);
 
       if (original?.sessionless) {

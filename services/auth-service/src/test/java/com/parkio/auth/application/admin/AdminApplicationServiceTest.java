@@ -11,6 +11,7 @@ import com.parkio.auth.application.RegistrationGateService;
 import com.parkio.auth.application.VerificationResendLimiter;
 import com.parkio.auth.application.event.UserRestoredEvent;
 import com.parkio.auth.application.event.UserSuspendedEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.EmailVerificationSender;
@@ -144,6 +145,45 @@ class AdminApplicationServiceTest {
     }
 
     @Test
+    void everyAdminSuspensionNamesAFreshDecision() {
+        adminService.suspendUser(adminId, Set.of("ADMIN"), regularUserId, "policy violation");
+        adminService.reactivateUser(adminId, Set.of("ADMIN"), regularUserId, "appeal accepted");
+        adminService.suspendUser(adminId, Set.of("ADMIN"), regularUserId, "policy violation again");
+
+        assertThat(outbox.suspended).hasSize(2)
+                .allSatisfy(event -> assertThat(event.origin()).isEqualTo(UserSuspendedEvent.ORIGIN_ADMIN_PANEL));
+        UUID first = outbox.suspended.get(0).caseId();
+        UUID second = outbox.suspended.get(1).caseId();
+        assertThat(first).isNotNull().isNotEqualTo(new UUID(0L, 0L));
+        assertThat(second).isNotNull().isNotEqualTo(new UUID(0L, 0L)).isNotEqualTo(first);
+        // The account keeps the decision behind its current suspension.
+        assertThat(authUsers.findById(regularUserId).orElseThrow().suspensionCaseId()).isEqualTo(second);
+        // The panel's own restore names no decision, so it lifts whatever suspension is in place.
+        assertThat(outbox.restored).singleElement().extracting(UserRestoredEvent::caseId).isEqualTo(new UUID(0L, 0L));
+    }
+
+    @Test
+    void aModerationRestoreOfAnotherDecisionDoesNotLiftAnAdminSuspension() {
+        adminService.suspendUser(adminId, Set.of("ADMIN"), regularUserId, "policy violation");
+
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), UUID.randomUUID(), regularUserId, adminId, NOW.plusSeconds(60)));
+
+        assertThat(authUsers.findById(regularUserId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+    }
+
+    @Test
+    void aModerationRestoreOfTheAdminDecisionLiftsIt() {
+        adminService.suspendUser(adminId, Set.of("ADMIN"), regularUserId, "policy violation");
+        UUID decision = outbox.suspended.getFirst().caseId();
+
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), decision, regularUserId, adminId, NOW.plusSeconds(60)));
+
+        assertThat(authUsers.findById(regularUserId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
     void adminCannotSuspendSuperAdmin() {
         assertThatThrownBy(() -> adminService.suspendUser(
                         adminId, Set.of("ADMIN"), superAdminId, "attempt"))
@@ -175,7 +215,7 @@ class AdminApplicationServiceTest {
     @Test
     void revokingAdminInvalidatesPreviouslyIssuedAccessTokens() {
         long previousEpoch = authUsers.findById(adminId).orElseThrow().sessionEpoch();
-        String oldToken = jwtService.issue(authUsers.findById(adminId).orElseThrow()).token();
+        String oldToken = jwtService.issue(authUsers.findById(adminId).orElseThrow(), null).token();
         assertThat(jwtService.parse(oldToken).roles()).contains("ADMIN");
         refreshTokens.save(RefreshToken.issueRoot(adminId, "hash-raw-refresh", NOW.plus(Duration.ofDays(30)), NOW));
 
@@ -219,6 +259,11 @@ class AdminApplicationServiceTest {
 
         assertThat(first.isRevoked()).isTrue();
         assertThat(second.isRevoked()).isTrue();
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(regularUserId);
+            assertThat(event.reason()).isEqualTo(UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ALL);
+            assertThat(event.endedSessionId()).isNull();
+        });
         assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch())
                 .isEqualTo(previousEpoch + 1);
         assertThat(authUsers.findById(adminId).orElseThrow().sessionEpoch()).isZero();
@@ -242,6 +287,10 @@ class AdminApplicationServiceTest {
 
         assertThat(first.isRevoked()).isTrue();
         assertThat(second.isRevoked()).isFalse();
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.reason()).isEqualTo(UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ONE);
+            assertThat(event.endedSessionId()).isEqualTo(first.tokenFamilyId());
+        });
         assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isZero();
         assertThatThrownBy(() -> adminService.revokeSession(
                 adminId, Set.of("ADMIN"), regularUserId, first.id(), "again"))
@@ -302,12 +351,12 @@ class AdminApplicationServiceTest {
     @Test
     void aModerationSuspensionOfASuperAdminAppliesOnlyWhenASuperAdminDecidedIt() {
         authService.handleUserSuspended(new UserSuspendedEvent(
-                UUID.randomUUID(), UUID.randomUUID(), superAdminId, adminId, NOW));
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, adminId, NOW, null));
         assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
 
         UUID otherSuper = seedUser("other-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.ACTIVE, true);
         authService.handleUserSuspended(new UserSuspendedEvent(
-                UUID.randomUUID(), UUID.randomUUID(), superAdminId, otherSuper, NOW));
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, otherSuper, NOW, null));
         assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
     }
 
@@ -750,6 +799,7 @@ class AdminApplicationServiceTest {
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserSuspendedEvent> suspended = new ArrayList<>();
         private final List<UserRestoredEvent> restored = new ArrayList<>();
+        private final List<UserSessionsRevokedEvent> sessionsRevoked = new ArrayList<>();
 
         @Override
         public void append(UserRegisteredEvent event) {
@@ -774,11 +824,13 @@ class AdminApplicationServiceTest {
         }
 
         @Override
-
-        public void append(com.parkio.auth.domain.event.UserRegistrationRestartedEvent event) {
-
+        public void append(UserSessionsRevokedEvent event) {
+            sessionsRevoked.add(event);
         }
 
+        @Override
+        public void append(com.parkio.auth.domain.event.UserRegistrationRestartedEvent event) {
+        }
 
         @Override
         public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {

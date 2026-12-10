@@ -15,6 +15,10 @@
     "tr": "Hesabınız askıya alındı.",
     "en": "Your account is suspended."
   },
+  "ACCOUNT_NOT_SUSPENDED": {
+    "tr": "Hesabınız askıda değil. Giriş yaparak devam edebilirsiniz.",
+    "en": "Your account is not suspended. Sign in to continue."
+  },
   "ACCOUNT_NOT_VERIFIED": {
     "tr": "Giriş yapmadan önce e-postanızı doğrulayın.",
     "en": "Please verify your email before signing in."
@@ -52,8 +56,8 @@
     "en": "This spot's review ended before a decision; the spot will not be published, so no decision can be made."
   },
   "CASE_NOT_APPEALABLE": {
-    "tr": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez.",
-    "en": "This decision is not against you, so it cannot be appealed."
+    "tr": "Bu karara itiraz edilemez.",
+    "en": "This decision cannot be appealed."
   },
   "CASE_NOT_FOUND": {
     "tr": "Moderasyon kaydı bulunamadı.",

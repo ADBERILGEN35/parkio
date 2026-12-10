@@ -206,20 +206,22 @@
     "caseOpened": "Vaka açıldı",
     "recorded": "Kaydedildi",
     "caseLabel": "Vaka:",
-    "appealHelp": "Hesabınız hakkındaki bir karara katılmıyorsanız ona bir kez itiraz edebilirsiniz.",
+    "appealHelp": "Bu karara katılmıyorsanız ona bir kez itiraz edebilirsiniz.",
     "caseId": "Vaka kimliği",
     "noteLabel": "Bu karar neden yeniden değerlendirilmeli? (isteğe bağlı)",
     "noteCounter": "{{count}}/{{max}} karakter",
     "noteName": "İtiraz notu",
     "submitting": "Gönderiliyor…",
     "submitAppeal": "İtiraz gönder",
+    "emptyNoteWarning": "Not eklemediniz. Kısa bir açıklama, kararın yeniden değerlendirilmesine yardımcı olur.",
+    "sendWithoutNote": "Notsuz gönder",
     "appealSubmittedPrefix": "İtiraz gönderildi —",
-    "caseNotFound": "Vaka bulunamadı — yalnızca kendi hesabınıza açılan vakalar için itiraz mümkün.",
+    "caseNotFound": "Vaka bulunamadı ya da size ait değil.",
     "duplicateAppeal": "Bu vakaya zaten itiraz ettiniz.",
     "caseNotResolved": "Bu vaka henüz çözülmedi — yalnızca çözülmüş bir vakaya itiraz edilebilir.",
     "casesTitle": "Hakkınızdaki kararlar",
-    "casesEmptyTitle": "Hesabınız hakkında bir karar yok",
-    "casesEmptyDescription": "Hesabınızla ilgili bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz. Paylaştığınız park yerleri hakkındaki kararlar burada listelenmez ve şimdilik itiraz edilemez.",
+    "casesEmptyTitle": "Hakkınızda bir karar yok",
+    "casesEmptyDescription": "Hesabınız veya paylaştığınız park yerleri hakkında bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz.",
     "decision": {
       "APPROVE": "Kapatıldı, ihlal bulunmadı",
       "REJECT": "Hakkınızdaki rapor haklı bulundu",
@@ -230,6 +232,17 @@
       "SUSPEND_USER": "Hesabınız askıya alındı",
       "RESTORE_USER": "Hesabınız yeniden açıldı"
     },
+    "spotDecision": {
+      "REJECT": "Paylaştığınız bir park yeri reddedildi",
+      "MARK_RISKY": "Paylaştığınız bir park yeri riskli olarak işaretlendi"
+    },
+    "otherDecision": "Bir karar verildi",
+    "caseReason": {
+      "ABUSE_REPORT": "Kurallara aykırı kullanım"
+    },
+    "appealDeadline": "Son itiraz tarihi: {{date}}",
+    "appealPeriodEnded": "İtiraz süresi doldu: {{date}}",
+    "viewSpot": "Park yerini görüntüle",
     "appealThisDecision": "Bu karara itiraz et",
     "appealState": {
       "OPEN": "İtirazınız inceleniyor",
@@ -237,7 +250,7 @@
       "REJECTED": "İtirazınız reddedildi"
     },
     "appealPickCase": "İtiraz etmek için “Hakkınızdaki kararlar” listesinden bir karar seçin.",
-    "caseNotAppealable": "Bu karar sizin aleyhinize değil, bu yüzden itiraz edilemez."
+    "caseNotAppealable": "Bu karara artık itiraz edilemiyor; itiraz süresi dolmuş olabilir."
   },
   "gamification": {
     "title": "Katkılarım",

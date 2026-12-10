@@ -464,6 +464,11 @@ public class ModerationApplicationService {
             spotLock.lock(moderationCase.targetId());
             refuseIfSpotReviewEnded(moderationCase.targetId());
         }
+        if (moderationCase.targetType() == ModerationTargetType.USER
+                && (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER)) {
+            // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
+            lockTarget(ModerationTargetType.USER, moderationCase.targetId());
+        }
         return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
                 false);
     }
@@ -585,7 +590,9 @@ public class ModerationApplicationService {
                 outbox.append(UserSuspendedEvent.of(moderationCase.id(), moderationCase.targetId(),
                         moderatorId, now, moderationCase.reason().name()));
             } else if (action == ModerationAction.RESTORE_USER) {
-                outbox.append(UserRestoredEvent.of(moderationCase.id(), moderationCase.targetId(),
+                // An explicit restore of the account (D-A5): it names no case, as an admin-panel restore does,
+                // so it lifts the suspension in force whatever decision set it.
+                outbox.append(UserRestoredEvent.of(UserRestoredEvent.NO_CASE, moderationCase.targetId(),
                         moderatorId, now, moderationCase.reason().name()));
             }
             if (action.isUserPenalty()) {
@@ -621,9 +628,10 @@ public class ModerationApplicationService {
     /**
      * Resolves an appeal. Accepting one reverses the decision: {@code ModerationDecisionReversed}
      * tells the services that applied its cost to give it back (unless
-     * {@code parkio.moderation.appeal.reversal-enabled=false}), and a suspension is lifted through
-     * {@code UserRestored} with the case id, which auth-service applies only while that decision is
-     * the account's current suspension. Reserved to
+     * {@code parkio.moderation.appeal.reversal-enabled=false}), and a suspension that is the one in
+     * force on this service's record is lifted through {@code UserRestored} with the case id (D-A5).
+     * An older suspension's appeal accepted while a newer one is in force, or after the account was
+     * restored, lifts nothing: the account stays as it is. Reserved to
      * ADMIN: resolving an appeal is the binding reversal of a moderation sanction and
      * can restore a suspended account, so it is an account-level (ADMIN) action, not a
      * moderator content decision. {@code callerIsAdmin} is re-checked here (defense in
@@ -661,13 +669,31 @@ public class ModerationApplicationService {
                     outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
                 }
                 if (reversed.targetType() == ModerationTargetType.USER
-                        && reversed.resolutionAction() == ModerationAction.SUSPEND_USER) {
+                        && reversed.resolutionAction() == ModerationAction.SUSPEND_USER
+                        && isSuspensionInForce(reversed)) {
                     outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
                             reversed.reason().name()));
                 }
             });
         }
         return appeal;
+    }
+
+    /**
+     * Whether the suspension is the one in force on this service's record (D-A5): the account's last
+     * decision on its status, so neither a newer suspension (a moderator's, or one from the admin panel
+     * recorded as a case) nor a moderator's restore came after it. Once accepted, its appeal leaves it the
+     * last decision, so an older suspension's appeal accepted later lifts nothing; a case is appealed once.
+     * Read under the account's lock, which suspending, restoring and recording an admin-panel suspension
+     * take, so a decision on the account made at the same moment is either seen here or comes after this
+     * appeal. Restores made in the admin panel are not recorded here: an appeal accepted after one still
+     * sends {@code UserRestored}, for an account that is already active.
+     */
+    private boolean isSuspensionInForce(ModerationCase suspension) {
+        lockTarget(ModerationTargetType.USER, suspension.targetId());
+        return cases.findLatestAccountStatusDecision(suspension.targetId())
+                .map(latest -> latest.id().equals(suspension.id()))
+                .orElse(false);
     }
 
     /** The cases the appeals are about, by case id, so staff decide an appeal with the decision in view. */
@@ -1101,7 +1127,8 @@ public class ModerationApplicationService {
 
     /**
      * Serializes the use cases that open or feed a case about the target: the spot's lock (#814) for
-     * a spot, a lock on the target for an account or a photo.
+     * a spot, a lock on the target for an account or a photo. The account's lock also serializes the
+     * decisions on its status with the accepted appeals that read them (D-A5).
      */
     private void lockTarget(ModerationTargetType targetType, UUID targetId) {
         if (targetType == ModerationTargetType.PARKING_SPOT) {

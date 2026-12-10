@@ -10,7 +10,7 @@ import {
   UnauthorizedError,
   type AuthApi,
 } from '@parkio/api-client';
-import type { AuthResponse, User } from '@parkio/types';
+import type { AuthResponse, LogoutOutcome, User } from '@parkio/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
 import type { CrossTabSessionSync } from './crossTabSync';
@@ -91,7 +91,7 @@ beforeEach(() => {
   authStore = createAuthStore();
   authApi = {
     csrf: vi.fn(async () => 'csrf-test-value'),
-    logout: vi.fn(async () => undefined),
+    logout: vi.fn(async () => ({ revoked: true })),
     refresh: vi.fn(async () => authResponse()),
   };
   crossTab = new FakeCrossTabSync();
@@ -907,7 +907,7 @@ describe('logout and remote invalidation', () => {
 
     it('stays pending when the tab closes before the server answers', async () => {
       authStore.getState().setSession('access', user);
-      vi.mocked(authApi.logout).mockReturnValueOnce(new Promise<void>(() => undefined));
+      vi.mocked(authApi.logout).mockReturnValueOnce(new Promise<LogoutOutcome>(() => undefined));
       void authSession.logout();
 
       nextVisit();
@@ -1123,13 +1123,13 @@ describe('a sign-out while a refresh is in flight', () => {
           return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
         }),
       logout: () =>
-        this.request<void>('logout', (cookie) => {
+        this.request<LogoutOutcome>('logout', (cookie) => {
           if (!cookie) {
             return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
           }
           // Revokes the presented cookie if it is still active; a rotated one is already spent.
           this.accepted.delete(cookie);
-          return { setCookie: null, value: undefined };
+          return { setCookie: null, value: { revoked: true } };
         }),
     };
 

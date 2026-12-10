@@ -91,8 +91,10 @@ export const mobileTokenRequestSchema = z
 export const refreshTokenRequestSchema =
   mobileTokenRequestSchema.optional() satisfies z.ZodType<RefreshTokenRequest>;
 
-export const logoutRequestSchema =
-  mobileTokenRequestSchema.optional() satisfies z.ZodType<LogoutRequest>;
+export const logoutRequestSchema = z
+  .object({ refreshToken: nonBlankStringSchema.optional(), expectedUserId: uuidSchema.optional() })
+  .strict()
+  .optional() satisfies z.ZodType<LogoutRequest>;
 
 export const userResponseSchema = z
   .object({

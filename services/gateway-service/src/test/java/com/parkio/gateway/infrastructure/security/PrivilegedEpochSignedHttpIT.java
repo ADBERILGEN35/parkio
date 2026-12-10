@@ -256,6 +256,6 @@ class PrivilegedEpochSignedHttpIT {
                 "synthetic-hash", AuthUserStatus.ACTIVE, null, true, now,
                 null, null, null, EmailLocale.TR, epoch,
                 Set.of(new Role(UUID.randomUUID(), role)), now, null);
-        return ISSUER.issue(user).token();
+        return ISSUER.issue(user, null).token();
     }
 }

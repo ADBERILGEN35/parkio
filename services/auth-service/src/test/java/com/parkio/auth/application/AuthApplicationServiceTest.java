@@ -33,6 +33,8 @@ import com.parkio.auth.application.result.AuthResult;
 import com.parkio.auth.application.result.IssuedAccessToken;
 import com.parkio.auth.application.result.RegisterResult;
 import com.parkio.auth.domain.AuthUser;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent.Reason;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.PasswordResetToken;
@@ -77,6 +79,8 @@ import org.springframework.transaction.support.TransactionOperations;
 class AuthApplicationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-06T12:00:00Z");
+    private static final UUID CASE_A = UUID.fromString("00000000-0000-4000-8000-00000000000a");
+    private static final UUID CASE_B = UUID.fromString("00000000-0000-4000-8000-00000000000b");
     private static final Duration REFRESH_REUSE_GRACE = Duration.ofSeconds(10);
     private static final String VALID_PASSWORD = "StrongerPass123";
     /** Policy-valid, low-entropy new password for the change-password throttle tests (H-06). */
@@ -109,6 +113,7 @@ class AuthApplicationServiceTest {
     private FakePasswordResetEmailSender passwordResetEmailSender;
     private MutableClock clock;
     private FakeTransactions transactions;
+    private FakeAccessTokenIssuer accessTokens;
     private AuthApplicationService service;
 
     @BeforeEach
@@ -131,6 +136,7 @@ class AuthApplicationServiceTest {
         passwordResetEmailSender = new FakePasswordResetEmailSender();
         clock = new MutableClock(NOW);
         transactions = new FakeTransactions();
+        accessTokens = new FakeAccessTokenIssuer();
         service = buildService(RegistrationMode.OPEN, false);
     }
 
@@ -154,7 +160,7 @@ class AuthApplicationServiceTest {
         RegistrationGateService registrationGate = new RegistrationGateService(
                 registrationProperties, registrationInvites, refreshTokenHasher, clock);
         RoleRepository roles = name -> name == RoleName.USER ? Optional.of(USER_ROLE) : Optional.empty();
-        AccessTokenIssuer accessTokenIssuer = user -> new IssuedAccessToken("access-" + user.id(), NOW.plusSeconds(900));
+        AccessTokenIssuer accessTokenIssuer = accessTokens;
         SecureTokenGenerator tokenGenerator = new FakeSecureTokenGenerator();
         return new AuthApplicationService(authUsers, roles, refreshTokens, passwordResetTokens, outbox, inbox,
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
@@ -1899,7 +1905,7 @@ class AuthApplicationServiceTest {
         service = new AuthApplicationService(authUsers,
                 name -> name == RoleName.USER ? Optional.of(USER_ROLE) : Optional.empty(), refreshTokens,
                 passwordResetTokens, outbox, inbox, passwordHasher,
-                user -> new IssuedAccessToken("access-" + user.id(), NOW.plusSeconds(900)), refreshTokenHasher,
+                accessTokens, refreshTokenHasher,
                 new FakeSecureTokenGenerator(), loginFailures, verificationResendLimiter, passwordResetLimiter,
                 emailVerificationSender, passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
@@ -1918,7 +1924,7 @@ class AuthApplicationServiceTest {
     void aWindowLongerThanAMinuteStopsTheStart() {
         assertThatThrownBy(() -> new AuthApplicationService(authUsers,
                 name -> Optional.empty(), refreshTokens, passwordResetTokens, outbox, inbox, passwordHasher,
-                user -> new IssuedAccessToken("access", NOW), refreshTokenHasher, new FakeSecureTokenGenerator(),
+                new FakeAccessTokenIssuer(), refreshTokenHasher, new FakeSecureTokenGenerator(),
                 loginFailures, verificationResendLimiter, passwordResetLimiter, emailVerificationSender,
                 passwordResetEmailSender, new PasswordPolicy(),
                 new RegistrationGateService(openRegistration(), registrationInvites, refreshTokenHasher, clock),
@@ -2178,6 +2184,149 @@ class AuthApplicationServiceTest {
         assertThat(service.sessionEpoch(userId)).isEqualTo(before + 1);
     }
 
+    // --- Sessions: the sid claim, ended sessions, a sign-out that expects an account -----
+
+    @Test
+    void everyAccessTokenOfASessionNamesItsRefreshTokenFamily() {
+        AuthResult login = registerVerifiedAndLogin("user@example.com");
+        UUID family = familyOf(login.refreshToken());
+
+        service.refresh(new RefreshTokenCommand(login.refreshToken()));
+
+        assertThat(accessTokens.sessions).containsExactly(family, family);
+    }
+
+    @Test
+    void signingOutEverywhereRecordsThatEverySessionEnded() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+
+        service.logoutAll(session.user().id());
+
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(session.user().id());
+            assertThat(event.reason()).isEqualTo(Reason.SIGN_OUT_EVERYWHERE);
+            assertThat(event.endedSessionId()).isNull();
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.eventId()).isNotNull();
+        });
+    }
+
+    @Test
+    void changingThePasswordRecordsThatEverySessionEnded() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+
+        service.changePassword(new ChangePasswordCommand(userId, VALID_PASSWORD, "Testtest-testtest-2B"));
+
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.reason()).isEqualTo(Reason.PASSWORD_CHANGED);
+            assertThat(event.endedSessionId()).isNull();
+        });
+    }
+
+    @Test
+    void resettingThePasswordRecordsThatEverySessionEndedAlsoWithoutOne() {
+        registerVerified("reset@example.com");
+
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"),
+                "Testtest-testtest-2B"));
+
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.reason()).isEqualTo(Reason.PASSWORD_RESET);
+            assertThat(event.endedSessionId()).isNull();
+        });
+    }
+
+    @Test
+    void aReplayedRefreshTokenRecordsTheOneSessionItEnded() {
+        AuthResult login = registerVerifiedAndLogin("user@example.com");
+        AuthResult rotated = service.refresh(new RefreshTokenCommand(login.refreshToken()));
+        service.refresh(new RefreshTokenCommand(rotated.refreshToken()));
+
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(login.refreshToken())))
+                .isInstanceOf(AuthException.class);
+
+        assertThat(outbox.sessionsRevoked).singleElement().satisfies(event -> {
+            assertThat(event.reason()).isEqualTo(Reason.REFRESH_TOKEN_REUSE);
+            assertThat(event.endedSessionId()).isEqualTo(familyOf(login.refreshToken()));
+        });
+    }
+
+    @Test
+    void signingOutOfOneDeviceOrASuspensionRecordsNoEndedSessions() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        service.logout(new LogoutCommand(session.refreshToken()));
+        service.handleUserSuspended(suspendedEvent(session.user().id(), NOW));
+
+        assertThat(outbox.sessionsRevoked).isEmpty();
+    }
+
+    @Test
+    void aSignOutExpectingAnotherAccountEndsNothing() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+
+        boolean revoked = service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()));
+
+        assertThat(revoked).isFalse();
+        assertThat(tokenOf(session).isRevoked()).isFalse();
+        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), UUID.randomUUID())).isTrue();
+        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), session.user().id())).isFalse();
+    }
+
+    @Test
+    void aSignOutExpectingTheSessionsAccountOrWithAnEndedSessionWorksAsBefore() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), session.user().id()))).isTrue();
+        assertThat(tokenOf(session).isRevoked()).isTrue();
+        // The session has ended: whatever account the client expects, nothing is left to protect.
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
+        assertThat(service.logout(new LogoutCommand("never-issued", UUID.randomUUID()))).isTrue();
+        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), UUID.randomUUID())).isFalse();
+    }
+
+    // --- Appeal session (C1) ---------------------------------------------------------------
+
+    @Test
+    void aSuspendedAccountGetsAnAppealTokenAndNoSession() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        UUID userId = session.user().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW));
+        int refreshTokensBefore = refreshTokens.byHash.size();
+
+        AuthResult appeal = service.appealSession(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT));
+
+        assertThat(appeal.accessToken()).isEqualTo("appeal-" + userId);
+        assertThat(appeal.refreshToken()).isNull();
+        assertThat(appeal.refreshTokenExpiresAt()).isNull();
+        assertThat(appeal.user().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(accessTokens.appealSessions).containsExactly(userId);
+        assertThat(refreshTokens.byHash.size()).isEqualTo(refreshTokensBefore);
+    }
+
+    @Test
+    void anActiveAccountGetsNoAppealSession() {
+        registerVerified("user@example.com");
+
+        assertThatThrownBy(() -> service.appealSession(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.ACCOUNT_NOT_SUSPENDED);
+        assertThat(accessTokens.appealSessions).isEmpty();
+    }
+
+    @Test
+    void aWrongPasswordForAnAppealSessionCountsOnTheSignInBudget() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        service.handleUserSuspended(suspendedEvent(session.user().id(), NOW));
+
+        assertThatThrownBy(() -> service.appealSession(new LoginCommand("user@example.com", "wrong-password", CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+        assertThat(failureCount("user@example.com", CLIENT)).isEqualTo(1);
+    }
+
     @Test
     void sessionEpochLookupRejectsUnknownUser() {
         assertThatThrownBy(() -> service.sessionEpoch(UUID.randomUUID()))
@@ -2221,12 +2370,39 @@ class AuthApplicationServiceTest {
     }
 
     @Test
-    void suspendedUserCannotRefresh() {
+    void refreshingASessionTheSuspensionEndedSaysTheAccountIsNotActive() {
         AuthResult session = registerVerifiedAndLogin("user@example.com");
         service.handleUserSuspended(suspendedEvent(session.user().id(), NOW));
 
-        // The token was revoked by the suspension, so refresh fails before the status
-        // check; even an unrevoked token would be rejected by ensureCanAuthenticate.
+        // The suspension ended the session; the client is told why, so it can offer the appeal instead of
+        // signing in again.
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(session.refreshToken())))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.USER_NOT_ACTIVE);
+    }
+
+    @Test
+    void aSessionEndedBeforeTheSuspensionIsStillRefusedAsInvalid() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        service.logout(new LogoutCommand(session.refreshToken()));
+        clock.advance(Duration.ofMinutes(1));
+        service.handleUserSuspended(suspendedEvent(session.user().id(), clock.instant()));
+
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(session.refreshToken())))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    @Test
+    void aRestoredAccountsEndedSessionIsRefusedAsInvalid() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        UUID userId = session.user().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW));
+        clock.advance(Duration.ofMinutes(1));
+        service.handleUserRestored(restoredEvent(userId, clock.instant()));
+
         assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(session.refreshToken())))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
@@ -2296,6 +2472,59 @@ class AuthApplicationServiceTest {
     }
 
     @Test
+    void aRestoreOfAnotherDecisionLeavesTheSuspensionInPlace() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+        service.handleUserSuspended(suspendedEvent(userId, CASE_A, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, CASE_B, NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+    }
+
+    @Test
+    void aRestoreOfTheDecisionBehindTheSuspensionLiftsIt() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+        service.handleUserSuspended(suspendedEvent(userId, CASE_A, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, CASE_A, NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
+    void aRestoreNamingNoDecisionAlwaysLiftsTheSuspension() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+        service.handleUserSuspended(suspendedEvent(userId, CASE_A, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, new UUID(0L, 0L), NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
+    void theLatestSuspensionDecidesWhichRestoreLiftsIt() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+        service.handleUserSuspended(suspendedEvent(userId, CASE_A, NOW.minusSeconds(120)));
+        service.handleUserSuspended(suspendedEvent(userId, CASE_B, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, CASE_A, NOW.minusSeconds(30)));
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+
+        service.handleUserRestored(restoredEvent(userId, CASE_B, NOW));
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
+    void aRestoreAfterASuspensionThatNamedNoDecisionLiftsIt() {
+        UUID userId = registerVerifiedAndLogin("user@example.com").user().id();
+        service.handleUserSuspended(suspendedEvent(userId, new UUID(0L, 0L), NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, CASE_B, NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+    }
+
+    @Test
     void moderationEventForUnknownUserIsIgnoredButMarkedProcessed() {
         UserSuspendedEvent suspend = suspendedEvent(UUID.randomUUID(), NOW);
 
@@ -2305,11 +2534,28 @@ class AuthApplicationServiceTest {
     }
 
     private static UserSuspendedEvent suspendedEvent(UUID userId, Instant occurredAt) {
-        return new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), userId, UUID.randomUUID(), occurredAt);
+        return suspendedEvent(userId, CASE_A, occurredAt);
     }
 
+    private static UserSuspendedEvent suspendedEvent(UUID userId, UUID caseId, Instant occurredAt) {
+        return new UserSuspendedEvent(UUID.randomUUID(), caseId, userId, UUID.randomUUID(), occurredAt, null);
+    }
+
+    /** A restore of the decision {@link #suspendedEvent(UUID, Instant)} names. */
     private static UserRestoredEvent restoredEvent(UUID userId, Instant occurredAt) {
-        return new UserRestoredEvent(UUID.randomUUID(), UUID.randomUUID(), userId, UUID.randomUUID(), occurredAt);
+        return restoredEvent(userId, CASE_A, occurredAt);
+    }
+
+    private static UserRestoredEvent restoredEvent(UUID userId, UUID caseId, Instant occurredAt) {
+        return new UserRestoredEvent(UUID.randomUUID(), caseId, userId, UUID.randomUUID(), occurredAt);
+    }
+
+    private UUID familyOf(String rawRefreshToken) {
+        return refreshTokens.findByTokenHash(refreshTokenHasher.hash(rawRefreshToken)).orElseThrow().tokenFamilyId();
+    }
+
+    private RefreshToken tokenOf(AuthResult session) {
+        return refreshTokens.findByTokenHash(refreshTokenHasher.hash(session.refreshToken())).orElseThrow();
     }
 
     private void registerVerified(String email) {
@@ -2554,11 +2800,30 @@ class AuthApplicationServiceTest {
         }
     }
 
+    /** Records which session each access token names; appeal tokens apart. */
+    private static final class FakeAccessTokenIssuer implements AccessTokenIssuer {
+        private final List<UUID> sessions = new ArrayList<>();
+        private final List<UUID> appealSessions = new ArrayList<>();
+
+        @Override
+        public IssuedAccessToken issue(AuthUser user, UUID sessionId) {
+            sessions.add(sessionId);
+            return new IssuedAccessToken("access-" + user.id(), NOW.plusSeconds(900));
+        }
+
+        @Override
+        public IssuedAccessToken issueAppeal(AuthUser user) {
+            appealSessions.add(user.id());
+            return new IssuedAccessToken("appeal-" + user.id(), NOW.plusSeconds(900));
+        }
+    }
+
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserRegisteredEvent> events = new ArrayList<>();
         private final List<com.parkio.auth.domain.event.UserRegistrationRestartedEvent> restarted = new ArrayList<>();
         private final List<com.parkio.auth.application.event.UserSuspendedEvent> suspended = new ArrayList<>();
         private final List<com.parkio.auth.application.event.UserRestoredEvent> restored = new ArrayList<>();
+        private final List<UserSessionsRevokedEvent> sessionsRevoked = new ArrayList<>();
 
         @Override
         public void append(UserRegisteredEvent event) {
@@ -2586,6 +2851,11 @@ class AuthApplicationServiceTest {
 
         @Override
         public void append(com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent event) {
+        }
+
+        @Override
+        public void append(UserSessionsRevokedEvent event) {
+            sessionsRevoked.add(event);
         }
 
         @Override

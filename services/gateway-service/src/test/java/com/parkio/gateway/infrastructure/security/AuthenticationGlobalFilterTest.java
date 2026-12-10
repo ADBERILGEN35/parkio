@@ -48,6 +48,8 @@ class AuthenticationGlobalFilterTest {
     private static final String KEY_ID = "filter-test-key";
     private static final String ISSUER = "parkio-auth";
     private static final String AUDIENCE = "parkio-api";
+    /** The header downstream services read the session from; its name is part of their contract. */
+    private static final String SESSION_ID = "X-Parkio-Session-Id";
     private static KeyPair keyPair;
 
     @BeforeAll
@@ -430,6 +432,47 @@ class AuthenticationGlobalFilterTest {
     }
 
     @Test
+    void theSessionComesFromTheTokenNeverFromTheClient() {
+        UUID userId = UUID.randomUUID();
+        String session = UUID.randomUUID().toString();
+        var chain = new CapturingChain();
+
+        filter().filter(MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithSession(userId, session))
+                .header(SESSION_ID, "forged-session")
+                .build()), chain).block();
+
+        assertThat(forwardedHeader(chain, GatewayHeaders.USER_ID)).isEqualTo(userId.toString());
+        assertThat(chain.captured().getRequest().getHeaders().get(SESSION_ID)).containsExactly(session);
+    }
+
+    @Test
+    void aTokenThatNamesNoSessionForwardsNone() {
+        var chain = new CapturingChain();
+
+        filter().filter(MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/users/me")
+                .header(HttpHeaders.AUTHORIZATION,
+                        "Bearer " + validToken(UUID.randomUUID(), "rider@parkio.test", List.of("USER")))
+                .header(SESSION_ID, "forged-session")
+                .build()), chain).block();
+
+        assertThat(chain.wasInvoked()).isTrue();
+        assertThat(forwardedHeader(chain, SESSION_ID)).isNull();
+    }
+
+    @Test
+    void aPublicRouteForwardsNoClientSession() {
+        var chain = new CapturingChain();
+
+        filter().filter(MockServerWebExchange.from(MockServerHttpRequest.method(HttpMethod.POST, "/api/v1/auth/login")
+                .header(SESSION_ID, "forged-session")
+                .build()), chain).block();
+
+        assertThat(chain.wasInvoked()).isTrue();
+        assertThat(forwardedHeader(chain, SESSION_ID)).isNull();
+    }
+
+    @Test
     void sessionEpochClaimIsStashedAsGatewayOnlyAttribute() {
         String token = signedToken(UUID.randomUUID(), Instant.now().plus(15, ChronoUnit.MINUTES), 7L,
                 (RSAPrivateKey) keyPair.getPrivate());
@@ -520,6 +563,23 @@ class AuthenticationGlobalFilterTest {
             builder.claim("session_epoch", sessionEpoch);
         }
         return builder.signWith(signingKey, Jwts.SIG.RS256).compact();
+    }
+
+    private static String tokenWithSession(UUID userId, String session) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .header().keyId(KEY_ID).and()
+                .issuer(ISSUER)
+                .audience().add(AUDIENCE).and()
+                .subject(userId.toString())
+                .claim("email", "rider@parkio.test")
+                .claim("roles", List.of("USER"))
+                .claim("status", "ACTIVE")
+                .claim("sid", session)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(15, ChronoUnit.MINUTES)))
+                .signWith((RSAPrivateKey) keyPair.getPrivate(), Jwts.SIG.RS256)
+                .compact();
     }
 
     private static String validToken(UUID userId, String email, List<String> roles) {

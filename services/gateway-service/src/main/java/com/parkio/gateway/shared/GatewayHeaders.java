@@ -19,6 +19,12 @@ public final class GatewayHeaders {
     public static final String USER_EMAIL = PlatformHeaders.USER_EMAIL;
     /** Verified roles, comma-separated (JWT {@code roles}). */
     public static final String USER_ROLES = PlatformHeaders.USER_ROLES;
+    /**
+     * The session the verified token belongs to (JWT {@code sid}: auth-service's refresh-token family), set only
+     * when the token names one. Like the {@code X-User-*} headers, gateway-set: any client copy is removed. An
+     * opaque id like the user id, not a credential, so it may be logged where the user id is.
+     */
+    public static final String SESSION_ID = "X-Parkio-Session-Id";
 
     /**
      * Shared-secret header proving a request originated from this gateway. The gateway

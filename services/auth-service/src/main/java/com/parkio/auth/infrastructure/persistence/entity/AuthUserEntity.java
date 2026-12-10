@@ -71,6 +71,10 @@ public class AuthUserEntity {
     @Column(name = "registration_invite_id")
     private UUID registrationInviteId;
 
+    /** The decision behind the current suspension (V35); null when not suspended or not known. */
+    @Column(name = "suspension_case_id")
+    private UUID suspensionCaseId;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "auth_user_roles",
@@ -187,5 +191,13 @@ public class AuthUserEntity {
 
     public void setRegistrationInviteId(UUID registrationInviteId) {
         this.registrationInviteId = registrationInviteId;
+    }
+
+    public UUID getSuspensionCaseId() {
+        return suspensionCaseId;
+    }
+
+    public void setSuspensionCaseId(UUID suspensionCaseId) {
+        this.suspensionCaseId = suspensionCaseId;
     }
 }

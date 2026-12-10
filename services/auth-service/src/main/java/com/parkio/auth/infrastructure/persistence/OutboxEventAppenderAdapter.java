@@ -11,6 +11,7 @@ import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import java.util.UUID;
@@ -98,6 +99,17 @@ public class OutboxEventAppenderAdapter implements OutboxEventAppender {
                 UserErasureRestoreReplayRequestedEvent.AGGREGATE_TYPE,
                 event.authUserId(),
                 UserErasureRestoreReplayRequestedEvent.TYPE,
+                event,
+                event.occurredAt());
+    }
+
+    @Override
+    public void append(UserSessionsRevokedEvent event) {
+        appendInternal(
+                event.eventId(),
+                UserSessionsRevokedEvent.AGGREGATE_TYPE,
+                event.userId(),
+                UserSessionsRevokedEvent.TYPE,
                 event,
                 event.occurredAt());
     }

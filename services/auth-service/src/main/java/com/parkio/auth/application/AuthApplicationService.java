@@ -41,6 +41,7 @@ import com.parkio.auth.domain.Role;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
+import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
@@ -506,6 +507,23 @@ public class AuthApplicationService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResult login(LoginCommand command) {
+        return signIn(command, false);
+    }
+
+    /**
+     * C1: a short session for a suspended account to see its decisions and appeal them, and nothing else (the
+     * gateway admits its audience on those routes only, while the account is suspended). The credentials are
+     * checked exactly as at sign-in, on the same throttle budget; then only a suspended account gets one
+     * (409 {@code ACCOUNT_NOT_SUSPENDED} for an active one). No refresh token and no session row: when it ends,
+     * the user asks for another.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AuthResult appealSession(LoginCommand command) {
+        return signIn(command, true);
+    }
+
+    /** Sign-in, or with {@code appeal} the appeal session: one password check, throttle and dummy hash for both. */
+    private AuthResult signIn(LoginCommand command, boolean appeal) {
         String email = AuthUser.normalizeEmail(command.email());
         String clientKey = command.clientKey() == null || command.clientKey().isBlank()
                 ? LoginFailureTracker.UNKNOWN_CLIENT
@@ -543,6 +561,13 @@ public class AuthApplicationService {
                 throw new LoginLockedException(outcome.delay());
             }
             throw new AuthException(AuthErrorCode.INVALID_CREDENTIALS);
+        }
+        if (appeal) {
+            user.ensureCanAppeal();
+            loginFailures.clearAfterSuccess(email, clientKey);
+            IssuedAccessToken access = accessTokenIssuer.issueAppeal(user);
+            log.info("Appeal session issued; userId={}", user.id());
+            return new AuthResult(user, access.token(), access.expiresAt(), null, null);
         }
         user.ensureCanAuthenticate();
         loginFailures.clearAfterSuccess(email, clientKey);
@@ -810,6 +835,8 @@ public class AuthApplicationService {
         passwordResetTokens.save(resetToken);
         int revoked = refreshTokens.revokeAllActiveForUser(
                 user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
+        outbox.append(UserSessionsRevokedEvent.everySession(
+                user.id(), UserSessionsRevokedEvent.Reason.PASSWORD_RESET, now));
         log.info("Password reset completed; userId={}, activeRefreshTokensRevoked={}, sessionEpoch={}",
                 user.id(), revoked, newEpoch);
         return user;
@@ -888,6 +915,8 @@ public class AuthApplicationService {
         authUsers.save(user);
         int revoked = refreshTokens.revokeAllActiveForUser(
                 user.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
+        outbox.append(UserSessionsRevokedEvent.everySession(
+                user.id(), UserSessionsRevokedEvent.Reason.PASSWORD_CHANGED, now));
         log.info("Password changed; userId={}, activeRefreshTokensRevoked={}, sessionEpoch={}",
                 user.id(), revoked, newEpoch);
     }
@@ -934,13 +963,18 @@ public class AuthApplicationService {
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN));
 
         Instant now = clock.instant();
-        if (existing.isExpired(now)) {
-            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-        }
         // Only a token that was rotated away can turn up in other hands while its successor is in use. One
         // ended any other way (sign-out, a password change, an operator, an earlier reuse detection) is
-        // refused like an unknown token: nothing is written and no other session is touched.
+        // refused like an unknown token: nothing is written and no other session is touched. A session the
+        // account's suspension ended is told so (D-A2), expired or not, so the app can offer the appeal
+        // instead of a sign-in that would be refused.
         if (existing.isRevoked() && existing.revokedReason() != RefreshTokenRevocationReason.ROTATED) {
+            if (endedBySuspension(existing)) {
+                throw new AuthException(AuthErrorCode.USER_NOT_ACTIVE);
+            }
+            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        if (existing.isExpired(now)) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
         // The account row is locked before the token is acted on, as by everything that ends all of the
@@ -969,6 +1003,8 @@ public class AuthApplicationService {
             }
             existing.markReuseDetected();
             refreshTokens.save(existing);
+            outbox.append(UserSessionsRevokedEvent.oneSession(existing.userId(),
+                    UserSessionsRevokedEvent.Reason.REFRESH_TOKEN_REUSE, existing.tokenFamilyId(), now));
             // Reuse means the family is compromised: also bump the session epoch so any
             // access token already minted from this session is rejected at the gateway
             // within its cache TTL, not left valid until its 15-minute expiry. Tolerant of a
@@ -1014,6 +1050,20 @@ public class AuthApplicationService {
     }
 
     /**
+     * D-A2: the token was ended by the account's current suspension (the account is suspended, and the token was
+     * revoked when the suspension took effect or later), as opposed to a session that had ended before it.
+     */
+    private boolean endedBySuspension(RefreshToken token) {
+        if (token.revokedAt() == null) {
+            return false;
+        }
+        return authUsers.findById(token.userId())
+                .filter(user -> user.status() == AuthUserStatus.SUSPENDED && user.statusChangedAt() != null)
+                .map(user -> !token.revokedAt().isBefore(user.statusChangedAt()))
+                .orElse(false);
+    }
+
+    /**
      * The one replay a rotated token is allowed: shortly after its rotation, while its successor has not been
      * used, answered with that same successor (the client lost the answer of the rotation). Returns null
      * whenever any condition fails; the caller then treats the presentation as reuse. Runs under the account
@@ -1034,26 +1084,51 @@ public class AuthApplicationService {
                 rotated.id(), successor.id(), now.minus(refreshReuseGrace), now)) {
             return null;
         }
-        IssuedAccessToken access = accessTokenIssuer.issue(user);
+        IssuedAccessToken access = accessTokenIssuer.issue(user, rotated.tokenFamilyId());
         graceReplays.increment();
         log.info("Rotated refresh token replayed within its grace window; userId={}, tokenFamilyId={}",
                 user.id(), rotated.tokenFamilyId());
         return new AuthResult(user, access.token(), access.expiresAt(), rawSuccessor, successor.expiresAt());
     }
 
-    public void logout(LogoutCommand command) {
+    /**
+     * Ends the session of the presented refresh token. Returns false, and ends nothing, when the command expects
+     * an account ({@code expectedUserId}, C27) and the token is a live session of another one: the client meant
+     * to sign out an account it no longer holds the session of (an older tab after an account switch), and
+     * ending the other account's session would sign that account out instead.
+     */
+    public boolean logout(LogoutCommand command) {
         // Idempotent: revoking an unknown/already-revoked token is a no-op.
         // Single-device logout: revokes only the presented refresh token and does NOT
         // bump the session epoch, so this user's other devices keep working and their
         // already-issued access tokens live out their short TTL. Use logoutAll to kill
         // every session and invalidate access tokens immediately.
         String tokenHash = refreshTokenHasher.hash(command.rawRefreshToken());
-        refreshTokens.findByTokenHash(tokenHash).ifPresent(token -> {
-            if (!token.isRevoked()) {
-                token.revoke(RefreshTokenRevocationReason.LOGOUT, clock.instant());
-                refreshTokens.save(token);
-            }
-        });
+        Instant now = clock.instant();
+        RefreshToken token = refreshTokens.findByTokenHash(tokenHash).orElse(null);
+        if (token == null) {
+            return true;
+        }
+        if (command.expectedUserId() != null && token.isActive(now)
+                && !token.userId().equals(command.expectedUserId())) {
+            log.info("Sign-out for another account than the session's refused; nothing revoked");
+            return false;
+        }
+        if (!token.isRevoked()) {
+            token.revoke(RefreshTokenRevocationReason.LOGOUT, now);
+            refreshTokens.save(token);
+        }
+        return true;
+    }
+
+    /** Whether {@code rawRefreshToken} is a live session of an account other than {@code userId} (C27). */
+    @Transactional(readOnly = true)
+    public boolean isLiveSessionOfAnotherAccount(String rawRefreshToken, UUID userId) {
+        Instant now = clock.instant();
+        return refreshTokens.findByTokenHash(refreshTokenHasher.hash(rawRefreshToken))
+                .filter(token -> token.isActive(now))
+                .map(token -> !token.userId().equals(userId))
+                .orElse(false);
     }
 
     /**
@@ -1071,6 +1146,8 @@ public class AuthApplicationService {
                 user.id(), RefreshTokenRevocationReason.LOGOUT, now);
         long newEpoch = user.bumpSessionEpoch();
         authUsers.save(user);
+        outbox.append(UserSessionsRevokedEvent.everySession(
+                user.id(), UserSessionsRevokedEvent.Reason.SIGN_OUT_EVERYWHERE, now));
         log.info("User {} logged out everywhere; activeRefreshTokensRevoked={}, sessionEpoch={}",
                 user.id(), revoked, newEpoch);
     }
@@ -1112,7 +1189,7 @@ public class AuthApplicationService {
                         event.eventId(), user.id());
                 return;
             }
-            if (user.suspend(event.occurredAt())) {
+            if (user.suspend(event.occurredAt(), event.caseId())) {
                 // Bump the session epoch in the same save so existing access tokens are
                 // rejected at the gateway right away, alongside revoking the refresh tokens.
                 user.bumpSessionEpoch();
@@ -1140,6 +1217,12 @@ public class AuthApplicationService {
             return;
         }
         authUsers.findById(event.userId()).ifPresentOrElse(user -> {
+            if (!user.suspensionLiftableBy(event.caseId())) {
+                // D-A5: the restore lifts another decision than the one behind this suspension.
+                log.info("Ignoring UserRestored event {} for user {}: it names case {}, the suspension is case {}",
+                        event.eventId(), user.id(), event.caseId(), user.suspensionCaseId());
+                return;
+            }
             if (user.restore(event.occurredAt())) {
                 authUsers.save(user);
                 log.info("User {} restored by moderation event {}", user.id(), event.eventId());
@@ -1189,8 +1272,6 @@ public class AuthApplicationService {
     }
 
     private AuthResult issueTokens(AuthUser user, RefreshToken parent, String parentRaw) {
-        IssuedAccessToken access = accessTokenIssuer.issue(user);
-
         // A rotated token's successor is derived from it, so a replay inside the grace window can be answered
         // with the same successor. A login starts from a random token.
         String rawRefreshToken = parent == null ? tokenGenerator.generate() : successors.successorOf(parentRaw);
@@ -1202,6 +1283,9 @@ public class AuthApplicationService {
         RefreshToken refreshToken = parent == null
                 ? RefreshToken.issueRoot(user.id(), tokenHash, refreshExpiresAt, now)
                 : RefreshToken.issueChild(parent, tokenHash, refreshExpiresAt);
+        // The family is the session: the access token names it, so a service can tell which session (which
+        // device) a request comes from.
+        IssuedAccessToken access = accessTokenIssuer.issue(user, refreshToken.tokenFamilyId());
         refreshTokens.save(refreshToken);
 
         return new AuthResult(user, access.token(), access.expiresAt(), rawRefreshToken, refreshExpiresAt);

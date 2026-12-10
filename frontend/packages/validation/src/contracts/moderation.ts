@@ -72,6 +72,8 @@ export const moderationReportResponseSchema = z
     description: z.string().nullable(),
     caseId: uuidSchema.nullable(),
     createdAt: instantSchema,
+    // An open string: an unknown state keeps the report and reads as not closed.
+    caseState: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationReport>;
 

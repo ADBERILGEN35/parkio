@@ -206,20 +206,22 @@
     "caseOpened": "Case opened",
     "recorded": "Recorded",
     "caseLabel": "Case:",
-    "appealHelp": "If you disagree with a decision about your account, you can appeal it once.",
+    "appealHelp": "If you disagree with this decision, you can appeal it once.",
     "caseId": "Case id",
     "noteLabel": "Why should this decision be reconsidered? (optional)",
     "noteCounter": "{{count}}/{{max}} characters",
     "noteName": "Appeal note",
     "submitting": "Submitting…",
     "submitAppeal": "Submit appeal",
+    "emptyNoteWarning": "You have not added a note. A short explanation helps us reconsider the decision.",
+    "sendWithoutNote": "Send without a note",
     "appealSubmittedPrefix": "Appeal submitted —",
-    "caseNotFound": "Case not found — appeals are only possible for cases opened against your own account.",
+    "caseNotFound": "Case not found, or it is not about you or a spot you shared.",
     "duplicateAppeal": "You have already appealed this case.",
     "caseNotResolved": "This case has not been resolved yet — only a resolved case can be appealed.",
     "casesTitle": "Decisions about you",
-    "casesEmptyTitle": "No decisions about your account",
-    "casesEmptyDescription": "If a moderation decision is made about your account, it appears here and you can appeal it from here. Decisions about spots you shared are not listed here and cannot be appealed yet.",
+    "casesEmptyTitle": "No decisions about you",
+    "casesEmptyDescription": "If a moderation decision is made about your account or a spot you shared, it appears here and you can appeal it from here.",
     "decision": {
       "APPROVE": "Closed, no violation found",
       "REJECT": "The report about you was upheld",
@@ -230,6 +232,17 @@
       "SUSPEND_USER": "Your account was suspended",
       "RESTORE_USER": "Your account was restored"
     },
+    "spotDecision": {
+      "REJECT": "A spot you shared was rejected",
+      "MARK_RISKY": "A spot you shared was marked as risky"
+    },
+    "otherDecision": "A decision was made",
+    "caseReason": {
+      "ABUSE_REPORT": "Misuse of the service"
+    },
+    "appealDeadline": "Appeal by {{date}}",
+    "appealPeriodEnded": "Appeal period ended: {{date}}",
+    "viewSpot": "View spot",
     "appealThisDecision": "Appeal this decision",
     "appealState": {
       "OPEN": "Your appeal is being reviewed",
@@ -237,7 +250,7 @@
       "REJECTED": "Your appeal was rejected"
     },
     "appealPickCase": "To appeal, choose a decision from “Decisions about you”.",
-    "caseNotAppealable": "This decision is not against you, so it cannot be appealed."
+    "caseNotAppealable": "This decision can no longer be appealed; the appeal period may have ended."
   },
   "gamification": {
     "title": "Your Impact",

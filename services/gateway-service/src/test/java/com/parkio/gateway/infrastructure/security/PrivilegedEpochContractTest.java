@@ -100,7 +100,7 @@ class PrivilegedEpochContractTest {
     @Test
     void signedOldAdminTokenStopsAtEveryPrivilegedBoundaryAfterCacheExpiry() {
         AuthUser adminAccount = user(ADMIN_ID, List.of("USER", "ADMIN"), 0);
-        String old = tokenIssuer.issue(adminAccount).token();
+        String old = tokenIssuer.issue(adminAccount, null).token();
         String other = token(OTHER_ID, List.of("ADMIN"), 0);
         assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", old)).isNull();
         assertThat(local("/api/v1/waitlist/export", old)).isNull();
@@ -130,7 +130,7 @@ class PrivilegedEpochContractTest {
         assertThat(local("/api/v1/waitlist/admin", old)).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", other)).isNull();
 
-        String current = tokenIssuer.issue(adminAccount).token();
+        String current = tokenIssuer.issue(adminAccount, null).token();
         assertThat(routed(HttpMethod.GET, "/api/v1/admin/users", current)).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(local("/api/v1/waitlist/export", current)).isEqualTo(HttpStatus.FORBIDDEN);
     }
@@ -203,7 +203,7 @@ class PrivilegedEpochContractTest {
     }
 
     private String token(String userId, List<String> roles, long epoch) {
-        return tokenIssuer.issue(user(userId, roles, epoch)).token();
+        return tokenIssuer.issue(user(userId, roles, epoch), null).token();
     }
 
     private static AuthUser user(String userId, List<String> roles, long epoch) {
