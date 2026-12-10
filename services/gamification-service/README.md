@@ -35,7 +35,7 @@ absent/invalid.
 | Method & path | Purpose |
 |---------------|---------|
 | `GET /api/v1/gamification/me/progress` | Total points + current level |
-| `GET /api/v1/gamification/me/points` | Total points + recent ledger entries |
+| `GET /api/v1/gamification/me/points` | Total points + recent ledger entries (`refund: true` marks an entry that gives back an earlier one) |
 | `GET /api/v1/gamification/me/level` | Current level + points to next level |
 | `GET /api/v1/gamification/me/access-policy` | Access policy from the current level rule |
 | `GET /api/v1/gamification/levels` | All level definitions |
@@ -61,7 +61,12 @@ Inbound parking events are consumed **idempotently** via `inbox_events` (by
 - `ParkingSpotVerified` (AVAILABLE) → owner + verifier rewards
 - `ParkingSpotClaimed` → owner + claimer rewards
 - `ParkingSpotRejectedByModerator` (naming the owner) + `ParkingSpotRejectionApplied`
-  (source `MODERATOR`) → owner penalty, once per spot (`spot_rejection_penalties`)
+  (source `MODERATOR`) → owner penalty, once per spot (`spot_rejection_penalties`); a rejection
+  confirmed after the published spot ended (`appliedAfterEnd = true`) is charged the same way
+- `ModerationDecisionReversed` (an accepted appeal) → gives back, once per case, what the
+  decision cost the appellant (see "Refunds and the trust ledger")
+- `ParkingSpotClaimUndone` (a mistaken claim taken back) → reverses the latest claim rewards of
+  the spot that are not reversed yet: owner and claimer points, owner trust gain
 
 Community `ParkingSpotVerified(result=ILLEGAL_OR_RISKY)` signals are recorded as
 processed but award/deduct no points. Legacy `ParkingSpotRejected` events are
@@ -76,11 +81,34 @@ and handled moderator applied events are the counter `parkio.gamification.reject
 Alert `GamificationRejectionPenaltiesWaiting` (parking-service stopped sending the applied event)
 fires when waiting decisions keep rising and no moderator applied event was handled for 6h.
 
-Each point change appends to the outbox: `PointsEarned` / `PointsDeducted`,
-`UserLevelChanged` (on level change), and `ContributionScoreUpdated`. The inbound
+Each point change appends to the outbox: `PointsEarned` / `PointsDeducted` and
+`UserLevelChanged` (on level change). Nothing read the per-change `contribution_snapshots` row
+or the `ContributionScoreUpdated` event, so neither is written any more; the table keeps older
+rows until account erasure deletes them. The inbound
 event DTOs are **local copies** of parking-service's payloads (contracts are
 duplicated, never shared). A Kafka consumer/publisher is not wired yet — handlers are
 invoked directly.
+
+## Refunds and the trust ledger
+
+A refund never edits a ledger row. It is a new `point_transactions` row with the source type of
+the row it gives back, the opposite direction, the amount that row actually applied (the total
+never went below zero, so a penalty may have taken less than its rule) and
+`reverses_transaction_id` naming it; a unique index allows one refund per row. Totals, levels
+and the points events follow the normal path; the events of a refund carry the causing event's
+id (`ModerationDecisionReversed` or `ParkingSpotClaimUndone`) as `relatedEventId`.
+
+Every trust change is recorded in `trust_adjustments` (unique `idempotency_key`, rule key, delta
+actually applied after clamping to 0..100, related event, case and spot). The ledger, not the
+inbox, makes a redelivered trust change a no-op, also after the inbox row was deleted. A trust
+refund gives back the recorded delta, or, for a penalty older than the ledger, the rule's amount;
+trust never goes above 100. Points penalties decided on a USER case record `related_case_id`.
+
+What an accepted appeal gives back: a spot rejection (`REJECT`, stored `MARK_RISKY`): the
+owner's penalty row of that spot and its trust loss; `DEDUCT_POINTS`: the deduction recorded for
+the case (a case decided before `related_case_id` existed gives nothing back); `REDUCE_TRUST`: the
+recorded trust loss or the rule's 15; `SUSPEND_USER`: nothing here (auth-service lifts it).
+Account erasure deletes a user's `trust_adjustments` rows.
 
 ## Backlog (not yet implemented)
 

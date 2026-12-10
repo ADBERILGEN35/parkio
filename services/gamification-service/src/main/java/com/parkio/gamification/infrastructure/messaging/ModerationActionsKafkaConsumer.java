@@ -5,6 +5,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.LeaderboardEligibilityService;
+import com.parkio.gamification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.gamification.application.event.UserSuspensionChangedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -17,7 +18,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Consumes {@code parkio.moderation.action} (group {@code parkio.gamification}) and
- * applies the owner penalty for a moderator-driven spot rejection, and keeps suspended
+ * applies the owner penalty for a moderator-driven spot rejection, gives back what a decision cost
+ * when its appeal is accepted ({@code ModerationDecisionReversed}), and keeps suspended
  * accounts out of the leaderboard ({@code UserSuspended}/{@code UserRestored}). Idempotency is
  * enforced by the inbox inside the handler (dedupe by {@code eventId}); the offset is
  * acknowledged only after the handler's transaction commits.
@@ -62,6 +64,9 @@ public class ModerationActionsKafkaConsumer {
         if (SPOT_REJECTED_BY_MODERATOR.equals(eventType)) {
             gamificationService.handleParkingSpotRejectedByModerator(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectedByModeratorEvent.class));
+        } else if (ModerationDecisionReversedEvent.TYPE.equals(eventType)) {
+            gamificationService.handleModerationDecisionReversed(
+                    objectMapper.treeToValue(envelope.payload(), ModerationDecisionReversedEvent.class));
         } else if (LeaderboardEligibilityService.USER_SUSPENDED.equals(eventType)) {
             eligibilityService.handleUserSuspended(
                     objectMapper.treeToValue(envelope.payload(), UserSuspensionChangedEvent.class));

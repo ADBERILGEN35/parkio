@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.LeaderboardEligibilityService;
+import com.parkio.gamification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.gamification.application.event.UserSuspensionChangedEvent;
 import java.time.Instant;
@@ -51,6 +52,34 @@ class ModerationActionsKafkaConsumerTest {
                 ArgumentCaptor.forClass(ParkingSpotRejectedByModeratorEvent.class);
         verify(service).handleParkingSpotRejectedByModerator(captor.capture());
         assertThat(captor.getValue().ownerUserId()).isEqualTo(ownerId);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void dispatchesAnAcceptedAppealsReversalAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("appealId", UUID.randomUUID().toString());
+        payload.put("caseId", caseId.toString());
+        payload.put("userId", userId.toString());
+        payload.put("targetType", "PARKING_SPOT");
+        payload.put("targetId", spotId.toString());
+        payload.put("resolutionAction", "REJECT");
+        payload.put("occurredAt", "2026-12-10T12:00:00Z");
+        payload.put("someFutureField", "ignored");
+
+        consumer.onMessage(record("ModerationDecisionReversed", payload), null, ack);
+
+        ArgumentCaptor<ModerationDecisionReversedEvent> captor =
+                ArgumentCaptor.forClass(ModerationDecisionReversedEvent.class);
+        verify(service).handleModerationDecisionReversed(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new ModerationDecisionReversedEvent(eventId,
+                captor.getValue().appealId(), caseId, userId, "PARKING_SPOT", spotId, "REJECT",
+                Instant.parse("2026-12-10T12:00:00Z")));
         verify(ack).acknowledge();
     }
 

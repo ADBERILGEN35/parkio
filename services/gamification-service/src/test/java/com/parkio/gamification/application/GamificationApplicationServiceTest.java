@@ -3,14 +3,15 @@ package com.parkio.gamification.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.gamification.application.event.ModerationCaseResolvedEvent;
+import com.parkio.gamification.application.event.ModerationDecisionReversedEvent;
 import com.parkio.gamification.application.event.ParkingSpotActivatedEvent;
+import com.parkio.gamification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.gamification.application.event.ParkingSpotClaimedEvent;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.gamification.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.gamification.application.port.GamificationOwnerFence;
-import com.parkio.gamification.application.port.ContributionSnapshotRepository;
 import com.parkio.gamification.application.port.InboxEventRepository;
 import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
@@ -19,16 +20,18 @@ import com.parkio.gamification.application.port.PointTransactionRepository;
 import com.parkio.gamification.application.port.ProducerMilestoneRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository;
+import com.parkio.gamification.application.port.TrustAdjustmentRepository;
 import com.parkio.gamification.application.port.TrustRuleRepository;
 import com.parkio.gamification.application.port.TrustScoreRepository;
 import com.parkio.gamification.application.port.UserLevelProgressRepository;
 import com.parkio.gamification.domain.AccessPolicy;
-import com.parkio.gamification.domain.ContributionSnapshot;
 import com.parkio.gamification.domain.LevelRule;
 import com.parkio.gamification.domain.PenaltyRule;
+import com.parkio.gamification.domain.PointDirection;
 import com.parkio.gamification.domain.PointSourceType;
 import com.parkio.gamification.domain.PointTransaction;
 import com.parkio.gamification.domain.RewardRule;
+import com.parkio.gamification.domain.TrustAdjustment;
 import com.parkio.gamification.domain.TrustRule;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
@@ -65,7 +68,7 @@ class GamificationApplicationServiceTest {
     private FakePenaltyRuleRepository penaltyRules;
     private FakeTrustScoreRepository trustScores;
     private FakeTrustRuleRepository trustRules;
-    private FakeContributionSnapshotRepository snapshots;
+    private FakeTrustAdjustments trustAdjustments;
     private FakeInboxRepository inbox;
     private FakeOutbox outbox;
     private FakeSpotRejections spotRejections;
@@ -84,13 +87,13 @@ class GamificationApplicationServiceTest {
         penaltyRules = new FakePenaltyRuleRepository();
         trustScores = new FakeTrustScoreRepository();
         trustRules = new FakeTrustRuleRepository();
-        snapshots = new FakeContributionSnapshotRepository();
+        trustAdjustments = new FakeTrustAdjustments();
         inbox = new FakeInboxRepository();
         outbox = new FakeOutbox();
         spotRejections = new FakeSpotRejections(lockOrder);
         milestones = new FakeMilestones();
         service = new GamificationApplicationService(progress, transactions, levelRules, rewardRules,
-                penaltyRules, trustScores, trustRules, snapshots, inbox, outbox,
+                penaltyRules, trustScores, trustRules, trustAdjustments, inbox, outbox,
                 new GamificationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) {
                         lockOrder.add("fence");
@@ -476,7 +479,7 @@ class GamificationApplicationServiceTest {
 
     private ParkingSpotRejectionAppliedEvent applied(UUID spot, UUID owner, String source, Instant at) {
         return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot, owner, source,
-                "MANUAL_MODERATOR_REJECTION", at);
+                "MANUAL_MODERATOR_REJECTION", null, at);
     }
 
     /** Another spot's applied rejection: from {@code at} on, parking-service publishes the event. */
@@ -670,6 +673,410 @@ class GamificationApplicationServiceTest {
         assertPenalisedOnce(owner, 35);
     }
 
+    // --- Trust changes are idempotent beyond the inbox window ------------
+
+    @Test
+    void redeliveredAdminTrustPenaltyAfterTheInboxExpiredTakesNothingMore() {
+        UUID target = UUID.randomUUID();
+        ModerationCaseResolvedEvent event = new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", target, "REDUCE_TRUST",
+                "ABUSE_REPORT", UUID.randomUUID(), NOW);
+        service.handleModerationCaseResolved(event);
+
+        inbox.expireAll();
+        service.handleModerationCaseResolved(event);
+
+        assertThat(trustScores.byUser.get(target).score()).isEqualTo(85);
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).hasSize(1);
+    }
+
+    @Test
+    void redeliveredVerificationAfterTheInboxExpiredGivesNoSecondTrustGain() {
+        UUID owner = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 50, NOW, NOW, null));
+        ParkingSpotVerifiedEvent event = new ParkingSpotVerifiedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), "AVAILABLE", NOW);
+        service.handleParkingSpotVerified(event);
+
+        inbox.expireAll();
+        service.handleParkingSpotVerified(event);
+
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(52);
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).hasSize(1);
+    }
+
+    // --- A point change writes no unread contribution snapshot -----------
+
+    @Test
+    void aPointChangeAppendsNoContributionScoreEvent() {
+        service.handleParkingSpotActivated(new ParkingSpotActivatedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), NOW));
+
+        assertThat(outbox.eventsOfType("PointsEarned")).hasSize(1);
+        assertThat(outbox.eventsOfType("ContributionScoreUpdated")).isEmpty();
+    }
+
+    @Test
+    void everyTrustChangeIsRecordedWithTheDeltaActuallyApplied() {
+        UUID owner = UUID.randomUUID();
+        UUID claim = UUID.randomUUID();
+        // At 100 the +1 claim gain is absorbed by the clamp: recorded with delta 0, no event.
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(claim, UUID.randomUUID(), owner,
+                UUID.randomUUID(), NOW));
+
+        assertThat(trustAdjustments.all).singleElement().satisfies(adjustment -> {
+            assertThat(adjustment.userId()).isEqualTo(owner);
+            assertThat(adjustment.idempotencyKey()).isEqualTo(claim + ":TRUST_SPOT_CLAIMED_OWNER");
+            assertThat(adjustment.ruleKey()).isEqualTo(TrustRuleKeys.SPOT_CLAIMED_OWNER);
+            assertThat(adjustment.deltaApplied()).isZero();
+            assertThat(adjustment.relatedEventId()).isEqualTo(claim);
+        });
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).isEmpty();
+    }
+
+    // --- An accepted appeal gives back what the decision took --------------
+
+    private ModerationDecisionReversedEvent reversal(UUID caseId, UUID user, String targetType, UUID targetId,
+                                                     String action) {
+        return new ModerationDecisionReversedEvent(UUID.randomUUID(), UUID.randomUUID(), caseId, user,
+                targetType, targetId, action, NOW);
+    }
+
+    private PointTransaction onlyRefund(UUID user) {
+        List<PointTransaction> refunds = transactions.all.stream()
+                .filter(t -> t.userId().equals(user) && t.isRefund()).toList();
+        assertThat(refunds).hasSize(1);
+        return refunds.get(0);
+    }
+
+    @Test
+    void acceptedAppealOfASpotRejectionGivesBackPointsAndTrustOnceAsNewRows() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        assertPenalisedOnce(owner, 35);
+        PointTransaction penalty = transactions.all.get(0);
+        outbox.events.clear();
+
+        ModerationDecisionReversedEvent accepted = reversal(caseId, owner, "PARKING_SPOT", spot, "REJECT");
+        service.handleModerationDecisionReversed(accepted);
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(60);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(100);
+        PointTransaction refund = onlyRefund(owner);
+        assertThat(refund.sourceType()).isEqualTo(PointSourceType.PENALTY_ILLEGAL_RISK);
+        assertThat(refund.direction()).isEqualTo(PointDirection.EARNED);
+        assertThat(refund.points()).isEqualTo(25);
+        assertThat(refund.reversesTransactionId()).isEqualTo(penalty.id());
+        assertThat(refund.relatedCaseId()).isEqualTo(caseId);
+        assertThat(refund.relatedSpotId()).isEqualTo(spot);
+        assertThat(transactions.all.get(0)).isSameAs(penalty); // the penalty row is never edited
+        PointsEarnedEvent earned = (PointsEarnedEvent) outbox.eventsOfType("PointsEarned").get(0);
+        assertThat(earned.relatedEventId()).isEqualTo(accepted.eventId());
+        assertThat(earned.sourceType()).isEqualTo(PointSourceType.PENALTY_ILLEGAL_RISK);
+        TrustScoreUpdatedEvent trust = (TrustScoreUpdatedEvent) outbox.eventsOfType("TrustScoreUpdated").get(0);
+        assertThat(trust.relatedEventId()).isEqualTo(accepted.eventId());
+        assertThat(trust.newScore()).isEqualTo(100);
+
+        // Redelivered, redelivered after the inbox expired, and a second reversal of the same case.
+        service.handleModerationDecisionReversed(accepted);
+        inbox.expireAll();
+        service.handleModerationDecisionReversed(accepted);
+        service.handleModerationDecisionReversed(reversal(caseId, owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(60);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(100);
+        assertThat(transactions.all).hasSize(2);
+        assertThat(outbox.eventsOfType("PointsEarned")).hasSize(1);
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).hasSize(1);
+    }
+
+    @Test
+    void refundGivesBackTheAmountThePenaltyActuallyTook() {
+        UUID owner = ownerWithPoints(5);
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 4, NOW, NOW, null));
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED)); // 5 -> 0, 4 -> 0
+
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(5);
+        assertThat(onlyRefund(owner).points()).isEqualTo(5);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(4);
+    }
+
+    @Test
+    void appealOfASpotRejectionOlderThanTheTrustLedgerGivesBackTheRuleAmountUpTo100() {
+        UUID owner = ownerWithPoints(35);
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 95, NOW, NOW, null));
+        // Written by the previous image: a penalty row, no trust ledger entry.
+        transactions.save(PointTransaction.record(owner, "spot:" + spot + ":PARKING_REJECTED_OWNER",
+                PointSourceType.PENALTY_ILLEGAL_RISK, PointDirection.DEDUCTED, 25, UUID.randomUUID(), spot, DECIDED));
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationDecisionReversed(reversal(caseId, owner, "PARKING_SPOT", spot, "MARK_RISKY"));
+        inbox.expireAll();
+        service.handleModerationDecisionReversed(reversal(caseId, owner, "PARKING_SPOT", spot, "MARK_RISKY"));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(60);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(100); // 95 + 10, clamped
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).hasSize(1);
+    }
+
+    @Test
+    void appealOfASpotRejectionThatCostNothingGivesNothing() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 80, NOW, NOW, null));
+
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(60);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(80);
+        assertThat(transactions.all).isEmpty();
+        assertThat(trustAdjustments.all).isEmpty();
+    }
+
+    @Test
+    void acceptedAppealOfAPointsDeductionGivesBackTheRowRecordedForTheCase() {
+        UUID target = ownerWithPoints(40);
+        UUID caseId = UUID.randomUUID();
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", target, "DEDUCT_POINTS", "FAKE_PHOTO", UUID.randomUUID(), NOW));
+        assertThat(progress.byUser.get(target).totalPoints()).isEqualTo(15);
+        assertThat(transactions.all.get(0).relatedCaseId()).isEqualTo(caseId);
+
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "DEDUCT_POINTS"));
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "DEDUCT_POINTS"));
+
+        assertThat(progress.byUser.get(target).totalPoints()).isEqualTo(40);
+        PointTransaction refund = onlyRefund(target);
+        assertThat(refund.sourceType()).isEqualTo(PointSourceType.PENALTY_FAKE);
+        assertThat(refund.direction()).isEqualTo(PointDirection.EARNED);
+        assertThat(refund.points()).isEqualTo(25);
+    }
+
+    @Test
+    void appealOfADeductionDecidedBeforeCasesWereRecordedGivesNothing() {
+        UUID target = ownerWithPoints(15);
+        transactions.save(PointTransaction.record(target, UUID.randomUUID() + ":PENALTY_FAKE",
+                PointSourceType.PENALTY_FAKE, PointDirection.DEDUCTED, 25, UUID.randomUUID(), null, DECIDED));
+
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), target, "USER", target,
+                "DEDUCT_POINTS"));
+
+        assertThat(progress.byUser.get(target).totalPoints()).isEqualTo(15);
+        assertThat(transactions.all).hasSize(1);
+    }
+
+    @Test
+    void acceptedAppealOfATrustPenaltyGivesBackTheRecordedDelta() {
+        UUID target = UUID.randomUUID();
+        trustScores.save(new TrustScore(target, 10, NOW, NOW, null));
+        UUID caseId = UUID.randomUUID();
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", target, "REDUCE_TRUST", "ABUSE_REPORT", UUID.randomUUID(), NOW));
+        assertThat(trustScores.byUser.get(target).score()).isZero(); // took 10, not 15
+
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "REDUCE_TRUST"));
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "REDUCE_TRUST"));
+
+        assertThat(trustScores.byUser.get(target).score()).isEqualTo(10);
+        assertThat(trustAdjustments.all).hasSize(2);
+        assertThat(trustAdjustments.all.get(1).deltaApplied()).isEqualTo(10);
+        assertThat(trustAdjustments.all.get(1).reversesAdjustmentId()).isEqualTo(trustAdjustments.all.get(0).id());
+    }
+
+    @Test
+    void appealOfATrustPenaltyOlderThanTheLedgerGivesBackTheRuleAmountOnce() {
+        UUID target = UUID.randomUUID();
+        trustScores.save(new TrustScore(target, 70, NOW, NOW, null));
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "REDUCE_TRUST"));
+        service.handleModerationDecisionReversed(reversal(caseId, target, "USER", target, "REDUCE_TRUST"));
+
+        assertThat(trustScores.byUser.get(target).score()).isEqualTo(85);
+        assertThat(outbox.eventsOfType("TrustScoreUpdated")).hasSize(1);
+    }
+
+    @Test
+    void acceptedAppealOfASuspensionChangesNoPointsOrTrust() {
+        UUID target = ownerWithPoints(20);
+
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), target, "USER", target,
+                "SUSPEND_USER"));
+
+        assertThat(progress.byUser.get(target).totalPoints()).isEqualTo(20);
+        assertThat(transactions.all).isEmpty();
+        assertThat(trustAdjustments.all).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    @Test
+    void erasedAppellantGetsNothingWritten() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        erased.add(owner);
+
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
+
+        assertThat(transactions.all).noneMatch(PointTransaction::isRefund);
+        assertThat(trustAdjustments.all).noneMatch(TrustAdjustment::isRefund);
+    }
+
+    @Test
+    void pointsHistoryMarksRefundEntries() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
+
+        com.parkio.gamification.presentation.dto.PointsResponse response =
+                com.parkio.gamification.presentation.dto.PointsResponse.of(progress.byUser.get(owner),
+                        transactions.all);
+
+        assertThat(response.recentTransactions())
+                .extracting(com.parkio.gamification.presentation.dto.PointsResponse.Entry::refund)
+                .containsExactly(false, true);
+        assertThat(response.recentTransactions().get(1).sourceType()).isEqualTo("PENALTY_ILLEGAL_RISK");
+        assertThat(response.recentTransactions().get(1).direction()).isEqualTo("EARNED");
+    }
+
+    // --- A mistaken claim taken back --------------------------------------
+
+    private ParkingSpotClaimUndoneEvent undo(UUID spot, UUID owner, UUID claimer) {
+        return new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), spot, owner, claimer, NOW.minusSeconds(60), NOW);
+    }
+
+    @Test
+    void claimUndoReversesTheClaimRewardsOnce() {
+        UUID owner = ownerWithPoints(100);
+        UUID claimer = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 50, NOW, NOW, null));
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, claimer, NOW));
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(130);
+        assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(2);
+        outbox.events.clear();
+
+        ParkingSpotClaimUndoneEvent undone = undo(spot, owner, claimer);
+        service.handleParkingSpotClaimUndone(undone);
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(100);
+        assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(2);
+        assertThat(progress.byUser.get(claimer).totalPoints()).isZero();
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(50);
+        assertThat(onlyRefund(owner).sourceType()).isEqualTo(PointSourceType.PARKING_CLAIMED);
+        assertThat(onlyRefund(owner).direction()).isEqualTo(PointDirection.DEDUCTED);
+        assertThat(onlyRefund(claimer).points()).isEqualTo(10);
+        assertThat(outbox.eventsOfType("PointsDeducted")).hasSize(2)
+                .allSatisfy(event -> assertThat(((PointsDeductedEvent) event).relatedEventId())
+                        .isEqualTo(undone.eventId()));
+
+        service.handleParkingSpotClaimUndone(undone);
+        inbox.expireAll();
+        service.handleParkingSpotClaimUndone(undone);
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(100);
+        assertThat(progress.byUser.get(claimer).totalPoints()).isZero();
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(50);
+        assertThat(outbox.eventsOfType("PointsDeducted")).hasSize(2);
+    }
+
+    @Test
+    void claimUndoClaimAgainByAnotherDriverAndUndoAgainLeavesTheRightTotals() {
+        UUID owner = ownerWithPoints(0);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        trustScores.save(new TrustScore(owner, 50, NOW, NOW, null));
+
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, first, NOW));
+        ParkingSpotClaimUndoneEvent firstUndo = undo(spot, owner, first);
+        service.handleParkingSpotClaimUndone(firstUndo);
+        service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), spot, owner, second, NOW));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(30);
+        assertThat(progress.byUser.get(first).totalPoints()).isZero();
+        assertThat(progress.byUser.get(second).totalPoints()).isEqualTo(10);
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(51);
+
+        // The first undo redelivered after its inbox row expired must not take back the second claim.
+        inbox.expireAll();
+        service.handleParkingSpotClaimUndone(firstUndo);
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(30);
+        assertThat(progress.byUser.get(second).totalPoints()).isEqualTo(10);
+
+        ParkingSpotClaimUndoneEvent secondUndo = undo(spot, owner, second);
+        service.handleParkingSpotClaimUndone(secondUndo);
+        service.handleParkingSpotClaimUndone(secondUndo);
+        inbox.expireAll();
+        service.handleParkingSpotClaimUndone(secondUndo);
+        service.handleParkingSpotClaimUndone(firstUndo);
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isZero();
+        assertThat(progress.byUser.get(first).totalPoints()).isZero();
+        assertThat(progress.byUser.get(second).totalPoints()).isZero();
+        assertThat(trustScores.byUser.get(owner).score()).isEqualTo(50);
+        assertThat(transactions.all.stream().filter(PointTransaction::isRefund)).hasSize(4);
+        assertThat(trustAdjustments.all.stream().filter(TrustAdjustment::isRefund)).hasSize(2);
+    }
+
+    @Test
+    void claimUndoWithoutRecordedClaimRewardsChangesNothing() {
+        UUID owner = ownerWithPoints(30);
+
+        service.handleParkingSpotClaimUndone(undo(UUID.randomUUID(), owner, UUID.randomUUID()));
+
+        assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(30);
+        assertThat(transactions.all).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    // --- Who pays for a rejected spot ---------------------------------------
+
+    @Test
+    void moderatorRejectionOfAReportOpenedCaseThatNamesTheOwnerCharges() {
+        producerSeenAt(DECIDED.minusSeconds(3600));
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+
+        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(UUID.randomUUID(),
+                spot, owner, UUID.randomUUID(), UUID.randomUUID(), "FAKE_PHOTO", DECIDED));
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1)));
+
+        assertPenalisedOnce(owner, 35);
+    }
+
+    @Test
+    void rejectionConfirmedLongAfterThePublishedSpotEndedChargesLikeALiveOneOncePerSpot() {
+        producerSeenAt(DECIDED.minusSeconds(3600));
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        Instant decidedDaysLater = NOW.plusSeconds(3 * 24 * 3600);
+        ParkingSpotRejectionAppliedEvent afterEnd = new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", true, decidedDaysLater.plusSeconds(1));
+
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, decidedDaysLater));
+        assertNotPenalised(owner, 60);
+        service.handleParkingSpotRejectionApplied(afterEnd);
+        assertPenalisedOnce(owner, 35);
+
+        // A second confirmation of the same spot, and redeliveries after the inbox and the spot row expired.
+        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", true, decidedDaysLater.plusSeconds(5)));
+        inbox.expireAll();
+        spotRejections.bySpot.clear();
+        service.handleParkingSpotRejectionApplied(afterEnd);
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, decidedDaysLater));
+
+        assertPenalisedOnce(owner, 35);
+    }
+
     // --- Fakes -----------------------------------------------------------
 
     private static final class FakeProgressRepository implements UserLevelProgressRepository {
@@ -721,6 +1128,36 @@ class GamificationApplicationServiceTest {
         @Override
         public List<PointTransaction> findRecentByUserId(UUID userId, int limit) {
             return all.stream().filter(t -> t.userId().equals(userId)).limit(limit).toList();
+        }
+
+        private boolean reversed(PointTransaction t) {
+            return all.stream().anyMatch(r -> t.id().equals(r.reversesTransactionId()));
+        }
+
+        /** Newest first, like the adapter (entries saved later count as newer). */
+        @Override
+        public List<PointTransaction> findUnreversedForSpot(UUID userId, UUID spotId, PointSourceType sourceType,
+                                                            PointDirection direction) {
+            List<PointTransaction> found = new ArrayList<>(all.stream()
+                    .filter(t -> t.userId().equals(userId) && spotId.equals(t.relatedSpotId())
+                            && t.sourceType() == sourceType && t.direction() == direction
+                            && !t.isRefund() && !reversed(t))
+                    .toList());
+            java.util.Collections.reverse(found);
+            return found;
+        }
+
+        @Override
+        public List<PointTransaction> findUnreversedDeductionsForCase(UUID userId, UUID caseId) {
+            return all.stream()
+                    .filter(t -> t.userId().equals(userId) && caseId.equals(t.relatedCaseId())
+                            && t.direction() == PointDirection.DEDUCTED && !t.isRefund() && !reversed(t))
+                    .toList();
+        }
+
+        @Override
+        public boolean existsRefundCausedBy(UUID eventId) {
+            return all.stream().anyMatch(t -> t.isRefund() && eventId.equals(t.relatedEventId()));
         }
     }
 
@@ -837,13 +1274,46 @@ class GamificationApplicationServiceTest {
         }
     }
 
-    private static final class FakeContributionSnapshotRepository implements ContributionSnapshotRepository {
-        private final List<ContributionSnapshot> all = new ArrayList<>();
+    private static final class FakeTrustAdjustments implements TrustAdjustmentRepository {
+        private final List<TrustAdjustment> all = new ArrayList<>();
 
         @Override
-        public ContributionSnapshot save(ContributionSnapshot snapshot) {
-            all.add(snapshot);
-            return snapshot;
+        public TrustAdjustment save(TrustAdjustment adjustment) {
+            if (existsByIdempotencyKey(adjustment.idempotencyKey())
+                    || (adjustment.isRefund() && isReversed(adjustment.reversesAdjustmentId()))) {
+                throw new IllegalStateException("unique violation");
+            }
+            all.add(adjustment);
+            return adjustment;
+        }
+
+        @Override
+        public boolean existsByIdempotencyKey(String idempotencyKey) {
+            return all.stream().anyMatch(a -> a.idempotencyKey().equals(idempotencyKey));
+        }
+
+        @Override
+        public Optional<TrustAdjustment> findByIdempotencyKey(String idempotencyKey) {
+            return all.stream().filter(a -> a.idempotencyKey().equals(idempotencyKey)).findFirst();
+        }
+
+        @Override
+        public Optional<TrustAdjustment> findOriginalForCase(UUID userId, UUID caseId, String ruleKey) {
+            return all.stream()
+                    .filter(a -> a.userId().equals(userId) && caseId.equals(a.relatedCaseId())
+                            && a.ruleKey().equals(ruleKey) && !a.isRefund()
+                            && !a.idempotencyKey().startsWith("refund:"))
+                    .reduce((first, second) -> second);
+        }
+
+        @Override
+        public boolean isReversed(UUID adjustmentId) {
+            return all.stream().anyMatch(a -> adjustmentId.equals(a.reversesAdjustmentId()));
+        }
+
+        @Override
+        public boolean existsByRelatedEventId(UUID eventId) {
+            return all.stream().anyMatch(a -> eventId.equals(a.relatedEventId()));
         }
     }
 

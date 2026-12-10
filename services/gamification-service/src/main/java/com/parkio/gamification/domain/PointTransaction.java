@@ -8,6 +8,10 @@ import java.util.UUID;
  * An immutable ledger entry for a single point change. {@code idempotencyKey} makes
  * applying the same logical award/penalty twice a no-op. {@code points} is always a
  * positive magnitude; {@link #direction} says whether it was added or removed.
+ *
+ * <p>A refund is never an edit: it is a new entry with the source type of the entry it
+ * gives back, the opposite direction, and {@code reversesTransactionId} naming that entry.
+ * {@code relatedCaseId} is the moderation case a penalty was decided on, when there is one.
  */
 public final class PointTransaction {
 
@@ -19,11 +23,14 @@ public final class PointTransaction {
     private final long points;
     private final UUID relatedEventId;
     private final UUID relatedSpotId;
+    private final UUID relatedCaseId;
+    private final UUID reversesTransactionId;
     private final Instant createdAt;
 
     public PointTransaction(UUID id, UUID userId, String idempotencyKey, PointSourceType sourceType,
                             PointDirection direction, long points, UUID relatedEventId,
-                            UUID relatedSpotId, Instant createdAt) {
+                            UUID relatedSpotId, UUID relatedCaseId, UUID reversesTransactionId,
+                            Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
         this.idempotencyKey = Objects.requireNonNull(idempotencyKey, "idempotencyKey");
@@ -35,19 +42,34 @@ public final class PointTransaction {
         this.points = points;
         this.relatedEventId = relatedEventId;
         this.relatedSpotId = relatedSpotId;
+        this.relatedCaseId = relatedCaseId;
+        this.reversesTransactionId = reversesTransactionId;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
     public static PointTransaction record(UUID userId, String idempotencyKey, PointSourceType sourceType,
                                           PointDirection direction, long points, UUID relatedEventId,
                                           UUID relatedSpotId, Instant now) {
+        return record(userId, idempotencyKey, sourceType, direction, points, relatedEventId, relatedSpotId,
+                null, null, now);
+    }
+
+    public static PointTransaction record(UUID userId, String idempotencyKey, PointSourceType sourceType,
+                                          PointDirection direction, long points, UUID relatedEventId,
+                                          UUID relatedSpotId, UUID relatedCaseId, UUID reversesTransactionId,
+                                          Instant now) {
         return new PointTransaction(UUID.randomUUID(), userId, idempotencyKey, sourceType, direction,
-                points, relatedEventId, relatedSpotId, now);
+                points, relatedEventId, relatedSpotId, relatedCaseId, reversesTransactionId, now);
     }
 
     /** Signed effect on the user's total ({@code +points} earned, {@code -points} deducted). */
     public long signedPoints() {
         return direction == PointDirection.EARNED ? points : -points;
+    }
+
+    /** Whether this entry gives back what an earlier entry changed. */
+    public boolean isRefund() {
+        return reversesTransactionId != null;
     }
 
     public UUID id() {
@@ -80,6 +102,14 @@ public final class PointTransaction {
 
     public UUID relatedSpotId() {
         return relatedSpotId;
+    }
+
+    public UUID relatedCaseId() {
+        return relatedCaseId;
+    }
+
+    public UUID reversesTransactionId() {
+        return reversesTransactionId;
     }
 
     public Instant createdAt() {

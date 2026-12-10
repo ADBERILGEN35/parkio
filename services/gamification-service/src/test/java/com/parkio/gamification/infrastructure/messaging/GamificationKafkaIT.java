@@ -12,7 +12,6 @@ import com.parkio.gamification.application.GamificationApplicationService;
 import com.parkio.gamification.application.LeaderboardSettings;
 import com.parkio.gamification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.gamification.application.port.GamificationOwnerFence;
-import com.parkio.gamification.application.port.ContributionSnapshotRepository;
 import com.parkio.gamification.application.port.InboxEventRepository;
 import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
@@ -22,7 +21,6 @@ import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.TrustRuleRepository;
 import com.parkio.gamification.application.port.TrustScoreRepository;
 import com.parkio.gamification.application.port.UserLevelProgressRepository;
-import com.parkio.gamification.domain.ContributionSnapshot;
 import com.parkio.gamification.domain.LevelRule;
 import com.parkio.gamification.domain.PenaltyRule;
 import com.parkio.gamification.domain.PointSourceType;
@@ -111,7 +109,7 @@ class GamificationKafkaIT {
         GamificationApplicationService gamification = new GamificationApplicationService(
                 progress, transactions, new FakeLevelRuleRepository(), new FakeRewardRuleRepository(),
                 new FakePenaltyRuleRepository(), new FakeTrustScoreRepository(), new FakeTrustRuleRepository(),
-                new FakeContributionSnapshotRepository(), new FakeInboxRepository(), new FakeOutbox(),
+                null, new FakeInboxRepository(), new FakeOutbox(), // trust ledger: not reached by this test
                 new GamificationOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
@@ -284,6 +282,22 @@ class GamificationKafkaIT {
         public List<PointTransaction> findRecentByUserId(UUID userId, int limit) {
             return all.stream().filter(t -> t.userId().equals(userId)).limit(limit).toList();
         }
+
+        @Override
+        public List<PointTransaction> findUnreversedForSpot(UUID userId, UUID spotId, PointSourceType sourceType,
+                                                            com.parkio.gamification.domain.PointDirection direction) {
+            return List.of();
+        }
+
+        @Override
+        public List<PointTransaction> findUnreversedDeductionsForCase(UUID userId, UUID caseId) {
+            return List.of();
+        }
+
+        @Override
+        public boolean existsRefundCausedBy(UUID eventId) {
+            return false;
+        }
     }
 
     private static final class FakeLevelRuleRepository implements LevelRuleRepository {
@@ -340,13 +354,6 @@ class GamificationKafkaIT {
         @Override
         public Optional<TrustRule> findByRuleKey(String ruleKey) {
             return Optional.empty();
-        }
-    }
-
-    private static final class FakeContributionSnapshotRepository implements ContributionSnapshotRepository {
-        @Override
-        public ContributionSnapshot save(ContributionSnapshot snapshot) {
-            return snapshot;
         }
     }
 

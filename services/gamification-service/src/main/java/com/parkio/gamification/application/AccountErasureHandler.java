@@ -98,6 +98,7 @@ public class AccountErasureHandler {
         tombstones.save(new ErasedUserTombstoneEntity(authUserId, clock.instant()));
         jdbc.update("DELETE FROM user_level_progress WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM trust_scores WHERE user_id = ?", authUserId);
+        jdbc.update("DELETE FROM trust_adjustments WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM contribution_snapshots WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM leaderboard_exclusions WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM spot_rejection_penalties WHERE owner_user_id = ?", authUserId);
