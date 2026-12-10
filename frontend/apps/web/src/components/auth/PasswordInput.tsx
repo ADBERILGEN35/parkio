@@ -6,8 +6,9 @@ export type PasswordInputProps = Omit<InputProps, 'type'>;
 
 /**
  * A password field whose characters can be shown while typing (E2E-WA-12). The control sits at the
- * end of the field; it is named "Show" / "Hide" alone and points at the field with `aria-controls`,
- * so the field's label still names only the field.
+ * end of the field and points at it with `aria-controls`. It shows "Show" / "Hide", and its name adds
+ * the field's label as visually hidden text ("Show (Password)"), so the two controls of a form are told
+ * apart in a list of buttons. Its text is its own: the field's label still names only the field.
  *
  * The control is placed over `Input`'s field: below the label line (11 px at line-height 1.25, then
  * the 4 px gap) and centred in the 37 px field; without a label, at the top of the field.
@@ -57,6 +58,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
         )}
       >
         {visible ? t('actions.hide') : t('actions.show')}
+        {label ? <span className="sr-only"> ({label})</span> : null}
       </button>
     </div>
   );

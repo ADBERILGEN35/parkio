@@ -190,16 +190,31 @@ describe('RegisterPage', () => {
     const user = userEvent.setup();
     const password = await screen.findByLabelText('Password');
     const confirmation = screen.getByLabelText('Confirm password');
-    const [showPassword, showConfirmation] = screen.getAllByRole('button', { name: 'Show' });
 
-    expect(showPassword).toHaveAttribute('aria-controls', password.id);
-    expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
-    await user.click(showConfirmation);
+    await user.click(screen.getByRole('button', { name: 'Show (Confirm password)' }));
 
     expect(confirmation).toHaveAttribute('type', 'text');
     expect(password).toHaveAttribute('type', 'password');
     expect(password).toHaveAttribute('autocomplete', 'new-password');
     expect(confirmation).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  // E2E-WA-12: in a list of buttons, each show control says which field it shows.
+  it.each([
+    ['English', 'en', 'Show', ['Password', 'Confirm password']],
+    ['Turkish', 'tr', 'Göster', ['Şifre', 'Şifreyi onayla']],
+  ] as const)('names each show control after its field, in %s', async (_language, locale, show, fields) => {
+    await withLocale(locale);
+    renderRegister();
+    const password = await screen.findByLabelText(fields[0]);
+    const confirmation = screen.getByLabelText(fields[1]);
+
+    const showPassword = screen.getByRole('button', { name: `${show} (${fields[0]})` });
+    const showConfirmation = screen.getByRole('button', { name: `${show} (${fields[1]})` });
+
+    expect(showPassword).not.toBe(showConfirmation);
+    expect(showPassword).toHaveAttribute('aria-controls', password.id);
+    expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
   });
 
   it('requires a display name', async () => {

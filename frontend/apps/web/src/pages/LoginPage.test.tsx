@@ -378,12 +378,12 @@ describe('LoginPage', () => {
     const field = await screen.findByLabelText('Password');
     await user.type(field, 'typed-secret-1');
 
-    await user.click(screen.getByRole('button', { name: 'Show' }));
+    await user.click(screen.getByRole('button', { name: 'Show (Password)' }));
 
     expect(field).toHaveAttribute('type', 'text');
     expect(field).toHaveValue('typed-secret-1');
     expect(field).toHaveAttribute('autocomplete', 'current-password');
-    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    await user.click(screen.getByRole('button', { name: 'Hide (Password)' }));
     expect(field).toHaveAttribute('type', 'password');
   });
 

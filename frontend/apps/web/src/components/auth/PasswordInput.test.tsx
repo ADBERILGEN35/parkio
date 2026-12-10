@@ -29,32 +29,54 @@ describe('PasswordInput', () => {
     await user.type(field, 'typed-secret-1');
 
     expect(field).toHaveAttribute('type', 'password');
-    await user.click(screen.getByRole('button', { name: 'Show' }));
+    await user.click(screen.getByRole('button', { name: 'Show (Password)' }));
     expect(field).toHaveAttribute('type', 'text');
     expect(field).toHaveValue('typed-secret-1');
 
-    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    await user.click(screen.getByRole('button', { name: 'Hide (Password)' }));
     expect(field).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show (Password)' })).toBeInTheDocument();
   });
 
-  it('points at its field, and leaves the label naming the field alone', () => {
+  it('names its field and points at it, and leaves the label naming the field alone', () => {
     renderField();
     const field = screen.getByLabelText('Password');
-    const control = screen.getByRole('button', { name: 'Show' });
+    const control = screen.getByRole('button', { name: 'Show (Password)' });
 
     expect(control).toHaveAttribute('aria-controls', field.id);
-    // Browser specs find fields by a label that is part of a longer one ("Password" in "Confirm password").
+    // Only "Show" is seen; the field's name is read out with it.
+    expect(control).toHaveTextContent('Show (Password)');
+    expect(control.querySelector('.sr-only')).toHaveTextContent('(Password)');
+    // The name is the control's own text, not a label: a lookup by label still finds the field alone.
     expect(control.getAttribute('aria-label')).toBeNull();
-    expect(control).not.toHaveAccessibleName(/password/i);
     expect(screen.getAllByLabelText(/password/i)).toEqual([field]);
+  });
+
+  it('tells two controls apart by the field each one shows', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <form>
+          <PasswordInput label="Password" autoComplete="new-password" />
+          <PasswordInput label="Confirm password" autoComplete="new-password" />
+        </form>
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Show (Password)' })).toHaveAttribute(
+      'aria-controls',
+      screen.getByLabelText('Password').id,
+    );
+    expect(screen.getByRole('button', { name: 'Show (Confirm password)' })).toHaveAttribute(
+      'aria-controls',
+      screen.getByLabelText('Confirm password').id,
+    );
   });
 
   it('never sends the form it is in', async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderField();
 
-    await user.click(screen.getByRole('button', { name: 'Show' }));
+    await user.click(screen.getByRole('button', { name: 'Show (Password)' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -64,14 +86,14 @@ describe('PasswordInput', () => {
     const { onSubmit } = renderField();
     const field = screen.getByLabelText('Password');
     await user.type(field, 'typed-secret-1');
-    await user.click(screen.getByRole('button', { name: 'Show' }));
+    await user.click(screen.getByRole('button', { name: 'Show (Password)' }));
     expect(field).toHaveAttribute('type', 'text');
 
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(field).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Show' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show (Password)' })).toBeInTheDocument();
   });
 
   it('keeps what the field needs: its id, its autocomplete, its error and the ref of the input', () => {
@@ -91,8 +113,8 @@ describe('PasswordInput', () => {
     const user = userEvent.setup();
     renderField({ label: 'Şifre' });
 
-    await user.click(screen.getByRole('button', { name: 'Göster' }));
-    expect(screen.getByRole('button', { name: 'Gizle' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Göster (Şifre)' }));
+    expect(screen.getByRole('button', { name: 'Gizle (Şifre)' })).toBeInTheDocument();
     expect(screen.getByLabelText('Şifre')).toHaveAttribute('type', 'text');
   });
 });

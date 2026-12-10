@@ -54,7 +54,8 @@ describe('ResetPasswordPage', () => {
     const user = userEvent.setup();
     const password = await screen.findByLabelText('New password');
     const confirmation = screen.getByLabelText('Confirm password');
-    const [showPassword, showConfirmation] = screen.getAllByRole('button', { name: 'Show' });
+    const showPassword = screen.getByRole('button', { name: 'Show (New password)' });
+    const showConfirmation = screen.getByRole('button', { name: 'Show (Confirm password)' });
 
     expect(showPassword).toHaveAttribute('aria-controls', password.id);
     expect(showConfirmation).toHaveAttribute('aria-controls', confirmation.id);
