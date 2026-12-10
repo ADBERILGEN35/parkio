@@ -22,6 +22,7 @@
 -- not ready, as a failed or interrupted CREATE INDEX CONCURRENTLY leaves it, or defined in any other way. Drop
 -- such an index and deploy again. PostgreSQL prints the CASE of the definition over several indented lines, so
 -- the definition is compared with its white space folded.
+-- The expected text is PostgreSQL 16's output; the deployed postgres image is pinned by digest (16-alpine).
 SELECT set_config('lock_timeout', '5s', true);
 
 CREATE INDEX IF NOT EXISTS idx_moderation_cases_staff_order

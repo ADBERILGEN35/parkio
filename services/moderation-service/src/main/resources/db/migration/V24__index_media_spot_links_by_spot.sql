@@ -7,6 +7,7 @@
 -- ever had an AI result, so the build is short; it holds a SHARE lock that holds back new photo links until it is
 -- done, but not reads. Not CONCURRENTLY, for the reasons V23 gives; lock_timeout bounds the wait for the lock, and
 -- the DO block refuses an index of that name that cannot serve.
+-- The expected text is PostgreSQL 16's output; the deployed postgres image is pinned by digest (16-alpine).
 SELECT set_config('lock_timeout', '5s', true);
 
 CREATE INDEX IF NOT EXISTS idx_media_spot_links_spot ON media_spot_links (parking_spot_id);
