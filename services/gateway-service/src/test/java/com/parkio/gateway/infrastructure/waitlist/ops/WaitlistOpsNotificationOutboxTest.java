@@ -139,6 +139,7 @@ class WaitlistOpsNotificationOutboxTest {
             }
         }
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         doAnswer(invocation -> {
             verificationToken.set(invocation.getArgument(1));
             withdrawToken.set(invocation.getArgument(2));

@@ -185,6 +185,9 @@ services:
       # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
       PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
+      # Audience of a suspended account's appeal session. "-" without ":" on purpose: set empty, the
+      # gateway refuses every appeal token (feature off). Older gateway images do not read it.
+      PARKIO_JWT_APPEAL_AUDIENCE: ${PARKIO_JWT_APPEAL_AUDIENCE-parkio-appeal}
       PARKIO_JWT_CLOCK_SKEW_SECONDS: ${PARKIO_JWT_CLOCK_SKEW_SECONDS:-30}
       PARKIO_PUBLIC_EXPLORE_ENABLED: ${PARKIO_PUBLIC_EXPLORE_ENABLED:-false}
       # Tuning keys named in the gateway README and docs/operations/gateway-timeout-governance.md.
@@ -193,6 +196,7 @@ services:
       # on /api/v1/places/**), and one Compose default would change one of them.
       PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT: ${PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT:-2000}
       PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT:-30s}
+      PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME: ${PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME:-10s}
       PARKIO_RL_AUTH_REPLENISH: ${PARKIO_RL_AUTH_REPLENISH:-5}
       PARKIO_RL_AUTH_BURST: ${PARKIO_RL_AUTH_BURST:-10}
       PARKIO_RL_ADMIN_REPLENISH: ${PARKIO_RL_ADMIN_REPLENISH:-20}
@@ -216,6 +220,7 @@ services:
       PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW:-PT1H}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:-3}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:-PT1H}
+      PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX:-120}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
@@ -487,6 +492,10 @@ services:
       # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
       # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
+      # Appeal window and reversal switch; same defaults as application.yml. Images
+      # before this release read neither key.
+      PARKIO_MODERATION_APPEAL_WINDOW: ${PARKIO_MODERATION_APPEAL_WINDOW:-P30D}
+      PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED: ${PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED:-true}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]

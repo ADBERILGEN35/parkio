@@ -205,6 +205,60 @@ class JwtTokenValidatorTest {
                 .isInstanceOf(JwtException.class);
     }
 
+    @Test
+    void appealAudienceTokenIsAnAppealSessionWithoutRoles() {
+        JwtTokenValidator validator = validator(keyResolver(KEY_ID, signingKeys), "parkio-appeal");
+        String token = tokenBuilderWithoutAudience(KEY_ID, ISSUER, signingKeys)
+                .audience().add("parkio-appeal").and()
+                .subject(UUID.randomUUID().toString())
+                .claim("scope", "appeal")
+                .claim("roles", List.of("ADMIN"))
+                .compact();
+
+        AuthenticatedUser user = validator.validate(token).block();
+
+        assertThat(user.appealSession()).isTrue();
+        assertThat(user.roles()).isEmpty();
+    }
+
+    @Test
+    void apiAudienceTokenIsNotAnAppealSession() {
+        JwtTokenValidator validator = validator(keyResolver(KEY_ID, signingKeys), "parkio-appeal");
+        String token = tokenBuilder(KEY_ID, ISSUER, signingKeys)
+                .subject(UUID.randomUUID().toString())
+                .claim("scope", "appeal")
+                .claim("roles", List.of("USER"))
+                .compact();
+
+        AuthenticatedUser user = validator.validate(token).block();
+
+        assertThat(user.appealSession()).isFalse();
+        assertThat(user.roles()).containsExactly("USER");
+    }
+
+    @Test
+    void appealAudienceEqualToTheApiAudienceStopsTheStart() {
+        JwtProperties properties = new JwtProperties();
+        properties.setIssuer(ISSUER);
+        properties.setAudience(AUDIENCE);
+        properties.setAppealAudience(AUDIENCE);
+        properties.setJwksUri("http://unused.test/jwks");
+
+        assertThatThrownBy(() -> new JwtTokenValidator(properties, keyResolver(KEY_ID, signingKeys),
+                new ObjectMapper()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private static JwtTokenValidator validator(JwksKeyResolver resolver, String appealAudience) {
+        JwtProperties properties = new JwtProperties();
+        properties.setIssuer(ISSUER);
+        properties.setAudience(AUDIENCE);
+        properties.setAppealAudience(appealAudience);
+        properties.setClockSkewSeconds(CLOCK_SKEW_SECONDS);
+        properties.setJwksUri("http://unused.test/jwks");
+        return new JwtTokenValidator(properties, resolver, new ObjectMapper().findAndRegisterModules());
+    }
+
     private static JwtTokenValidator validator(JwksKeyResolver resolver) {
         JwtProperties properties = new JwtProperties();
         properties.setIssuer(ISSUER);

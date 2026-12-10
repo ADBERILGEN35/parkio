@@ -64,6 +64,14 @@ public interface WaitlistInterestRepository {
      */
     boolean releaseFailedVerificationClaim(String emailHash, long claimVersion);
 
+    /**
+     * Like {@link #releaseFailedVerificationClaim} for a resend: also puts back the token hashes
+     * and expiry the row had before the claim rotated them, so the link already delivered keeps
+     * working when the new one could not be sent. Returns false when the claim was superseded.
+     */
+    boolean restoreFailedVerificationClaim(String emailHash, long claimVersion, String verificationTokenHash,
+                                           String withdrawTokenHash, Instant verificationExpiresAt);
+
     /** Confirmed subscriptions whose confirmation time lies in {@code [confirmedFrom, confirmedTo)}. */
     long countConfirmedForExport(Instant confirmedFrom, Instant confirmedTo);
 

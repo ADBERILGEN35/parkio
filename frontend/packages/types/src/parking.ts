@@ -111,6 +111,23 @@ export interface PublicSpot {
   updatedAt: string;
   /** Present only when the spot was rejected with structured metadata. */
   rejection?: SpotRejection | null;
+  /**
+   * A doubt one other driver reported about a visible spot (a second report removes it). Null or
+   * absent when there is none, and from an older server. An open string, so a newer server can add
+   * values: read it with {@link isCommunityWarning} and treat a value this build does not know as
+   * no warning.
+   */
+  communityWarning?: string | null;
+}
+
+/** Mirrors parking-service's community warning on a public spot answer. */
+export const COMMUNITY_WARNINGS = ['MAYBE_TAKEN', 'REPORTED_RISKY'] as const;
+
+export type CommunityWarning = (typeof COMMUNITY_WARNINGS)[number];
+
+/** Whether `value` is a community warning this build knows. */
+export function isCommunityWarning(value: unknown): value is CommunityWarning {
+  return typeof value === 'string' && (COMMUNITY_WARNINGS as readonly string[]).includes(value);
 }
 
 /** Structured rejection metadata — mirrors parking-service `SpotRejectionResponse`. */

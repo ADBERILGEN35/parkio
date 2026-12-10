@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.moderation.application.event.AccountSuspendedEvent;
+import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
 import com.parkio.moderation.infrastructure.messaging.ModerationOutboxRelay;
@@ -105,6 +107,7 @@ class AccountErasureAckOutboxPostgresIT {
     }
 
     @Autowired private AccountErasureHandler handler;
+    @Autowired private ModerationApplicationService moderation;
     @Autowired private OutboxEventJpaRepository outbox;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -292,6 +295,24 @@ class AccountErasureAckOutboxPostgresIT {
     void noCopyOfTheErasedUserIdRemainsOutsideTombstoneAndAckOutbox() {
         UUID user = UUID.randomUUID();
         seed(user);
+
+        handler.handle(request(user));
+
+        assertThat(residue(user)).isEmpty();
+    }
+
+    /** An admin-panel suspension recorded as a case (and a spot's recorded end) leaves no copy after erasure. */
+    @Test
+    void anAdminPanelSuspensionCaseIsErasedLikeAnyOther() {
+        UUID user = UUID.randomUUID();
+        seed(user);
+        UUID caseId = UUID.randomUUID();
+        moderation.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), caseId, user,
+                UUID.randomUUID(), Instant.parse("2026-12-10T10:00:00Z"), "ADMIN_PANEL"));
+        moderation.handleParkingSpotEnded("ParkingSpotExpired", new ParkingSpotEndedEvent(UUID.randomUUID(),
+                UUID.randomUUID(), "OWNER_SUSPENDED", Instant.parse("2026-12-10T10:00:00Z")));
+        assertThat(count("SELECT COUNT(*) FROM moderation_cases WHERE id = ? AND target_id = ?", caseId, user))
+                .isEqualTo(1);
 
         handler.handle(request(user));
 

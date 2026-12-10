@@ -7,12 +7,14 @@ import {
   webAuthResponseFixture,
 } from './contract-fixtures';
 import {
+  appealSessionRequestSchema,
   authResponseSchema,
   loginRequestSchema,
   logoutRequestSchema,
   mobileTokenRequestSchema,
   refreshTokenRequestSchema,
   registerRequestSchema,
+  resetPasswordCheckRequestSchema,
 } from './auth';
 
 describe('authentication request contracts', () => {
@@ -28,12 +30,39 @@ describe('authentication request contracts', () => {
       registerRequestSchema.safeParse({
         email: 'driver@parkio.dev',
         password: 'ValidPassword123',
-        displayName: 'Client-controlled profile field',
+        phoneNumber: '05321112233',
       }).success,
     ).toBe(false);
     expect(
       mobileTokenRequestSchema.safeParse({ refreshToken: 'token', accessToken: 'unexpected' }).success,
     ).toBe(false);
+  });
+
+  it('takes the display name typed at registration, checked like the profile display name', () => {
+    const base = { email: 'driver@parkio.dev', password: 'ValidPassword123' };
+    expect(registerRequestSchema.safeParse(base).success).toBe(true);
+    expect(registerRequestSchema.safeParse({ ...base, displayName: null }).success).toBe(true);
+    expect(registerRequestSchema.safeParse({ ...base, displayName: 'Ada' }).success).toBe(true);
+    expect(registerRequestSchema.safeParse({ ...base, displayName: ' A ' }).success).toBe(false);
+    expect(registerRequestSchema.safeParse({ ...base, displayName: 'a'.repeat(51) }).success).toBe(
+      false,
+    );
+  });
+
+  it('sends the appeal session and the reset-link check with their fields only', () => {
+    expect(
+      appealSessionRequestSchema.safeParse({ email: 'driver@parkio.dev', password: 'wrong-password' })
+        .success,
+    ).toBe(true);
+    expect(
+      appealSessionRequestSchema.safeParse({
+        email: 'driver@parkio.dev',
+        password: 'wrong-password',
+        rememberMe: true,
+      }).success,
+    ).toBe(false);
+    expect(resetPasswordCheckRequestSchema.safeParse({ token: 'reset-token-1' }).success).toBe(true);
+    expect(resetPasswordCheckRequestSchema.safeParse({ token: '' }).success).toBe(false);
   });
 
   it('keeps the native credential body explicit and non-empty', () => {

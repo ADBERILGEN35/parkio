@@ -51,9 +51,49 @@ class CasesAboutUserQueryTest {
         cases.save(caseAbout(ModerationTargetType.PARKING_SPOT, user, ModerationStatus.RESOLVED,
                 ModerationAction.REJECT, DECIDED));
 
-        assertThat(cases.findResolvedTargetingUser(user))
+        assertThat(cases.findDecisionsAbout(user))
                 .extracting(ModerationCase::id)
                 .containsExactly(newer.id(), older.id());
+    }
+
+    /** The rejections of the user's own spots are decisions about them too; nothing else about a spot is. */
+    @Test
+    void findsTheRejectionsOfSpotsTheUserOwns() {
+        UUID owner = UUID.randomUUID();
+        ModerationCase rejected = cases.save(spotCase(owner, ModerationStatus.RESOLVED, ModerationAction.REJECT,
+                DECIDED.plusSeconds(120)));
+        ModerationCase markedRisky = cases.save(spotCase(owner, ModerationStatus.RESOLVED,
+                ModerationAction.MARK_RISKY, DECIDED.plusSeconds(60)));
+        ModerationCase account = cases.save(caseAbout(ModerationTargetType.USER, owner, ModerationStatus.RESOLVED,
+                ModerationAction.SUSPEND_USER, DECIDED));
+        cases.save(spotCase(owner, ModerationStatus.REJECTED, ModerationAction.APPROVE, DECIDED.plusSeconds(180)));
+        cases.save(spotCase(owner, ModerationStatus.OPEN, null, null));
+        cases.save(spotCase(UUID.randomUUID(), ModerationStatus.RESOLVED, ModerationAction.REJECT, DECIDED));
+        cases.save(spotCase(null, ModerationStatus.RESOLVED, ModerationAction.REJECT, DECIDED));
+
+        assertThat(cases.findDecisionsAbout(owner))
+                .extracting(ModerationCase::id)
+                .containsExactly(rejected.id(), markedRisky.id(), account.id());
+    }
+
+    /** The owner a moderator's rejection names is written onto a case that had none. */
+    @Test
+    void theOwnerRecordedOnARejectionIsStored() {
+        UUID owner = UUID.randomUUID();
+        ModerationCase open = cases.save(spotCase(null, ModerationStatus.OPEN, null, null));
+        ModerationCase loaded = cases.findById(open.id()).orElseThrow();
+        loaded.recordOwner(owner);
+        loaded.resolve(ModerationAction.REJECT, null, DECIDED);
+        cases.save(loaded);
+
+        assertThat(cases.findById(open.id()).orElseThrow().ownerUserId()).isEqualTo(owner);
+    }
+
+    private static ModerationCase spotCase(UUID owner, ModerationStatus status, ModerationAction action,
+                                           Instant resolvedAt) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, UUID.randomUUID(), owner,
+                ModerationReason.ILLEGAL_OR_RISKY, ModerationSeverity.CRITICAL, status, null, 1, action, null,
+                DECIDED.minusSeconds(3600), resolvedAt == null ? DECIDED : resolvedAt, resolvedAt, null);
     }
 
     /** The list is bounded: the newest {@value ModerationCaseRepository#CASES_ABOUT_USER_LIMIT} decisions. */
@@ -66,7 +106,7 @@ class CasesAboutUserQueryTest {
                     ModerationAction.DEDUCT_POINTS, DECIDED.plusSeconds(i))));
         }
 
-        List<ModerationCase> found = cases.findResolvedTargetingUser(user);
+        List<ModerationCase> found = cases.findDecisionsAbout(user);
 
         assertThat(ModerationCaseRepository.CASES_ABOUT_USER_LIMIT).isEqualTo(50);
         assertThat(found).hasSize(ModerationCaseRepository.CASES_ABOUT_USER_LIMIT);

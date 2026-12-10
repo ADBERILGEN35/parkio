@@ -31,6 +31,11 @@ export interface PointTransactionEntry {
   points: number;
   relatedSpotId: string | null;
   createdAt: string;
+  /**
+   * True for a row that gives back what a penalty or a reversed reward took (an accepted appeal).
+   * It keeps the penalty's `sourceType`, with the opposite direction. Absent from an older server.
+   */
+  refund?: boolean;
 }
 
 /** `GET /gamification/me/points` — mirrors `PointsResponse` (most recent 50 entries). */

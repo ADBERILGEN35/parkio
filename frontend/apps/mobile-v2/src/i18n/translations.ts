@@ -748,6 +748,10 @@ export const tr = {
   'notifications.message.spotReviewFailed.title': 'Paylaşımınız incelenemedi',
   'notifications.message.spotReviewFailed.body':
     'Paylaştığınız park yeri zamanında incelenemediği için yayınlanmadı. Dilerseniz yeniden paylaşabilirsiniz.',
+  'notifications.message.spotPublished.title': 'Paylaşımınız yayında',
+  'notifications.message.spotPublished.body': 'Paylaştığınız park yeri yayınlandı.',
+  'notifications.message.spotPublished.bodyWithPoints':
+    'Paylaştığınız park yeri yayınlandı ve {points} puan kazandınız.',
   'notifications.message.spotRejected.title': 'Paylaşımınız reddedildi',
   'notifications.message.spotRejected.byAi':
     'Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.',
@@ -1943,6 +1947,10 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotReviewFailed.title': 'Your spot could not be reviewed',
   'notifications.message.spotReviewFailed.body':
     'The parking spot you shared was not published because it could not be reviewed in time. You can share it again.',
+  'notifications.message.spotPublished.title': 'Your shared spot is live',
+  'notifications.message.spotPublished.body': 'The parking spot you shared was published.',
+  'notifications.message.spotPublished.bodyWithPoints':
+    'The parking spot you shared was published. Points earned: {points}.',
   'notifications.message.spotRejected.title': 'Your shared spot was rejected',
   'notifications.message.spotRejected.byAi':
     'The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.',

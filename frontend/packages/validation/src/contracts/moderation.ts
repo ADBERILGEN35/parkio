@@ -86,6 +86,12 @@ export const moderationAppealResponseSchema = z
     resolutionNote: z.string().nullable(),
     createdAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
+    // Open strings: a newer server can add values, and an unknown one must not drop the appeal.
+    caseTargetType: z.string().nullable().optional(),
+    caseTargetId: uuidSchema.nullable().optional(),
+    caseReason: z.string().nullable().optional(),
+    caseResolutionAction: z.string().nullable().optional(),
+    caseResolvedAt: instantSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationAppeal>;
 
@@ -105,6 +111,9 @@ export const moderationCaseResponseSchema = z
     updatedAt: instantSchema,
     resolvedAt: instantSchema.nullable(),
     expiryReason: z.string().nullable().optional(),
+    spotEndedAt: instantSchema.nullable().optional(),
+    // An open string: parking-service can add end reasons.
+    spotEndReason: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<ModerationCase>;
 
@@ -116,6 +125,10 @@ export const caseAboutMeResponseSchema = z
     resolvedAt: instantSchema,
     appealable: z.boolean(),
     appealStatus: z.enum(APPEAL_STATUSES).nullable(),
+    // An open string: a newer server can add targets, and an unknown one must not drop the case.
+    targetType: z.string().nullable().optional(),
+    spotId: uuidSchema.nullable().optional(),
+    appealDeadline: instantSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<CaseAboutMe>;
 

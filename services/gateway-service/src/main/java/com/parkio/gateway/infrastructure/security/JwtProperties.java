@@ -26,6 +26,13 @@ public class JwtProperties {
     private String audience;
 
     /**
+     * Audience of the restricted appeal session a suspended account gets from auth-service.
+     * Such a token reaches only the two appeal routes, and only while the account is still
+     * suspended. Blank turns the feature off: the token is then refused like any wrong audience.
+     */
+    private String appealAudience = "";
+
+    /**
      * Tolerance applied to time-based claim checks ({@code exp}/{@code nbf}) to
      * absorb small clock drift between auth-service and the gateway.
      */
@@ -73,6 +80,14 @@ public class JwtProperties {
 
     public void setAudience(String audience) {
         this.audience = audience;
+    }
+
+    public String getAppealAudience() {
+        return appealAudience;
+    }
+
+    public void setAppealAudience(String appealAudience) {
+        this.appealAudience = appealAudience == null ? "" : appealAudience.trim();
     }
 
     public long getClockSkewSeconds() {

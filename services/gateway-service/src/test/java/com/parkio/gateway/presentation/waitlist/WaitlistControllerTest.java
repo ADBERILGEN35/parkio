@@ -64,6 +64,7 @@ class WaitlistControllerTest {
     @BeforeEach
     void setUp() {
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         when(sessionEpochClient.fetchCurrentEpoch(anyString())).thenReturn(Mono.just(0L));
         when(userStatusClient.fetchStatus(anyString())).thenReturn(Mono.just(UserStatusLookup.found("ACTIVE")));
         when(tokenValidator.validate("admin-token")).thenReturn(Mono.just(
@@ -286,6 +287,42 @@ class WaitlistControllerTest {
                 Integer.class,
                 "limited@parkio.dev");
         org.assertj.core.api.Assertions.assertThat(count).isZero();
+    }
+
+    /** Like every other 429 of the API, the waitlist's says how long to wait. */
+    @Test
+    void rateLimitedAnswerCarriesRetryAfter() {
+        when(rateLimiter.check(anyString(), anyString()))
+                .thenReturn(Mono.error(new WaitlistRateLimitExceededException(java.time.Duration.ofSeconds(42))));
+
+        webTestClient.post()
+                .uri("/api/v1/waitlist/resend")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"limited@parkio.dev\"}")
+                .exchange()
+                .expectStatus().isEqualTo(429)
+                .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "42")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("RATE_LIMITED");
+    }
+
+    @Test
+    void confirmOverItsLimitIsRefusedWithRetryAfter() {
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.error(
+                WaitlistRateLimitExceededException.forTokenAttempt(java.time.Duration.ofSeconds(42))));
+
+        for (String path : java.util.List.of("/api/v1/waitlist/confirm", "/api/v1/waitlist/withdraw")) {
+            webTestClient.post()
+                    .uri(path)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue("{\"token\":\"not-a-real-token\"}")
+                    .exchange()
+                    .expectStatus().isEqualTo(429)
+                    .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "42")
+                    .expectBody()
+                    .jsonPath("$.code").isEqualTo("RATE_LIMITED")
+                    .jsonPath("$.message").isEqualTo("Too many requests. Try again later.");
+        }
     }
 
     @Test

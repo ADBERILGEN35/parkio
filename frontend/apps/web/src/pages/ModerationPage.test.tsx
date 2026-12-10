@@ -227,13 +227,13 @@ async function offeredActions(roles: AuthRoleName[], caseName = /Fake photo/): P
 describe('ModerationPage resolve actions', () => {
   it('offers a moderator only the content actions moderation-service allows them', async () => {
     useModerationHandlers();
-    expect(await offeredActions(['MODERATOR'])).toEqual(['Approve', 'Reject', 'Mark risky']);
+    expect(await offeredActions(['MODERATOR'])).toEqual(['Approve', 'Reject']);
   });
 
   // Account actions on a spot case closed it and changed nothing; moderation-service refuses them.
   it('offers an admin only the spot decisions on a case about a spot', async () => {
     useModerationHandlers();
-    expect(await offeredActions(['ADMIN'])).toEqual(['Approve', 'Reject', 'Mark risky']);
+    expect(await offeredActions(['ADMIN'])).toEqual(['Approve', 'Reject']);
   });
 
   it('offers an admin the account actions on a case about an account', async () => {

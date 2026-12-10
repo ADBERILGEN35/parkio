@@ -93,7 +93,46 @@ class RedisWaitlistRateLimiterRedisIT {
         }
 
         assertThatThrownBy(() -> limiter.check("busy", "address-4").block())
+                .isInstanceOfSatisfying(WaitlistRateLimitExceededException.class, ex -> assertThat(ex.retryAfter())
+                        .isPositive().isLessThanOrEqualTo(Duration.ofHours(1)));
+    }
+
+    /**
+     * Unsubscribing is the person's right: with the default settings the eleventh unsubscribe from
+     * one address within the hour goes through, also after that address used up its submissions.
+     */
+    @Test
+    void theEleventhUnsubscribeFromOneAddressWithinTheHourGoesThrough() {
+        WaitlistProperties defaults = new WaitlistProperties();
+        RedisWaitlistRateLimiter withDefaults = new RedisWaitlistRateLimiter(redis, defaults);
+        for (int attempt = 1; attempt <= defaults.getIpRateLimit().getMaxAttempts(); attempt++) {
+            withDefaults.check("shared", "address-" + attempt).block();
+        }
+        assertThatThrownBy(() -> withDefaults.check("shared", "address-x").block())
                 .isInstanceOf(WaitlistRateLimitExceededException.class);
+
+        for (int unsubscribe = 1; unsubscribe <= 11; unsubscribe++) {
+            withDefaults.checkTokenAttempt("shared").block();
+        }
+
+        assertThat(defaults.getTokenRateLimit().getMaxAttempts()).isEqualTo(120);
+        assertThat(redis.opsForValue().get("waitlist:token-ip:shared").block()).isEqualTo("11");
+        assertThat(ttl("waitlist:token-ip:shared")).isPositive().isLessThanOrEqualTo(Duration.ofHours(1));
+    }
+
+    @Test
+    void confirmAndUnsubscribeHaveALimitOfTheirOwn() {
+        properties.getTokenRateLimit().setMaxAttempts(2);
+        limiter.checkTokenAttempt("busy").block();
+        limiter.checkTokenAttempt("busy").block();
+
+        assertThatThrownBy(() -> limiter.checkTokenAttempt("busy").block())
+                .isInstanceOfSatisfying(WaitlistRateLimitExceededException.class, ex -> {
+                    assertThat(ex.tokenAttempt()).isTrue();
+                    assertThat(ex.retryAfter()).isPositive().isLessThanOrEqualTo(Duration.ofHours(1));
+                });
+        // Submissions from that address are counted apart.
+        limiter.check("busy", "address").block();
     }
 
     private static Duration ttl(String key) {

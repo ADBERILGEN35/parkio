@@ -167,6 +167,27 @@ class GamificationApplicationServiceTest {
         assertThat(transactions.all).hasSize(1);
     }
 
+    /**
+     * notification-service adds this reward to its notice of the publication, and finds that notice by these
+     * two fields (docs/architecture/event-contracts.md, ParkingSpotActivatedEvent).
+     */
+    @Test
+    void activationRewardNamesTheActivationItWasPaidFor() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpotActivatedEvent event = new ParkingSpotActivatedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), owner, NOW);
+
+        service.handleParkingSpotActivated(event);
+
+        assertThat(outbox.eventsOfType("PointsEarned")).singleElement()
+                .isInstanceOfSatisfying(PointsEarnedEvent.class, earned -> {
+                    assertThat(earned.userId()).isEqualTo(owner);
+                    assertThat(earned.points()).isEqualTo(5);
+                    assertThat(earned.sourceType()).isEqualTo(PointSourceType.PARKING_UPLOAD);
+                    assertThat(earned.relatedEventId()).isEqualTo(event.eventId());
+                });
+    }
+
     @Test
     void duplicateEventIsSkipped() {
         UUID owner = UUID.randomUUID();

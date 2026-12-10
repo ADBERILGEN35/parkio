@@ -11,12 +11,14 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Counts {@code parkio.gateway.rate.limit.rejected.count}: requests answered with
- * {@code 429 Too Many Requests}. Backend services never return 429 themselves, so every
- * occurrence is the edge {@code RequestRateLimiter} rejecting a caller — a sustained
- * spike means abuse or an undersized rate limit.
+ * Counts {@code parkio.gateway.rate.limit.rejected.count}: routed requests answered with
+ * {@code 429 Too Many Requests}. That is mostly the edge {@code RequestRateLimiter} rejecting a
+ * caller, but a 429 a service answers itself is counted too (media-service's upload quota,
+ * auth-service's sign-in throttle), so a spike means abuse, an undersized edge limit, or callers
+ * hitting a service's own limit. The gateway's local waitlist controller does not run through
+ * this chain, so its 429 is not counted here.
  *
- * <p>Runs at order +1 (after CorrelationId, before everything else) so the counter
+ * <p>Runs at order +2 (after path canonicalization, before everything else) so the counter
  * still fires when the route's rate limiter short-circuits the chain.
  */
 @Component

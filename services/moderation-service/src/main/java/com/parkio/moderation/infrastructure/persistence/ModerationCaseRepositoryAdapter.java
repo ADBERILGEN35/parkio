@@ -7,6 +7,7 @@ import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
 import com.parkio.moderation.infrastructure.persistence.jpa.ModerationCaseJpaRepository;
 import com.parkio.moderation.infrastructure.persistence.mapper.ModerationPersistenceMapper;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,10 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     private static final List<ModerationAction> SPOT_DECISION_ACTIONS =
             List.of(ModerationAction.APPROVE, ModerationAction.REJECT, ModerationAction.MARK_RISKY);
 
+    /** The spot decisions that cost the spot's owner something (see {@code ModerationAction.isSpotRejection}). */
+    private static final List<ModerationAction> SPOT_REJECTIONS =
+            List.of(ModerationAction.REJECT, ModerationAction.MARK_RISKY);
+
     private final ModerationCaseJpaRepository jpa;
 
     public ModerationCaseRepositoryAdapter(ModerationCaseJpaRepository jpa) {
@@ -38,6 +43,14 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     @Override
     public Optional<ModerationCase> findById(UUID id) {
         return jpa.findById(id).map(ModerationPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public List<ModerationCase> findAllById(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return jpa.findAllById(ids).stream().map(ModerationPersistenceMapper::toDomain).toList();
     }
 
     @Override
@@ -74,9 +87,9 @@ public class ModerationCaseRepositoryAdapter implements ModerationCaseRepository
     }
 
     @Override
-    public List<ModerationCase> findResolvedTargetingUser(UUID userId) {
-        return jpa.findTop50ByTargetTypeAndTargetIdAndStatusOrderByResolvedAtDesc(
-                        ModerationTargetType.USER, userId, ModerationStatus.RESOLVED).stream()
+    public List<ModerationCase> findDecisionsAbout(UUID userId) {
+        return jpa.findDecisionsAbout(userId, ModerationStatus.RESOLVED, SPOT_REJECTIONS,
+                        PageRequest.of(0, CASES_ABOUT_USER_LIMIT)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }
