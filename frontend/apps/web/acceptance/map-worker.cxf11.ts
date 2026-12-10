@@ -86,9 +86,14 @@ function webgl2Of(page: Page): Promise<string> {
   });
 }
 
-/** What Explore shows where the browser cannot show the map (D-F3a): the notice, the list and locate. */
-async function expectExploreWithoutMap(page: Page, tiles: { answered: number }) {
+/**
+ * What Explore shows where the browser cannot show the map (D-F3a): the notice, the list and locate.
+ * The map's place says why (`module-worker` or `webgl2`): the worker is asked first, so `webgl2`
+ * also says that the browser's module worker check answered yes.
+ */
+async function expectExploreWithoutMap(page: Page, tiles: { answered: number }, reason: 'module-worker' | 'webgl2') {
   await expect(page.getByTestId('public-explore-map-unavailable')).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId('nearby-map-unsupported')).toHaveAttribute('data-reason', reason);
   await expect(page.getByText(EXPLORE_FACILITY.displayName).first()).toBeVisible();
   // Locate still moves the list to the visitor; zooming a map that is not there is not offered.
   await expect(page.getByTestId('map-floating-locate')).toBeVisible();
@@ -101,8 +106,9 @@ async function expectExploreWithoutMap(page: Page, tiles: { answered: number }) 
  * Whether the page on Explore is to show a map. Every engine must give the map WebGL 2, with one
  * exception: Firefox in the engine run (project `map-firefox`) on a GitHub runner, which has no GPU,
  * may have none (playwright.map-engines.config.ts). There the page must show what such a browser
- * gets, the "could not load" notice with its list, checked as strictly, and the run says that
- * Firefox's drawing is not proven. Anywhere else, a missing WebGL 2 fails the test.
+ * gets, the "could not load" notice with its list, checked as strictly, and that its module worker
+ * check answered yes. The run then says that Firefox's drawing is not proven, and neither are its
+ * worker and tiles, since no map starts them. Anywhere else, a missing WebGL 2 fails the test.
  */
 async function mapExpected(page: Page, testInfo: TestInfo, tiles: { answered: number }): Promise<boolean> {
   const webgl2 = await webgl2Of(page);
@@ -110,7 +116,11 @@ async function mapExpected(page: Page, testInfo: TestInfo, tiles: { answered: nu
   if (webgl2 !== 'none') return true;
   expect(testInfo.project.name, 'no WebGL 2: only Firefox in the engine run may have none').toBe('map-firefox');
   testInfo.annotations.push({ type: 'Firefox drawing', description: 'not proven on CI (no WebGL 2 on the runner)' });
-  await expectExploreWithoutMap(page, tiles);
+  testInfo.annotations.push({
+    type: 'Firefox worker and tiles',
+    description: 'not proven on CI (no map without WebGL 2); its module worker check said yes',
+  });
+  await expectExploreWithoutMap(page, tiles, 'webgl2');
   return false;
 }
 
@@ -229,9 +239,16 @@ function withoutWebgl2() {
   } as typeof native;
 }
 
-const UNSUPPORTED_BROWSERS = { ...WITHOUT_MODULE_WORKERS, 'gives no WebGL 2 context': withoutWebgl2 };
+const UNSUPPORTED_BROWSERS = [
+  ...Object.entries(WITHOUT_MODULE_WORKERS).map(([behaviour, unsupported]) => ({
+    behaviour,
+    unsupported,
+    reason: 'module-worker' as const,
+  })),
+  { behaviour: 'gives no WebGL 2 context', unsupported: withoutWebgl2, reason: 'webgl2' as const },
+];
 
-for (const [behaviour, unsupported] of Object.entries(UNSUPPORTED_BROWSERS)) {
+for (const { behaviour, unsupported, reason } of UNSUPPORTED_BROWSERS) {
   test(`a browser that ${behaviour} is told on /explore that the map could not load, and keeps the list`, async ({
     page,
   }) => {
@@ -241,7 +258,7 @@ for (const [behaviour, unsupported] of Object.entries(UNSUPPORTED_BROWSERS)) {
     await page.goto('/explore');
     await waitForApp(page);
 
-    await expectExploreWithoutMap(page, tiles);
+    await expectExploreWithoutMap(page, tiles, reason);
   });
 }
 

@@ -311,8 +311,9 @@ export function NearbySpotsMap({
   // A browser that cannot start the map's worker, or gives no WebGL 2 context, would show an empty
   // map without a word (D-F3a). No MapLibre map is made there: the page is told as for a style that
   // failed, says that the map could not load and keeps its lists. The locate button stays (see the
-  // return below).
-  const unsupported = mapUnsupportedReason() !== null;
+  // return below), and says the reason in `data-reason`.
+  const unsupportedReason = mapUnsupportedReason();
+  const unsupported = unsupportedReason !== null;
   useEffect(() => {
     if (!unsupported || styleFailureReportedRef.current) return;
     styleFailureReportedRef.current = true;
@@ -449,7 +450,12 @@ export function NearbySpotsMap({
   // style failed and the controls stay over the empty map.
   if (unsupported) {
     return (
-      <div data-testid="nearby-map-unsupported" className="relative h-full w-full" style={{ height, width: '100%' }}>
+      <div
+        data-testid="nearby-map-unsupported"
+        data-reason={unsupportedReason ?? undefined}
+        className="relative h-full w-full"
+        style={{ height, width: '100%' }}
+      >
         {showFloatingControls && onLocate ? (
           <MapFloatingControls
             onLocate={onLocate}

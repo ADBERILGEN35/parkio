@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/utils';
 import { LazyMapPicker, LazySpotMap } from './lazyMaps';
+import type { MapUnsupportedReason } from './maplibreSetup';
 import { NearbySpotsMap } from './NearbySpotsMap';
 
 const trackProductEvent = vi.hoisted(() => vi.fn());
@@ -63,15 +64,15 @@ function withoutWebgl2() {
   } as typeof getContext);
 }
 
-/** Each browser that cannot show the map, as a stub of its own. */
-const unsupportedBrowsers: Record<string, () => void> = {
+/** Each browser that cannot show the map, as a stub of its own, and the reason the map gives. */
+const unsupportedBrowsers: Record<string, { stub: () => void; reason: MapUnsupportedReason }> = {
   ...Object.fromEntries(
     Object.entries(withoutModuleWorkers).map(([behaviour, OldWorker]) => [
       behaviour,
-      () => vi.stubGlobal('Worker', OldWorker),
+      { stub: () => vi.stubGlobal('Worker', OldWorker), reason: 'module-worker' as const },
     ]),
   ),
-  'gives no WebGL 2 context': withoutWebgl2,
+  'gives no WebGL 2 context': { stub: withoutWebgl2, reason: 'webgl2' },
 };
 
 function nearbyMap(onStyleUnavailable: () => void, onLocate: () => void = () => {}) {
@@ -94,7 +95,7 @@ afterEach(() => {
   trackProductEvent.mockClear();
 });
 
-describe.each(Object.entries(unsupportedBrowsers))('a browser that %s', (_behaviour, stubBrowser) => {
+describe.each(Object.entries(unsupportedBrowsers))('a browser that %s', (_behaviour, { stub: stubBrowser, reason }) => {
   it("gets the map pages' notice that the map could not load, once, and no MapLibre map", () => {
     stubBrowser();
     const onStyleUnavailable = vi.fn();
@@ -105,7 +106,7 @@ describe.each(Object.entries(unsupportedBrowsers))('a browser that %s', (_behavi
     expect(trackProductEvent).toHaveBeenCalledOnce();
     expect(trackProductEvent).toHaveBeenCalledWith('map_init_failed', { mapErrorCode: 'load_failed' });
     expect(screen.queryByTestId('map')).toBeNull();
-    expect(screen.getByTestId('nearby-map-unsupported')).toBeInTheDocument();
+    expect(screen.getByTestId('nearby-map-unsupported')).toHaveAttribute('data-reason', reason);
   });
 
   it('keeps the locate button, without zoom, since it moves the lists to the user', async () => {

@@ -14,8 +14,9 @@
 #
 # The runner has no GPU. Firefox runs with a window on a virtual display (xvfb-run) with Mesa's
 # software GL, since headless it gave no WebGL 2. Where it still gives none, its scenarios check the
-# "could not load" notice and list instead, and the summary says that Firefox's drawing is not
-# proven. Chromium and WebKit must give WebGL 2 and draw.
+# "could not load" notice and list instead, and that its module worker check said yes; the summary
+# then says that Firefox's drawing, worker and tiles are not proven. Chromium and WebKit must give
+# WebGL 2 and draw.
 #
 # Every API call and every fixture tile is answered with page.route, and the page refuses every
 # other host. The build's API base is the preview server and its map key is synthetic; the runner
@@ -91,9 +92,10 @@ jobs:
         run: pnpm --filter @parkio/web exec playwright install --with-deps chromium firefox webkit
 
       # A virtual display and Mesa's software GL, for Firefox's window (the package lists come from
-      # the step above).
+      # the step above). --no-upgrade: packages already there stay as they are, since WebKit draws
+      # through the same Mesa.
       - name: Install the virtual display and software GL
-        run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+        run: sudo apt-get install -y --no-install-recommends --no-upgrade xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
 
       - name: Point the real API and map hosts at a closed local port
         run: echo "127.0.0.1 api.parkio.dev api.maptiler.com tile.openstreetmap.org" | sudo tee -a /etc/hosts
@@ -147,6 +149,7 @@ jobs:
             const NAMES = { chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" };
             const DRAWN = "the map draws the vector tiles that its worker prepared";
             const drawing = [];
+            const unproven = [];
             for (const engine of ["chromium", "firefox", "webkit"]) {
               const file = "test-results/map-engines-" + engine + "-report.json";
               if (!fs.existsSync(file)) {
@@ -165,7 +168,10 @@ jobs:
                     console.log([test.projectName, result.status, spec.title, said].filter(Boolean).join(" | "));
                     if (spec.title !== DRAWN) continue;
                     const note = (type) => notes.find((entry) => entry.type === type)?.description;
-                    if (note("webgl2") === "none" && result.status === "passed") drawn = NAMES[engine] + " drawing: not proven on CI (no WebGL 2 on the runner)";
+                    if (note("webgl2") === "none" && result.status === "passed") {
+                      drawn = NAMES[engine] + " drawing: not proven on CI (no WebGL 2 on the runner)";
+                      unproven.push(NAMES[engine] + " worker and tiles: " + (note("Firefox worker and tiles") ?? "not proven on CI"));
+                    }
                     else if (note("webgl2") === "none") drawn = NAMES[engine] + " drawing: failed (no WebGL 2, " + result.status + ")";
                     else if (result.status === "passed") drawn = NAMES[engine] + " drawing: proven (fill share " + note("probe fill share") + ", " + note("webgl2") + ")";
                     else drawn = NAMES[engine] + " drawing: failed (" + result.status + ")";
@@ -177,5 +183,5 @@ jobs:
               drawing.push(drawn);
             }
             console.log("");
-            drawing.forEach((line) => console.log(line));
+            [...drawing, ...unproven].forEach((line) => console.log(line));
           '

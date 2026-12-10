@@ -109,8 +109,8 @@ The built map is checked in Chromium, Firefox and WebKit by
 `.github/workflows/web-map-engines.yml` (`pnpm --filter @parkio/web e2e:map-engines` after a
 production build; see `apps/web/playwright.map-engines.config.ts`). Firefox runs there under a
 virtual display with software WebGL. Where it still gives no WebGL 2 on the runner, which has no GPU,
-the run checks its "could not load" notice instead of the drawing and says that Firefox's drawing is
-not proven.
+the run checks its "could not load" notice and that its module worker check said yes, and says that
+Firefox's drawing, worker and tiles are not proven: without a map nothing starts the worker.
 
 ## Design system
 
