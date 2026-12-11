@@ -814,11 +814,14 @@ that belong to no decision are notices of their own, as before.
   (`accountSuspended`, `accountRestored`, or an appeal that restored the account) already says
   that status. So a re-emitted suspension (any id) or an event replayed after its inbox row
   expired adds no second notice, and a moderator's restore, which since #993 (D-A5) sends
-  `UserRestored` without a case beside its decision, is one notice whichever comes first. Two
-  events of the same change handled at once claim one inbox key (`AccountStatusNotice`); the
-  second waits for the first's commit and tells nothing. A `UserSuspended` still deactivates
-  the user's device tokens. A moderator's `SUSPEND_USER` decision is always told: it names the
-  case to appeal.
+  `UserRestored` without a case beside its decision, is one notice whichever comes first. A
+  user's status changes wait for each other (a transaction-scoped lock per user), so of two
+  events of the same change handled at once the second reads the first's notice and tells
+  nothing. Each change also claims an inbox key (`AccountStatusNotice`) derived from the notice
+  it follows, or from its own event when no status notice is there. Notification retention
+  never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
+  deactivates the user's device tokens. A moderator's `SUSPEND_USER` decision is always told:
+  it names the case to appeal.
 - **Known limit:** when gamification-service handles `ParkingSpotRejectionApplied` before
   `ParkingSpotRejectedByModerator`, it names the latter's `eventId` as the penalty's
   `relatedEventId`, so the penalty arrives as a notice of its own beside the rejection's. A

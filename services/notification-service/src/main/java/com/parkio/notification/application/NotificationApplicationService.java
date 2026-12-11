@@ -445,7 +445,7 @@ public class NotificationApplicationService {
                 deviceTokens.save(token);
             }
         }
-        if (!event.announcesItself() || !claimStatusChange(event.userId(), SUSPENDED)) {
+        if (!event.announcesItself() || !claimStatusChange(event.userId(), SUSPENDED, event.eventId())) {
             return;
         }
         UUID caseId = event.announcedCaseId();
@@ -462,19 +462,24 @@ public class NotificationApplicationService {
      * whichever source told it: {@code UserSuspended} or {@code UserRestored}, a moderator's suspension or restore
      * decision, an accepted appeal that restored the account. A moderator's restore sends its decision and, since
      * #993 (D-A5), a {@code UserRestored} without a case, on different partitions, so two threads can tell the same
-     * change at once: both claim one inbox key, derived from the change and the notice it follows, and the second
-     * waits for the first's commit and tells nothing. The fence runs before the key, so an erased user leaves none.
+     * change at once: the user's status changes wait for each other ({@link NotificationLocks#lockAccountStatus}),
+     * so the second reads the first's notice and tells nothing. Each change also claims an inbox key derived from the
+     * change and the notice it follows, or, with no status notice before it, from its own event: the inbox can keep
+     * keys longer than the notices (the inbox retention off, notices an older image's retention removed), and one key
+     * for every first change would silence the next (review of #987). The fence runs before the lock and the key, so
+     * an erased user leaves none.
      */
-    private boolean claimStatusChange(UUID userId, String status) {
+    private boolean claimStatusChange(UUID userId, String status, UUID sourceEventId) {
         if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
             return false;
         }
+        locks.lockAccountStatus(userId);
         Optional<Notification> newest = notifications.findLatestAccountStatusNotice(userId);
         if (newest.map(notice -> status.equals(toldStatus(notice))).orElse(false)) {
             return false;
         }
         String change = ACCOUNT_STATUS_NOTICE + "|" + userId + "|" + status + "|after|"
-                + newest.map(notice -> notice.id().toString()).orElse("none");
+                + newest.map(notice -> notice.id().toString()).orElse("none|" + sourceEventId);
         return claimEvent(UUID.nameUUIDFromBytes(change.getBytes(StandardCharsets.UTF_8)), ACCOUNT_STATUS_NOTICE);
     }
 
@@ -492,7 +497,7 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "UserRestored")) {
             return;
         }
-        if (!event.announcesItself() || !claimStatusChange(event.userId(), RESTORED)) {
+        if (!event.announcesItself() || !claimStatusChange(event.userId(), RESTORED, event.eventId())) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.SYSTEM,
@@ -628,7 +633,7 @@ public class NotificationApplicationService {
             decision.put("caseId", event.caseId().toString());
         }
         if (ModerationCaseResolvedEvent.ACTION_RESTORE_USER.equals(event.action())
-                && !claimStatusChange(event.targetId(), RESTORED)) {
+                && !claimStatusChange(event.targetId(), RESTORED, event.eventId())) {
             return;
         }
         noticeDecision(event.eventId(), event.targetId(), DecisionNotice.ACCOUNT_DECISION, decision, true);

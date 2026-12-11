@@ -111,6 +111,34 @@ class RetentionJobsPostgresIT {
     }
 
     /**
+     * Review of #987: the account's status is told once per change, against the user's newest account-status notice
+     * (D-B8). That notice stays, whatever its age: a restore notice going before the older suspension notice that
+     * names its case would leave the suspension as the newest, and the next suspension would not be told. Older
+     * status notices go as any other.
+     */
+    @Test
+    void theUsersNewestAccountStatusNoticeStays() {
+        UUID user = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        notice(user, daysAgo(120), "{\"messageKey\":\"accountSuspended\"}");
+        UUID suspension = notice(user, daysAgo(50),
+                "{\"messageKey\":\"accountSuspended\",\"caseId\":\"" + UUID.randomUUID() + "\"}");
+        UUID restore = notice(user, daysAgo(45), "{\"messageKey\":\"accountRestored\"}");
+        notice(user, daysAgo(100), "{\"messageKey\":\"spotPublished\"}");
+        notice(other, daysAgo(110), "{\"messageKey\":\"accountSuspended\"}");
+        UUID appealRestored = notice(other, daysAgo(100),
+                "{\"messageKey\":\"appealAccepted\",\"accountRestored\":\"true\"}");
+
+        assertThat(notificationJob(true, true, Duration.ofDays(40), 500, Duration.ofDays(60)).runIfEnabled())
+                .isEqualTo(3);
+        assertThat(notificationJob(true, false, Duration.ofDays(40), 500, Duration.ofDays(60)).runIfEnabled())
+                .isEqualTo(3);
+
+        assertThat(jdbc.queryForList("SELECT id FROM notifications", UUID.class))
+                .containsExactlyInAnyOrder(suspension, restore, appealRestored);
+    }
+
+    /**
      * D-B8: a replayed event of a decision finds the decision's notice by its id and adds nothing, also after its
      * inbox row went (30 days). The topics give an event back for up to 37 days (30 days and a 7-day segment roll),
      * so a notice younger than 38 days is never removed: a shorter retention removes nothing and reports as a dry
@@ -223,11 +251,15 @@ class RetentionJobsPostgresIT {
     }
 
     private static UUID notice(Instant createdAt, String metadata) {
+        return notice(UUID.randomUUID(), createdAt, metadata);
+    }
+
+    private static UUID notice(UUID user, Instant createdAt, String metadata) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO notifications (id, user_id, type, channel, title, body, status, created_at, metadata)
                 VALUES (?, ?, 'SYSTEM', 'PUSH', 'Synthetic', 'Synthetic body', 'SENT', ?, ?)
-                """, id, UUID.randomUUID(), Timestamp.from(createdAt), metadata);
+                """, id, user, Timestamp.from(createdAt), metadata);
         return id;
     }
 

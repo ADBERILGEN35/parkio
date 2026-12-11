@@ -18,6 +18,9 @@ public class NotificationLocksAdapter implements NotificationLocks {
     /** "NTD1"; the owner fence uses "NTF1" and the device token handover "NTK1". */
     static final int DECISION_LOCK_CLASS = 0x4E544431;
 
+    /** "NTS1": a user's account status. */
+    static final int ACCOUNT_STATUS_LOCK_CLASS = 0x4E545331;
+
     private final JdbcTemplate jdbc;
     private final boolean postgresql;
 
@@ -30,6 +33,11 @@ public class NotificationLocksAdapter implements NotificationLocks {
     @Override
     public void lockDecision(UUID decisionId) {
         lock(DECISION_LOCK_CLASS, decisionId);
+    }
+
+    @Override
+    public void lockAccountStatus(UUID userId) {
+        lock(ACCOUNT_STATUS_LOCK_CLASS, userId);
     }
 
     private void lock(int lockClass, UUID id) {

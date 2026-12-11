@@ -132,7 +132,8 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   case tell nothing themselves; the admin panel's suspension and restoration, which belong to
   no decision, are still told. The account's status is told once per change: a
   `UserSuspended`, `UserRestored` or `RESTORE_USER` decision while the user's newest
-  account-status notice already says that status adds no notice. A re-emitted suspension
+  account-status notice already says that status adds no notice; the user's changes wait for
+  each other, and retention never removes that newest notice (review of #987). A re-emitted suspension
   still deactivates the device tokens (review of #988), and a moderator's restore, which since
   #993 sends `UserRestored` without a case beside its decision, is one notice in either order.
   A notice an earlier image wrote under the per-spot id is
@@ -449,7 +450,8 @@ held for a decision whose notice never came (C16, V22), counted with the notific
 notification whose metadata names a moderation case
 (`caseId`) is kept while that case may still be appealed (`PARKIO_NOTIFICATION_APPEAL_WINDOW`, which
 the production Compose file sets from moderation-service's `PARKIO_MODERATION_APPEAL_WINDOW`, so one
-switch moves both). Both ship **in dry run**: a run counts
+switch moves both). A user's newest account-status notice is kept whatever its age: the account's
+status is told once per change against it (D-B8). Both ship **in dry run**: a run counts
 what it would remove, sets the gauge
 `parkio.notification.{notification_retention,delivery_attempt_retention}.dry_run_candidates` and
 logs one line. After reading the numbers, the owner sets each `..._DRY_RUN` to `false`. A run that

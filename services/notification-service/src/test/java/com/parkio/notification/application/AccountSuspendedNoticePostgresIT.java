@@ -167,6 +167,47 @@ class AccountSuspendedNoticePostgresIT {
         assertThat(messageKeysOf(user)).containsExactly("accountSuspended", "accountRestored");
     }
 
+    /**
+     * Review of #987: with the inbox retention off, the inbox keeps every key it ever claimed. A user whose
+     * account-status notices are all gone, as an older image's notification retention removes them, is told the next
+     * change: a change with no status notice before it claims a key that names its own event.
+     */
+    @Test
+    void aChangeAfterEveryStatusNoticeWentIsTold() {
+        UUID user = UUID.randomUUID();
+        service.handleUserSuspended(adminSuspension(user, Instant.now().minusSeconds(600)));
+        jdbc.update("DELETE FROM notifications WHERE user_id = ?", user);
+
+        service.handleUserSuspended(adminSuspension(user, Instant.now()));
+
+        assertThat(messageKeysOf(user)).containsExactly("accountSuspended");
+    }
+
+    /**
+     * The same change told twice at once with no status notice before it, a moderator's restore decision and its
+     * {@code UserRestored}: still one notice. The user's status changes wait for each other, so the second reads the
+     * first's notice.
+     */
+    @Test
+    void aFirstChangeHandledTwiceAtOnceIsOneNotice() throws Exception {
+        UUID user = UUID.randomUUID();
+        ExecutorService otherConsumer = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> restored = new TransactionTemplate(transactions).execute(status -> {
+                service.handleModerationCaseResolved(restoreDecision(user));
+                Future<?> concurrent = otherConsumer.submit(() -> service.handleUserRestored(moderatorsRestore(user)));
+                assertThatThrownBy(() -> concurrent.get(1, TimeUnit.SECONDS)).as("waits for this commit")
+                        .isInstanceOf(TimeoutException.class);
+                return concurrent;
+            });
+            restored.get(30, TimeUnit.SECONDS);
+        } finally {
+            otherConsumer.shutdownNow();
+        }
+
+        assertThat(messageKeysOf(user)).containsExactly("accountRestored");
+    }
+
     private static ModerationCaseResolvedEvent restoreDecision(UUID user) {
         return new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), "USER", user, "RESTORE_USER",
                 UUID.randomUUID(), Instant.now(), false);

@@ -20,7 +20,8 @@ import org.springframework.transaction.PlatformTransactionManager;
  * names a moderation case ({@code caseId}, the clients' way to that decision and its appeal) is kept, whatever the
  * retention, while its appeal may still be open: until {@code appeal-window} after it was created
  * ({@code PARKIO_NOTIFICATION_APPEAL_WINDOW}, which the production Compose file sets from moderation-service's
- * {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both). Dry run by default
+ * {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both). A user's newest account-status notice is kept
+ * whatever its age (D-B8, review of #987). Dry run by default
  * (gauge {@code parkio_notification_notification_retention_dry_run_candidates}). A retention below
  * {@link #REDELIVERY_FLOOR} removes nothing.
  */
@@ -47,11 +48,27 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
     /**
      * Older than the retention, and, when the notice names a case, older than the appeal window too. The metadata
      * is JSON text; a notice naming a case holds the key {@code "caseId"}.
+     *
+     * <p>Not the user's newest account-status notice, whatever its age: the account's status is told once per change
+     * against that notice (D-B8), so with it gone an older status notice, or none, would decide whether the next
+     * change is told. A restore notice going before the older suspension notice that names its case would leave the
+     * suspension as the newest. Status notices are read as {@code NotificationJpaRepository.findAccountStatusNotices}
+     * reads them, newest by creation time, then id; the user's index on {@code (user_id, created_at)} finds a newer
+     * one.
      */
     private static final String CANDIDATES = """
-            FROM notifications
-            WHERE created_at < ?
-              AND (created_at < ? OR metadata NOT LIKE '%"caseId"%')""";
+            FROM notifications n
+            WHERE n.created_at < ?
+              AND (n.created_at < ? OR n.metadata NOT LIKE '%"caseId"%')
+              AND (NOT (n.metadata LIKE '%"messageKey":"accountSuspended"%'
+                        OR n.metadata LIKE '%"messageKey":"accountRestored"%'
+                        OR n.metadata LIKE '%"accountRestored":"true"%')
+                   OR EXISTS (SELECT 1 FROM notifications newer
+                              WHERE newer.user_id = n.user_id
+                                AND (newer.created_at, newer.id) > (n.created_at, n.id)
+                                AND (newer.metadata LIKE '%"messageKey":"accountSuspended"%'
+                                     OR newer.metadata LIKE '%"messageKey":"accountRestored"%'
+                                     OR newer.metadata LIKE '%"accountRestored":"true"%')))""";
 
     /**
      * C16 (V22): facts held for a decision whose notice never came, such as the claimer's points taken back when the

@@ -2488,6 +2488,10 @@ class NotificationApplicationServiceTest {
         @Override
         public void lockDecision(UUID decisionId) {
         }
+
+        @Override
+        public void lockAccountStatus(UUID userId) {
+        }
     }
 
     private static final class FakeHeldDecisionFacts implements HeldDecisionFactRepository {
