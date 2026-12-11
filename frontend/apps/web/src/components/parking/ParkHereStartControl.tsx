@@ -182,10 +182,13 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       data-compact={compact || undefined}
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-primary/10',
+        compact && 'flex items-center gap-md',
         className,
       )}
     >
-      <div className={cn('flex gap-md', compact ? 'items-center' : 'items-start')}>
+      {/* The button stays the region's second child in both forms, so a change of form keeps it, and
+          its focus. */}
+      <div className={cn('flex gap-md', compact ? 'min-w-0 flex-1 items-center' : 'items-start')}>
         <span
           aria-hidden
           className={cn(
@@ -203,10 +206,9 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
             {t('parkingSession.start.lead')}
           </p>
         </div>
-        {compact ? button : null}
       </div>
 
-      {compact ? null : button}
+      {button}
     </div>
   );
 }
