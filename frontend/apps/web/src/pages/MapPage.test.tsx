@@ -629,7 +629,9 @@ describe('MapPage', () => {
     renderWithProviders(<MapPage />);
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+    // The page's own search stays quiet: the results wait in the collapsed sheet (B1 of #1012).
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
     expect(searched).toEqual(['38.4237,27.1428']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
     expect(screen.getByText('Near the Izmir city centre')).toBeInTheDocument();
@@ -4262,5 +4264,148 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.47,27.21');
     await waitFor(() => expect(spotLatitudes.at(-1)).toBe('38.47'));
     expect(await screen.findByTestId('selected-spot-preview')).toHaveTextContent('Far Street 9');
+  });
+});
+
+describe('MapPage without a position on mount (E2E-WB-36)', () => {
+  const searched: string[] = [];
+  const aroundTheCentre = 'parking around the Izmir city centre is shown';
+  const pendingNotice = `Your location is taking a while, so ${aroundTheCentre} for now. You can search elsewhere.`;
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    searched.length = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json([spot]);
+      }),
+    );
+    // Real time still flows, so msw and user-event settle; the test moves the page's own timers on.
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(TEST_NOW);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  /** A browser whose position request answers only when the test says so (a prompt left open, a slow fix). */
+  function stubLateGeolocation() {
+    const answer: { fix: (lat: number, lng: number) => void } = { fix: () => undefined };
+    stubGeolocation({
+      getCurrentPosition: (success) => {
+        answer.fix = (latitude, longitude) =>
+          success({ coords: { latitude, longitude, accuracy: 10 } } as GeolocationPosition);
+      },
+    });
+    return answer;
+  }
+
+  it('keeps the phone sheet down when it searches around the default centre on its own', async () => {
+    stubGeolocation({
+      getCurrentPosition: (_success, error) =>
+        error?.({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+    });
+    renderWithProviders(<MapPage />);
+
+    expect(await screen.findByText(`Location permission was not granted, so ${aroundTheCentre}. You can search elsewhere.`)).toBeInTheDocument();
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    // The map stays in view under the notice; the results wait in the collapsed sheet.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('searches around the default centre after a bounded wait while the position prompt stays unanswered', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+
+    await advance(2_900);
+    expect(searched).toEqual([]);
+
+    await advance(200);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    expect(await screen.findByText(pendingNotice)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    // One wait only: nothing repeats (the list's own refresh comes at 30 s).
+    await advance(20_000);
+    expect(searched).toEqual(['38.4237,27.1428']);
+  });
+
+  it('moves to a position that comes after that search while the user has not moved the map or searched', async () => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+    act(() => answer.fix(41.1, 29.1));
+
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428', '41.1,29.1']));
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.1,29.1');
+    expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['searched elsewhere', 'stub-pick-center', ['38.4237,27.1428', '41.5,29.5']],
+    ['moved the map', 'stub-pan-to-ankara', ['38.4237,27.1428']],
+  ])('leaves the map where it is when a late position comes after the user %s', async (_what, control, expected) => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(screen.getByRole('button', { name: control }));
+    await waitFor(() => expect(searched).toEqual(expected));
+    const centre = screen.getByTestId('map-center').textContent;
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(expected);
+    expect(screen.getByTestId('map-center')).toHaveTextContent(centre ?? '');
+  });
+
+  it('clears its one wait when the page is gone before it ends, and searches nothing', async () => {
+    stubLateGeolocation();
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    const { unmount } = renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    const waits = setTimer.mock.calls.flatMap(([, delay], index) =>
+      delay === 3_000 ? [setTimer.mock.results[index].value] : [],
+    );
+    expect(waits).toHaveLength(1);
+
+    unmount();
+    expect(clearTimer).toHaveBeenCalledWith(waits[0]);
+    await advance(10_000);
+
+    expect(searched).toEqual([]);
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
   });
 });

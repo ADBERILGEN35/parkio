@@ -166,7 +166,15 @@ const GEO_DEFAULT_CENTER_KEYS = {
   denied: 'geoDeniedDefaultCenter',
   failed: 'geoFailedDefaultCenter',
   unavailable: 'geoUnavailableDefaultCenter',
+  pending: 'geoPendingDefaultCenter',
 } as const;
+
+/**
+ * How long the map waits from mount for the first position before it searches around the default
+ * centre (E2E-WB-36). It also ends a permission prompt left unanswered, which the request's own
+ * timeout does not count.
+ */
+const FIRST_POSITION_WAIT_MS = 3_000;
 
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
 function parseCoord(value: unknown): number {
@@ -360,6 +368,8 @@ export function MapPage({
   );
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
+  // The on-mount position request has not answered yet.
+  const [firstPositionPending, setFirstPositionPending] = useState(false);
   const [mapZoom, setMapZoom] = useState(initialSearch.center ? LOCATED_ZOOM : DEFAULT_MAP_ZOOM);
   // Bumped when the user asks to be taken somewhere (locate, a chosen place): the map goes there
   // even when the centre and zoom it is given are the ones it already had.
@@ -1020,9 +1030,19 @@ export function MapPage({
 
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
+  // Whether the search on screen is the page's own one around the default centre, made for want of a
+  // position, and whether the user moved the map since. A position that comes after it may replace
+  // it while the user has done neither (E2E-WB-36).
+  const defaultCenterSearchRef = useRef(false);
+  const mapMovedSinceDefaultSearchRef = useRef(false);
   const runSearch = useCallback(
-    (values: NearbySearchParams, { reveal = true }: { reveal?: boolean } = {}) => {
+    (
+      values: NearbySearchParams,
+      { reveal = true, defaultCenter = false }: { reveal?: boolean; defaultCenter?: boolean } = {},
+    ) => {
       searchCommittedRef.current = true;
+      defaultCenterSearchRef.current = defaultCenter;
+      mapMovedSinceDefaultSearchRef.current = false;
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1092,6 +1112,7 @@ export function MapPage({
     (next: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(next);
       settledViewRef.current = next;
+      if (byUser) mapMovedSinceDefaultSearchRef.current = true;
       const threshold = Math.max(
         SEARCH_AREA_MIN_DISTANCE_METERS,
         SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
@@ -1267,10 +1288,18 @@ export function MapPage({
    * Explore does for signed-out visitors) and say so; a search already made stays as it is.
    */
   const searchWithoutPosition = useCallback(
-    (reason: keyof typeof GEO_ERROR_KEYS, { initial }: { initial: boolean }) => {
-      setGeoStatus('error');
+    (reason: keyof typeof GEO_DEFAULT_CENTER_KEYS, { initial }: { initial: boolean }) => {
+      // `pending`: the first position is late. The request still runs, and its answer decides later.
+      const pending = reason === 'pending';
+      if (!pending) setGeoStatus('error');
+      if (defaultCenterSearchRef.current) {
+        // The map shows the default centre already: only the reason changes.
+        setGeoError(t(GEO_DEFAULT_CENTER_KEYS[reason]));
+        return;
+      }
       const optional = searchCommittedRef.current ? null : currentOptionalSearchFields();
       if (!optional) {
+        if (pending) return;
         setGeoError(t(GEO_ERROR_KEYS[reason]));
         dropUnsearchableSelection();
         return;
@@ -1278,19 +1307,14 @@ export function MapPage({
       setGeoError(t(GEO_DEFAULT_CENTER_KEYS[reason]));
       applyCoords(DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng);
       setCenterSource({ kind: 'default' });
+      // The page's own search on mount stays quiet: the phone sheet stays down over the map, and the
+      // notice says why. One the user started (`Use my location`) opens the results as usual.
       runSearch(
         { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng, ...optional },
-        { reveal: !(initial && restoredSelection) },
+        { reveal: !initial, defaultCenter: true },
       );
     },
-    [
-      applyCoords,
-      currentOptionalSearchFields,
-      dropUnsearchableSelection,
-      restoredSelection,
-      runSearch,
-      t,
-    ],
+    [applyCoords, currentOptionalSearchFields, dropUnsearchableSelection, runSearch, t],
   );
 
   /**
@@ -1308,10 +1332,15 @@ export function MapPage({
       }
       setGeoStatus('locating');
       setGeoError(null);
+      if (initial) setFirstPositionPending(true);
       geolocation.getCurrentPosition(
         (position) => {
+          if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
-          if (initial && searchCommittedRef.current) return;
+          // A late position replaces the page's default-centre search, not a search the user made,
+          // nor a map the user moved since.
+          const replaceable = defaultCenterSearchRef.current && !mapMovedSinceDefaultSearchRef.current;
+          if (initial && searchCommittedRef.current && !replaceable) return;
           const optional = currentOptionalSearchFields();
           if (!optional) return;
           const lat = Number(position.coords.latitude.toFixed(6));
@@ -1321,10 +1350,15 @@ export function MapPage({
           setMapZoom(LOCATED_ZOOM);
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
-          // A selection restored from the URL keeps the phone sheet down for its preview.
-          runSearch({ lat, lng, ...optional }, { reveal: !(initial && restoredSelection) });
+          // A selection restored from the URL keeps the phone sheet down for its preview, and a late
+          // position that replaces the quiet default-centre search stays quiet too.
+          runSearch(
+            { lat, lng, ...optional },
+            { reveal: !(initial && (restoredSelection || searchCommittedRef.current)) },
+          );
         },
         (error) => {
+          if (initial) setFirstPositionPending(false);
           // A fix slower than the timeout ends here too, with TIMEOUT.
           searchWithoutPosition(error.code === error.PERMISSION_DENIED ? 'denied' : 'failed', {
             initial,
@@ -1335,6 +1369,22 @@ export function MapPage({
     },
     [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue],
   );
+
+  // One bounded wait for the first position (E2E-WB-36): when it ends with no answer, the map searches
+  // around the default centre quietly and says so. One timer per wait, cleared by the answer or on
+  // unmount; it does not repeat.
+  const searchWithoutPositionRef = useRef(searchWithoutPosition);
+  useLayoutEffect(() => {
+    searchWithoutPositionRef.current = searchWithoutPosition;
+  });
+  useEffect(() => {
+    if (!firstPositionPending) return;
+    const timer = setTimeout(
+      () => searchWithoutPositionRef.current('pending', { initial: true }),
+      FIRST_POSITION_WAIT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [firstPositionPending]);
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
   // URL names the place to search: that needs no device position, and no permission prompt.
@@ -1770,7 +1820,7 @@ export function MapPage({
               </div>
             ) : null}
 
-            {geoStatus === 'error' && geoError ? (
+            {geoStatus !== 'idle' && geoError ? (
               <div className="mt-sm">
                 <ErrorMessage message={geoError} />
               </div>
@@ -1955,7 +2005,7 @@ export function MapPage({
             </div>
           ) : null}
 
-          {geoStatus === 'error' && geoError ? (
+          {geoStatus !== 'idle' && geoError ? (
             <div className="pointer-events-auto mx-auto mt-xs max-w-[430px]">
               <ErrorMessage message={geoError} />
             </div>
