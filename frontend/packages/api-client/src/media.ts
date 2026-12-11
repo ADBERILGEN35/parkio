@@ -76,6 +76,9 @@ export function createMediaApi(client: AxiosInstance) {
           },
           signal: options?.signal,
           onUploadProgress: options?.onUploadProgress,
+          // XMLHttpRequest wherever there is one (browsers, React Native): fetch reports no upload
+          // progress. Node, which has none, sends it with its http module.
+          adapter: ['xhr', 'http'],
           // Multipart uploads of multi-MB photos on slow cellular links can
           // legitimately outlive the client's default 30s timeout — give them
           // their own budget instead of failing a healthy transfer mid-flight.
