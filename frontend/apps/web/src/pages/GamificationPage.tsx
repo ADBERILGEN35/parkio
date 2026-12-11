@@ -215,6 +215,11 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
   const earned = entry.direction === 'EARNED';
   // A deduction of nothing is neither a gain nor a penalty: a plain "0", not a red "−0".
   const zero = entry.points === 0;
+  // A refund keeps the source of what it undoes, with the opposite direction: say what it does.
+  const refund =
+    entry.refund === true
+      ? t(earned ? 'gamification.penaltyRefunded' : 'gamification.rewardReversed')
+      : null;
   return (
     <li className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <div className="flex min-w-0 items-center gap-sm">
@@ -238,6 +243,7 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
             {enumLabel(entry.sourceType, t, ['pointSource'])}
           </p>
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+            {refund ? `${refund} · ` : null}
             {formatRelativeAgo(entry.createdAt)}
             {entry.relatedSpotId ? (
               <>

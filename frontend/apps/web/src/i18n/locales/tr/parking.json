@@ -276,6 +276,8 @@
     "emptyActivityTitle": "Henüz puan etkinliği yok",
     "emptyActivityDescription": "Puan kazanmak için park yeri paylaşın veya doğrulayın.",
     "viewSpot": "Park yerini görüntüle",
+    "penaltyRefunded": "Ceza iade edildi",
+    "rewardReversed": "Ödül geri alındı",
     "currentBenefits": "Mevcut avantajlarınız",
     "benefitsIntro": "{{level}}. seviyede açılan ayrıcalıklar. Seviye atlamak ve daha fazlasını açmak için katkı vermeye devam edin.",
     "searchRadius": "Arama yarıçapı",

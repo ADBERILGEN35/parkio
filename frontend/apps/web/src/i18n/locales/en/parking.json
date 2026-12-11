@@ -276,6 +276,8 @@
     "emptyActivityTitle": "No point activity yet",
     "emptyActivityDescription": "Share or verify spots to start earning points.",
     "viewSpot": "View spot",
+    "penaltyRefunded": "Penalty refunded",
+    "rewardReversed": "Reward reversed",
     "currentBenefits": "Your current benefits",
     "benefitsIntro": "Perks unlocked at level {{level}}. Keep contributing to level up and unlock more.",
     "searchRadius": "Search radius",
