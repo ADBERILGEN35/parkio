@@ -5,9 +5,11 @@ import com.parkio.parking.application.DuplicateTrustLedgerEntryException;
 import com.parkio.parking.application.port.TrustLedgerPort;
 import com.parkio.parking.infrastructure.persistence.jpa.TrustLedgerJpaRepository;
 import com.parkio.parking.infrastructure.persistence.trust.TrustPersistenceMapper;
+import com.parkio.parking.trust.TrustDomain;
 import com.parkio.parking.trust.TrustLedgerEntry;
 import com.parkio.parking.trust.TrustSubject;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -98,6 +100,30 @@ public class TrustLedgerRepositoryAdapter implements TrustLedgerPort {
     @Override
     public List<TrustLedgerEntry> findBySubject(TrustSubject subject) {
         return jpa.findBySubjectTypeAndSubjectIdOrderByEvaluatedAtAscIdAsc(subject.type().name(), subject.subjectId())
+                .stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<TrustLedgerEntry> findBySubject(TrustSubject subject, TrustDomain domain, String trustPolicyVersion) {
+        return jpa.findBySubjectTypeAndSubjectIdAndTrustDomainAndTrustPolicyVersionOrderByEvaluatedAtAscIdAsc(
+                        subject.type().name(), subject.subjectId(), domain.name(), trustPolicyVersion)
+                .stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public Optional<Instant> latestEvaluatedAt(TrustSubject subject, TrustDomain domain, String trustPolicyVersion) {
+        return jpa.findLatestEvaluatedAt(subject.type().name(), subject.subjectId(), domain.name(), trustPolicyVersion);
+    }
+
+    @Override
+    public List<TrustLedgerEntry> findByGroup(
+            TrustSubject subject, TrustDomain domain, String trustPolicyVersion, UUID evidenceGroupId) {
+        return jpa.findBySubjectTypeAndSubjectIdAndTrustDomainAndTrustPolicyVersionAndSourceEvidenceGroupIdOrderByEvaluatedAtAscIdAsc(
+                        subject.type().name(), subject.subjectId(), domain.name(), trustPolicyVersion, evidenceGroupId)
                 .stream()
                 .map(mapper::toDomain)
                 .toList();

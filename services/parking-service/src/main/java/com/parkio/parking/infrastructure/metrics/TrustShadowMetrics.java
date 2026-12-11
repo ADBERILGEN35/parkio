@@ -6,6 +6,7 @@ import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.trust.TrustEvaluation;
 import com.parkio.parking.trust.TrustEvidence;
 import com.parkio.parking.trust.TrustReplayComparison;
+import com.parkio.parking.trust.ValidatedTrustEvidenceFactory;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import java.time.Duration;
@@ -111,7 +112,7 @@ public class TrustShadowMetrics implements TrustShadowObserverPort {
 
     private static Tags evidenceTags(TrustEvidence evidence) {
         return Tags.of(
-                "policy_version", "trust-policy-v1",
+                "policy_version", ValidatedTrustEvidenceFactory.policyVersionOf(evidence),
                 "snapshot_schema_version", "trust-snapshot-v1",
                 "subject_type", evidence.subject().type().name(),
                 "trust_domain", evidence.domain().name(),

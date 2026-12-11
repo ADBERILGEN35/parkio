@@ -8,13 +8,35 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.event.UserErasureRequestedEvent;
 import com.parkio.parking.application.event.UserErasureRestoreReplayRequestedEvent;
+import com.parkio.parking.application.fraud.FraudShadowProcessingResult;
+import com.parkio.parking.application.fraud.ValidatedOutcomeForFraud;
+import com.parkio.parking.application.reward.RewardShadowProcessingResult;
+import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
+import com.parkio.parking.application.trust.TrustShadowProcessingResult;
+import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
+import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.infrastructure.messaging.ParkingOutboxRelay;
 import com.parkio.parking.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import com.parkio.parking.outcome.OutcomeClassification;
+import com.parkio.parking.outcome.OutcomeEvaluation;
+import com.parkio.parking.outcome.OutcomeReason;
+import com.parkio.parking.outcome.OutcomeSnapshot;
+import com.parkio.parking.outcome.confidence.OutcomeConfidence;
+import com.parkio.parking.outcome.evaluation.OutcomeEvaluationContext;
+import com.parkio.parking.outcome.evidence.OutcomeEvidence;
+import com.parkio.parking.outcome.history.OutcomeEvaluationTrigger;
+import com.parkio.parking.outcome.history.OutcomeHistoryRecord;
+import com.parkio.parking.outcome.policy.OutcomePolicyVersion;
+import com.parkio.parking.outcome.port.OutcomeHistoryPort;
+import com.parkio.parking.outcome.timeline.OutcomeTimeline;
+import com.parkio.parking.reward.ValidatedRewardContributionFactory;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import com.parkio.parking.trust.ValidatedTrustEvidenceFactory;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +129,8 @@ class AccountErasureAckOutboxPostgresIT {
         registry.add("parkio.kafka.moderation-consumer.enabled", () -> "false");
         registry.add("parkio.kafka.ai-validation-consumer.enabled", () -> "false");
         registry.add("parkio.lifecycle.parking-expiry.enabled", () -> "false");
+        // The shadow writers run only where a test calls them.
+        registry.add("parkio.lifecycle.trust-shadow.enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
     }
@@ -116,6 +140,10 @@ class AccountErasureAckOutboxPostgresIT {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private OutcomeHistoryPort outcomeHistory;
+    @Autowired private TrustShadowRowProcessor trustProcessor;
+    @Autowired private RewardShadowRowProcessor rewardProcessor;
+    @Autowired private FraudShadowRowProcessor fraudProcessor;
 
     @Test
     void commitFailureLeavesNoEraseNoAckIntentAndNothingIsPublished() {
@@ -149,6 +177,8 @@ class AccountErasureAckOutboxPostgresIT {
         Map<String, Long> bystanderBefore = userRows(bystander);
         Map<String, Long> retainedBefore = retainedTotals();
         Map<String, Long> sentinelBefore = sentinelRows();
+        Map<String, Long> shadowBefore = shadowTotals();
+        Map<String, Long> userShadow = shadowRows(user);
 
         handler.handle(event);
 
@@ -162,6 +192,12 @@ class AccountErasureAckOutboxPostgresIT {
         assertThat(retainedTotals()).isEqualTo(retainedBefore);
         sentinelRows().forEach((label, rows) ->
                 assertThat(rows - sentinelBefore.get(label)).as(label).isEqualTo(userBefore.get(label)));
+        // D-C1: the user's shadow rows and their calibration copies are deleted, nothing else, and
+        // none of them moved to the sentinel.
+        shadowTotals().forEach((table, rows) ->
+                assertThat(shadowBefore.get(table) - rows).as(table).isEqualTo(userShadow.get(table)));
+        assertThat(userShadow.values()).allSatisfy(rows -> assertThat(rows).isPositive());
+        assertThat(shadowRows(SENTINEL).values()).containsOnly(0L);
     }
 
     @Test
@@ -306,7 +342,7 @@ class AccountErasureAckOutboxPostgresIT {
     }
 
     @Test
-    void trustSnapshotMovesToSentinelDerivedIdOrIsDroppedWhenSentinelHasOne() {
+    void trustSnapshotsOfErasedUsersAreDeletedNotMovedToTheSentinel() {
         String domain = "D-" + UUID.randomUUID();
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
@@ -317,11 +353,38 @@ class AccountErasureAckOutboxPostgresIT {
         handler.handle(request(second));
 
         assertThat(jdbc.queryForList("SELECT id FROM trust_snapshot WHERE trust_domain = ?", UUID.class, domain))
-                .containsExactly(snapshotId(SENTINEL, domain));
-        assertThat(jdbc.queryForObject("SELECT subject_id FROM trust_snapshot WHERE trust_domain = ?", UUID.class, domain))
-                .isEqualTo(SENTINEL);
+                .isEmpty();
+        assertThat(count("SELECT COUNT(*) FROM trust_snapshot WHERE subject_id = ?", SENTINEL)).isZero();
         assertThat(residue(first)).isEmpty();
         assertThat(residue(second)).isEmpty();
+    }
+
+    /**
+     * D-C1 (PKTRUST-12): the shadow writers derive ids from the user id (name-based UUIDs of strings
+     * holding it), and the calibration copies carry those ids. Anyone with a candidate user id could
+     * recompute them, so after the erasure none of them may be stored anywhere, in any column.
+     */
+    @Test
+    void noIdDerivedFromTheErasedUserIdRemainsAnywhere() {
+        UUID user = UUID.randomUUID();
+        UUID bystander = UUID.randomUUID();
+        OutcomeHistoryRecord outcome = writeShadowRows(user);
+        writeShadowRows(bystander);
+        Set<UUID> derived = derivedIds(user);
+        Set<UUID> bystanderDerived = derivedIds(bystander);
+        // The ids really are derived from the user id: the factories recompute them from it.
+        assertThat(derived).contains(
+                ValidatedTrustEvidenceFactory.reporterEvidence(outcome, user).evidenceId(),
+                ValidatedRewardContributionFactory.reporterContribution(outcome, user).contributionId());
+        assertThat(derived).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(storedCopies(derived)).isNotEmpty();
+
+        handler.handle(request(user));
+
+        assertThat(storedCopies(derived)).isEmpty();
+        assertThat(residue(user)).isEmpty();
+        // Only the erased user's rows went.
+        assertThat(derivedIds(bystander)).isEqualTo(bystanderDerived);
     }
 
     // U02 restore replay (docs/architecture/erasure-restore-replay-contract.md): the replayed erase and
@@ -415,6 +478,116 @@ class AccountErasureAckOutboxPostgresIT {
         return hits;
     }
 
+    /** Every column, in any table but the by-design ones of {@link #residue}, holding one of {@code ids}. */
+    private List<String> storedCopies(Set<UUID> ids) {
+        List<String> hits = new ArrayList<>();
+        for (Map<String, Object> column : jdbc.queryForList("""
+                SELECT table_name, column_name FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND data_type IN ('uuid', 'text', 'character varying', 'json', 'jsonb')
+                  AND table_name NOT IN ('erased_user_tombstones', 'outbox_events', 'flyway_schema_history')
+                """)) {
+            String table = (String) column.get("table_name");
+            String name = (String) column.get("column_name");
+            for (UUID id : ids) {
+                long rows = count("SELECT COUNT(*) FROM \"" + table + "\" WHERE strpos(\"" + name + "\"::text, ?) > 0",
+                        id.toString());
+                if (rows > 0) {
+                    hits.add(table + "." + name + "=" + id);
+                }
+            }
+        }
+        return hits;
+    }
+
+    /**
+     * Writes one outcome of the user's spot through the trust, reward and fraud shadow writers, as
+     * their jobs do, plus the calibration copies of the trust and fraud evaluations.
+     */
+    private OutcomeHistoryRecord writeShadowRows(UUID user) {
+        UUID spot = UUID.randomUUID();
+        insertSpot(spot, user);
+        OutcomeHistoryRecord outcome = outcomeRecord(spot, Instant.parse("2026-07-28T10:00:00Z"));
+        outcomeHistory.append(outcome);
+        assertThat(trustProcessor.process(new ValidatedOutcomeForTrust(outcome, user)).status())
+                .isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+        assertThat(rewardProcessor.process(new ValidatedOutcomeForReward(outcome, user)).status())
+                .isEqualTo(RewardShadowProcessingResult.Status.APPENDED);
+        assertThat(fraudProcessor.process(new ValidatedOutcomeForFraud(outcome, user)).status())
+                .isEqualTo(FraudShadowProcessingResult.Status.APPENDED);
+        UUID trustEvaluation = jdbc.queryForObject(
+                "SELECT evaluation_id FROM trust_ledger WHERE subject_id = ?", UUID.class, user);
+        UUID fraudEvaluation = jdbc.queryForObject(
+                "SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?", UUID.class, user);
+        insertCalibrationObservation("TRUST", trustEvaluation, outcome.recordId());
+        insertCalibrationObservation("FRAUD", fraudEvaluation, outcome.recordId());
+        return outcome;
+    }
+
+    /** The ids of the user's shadow rows and calibration copies other than the outcome and spot ids. */
+    private Set<UUID> derivedIds(UUID user) {
+        Set<UUID> ids = new HashSet<>();
+        ids.addAll(ids("""
+                SELECT id FROM trust_ledger WHERE subject_id = ? UNION ALL
+                SELECT evaluation_id FROM trust_ledger WHERE subject_id = ? UNION ALL
+                SELECT source_evidence_id FROM trust_ledger WHERE subject_id = ?""", user, 3));
+        ids.addAll(ids("SELECT id FROM trust_snapshot WHERE subject_id = ?", user, 1));
+        ids.addAll(ids("""
+                SELECT id FROM fraud_evaluation_ledger WHERE subject_id = ? UNION ALL
+                SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?""", user, 2));
+        ids.addAll(ids("""
+                SELECT id FROM pending_reward_ledger WHERE reward_subject_id = ? UNION ALL
+                SELECT evaluation_id FROM pending_reward_ledger WHERE reward_subject_id = ? UNION ALL
+                SELECT source_contribution_id FROM pending_reward_ledger WHERE reward_subject_id = ?""", user, 3));
+        ids.addAll(ids("""
+                SELECT c.observation_id FROM calibration_observation c
+                WHERE (c.engine_type = 'TRUST' AND c.source_evaluation_id IN (
+                        SELECT evaluation_id FROM trust_ledger WHERE subject_id = ?))
+                   OR (c.engine_type = 'FRAUD' AND c.source_evaluation_id IN (
+                        SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?))""", user, 2));
+        return ids;
+    }
+
+    private List<UUID> ids(String sql, UUID user, int placeholders) {
+        return jdbc.queryForList(sql, UUID.class, java.util.Collections.nCopies(placeholders, user).toArray());
+    }
+
+    private void insertCalibrationObservation(String engineType, UUID evaluationId, UUID outcomeId) {
+        // The observation id as ContinuousCalibrationApplicationService derives it.
+        UUID observationId = UUID.nameUUIDFromBytes(
+                ("calibration-observation-v1|" + engineType + "|" + evaluationId + "|" + outcomeId)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        jdbc.update("""
+                INSERT INTO calibration_observation (id, observation_id, engine_type, source_evaluation_id,
+                    label_source_id, policy_version, schema_version, mapping_version, aggregation_version,
+                    calibration_mapping_version, calibration_policy_version, observation_horizon, cohort_key,
+                    attribution_quality, label_quality, label_finality, predicted_at, labeled_at,
+                    observation_payload_json)
+                VALUES (?, ?, ?, ?, ?, 'v1', 'v1', 'v1', 'v1', 'v1', 'v1', 'SHORT_TERM', 'cohort', 'DIRECT',
+                    'HIGH', 'FINAL', now(), now(), ?)
+                """, UUID.randomUUID(), observationId, engineType, evaluationId, outcomeId,
+                "{\"sourceEvaluationId\":\"" + evaluationId + "\"}");
+    }
+
+    private static OutcomeHistoryRecord outcomeRecord(UUID spotId, Instant evaluatedAt) {
+        Instant publishedAt = evaluatedAt.minus(Duration.ofMinutes(30));
+        OutcomePolicyVersion policyVersion = OutcomePolicyVersion.of("outcome-policy-v1");
+        OutcomeTimeline timeline = OutcomeTimeline.of(publishedAt, publishedAt.plus(Duration.ofMinutes(10)), List.of());
+        OutcomeReason reason = OutcomeReason.COMMUNITY_CLAIM_CONFIRMED;
+        OutcomeEvaluation evaluation = new OutcomeEvaluation(spotId, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeConfidence.of(95), reason, Set.of(reason), timeline, Duration.ofMinutes(60), false,
+                policyVersion, evaluatedAt);
+        OutcomeSnapshot snapshot = new OutcomeSnapshot(
+                new OutcomeEvidence(spotId, ParkingSpotStatus.ACTIVE, publishedAt.minusSeconds(30), publishedAt,
+                        publishedAt.plus(Duration.ofMinutes(10)), evaluatedAt, 1, 0, 0.9, timeline),
+                new OutcomeEvaluationContext(evaluatedAt, policyVersion, Duration.ofMinutes(10)),
+                evaluation);
+        return new OutcomeHistoryRecord(UUID.randomUUID(), UUID.randomUUID(), spotId, policyVersion,
+                "outcome-snapshot-v1", OutcomeEvaluationTrigger.PUBLICATION, UUID.randomUUID(), evaluatedAt,
+                evaluatedAt, snapshot, OutcomeClassification.CONFIRMED_CORRECT, OutcomeConfidence.of(95), reason,
+                false, evaluatedAt);
+    }
+
     private record Existing(UUID aggregateId, String eventType, String topic) {
     }
 
@@ -456,6 +629,7 @@ class AccountErasureAckOutboxPostgresIT {
                 VALUES (?, ?, 'POST', '/api/v1/parking/spots', ?, 'fp', 'COMPLETED', now(), now() + interval '1 day')
                 """, UUID.randomUUID(), user, "key-" + UUID.randomUUID());
         String subjectJson = subjectJson(user);
+        UUID trustEvaluation = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO trust_ledger (id, evaluation_id, subject_type, subject_id, trust_domain, trust_policy_version,
                     snapshot_schema_version, attribution_mapping_version, source_outcome_record_id, source_evidence_id,
@@ -463,9 +637,10 @@ class AccountErasureAckOutboxPostgresIT {
                     update_direction, trust_level, evaluated_at, evidence_json, previous_snapshot_json, evaluation_json)
                 VALUES (?, ?, 'REPORTER', ?, 'SPOT_REPORTING', 'v1', 'v1', 'v1', ?, ?, ?, 'OUTCOME', 'REPORTER', 'DIRECT',
                     'ELIGIBLE', 'UP', 'MEDIUM', now(), ?, ?, ?)
-                """, UUID.randomUUID(), UUID.randomUUID(), user, outcome, UUID.randomUUID(), UUID.randomUUID(),
+                """, UUID.randomUUID(), trustEvaluation, user, outcome, UUID.randomUUID(), UUID.randomUUID(),
                 subjectJson, subjectJson, subjectJson);
         insertTrustSnapshot(user, "SPOT_REPORTING");
+        UUID fraudEvaluation = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO fraud_evaluation_ledger (id, evaluation_id, subject_type, subject_id, fraud_domain, policy_version,
                     schema_version, mapping_version, aggregation_version, source_outcome_record_id, evidence_window_start,
@@ -473,7 +648,9 @@ class AccountErasureAckOutboxPostgresIT {
                     decisive_rule, evaluated_at, evaluation_snapshot_json)
                 VALUES (?, ?, 'USER', ?, 'SPOT_REPORTING', 'v1', 'v1', 'v1', 'v1', ?, now() - interval '1 day', now(),
                     100, 'LOW', 'HIGH', 1, 'NO_ACTION', 'rule', now(), ?)
-                """, UUID.randomUUID(), UUID.randomUUID(), user, outcome, subjectJson);
+                """, UUID.randomUUID(), fraudEvaluation, user, outcome, subjectJson);
+        insertCalibrationObservation("TRUST", trustEvaluation, outcome);
+        insertCalibrationObservation("FRAUD", fraudEvaluation, outcome);
         jdbc.update("""
                 INSERT INTO pending_reward_ledger (id, evaluation_id, reward_subject_type, reward_subject_id, contribution_role,
                     source_outcome_record_id, source_contribution_id, source_parking_spot_id, evidence_group_id,
@@ -548,9 +725,6 @@ class AccountErasureAckOutboxPostgresIT {
     private Map<String, Long> sentinelRows() {
         Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("parking_spots.owner_user_id", count("SELECT COUNT(*) FROM parking_spots WHERE owner_user_id = ?", SENTINEL));
-        counts.put("trust_ledger.subject_id", count("SELECT COUNT(*) FROM trust_ledger WHERE subject_id = ?", SENTINEL));
-        counts.put("fraud_evaluation_ledger.subject_id", count("SELECT COUNT(*) FROM fraud_evaluation_ledger WHERE subject_id = ?", SENTINEL));
-        counts.put("pending_reward_ledger.reward_subject_id", count("SELECT COUNT(*) FROM pending_reward_ledger WHERE reward_subject_id = ?", SENTINEL));
         return counts;
     }
 
@@ -558,10 +732,34 @@ class AccountErasureAckOutboxPostgresIT {
     private Map<String, Long> retainedTotals() {
         Map<String, Long> totals = new LinkedHashMap<>();
         totals.put("parking_spots", jdbc.queryForObject("SELECT COUNT(*) FROM parking_spots", Long.class));
-        totals.put("trust_ledger", jdbc.queryForObject("SELECT COUNT(*) FROM trust_ledger", Long.class));
-        totals.put("fraud_evaluation_ledger", jdbc.queryForObject("SELECT COUNT(*) FROM fraud_evaluation_ledger", Long.class));
-        totals.put("pending_reward_ledger", jdbc.queryForObject("SELECT COUNT(*) FROM pending_reward_ledger", Long.class));
         return totals;
+    }
+
+    /** Total rows of the shadow tables, which erasure deletes the user's rows from (D-C1). */
+    private Map<String, Long> shadowTotals() {
+        Map<String, Long> totals = new LinkedHashMap<>();
+        for (String table : List.of("trust_ledger", "trust_snapshot", "fraud_evaluation_ledger", "pending_reward_ledger",
+                "calibration_observation")) {
+            totals.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
+        }
+        return totals;
+    }
+
+    /** The user's rows in the shadow tables, calibration copies found through the ledgers' evaluation ids. */
+    private Map<String, Long> shadowRows(UUID user) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("trust_ledger", count("SELECT COUNT(*) FROM trust_ledger WHERE subject_id = ?", user));
+        counts.put("trust_snapshot", count("SELECT COUNT(*) FROM trust_snapshot WHERE subject_id = ?", user));
+        counts.put("fraud_evaluation_ledger", count("SELECT COUNT(*) FROM fraud_evaluation_ledger WHERE subject_id = ?", user));
+        counts.put("pending_reward_ledger", count("SELECT COUNT(*) FROM pending_reward_ledger WHERE reward_subject_id = ?", user));
+        counts.put("calibration_observation", count("""
+                SELECT COUNT(*) FROM calibration_observation c
+                WHERE (c.engine_type = 'TRUST' AND c.source_evaluation_id IN (
+                        SELECT evaluation_id FROM trust_ledger WHERE subject_id = ?))
+                   OR (c.engine_type = 'FRAUD' AND c.source_evaluation_id IN (
+                        SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?))
+                """, user, user));
+        return counts;
     }
 
     private void assertErased(UUID user) {

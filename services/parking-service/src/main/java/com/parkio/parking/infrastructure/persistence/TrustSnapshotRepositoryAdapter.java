@@ -12,7 +12,6 @@ import com.parkio.parking.trust.TrustSnapshot;
 import com.parkio.parking.trust.TrustSubject;
 import java.time.Clock;
 import java.util.Optional;
-import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -46,12 +45,16 @@ public class TrustSnapshotRepositoryAdapter implements TrustSnapshotReadPort, Tr
     }
 
     @Override
-    public void replaceLocked(TrustSubject subject, TrustDomain domain, Supplier<TrustSnapshot> nextSnapshot) {
-        Optional<TrustSnapshotEntity> existing = jpa.lockBySubjectTypeAndSubjectIdAndTrustDomain(
-                subject.type().name(),
-                subject.subjectId(),
-                domain.name());
-        persist(nextSnapshot.get(), existing);
+    public Optional<TrustSnapshot> lock(TrustSubject subject, TrustDomain domain) {
+        try {
+            return jpa.lockBySubjectTypeAndSubjectIdAndTrustDomain(
+                            subject.type().name(),
+                            subject.subjectId(),
+                            domain.name())
+                    .map(mapper::toDomain);
+        } catch (PessimisticLockingFailureException ex) {
+            throw new TrustShadowProjectionConflictException("Concurrent trust snapshot update", ex);
+        }
     }
 
     private void persist(TrustSnapshot snapshot, Optional<TrustSnapshotEntity> existing) {

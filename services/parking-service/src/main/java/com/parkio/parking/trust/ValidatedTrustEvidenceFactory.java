@@ -13,20 +13,37 @@ public final class ValidatedTrustEvidenceFactory {
 
     public static final String ATTRIBUTION_MAPPING_VERSION = "trust-attribution-v1";
 
+    /** trust-policy-v2 (owner decision D-C2): the evidence group is the spot, not the outcome row. */
+    public static final String ATTRIBUTION_MAPPING_VERSION_V2 = "trust-attribution-v2";
+
     private ValidatedTrustEvidenceFactory() {}
 
     public static TrustEvidence reporterEvidence(OutcomeHistoryRecord outcome, UUID reporterUserId) {
+        return reporterEvidence(outcome, reporterUserId, TrustPolicyConfig.POLICY_VERSION);
+    }
+
+    /**
+     * Evidence for the given trust policy. Under trust-policy-v1 every outcome row is its own group; under
+     * trust-policy-v2 the spot is the group, so the spot's latest evidence replaces its earlier ones (D-C2,
+     * PKTRUST-07). The evidence id includes the policy version: a v2 evaluation is a new ledger row.
+     */
+    public static TrustEvidence reporterEvidence(
+            OutcomeHistoryRecord outcome, UUID reporterUserId, String trustPolicyVersion) {
         Objects.requireNonNull(outcome, "outcome");
         Objects.requireNonNull(reporterUserId, "reporterUserId");
+        if (!TrustPolicyConfig.isSupported(trustPolicyVersion)) {
+            throw new UnsupportedTrustPolicyVersionException("Unsupported trust policy version: " + trustPolicyVersion);
+        }
+        boolean bySpot = TrustPolicyConfig.POLICY_VERSION_V2.equals(trustPolicyVersion);
         TrustSubject subject = new TrustSubject(TrustSubjectType.REPORTER, reporterUserId);
         TrustEvidence.AttributionQuality attributionQuality = attributionQuality(outcome.classification(), outcome.primaryReason());
         TrustEvidence.Eligibility eligibility = eligibility(outcome.classification(), outcome.primaryReason(), attributionQuality);
-        UUID evidenceGroupId = outcome.recordId();
+        UUID evidenceGroupId = bySpot ? outcome.parkingSpotId() : outcome.recordId();
         return new TrustEvidence(
                 deterministicId(
                         "trust-evidence|reporter|" + outcome.recordId() + "|" + reporterUserId + "|"
                                 + TrustDomain.PARKING_REPORT_ACCURACY + "|"
-                                + TrustPolicyConfig.POLICY_VERSION),
+                                + trustPolicyVersion),
                 evidenceGroupId,
                 subject,
                 TrustDomain.PARKING_REPORT_ACCURACY,
@@ -46,7 +63,14 @@ public final class ValidatedTrustEvidenceFactory {
                         : outcome.snapshot().evaluation().timeline().publishedAt(),
                 outcome.evaluatedAt(),
                 outcome.policyVersion().value(),
-                ATTRIBUTION_MAPPING_VERSION);
+                bySpot ? ATTRIBUTION_MAPPING_VERSION_V2 : ATTRIBUTION_MAPPING_VERSION);
+    }
+
+    /** The trust policy an evidence was made for, read from its attribution mapping version. */
+    public static String policyVersionOf(TrustEvidence evidence) {
+        return ATTRIBUTION_MAPPING_VERSION_V2.equals(evidence.attributionMappingVersion())
+                ? TrustPolicyConfig.POLICY_VERSION_V2
+                : TrustPolicyConfig.POLICY_VERSION;
     }
 
     /**
