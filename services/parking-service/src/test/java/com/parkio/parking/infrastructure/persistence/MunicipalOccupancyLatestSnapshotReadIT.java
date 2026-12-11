@@ -8,6 +8,7 @@ import com.parkio.parking.testsupport.PostgisTestImages;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -145,6 +146,55 @@ class MunicipalOccupancyLatestSnapshotReadIT {
         }
         assertThat(read.snapshotRowsRead())
                 .as("snapshot rows read for %d facilities holding %d snapshots per link", asked.size(), HISTORY)
+                .isLessThanOrEqualTo(asked.size());
+    }
+
+    /**
+     * A link moved to another facility keeps the readings it stored for the first one. The public explore
+     * batch picks what the single read picks: each facility's own newest reading through a link that is
+     * still active. The link-following batch of the signed-in list answers differently here.
+     */
+    @Test
+    void latestRecordedForFacilitiesAndSourceKeyPicksWhatTheSingleReadPicksAfterALinkMoved() {
+        String ispark = MunicipalSourceIdentity.ISPARK;
+        List<UUID> asked = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, ispark, "ispark-" + i, true), NEWEST, i);
+            asked.add(facility);
+        }
+        UUID movedFrom = insertFacility(100);
+        UUID movedTo = insertFacility(101);
+        UUID moved = insertLink(movedFrom, ispark, "ispark-moved", true);
+        seedHistory(moved, NEWEST, 100);
+        jdbc.sql("UPDATE municipal_facility_source_links SET facility_id = :to WHERE id = :id")
+                .param("to", movedTo).param("id", moved).update();
+        UUID inactiveLink = insertFacility(102);
+        seedHistory(insertLink(inactiveLink, ispark, "ispark-102", false), NEWEST, 102);
+        analyze();
+        asked.addAll(List.of(movedFrom, movedTo, UUID.randomUUID()));
+        List<UUID> all = new ArrayList<>(asked);
+        all.add(inactiveLink);
+
+        Map<UUID, Snapshot> single = new HashMap<>();
+        for (UUID id : all) {
+            snapshots.latestForFacilityAndSourceKey(id, ispark).ifPresent(snapshot -> single.put(id, snapshot));
+        }
+
+        assertThat(single).containsKey(movedFrom).doesNotContainKeys(movedTo, inactiveLink);
+        assertThat(single.get(movedFrom).availableSpaces()).isEqualTo(100);
+        assertThat(snapshots.latestRecordedForFacilitiesAndSourceKey(all, ispark)).isEqualTo(single);
+        assertThat(snapshots.latestForFacilitiesAndSourceKey(all, ispark))
+                .as("the link-following batch the explore page read before")
+                .doesNotContainKey(movedFrom)
+                .containsKey(movedTo);
+        // A facility whose only link of the source is inactive costs its whole history, as the single read
+        // does; the others one row each.
+        Measured<Map<UUID, Snapshot>> read =
+                measure(() -> snapshots.latestRecordedForFacilitiesAndSourceKey(asked, ispark));
+        assertThat(read.result()).hasSize(FACILITIES + 1);
+        assertThat(read.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots each", asked.size(), HISTORY)
                 .isLessThanOrEqualTo(asked.size());
     }
 

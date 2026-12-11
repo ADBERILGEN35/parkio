@@ -193,6 +193,6 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                         .ifPresent(snapshot -> out.put(id, snapshot));
             }
             return out;
-        }).when(snapshots).latestForFacilitiesAndSourceKey(any(), any());
+        }).when(snapshots).latestRecordedForFacilitiesAndSourceKey(any(), any());
     }
 }

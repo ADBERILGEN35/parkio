@@ -154,10 +154,10 @@ class PublicExploreQueryServiceTest {
                         facility(izumA, 40.9901, 29.0291, MunicipalSourceIdentity.IZUM),
                         facility(ispark, 40.9903, 29.0292, MunicipalSourceIdentity.ISPARK, "{\"isOpen\":1}"),
                         facility(izumB, 40.9902, 29.0293, MunicipalSourceIdentity.IZUM)));
-        when(snapshots.latestForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.IZUM)))
+        when(snapshots.latestRecordedForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.IZUM)))
                 .thenReturn(java.util.Map.of(izumB, new MunicipalOccupancySnapshotRepository.Snapshot(
                         100, 20, 50, NOW.minusSeconds(5), 5L, true)));
-        when(snapshots.latestForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.ISPARK)))
+        when(snapshots.latestRecordedForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.ISPARK)))
                 .thenReturn(java.util.Map.of(ispark, new MunicipalOccupancySnapshotRepository.Snapshot(
                         200, 40, 80, NOW.minusSeconds(5), 5L, true)));
 
@@ -173,10 +173,11 @@ class PublicExploreQueryServiceTest {
         assertThat(byId.get(ispark).availableSpaces()).isEqualTo(80);
         assertThat(byId.get(izumA).availableSpaces()).isNull();
         assertThat(byId.get(izumA).availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
-        verify(snapshots).latestForFacilitiesAndSourceKey(
+        verify(snapshots).latestRecordedForFacilitiesAndSourceKey(
                 List.of(izumA, izumB), MunicipalSourceIdentity.IZUM);
-        verify(snapshots).latestForFacilitiesAndSourceKey(List.of(ispark), MunicipalSourceIdentity.ISPARK);
+        verify(snapshots).latestRecordedForFacilitiesAndSourceKey(List.of(ispark), MunicipalSourceIdentity.ISPARK);
         verify(snapshots, never()).latestForFacilityAndSourceKey(any(), any());
+        verify(snapshots, never()).latestForFacilitiesAndSourceKey(any(), any());
     }
 
     @Test
@@ -650,6 +651,6 @@ class PublicExploreQueryServiceTest {
                         .ifPresent(snapshot -> out.put(id, snapshot));
             }
             return out;
-        }).when(snapshots).latestForFacilitiesAndSourceKey(any(), any());
+        }).when(snapshots).latestRecordedForFacilitiesAndSourceKey(any(), any());
     }
 }

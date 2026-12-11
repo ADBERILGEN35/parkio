@@ -172,13 +172,14 @@ public class PublicExploreQueryService {
 
     /**
      * The newest reading of every facility of the page, one batched query per publishing source (one
-     * probe per facility inside it), as the signed-in facility list reads them; not one query per facility.
+     * probe per facility inside it) instead of one query per facility. The batch picks the reading the
+     * per-facility read picked, also for a facility whose link was moved to another facility.
      */
     private Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latestOccupancy(Map<UUID, String> publishingKeys) {
         Map<String, List<UUID>> bySource = new TreeMap<>();
         publishingKeys.forEach((id, key) -> bySource.computeIfAbsent(key, ignored -> new ArrayList<>()).add(id));
         Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = new HashMap<>();
-        bySource.forEach((key, ids) -> latest.putAll(snapshots.latestForFacilitiesAndSourceKey(ids, key)));
+        bySource.forEach((key, ids) -> latest.putAll(snapshots.latestRecordedForFacilitiesAndSourceKey(ids, key)));
         return latest;
     }
 
