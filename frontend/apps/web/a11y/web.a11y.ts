@@ -153,7 +153,8 @@ const PAGES: WebPage[] = [
   { name: 'terms', path: '/terms', signedIn: false, inApp: true },
   { name: 'privacy', path: '/privacy', signedIn: false, inApp: true },
   { name: 'explore', path: '/explore', signedIn: false, shows: 'Synthetic Car Park 1' },
-  // /map lists spots only after a location search, which this run does not make; /upload has no list.
+  // /map has no position in this run, so it searches the default centre (E2E-WB-36) and is measured with
+  // the mocked answers of that search. /upload has no list.
   { name: 'map', path: '/map', signedIn: true },
   { name: 'upload', path: '/upload', signedIn: true },
   { name: 'profile', path: '/profile', signedIn: true, shows: 'Ayşe Yılmaz' },
@@ -228,6 +229,10 @@ async function installMocks(
     if (method === 'GET' && path === '/auth/me') return json(user);
     if (method === 'GET' && path === '/users/me/vehicle') return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     if (method === 'GET' && path === '/parking/facilities/nearby') return json([]);
+    // With municipal discovery on (a built image), /map searches the default centre when it has no position
+    // (E2E-WB-36). The facilities answer above carries no roadside header, so the map asks for roadside rows
+    // once, as with an older server (C28).
+    if (method === 'GET' && path === '/parking/roadside/nearby') return json([]);
     if (method === 'GET' && path === '/geocoding/search') return json({ results: [] });
     // No active parking session: the map shows its default state.
     if (method === 'GET' && path === '/parking/sessions/active') return route.fulfill({ status: 204 });
