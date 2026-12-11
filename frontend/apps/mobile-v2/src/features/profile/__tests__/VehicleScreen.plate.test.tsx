@@ -8,7 +8,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: () => false }),
 }));
 
-/** user-service counts a plate's length after upper-casing it, so the form checks the same form. */
+/** user-service checks a plate after upper-casing it (C15: 2 to 10 letters or digits), so the form checks the same form. */
 describe('profile vehicle plate', () => {
   let uninstall: () => void = () => undefined;
   afterEach(() => uninstall());
@@ -27,17 +27,17 @@ describe('profile vehicle plate', () => {
     return gateway;
   }
 
-  it('refuses a plate that grows past the limit when upper-cased, before sending it', async () => {
+  it('refuses a plate that grows past the rule when upper-cased, before sending it', async () => {
     const gateway = renderVehicle();
-    // Nine characters typed, eighteen once upper-cased ("ß" becomes "SS").
+    // Nine characters typed, eighteen letters once upper-cased ("ß" becomes "SS"): more than ten.
     fireEvent.changeText(await screen.findByDisplayValue('35TST123'), 'ß'.repeat(9));
     fireEvent.press(screen.getByText('Kaydet'));
 
-    expect(await screen.findByText('Plaka en fazla 16 karakter olabilir.')).toBeOnTheScreen();
+    expect(await screen.findByText('Geçerli bir plaka girin: 2–10 harf veya rakam.')).toBeOnTheScreen();
     expect(gateway.seen.some((r) => r.call === 'PUT /users/me/vehicle')).toBe(false);
 
     fireEvent.changeText(screen.getByDisplayValue('ß'.repeat(9)), '35abc123');
-    expect(screen.queryByText('Plaka en fazla 16 karakter olabilir.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Geçerli bir plaka girin: 2–10 harf veya rakam.')).not.toBeOnTheScreen();
   });
 
   it('sends the plate in its stored form and shows that form after the save', async () => {

@@ -32,6 +32,7 @@ import {
   guardNotificationRoute,
   loadHandledNotificationTaps,
   registerForPushNotifications,
+  resumePushTokenRelease,
 } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
@@ -87,6 +88,8 @@ function RootNavigator() {
     void initProductAnalytics();
     // The taps routed before a restart, so that none of them opens again (#686).
     void loadHandledNotificationTaps().finally(() => setHandledTapsLoaded(true));
+    // A push token that a sign-out could not give up yet (offline) is given up now (MAUTH-12).
+    void resumePushTokenRelease();
   }, []);
 
   useEffect(() => {
