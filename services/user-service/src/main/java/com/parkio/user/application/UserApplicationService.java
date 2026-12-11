@@ -216,7 +216,8 @@ public class UserApplicationService {
      * name of that registration (stripped) when it is valid by the profile's name rule, otherwise the default
      * name, and the registration language. Missing profile (its {@code UserRegistered} never arrived): created
      * as {@link #handleUserRegistered} would, without an address. Inbox-deduplicated, so a replay changes nothing.
-     * A late event (the user set the name or the language after it happened) changes nothing either.
+     * A late event (the user set the name or the language after it happened, or a later restart was applied
+     * first) changes nothing either.
      * No {@code PreferredLocaleChanged} goes back: auth-service already holds this language.
      */
     public void handleUserRegistrationRestarted(UserRegistrationRestartedEvent event) {
@@ -232,16 +233,21 @@ public class UserApplicationService {
                 : defaultDisplayName(event.userId(), locale);
         Optional<UserProfile> existing = profiles.findByAuthUserId(event.userId());
         if (existing.isEmpty()) {
-            createProfile(new CreateProfileCommand(event.userId(), null, displayName, null, null), locale);
+            UserProfile created = createProfile(
+                    new CreateProfileCommand(event.userId(), null, displayName, null, null), locale);
+            created.recordRegistrationRestart(event.occurredAt());
+            profiles.save(created);
             return;
         }
         UserProfile profile = existing.get();
-        if (profile.editedByUserAfter(event.occurredAt())) {
-            // A late event: the user has set the name or the language since this registration; theirs stays.
-            log.info("Restarted registration older than the user's own edit skipped; userId={}", event.userId());
+        if (profile.restartIsOutdated(event.occurredAt())) {
+            // A late or reordered event: the user's own edit, or a later restart, already set the profile.
+            log.info("Restarted registration older than the profile's name and language skipped; userId={}",
+                    event.userId());
             return;
         }
         profile.update(displayName, null, null);
+        profile.recordRegistrationRestart(event.occurredAt());
         profiles.save(profile);
         UserPreference preference = requirePreferences(profile.id());
         preference.update(null, null, locale);

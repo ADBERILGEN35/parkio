@@ -211,6 +211,36 @@ class UserApplicationServiceTest {
     }
 
     /**
+     * #994 review N3: restarts arriving out of order. X's same-password restart R1 carries a typed name; the
+     * owner's clear R2, later, carries none. When R1 arrives after R2 it is older than what the profile shows and
+     * changes nothing: the owner's profile keeps the default name and R2's language.
+     */
+    @Test
+    void aRestartOlderThanTheLastAppliedOneChangesNothing() {
+        UUID authUserId = UUID.fromString("92a3b4c5-0000-4000-8000-00000000000c");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "reorder@example.com", NOW.minusSeconds(600), "tr", null));
+        UserRegistrationRestartedEvent strangersNamed = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "Evil Name", "en", NOW.minusSeconds(120));
+        UserRegistrationRestartedEvent ownersClear = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, null, "tr", NOW.minusSeconds(60));
+
+        service.handleUserRegistrationRestarted(ownersClear);
+        service.handleUserRegistrationRestarted(strangersNamed);
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 92A3");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+
+        UUID created = UUID.fromString("a3b4c5d6-0000-4000-8000-00000000000d");
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), created, null, "en", NOW.minusSeconds(60)));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), created, "Evil Name", "tr", NOW.minusSeconds(120)));
+        assertThat(service.getMyProfile(created).displayName()).isEqualTo("Driver A3B4");
+        assertThat(service.getMyPreferences(created).preferredLocale()).isEqualTo(PreferredLocale.EN);
+    }
+
+    /**
      * #994 review N1: whichever of UserRegistered and UserRegistrationRestarted arrives first, the profile ends
      * with the address of the first and the name and language of the restart.
      */

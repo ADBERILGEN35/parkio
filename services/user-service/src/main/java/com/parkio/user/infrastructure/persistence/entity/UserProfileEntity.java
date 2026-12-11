@@ -52,6 +52,9 @@ public class UserProfileEntity {
     @Column(name = "user_edited_at")
     private Instant userEditedAt;
 
+    @Column(name = "registration_restarted_at")
+    private Instant registrationRestartedAt;
+
     protected UserProfileEntity() {
         // for JPA
     }
@@ -80,9 +83,14 @@ public class UserProfileEntity {
 
     public UserProfileEntity(UUID id, UUID authUserId, String email, String displayName, String phoneNumber,
                              String city, UserStatus status, Instant lastStatusEventAt, Instant createdAt,
-                             Long version, Instant userEditedAt) {
+                             Long version, Instant userEditedAt, Instant registrationRestartedAt) {
         this(id, authUserId, email, displayName, phoneNumber, city, status, lastStatusEventAt, createdAt, version);
         this.userEditedAt = userEditedAt;
+        this.registrationRestartedAt = registrationRestartedAt;
+    }
+
+    public Instant getRegistrationRestartedAt() {
+        return registrationRestartedAt;
     }
 
     public Instant getUserEditedAt() {
