@@ -29,6 +29,14 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      *    it, and the job then waits for itself; PostgreSQL cannot detect that.
      *  - OF oh: the parking_spots rows, which users update while a batch runs.
      * A second instance still skips claimed rows.
+     *
+     * An outcome whose runs keep failing writes no ledger row, so each job counts its failed runs
+     * per outcome ({@code *_shadow_outcome_attempts}) and leaves it out until its next attempt
+     * (PKDB-12); otherwise a few of them would take every place of every batch.
+     *
+     * No claim hands out an outcome of a spot whose owner was erased: erasure moves the spot to the
+     * shared erased-user id ({@code erasedOwner}) and deletes the owner's shadow rows (owner
+     * decision D-C1), so one synthetic reporter must not collect everyone's outcomes again.
      */
 
     /**
@@ -36,6 +44,8 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      * become trust evidence. The others never get the ledger row that takes a row out of this
      * claim, so without the filter the oldest {@code limit} of them would fill every batch. For
      * the same reason an outcome whose runs keep failing waits for its next attempt.
+     * {@code policyVersion} is the trust policy the job writes (D-C2): after a switch, outcomes with
+     * only a ledger row of the other version are claimed again.
      */
     @Query(
             value = """
@@ -43,6 +53,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
                     WHERE (oh.classification || '/' || oh.primary_reason) IN (:evidenceOutcomes)
+                      AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
                         SELECT 1
                         FROM trust_ledger tl
@@ -50,7 +61,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND tl.subject_type = 'REPORTER'
                           AND tl.subject_id = ps.owner_user_id
                           AND tl.trust_domain = 'PARKING_REPORT_ACCURACY'
-                          AND tl.trust_policy_version = 'trust-policy-v1'
+                          AND tl.trust_policy_version = :policyVersion
                     )
                       AND NOT EXISTS (
                         SELECT 1
@@ -64,7 +75,10 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(
-            @Param("evidenceOutcomes") Collection<String> evidenceOutcomes, @Param("limit") int limit);
+            @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
+            @Param("policyVersion") String policyVersion,
+            @Param("erasedOwner") UUID erasedOwner,
+            @Param("limit") int limit);
 
     @Query(
             value = """
@@ -72,6 +86,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
                     WHERE oh.classification IN ('CONFIRMED_CORRECT', 'CONFIRMED_INCORRECT', 'EXPIRED_WITHOUT_EVIDENCE')
+                      AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
                         SELECT 1
                         FROM pending_reward_ledger prl
@@ -81,19 +96,27 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND prl.contribution_role = 'REPORTER'
                           AND prl.reward_policy_version = 'reward-policy-v1'
                       )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM reward_shadow_outcome_attempts ra
+                        WHERE ra.outcome_history_id = oh.id
+                          AND ra.next_attempt_at > now()
+                    )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
                     FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
-    List<ValidatedOutcomeForRewardRow> claimPendingReporterRewards(@Param("limit") int limit);
+    List<ValidatedOutcomeForRewardRow> claimPendingReporterRewards(
+            @Param("erasedOwner") UUID erasedOwner, @Param("limit") int limit);
 
     @Query(
             value = """
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE NOT EXISTS (
+                    WHERE ps.owner_user_id <> :erasedOwner
+                      AND NOT EXISTS (
                         SELECT 1
                         FROM fraud_evaluation_ledger fel
                         WHERE fel.source_outcome_record_id = oh.id
@@ -102,10 +125,17 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND fel.fraud_domain = 'CONTRIBUTION_INTEGRITY'
                           AND fel.policy_version = 'fraud-policy-v1'
                     )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM fraud_shadow_outcome_attempts fa
+                        WHERE fa.outcome_history_id = oh.id
+                          AND fa.next_attempt_at > now()
+                    )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
                     FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
-    List<ValidatedOutcomeForTrustRow> claimPendingReporterFraudCandidates(@Param("limit") int limit);
+    List<ValidatedOutcomeForTrustRow> claimPendingReporterFraudCandidates(
+            @Param("erasedOwner") UUID erasedOwner, @Param("limit") int limit);
 }

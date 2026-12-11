@@ -359,6 +359,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
+        # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
+        "PARKIO_TRUST_SHADOW_POLICY_VERSION",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
