@@ -366,6 +366,56 @@ test('Web runtime ownership permits the frozen composition owners and test clien
   );
 });
 
+test('Web runtime ownership keeps the on-demand SDK chunk a named re-export that sdk.ts alone loads', () => {
+  const onDemand = 'apps/web/src/app/sdkOnDemand.ts';
+  assert.deepEqual(
+    findWebRuntimeOwnershipViolations(
+      "/** The chunk. */\nexport { createAdminApi, createAppealApi, } from '@parkio/api-client';",
+      onDemand,
+    ),
+    [],
+  );
+  for (const source of [
+    "export * from '@parkio/api-client';",
+    "export { createAdminApi as admin } from '@parkio/api-client';",
+    "export { createAdminApi, setRefreshHandler } from '@parkio/api-client';",
+    "export { createAdminApi } from './elsewhere';",
+    "export { createAdminApi } from '@parkio/api-client'; createAdminApi(client);",
+  ]) {
+    assert.deepEqual(
+      findWebRuntimeOwnershipViolations(source, onDemand).map(({ rule }) => rule),
+      ['single-sdk-composition-owner'],
+      source,
+    );
+  }
+  assert.deepEqual(
+    findWebRuntimeOwnershipViolations(
+      "const load = () => import('./sdkOnDemand').then(({ createAdminApi }) => createAdminApi(t));",
+      'apps/web/src/app/sdk.ts',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    findWebRuntimeOwnershipViolations(
+      [
+        "import { setRefreshHandler } from '@/app/sdkOnDemand';",
+        "const later = () => import('../app/sdkOnDemand');",
+        "export { createModerationApi as again } from './sdkOnDemand.js';",
+        "import './sdkOnDemand.ts?inline';",
+      ].join('\n'),
+      'apps/web/src/features/profile/data.ts',
+    )
+      .filter(({ detail }) => detail.includes('sdkOnDemand.ts is loaded by'))
+      .map(({ rule, line }) => [rule, line]),
+    [
+      ['single-sdk-composition-owner', 1],
+      ['single-sdk-composition-owner', 2],
+      ['single-sdk-composition-owner', 3],
+      ['single-sdk-composition-owner', 4],
+    ],
+  );
+});
+
 test('Web runtime ownership keeps refresh lifecycle in its frozen integration owners', () => {
   const featureSource = `
     import { refreshSession, setRefreshHandler } from '@parkio/api-client';

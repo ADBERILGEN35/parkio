@@ -377,6 +377,7 @@ const SDK_COMPOSITION_FACTORIES = new Set([
   'createApiClient',
   'createAdminApi',
   'createAnalyticsApi',
+  'createAppealApi',
   'createAuthApi',
   'createGamificationApi',
   'createGeocodingApi',
@@ -1890,6 +1891,37 @@ export function findWebRoutingOwnershipViolations(source, repositoryPath) {
   return violations;
 }
 
+const SDK_COMPOSITION_OWNER = 'apps/web/src/app/sdk.ts';
+/**
+ * The chunk of the clients sdk.ts loads on their first call (WX-28). It may name SDK factories, but
+ * only to pass them on, by name, from the package; and only sdk.ts may load it. A wider module (an
+ * `export *`, say) would be a second way into the whole package, past the rules that check where an
+ * SDK name is imported from.
+ */
+const SDK_ON_DEMAND_MODULE = 'apps/web/src/app/sdkOnDemand.ts';
+const SDK_ON_DEMAND_SPECIFIER = /(?:^|\/)sdkOnDemand(?:\.[cm]?[jt]sx?)?(?:\?.*)?$/;
+
+/** Whether the module is only `export { createX, createY } from '@parkio/api-client';`. */
+function onlyPassesSdkFactoriesOn(tokens) {
+  const close = tokens.findIndex((token) => token.value === '}');
+  if (tokens[0]?.value !== 'export' || tokens[1]?.value !== '{' || close < 3) {
+    return false;
+  }
+  const names = tokens.slice(2, close);
+  const [from, specifier, ...rest] = tokens.slice(close + 1);
+  return (
+    names.every((token, index) =>
+      index % 2 === 0
+        ? token.kind === 'identifier' && SDK_COMPOSITION_FACTORIES.has(token.value)
+        : token.value === ',',
+    ) &&
+    from?.value === 'from' &&
+    specifier?.kind === 'string' &&
+    specifier.value === '@parkio/api-client' &&
+    rest.every((token) => token.value === ';')
+  );
+}
+
 /** Sprint 2.4 Web ownership rules that require both source and repository path context. */
 export function findWebRuntimeOwnershipViolations(source, repositoryPath) {
   const violations = [];
@@ -1906,13 +1938,32 @@ export function findWebRuntimeOwnershipViolations(source, repositoryPath) {
     }
   }
 
-  if (normalizedPath !== 'apps/web/src/app/sdk.ts') {
+  for (const moduleImport of extractModuleSpecifiers(source)) {
+    if (
+      normalizedPath !== SDK_COMPOSITION_OWNER &&
+      SDK_ON_DEMAND_SPECIFIER.test(moduleImport.specifier)
+    ) {
+      violations.push({
+        line: moduleImport.line,
+        rule: 'single-sdk-composition-owner',
+        detail: `${SDK_ON_DEMAND_MODULE} is loaded by ${SDK_COMPOSITION_OWNER} alone`,
+      });
+    }
+  }
+
+  if (normalizedPath === SDK_ON_DEMAND_MODULE && !onlyPassesSdkFactoriesOn(tokens)) {
+    violations.push({
+      line: 1,
+      rule: 'single-sdk-composition-owner',
+      detail: `${SDK_ON_DEMAND_MODULE} only passes SDK factories of @parkio/api-client on, by name`,
+    });
+  } else if (normalizedPath !== SDK_COMPOSITION_OWNER && normalizedPath !== SDK_ON_DEMAND_MODULE) {
     for (const token of tokens) {
       if (token.kind === 'identifier' && SDK_COMPOSITION_FACTORIES.has(token.value)) {
         violations.push({
           line: token.line,
           rule: 'single-sdk-composition-owner',
-          detail: `SDK factory '${token.value}' is owned by apps/web/src/app/sdk.ts`,
+          detail: `SDK factory '${token.value}' is owned by ${SDK_COMPOSITION_OWNER}`,
         });
       }
     }

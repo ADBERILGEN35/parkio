@@ -27,6 +27,19 @@ export function showErrorWithCopyableText(message: string, text: string) {
   });
 }
 
+/**
+ * An error that only a reload of the page fixes, such as a file of the app that a release replaced
+ * since the page loaded. It stays until the user reloads or closes it; the reload is offered, never
+ * done by itself, since the page may hold what the user typed.
+ */
+export function showErrorWithReload(message: string, reloadLabel: string) {
+  toast.error(message, {
+    id: toastId('error', message),
+    duration: Infinity,
+    action: { label: reloadLabel, onClick: () => window.location.reload() },
+  });
+}
+
 export function showWarning(message: string) {
   toast.warning(message, { id: toastId('warning', message) });
 }
