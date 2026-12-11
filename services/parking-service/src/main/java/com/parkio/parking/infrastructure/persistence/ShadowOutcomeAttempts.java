@@ -45,6 +45,13 @@ final class ShadowOutcomeAttempts {
         return attempts != null && attempts >= TrustShadowAttemptsAdapter.RUNS_BEFORE_SET_ASIDE;
     }
 
+    /** Outcomes set aside now, also those set aside before the process started (for the set-aside gauge). */
+    long countSetAside() {
+        Long count = jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE attempts >= ?", Long.class,
+                TrustShadowAttemptsAdapter.RUNS_BEFORE_SET_ASIDE);
+        return count == null ? 0 : count;
+    }
+
     /** The outcome went through: in the caller's transaction, the one that wrote its ledger row. */
     void clear(UUID outcomeRecordId) {
         jdbc.update("DELETE FROM " + table + " WHERE outcome_history_id = ?", outcomeRecordId);

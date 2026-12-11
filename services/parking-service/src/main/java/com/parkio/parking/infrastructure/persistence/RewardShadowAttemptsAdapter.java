@@ -37,4 +37,9 @@ public class RewardShadowAttemptsAdapter implements RewardShadowAttemptsPort {
     public void clear(UUID outcomeRecordId) {
         attempts.clear(outcomeRecordId);
     }
+
+    /** For the set-aside gauge. */
+    public long countSetAside() {
+        return attempts.countSetAside();
+    }
 }

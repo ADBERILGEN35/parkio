@@ -324,6 +324,7 @@ Bounded tags only: `policy_version`, `snapshot_schema_version`, `attribution_ver
 | `parkio_parking_reward_replay_failure_total` | counter | none | Replay failed before comparison |
 | `parkio_parking_reward_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
 | `parkio_parking_reward_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row and each daily retry that fails again. `reward_shadow_outcome_attempts` holds the outcomes and their last failure |
+| `parkio_parking_reward_outcome_set_aside_current` | gauge | none | Outcomes set aside now (5 or more failed runs in a row and not written since), also those set aside before the process started; read from `reward_shadow_outcome_attempts` at most once a minute, also with the job off. Alert `ParkioRewardOutcomesSetAside` |
 
 Recording rules: `docker/prometheus/reward-shadow-recording-rules.yml`
 
@@ -391,6 +392,7 @@ subject ids, outcome ids, spot ids, exact scores, or exact evidence counts.
 | `parkio_parking_fraud_scheduler_failed_total` | counter | none | Scheduler tick failures |
 | `parkio_parking_fraud_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
 | `parkio_parking_fraud_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row and each daily retry that fails again. `fraud_shadow_outcome_attempts` holds the outcomes and their last failure |
+| `parkio_parking_fraud_outcome_set_aside_current` | gauge | none | Outcomes set aside now (5 or more failed runs in a row and not written since), also those set aside before the process started; read from `fraud_shadow_outcome_attempts` at most once a minute, also with the job off. Alert `ParkioFraudOutcomesSetAside` |
 
 Recording rules: `docker/prometheus/fraud-shadow-recording-rules.yml`
 
