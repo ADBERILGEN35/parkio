@@ -23,13 +23,18 @@ type Handler = (event: Record<string, unknown>) => void;
 
 class FakeCacheStorage {
   readonly stores = new Map<string, Map<string, Response>>();
+  /** What `cache.add` was given: the URL and the request's HTTP-cache mode. */
+  readonly added: Array<{ url: string; cache: string | undefined }> = [];
+  /** Makes every `caches.delete` fail, like a browser that cannot delete a cache in use. */
+  failDeletes = false;
 
   async open(name: string) {
     if (!this.stores.has(name)) this.stores.set(name, new Map());
     const store = this.stores.get(name)!;
     return {
-      add: async (url: string) => {
-        store.set(absolute(url), await network(absolute(url)));
+      add: async (input: FakeRequest | string) => {
+        this.added.push({ url: absolute(input), cache: typeof input === 'string' ? undefined : input.cache });
+        store.set(absolute(input), await network(absolute(input)));
       },
       addAll: async (urls: string[]) => {
         for (const url of urls) {
@@ -47,7 +52,12 @@ class FakeCacheStorage {
     return [...this.stores.keys()];
   }
 
+  async has(name: string) {
+    return this.stores.has(name);
+  }
+
   async delete(name: string) {
+    if (this.failDeletes) throw new DOMException('the cache is in use', 'InvalidStateError');
     return this.stores.delete(name);
   }
 
@@ -66,11 +76,22 @@ class FakeCacheStorage {
 
 let online = true;
 
-function absolute(input: Request | string) {
+/** The worker's `new Request(url, init)`: the URL against the worker's origin, and its cache mode. */
+class FakeRequest {
+  readonly url: string;
+  readonly cache: string | undefined;
+
+  constructor(url: string, init: { cache?: string } = {}) {
+    this.url = absolute(url);
+    this.cache = init.cache;
+  }
+}
+
+function absolute(input: Request | FakeRequest | string) {
   return new URL(typeof input === 'string' ? input : input.url, ORIGIN).toString();
 }
 
-async function network(input: Request | string): Promise<Response> {
+async function network(input: Request | FakeRequest | string): Promise<Response> {
   if (!online) throw new TypeError('offline');
   return new Response(`body of ${new URL(absolute(input)).pathname}`, { status: 200 });
 }
@@ -101,6 +122,7 @@ async function installWorker(caches: FakeCacheStorage, source: string) {
     self,
     caches,
     fetch: (input: Request | string) => network(input),
+    Request: FakeRequest,
     URL,
     Promise,
     console,
@@ -258,5 +280,44 @@ describe('the worker of an unregister build (D-F2 kill switch)', () => {
     expect([...caches.stores.keys()]).toEqual(['another-cache']);
     expect(killSwitch.unregistered()).toBe(true);
     expect(killSwitch.handles('fetch')).toBe(false);
+  });
+
+  it('unregisters itself even when a cache cannot be deleted', async () => {
+    online = true;
+    const caches = new FakeCacheStorage();
+    await installBuild(caches, 'build-a');
+    caches.failDeletes = true;
+
+    const killSwitch = await installWorker(caches, UNREGISTER_WORKER);
+
+    expect(killSwitch.unregistered()).toBe(true);
+  });
+});
+
+describe('a worker whose caches the page of an unregister build deleted (D-F2)', () => {
+  it('still serves the build files from the network, and fills no cache again', async () => {
+    online = true;
+    const caches = new FakeCacheStorage();
+    const buildA = await installBuild(caches, 'build-a');
+    await buildA.request('/assets/app-AAAA1111.js');
+    // The page removed the registration and deleted the caches; the old worker still controls the
+    // tab until it closes, and the tab loads a lazy chunk.
+    for (const name of await caches.keys()) await caches.delete(name);
+
+    const response = await buildA.request('/assets/lazy-CCCC3333.js');
+
+    expect(await response?.text()).toBe('body of /assets/lazy-CCCC3333.js');
+    expect(caches.stores.size).toBe(0);
+  });
+});
+
+describe('the offline page a worker keeps (D-F2)', () => {
+  it('is fetched past the browser’s HTTP cache when the worker installs', async () => {
+    online = true;
+    const caches = new FakeCacheStorage();
+
+    await installBuild(caches, 'build-a');
+
+    expect(caches.added).toEqual([{ url: `${ORIGIN}/offline.html`, cache: 'reload' }]);
   });
 });

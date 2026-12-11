@@ -16,7 +16,8 @@ const OFFLINE_PAGE = '/offline.html';
 const API_PATH = /^\/api(\/|$)/;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add(OFFLINE_PAGE)));
+  // Past the browser's HTTP cache: the page this release keeps is the server's current one.
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add(new Request(OFFLINE_PAGE, { cache: 'reload' }))));
   self.skipWaiting();
 });
 
@@ -47,12 +48,16 @@ self.addEventListener('fetch', (event) => {
   if (!url.pathname.startsWith('/assets/') || url.search !== '') return;
 
   event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
+    (async () => {
+      // The page of an unregister build deletes this cache while the worker may still control the
+      // tab: the worker then leaves the files to the network and fills no cache again (D-F2).
+      if (!(await caches.has(CACHE_NAME))) return fetch(request);
+      const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
       if (response.ok) await cache.put(request, response.clone());
       return response;
-    }),
+    })(),
   );
 });

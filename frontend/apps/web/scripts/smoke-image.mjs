@@ -366,9 +366,25 @@ async function checkMount() {
     const inputCount = await page.locator('input').count();
     // D-F2: an `on` page registers /sw.js once it has loaded; any other registers nothing. The
     // context lists the workers its pages started, without running script in the page.
+    let serviceWorkerActive = false;
     if (serviceWorkerMode === 'on') {
       if (context.serviceWorkers().length === 0) {
         await context.waitForEvent('serviceworker', { timeout: serviceWorkerTimeoutMs }).catch(() => undefined);
+      }
+      // Registered is not enough: a worker whose install fails never becomes active. This runs in
+      // the worker, not in the page, so the page's CSP stays as it is served.
+      const [worker] = context.serviceWorkers();
+      if (worker) {
+        serviceWorkerActive = await worker
+          .evaluate(async (timeout) => {
+            const until = Date.now() + timeout;
+            while (Date.now() < until) {
+              if (self.registration.active?.state === 'activated') return true;
+              await new Promise((done) => setTimeout(done, 100));
+            }
+            return false;
+          }, serviceWorkerTimeoutMs)
+          .catch(() => false);
       }
     } else {
       await page.waitForTimeout(serviceWorkerQuietMs);
@@ -401,7 +417,10 @@ async function checkMount() {
     }
     await context.close();
     await browser.close();
-    return { rootChildren, textLength, inputCount, pageErrors, routes, serviceWorkers, cspPresent: Boolean(csp) };
+    return {
+      rootChildren, textLength, inputCount, pageErrors, routes, serviceWorkers, serviceWorkerActive,
+      cspPresent: Boolean(csp),
+    };
   } catch (error) {
     await browser.close();
     throw error;
@@ -445,12 +464,13 @@ async function main() {
     }
 
     // ---- D-F2: the service worker mode the bundle was built with, and the worker it serves ----
-    const servedServiceWorkerMode = env.VITE_SERVICE_WORKER_MODE ?? '';
-    console.log(`smoke-image: VITE_SERVICE_WORKER_MODE=${servedServiceWorkerMode || '(unset)'}`);
+    // An unset or empty value is `off`, as in the build (vite-plugins/serviceWorkerVersion.ts).
+    const servedServiceWorkerMode = env.VITE_SERVICE_WORKER_MODE || 'off';
+    const servedLabel = env.VITE_SERVICE_WORKER_MODE || '(unset, off)';
+    console.log(`smoke-image: VITE_SERVICE_WORKER_MODE=${servedLabel}`);
     if (servedServiceWorkerMode !== serviceWorkerMode) {
       failures.push(
-        `VITE_SERVICE_WORKER_MODE is "${servedServiceWorkerMode || '(unset)'}" but "${serviceWorkerMode}" ` +
-          'was expected (build-arg wiring is wrong)',
+        `VITE_SERVICE_WORKER_MODE is "${servedLabel}" but "${serviceWorkerMode}" was expected (build-arg wiring is wrong)`,
       );
     }
     await checkServiceWorkerScript();
@@ -478,6 +498,8 @@ async function main() {
       console.log(`smoke-image: service workers=${mount.serviceWorkers.join(',') || '(none)'}`);
       if (serviceWorkerMode === 'on' && !mount.serviceWorkers.includes('/sw.js')) {
         failures.push('the page registered no service worker at /sw.js after it loaded (mode on)');
+      } else if (serviceWorkerMode === 'on' && !mount.serviceWorkerActive) {
+        failures.push('the service worker at /sw.js was registered but never became active (its install failed)');
       }
       if (serviceWorkerMode !== 'on' && mount.serviceWorkers.length > 0) {
         failures.push(`the page registered a service worker although the mode is ${serviceWorkerMode}`);

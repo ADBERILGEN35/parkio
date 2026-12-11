@@ -58,8 +58,9 @@ export function buildServiceWorkerMode(value: string | undefined): ServiceWorker
 /**
  * The /sw.js of a build with VITE_SERVICE_WORKER_MODE=unregister (D-F2 kill switch). A browser
  * with the worker fetches it at its next navigation; it installs at once, deletes the caches the
- * worker filled (`parkio-app-shell-*`) and unregisters itself. It has no fetch handler, so the
- * pages it still controls until they close load everything from the network.
+ * worker filled (`parkio-app-shell-*`) and unregisters itself, also when a cache cannot be
+ * deleted. It has no fetch handler, so the pages it still controls until they close load
+ * everything from the network.
  */
 export const UNREGISTER_WORKER = `// D-F2 kill switch: this build was made with VITE_SERVICE_WORKER_MODE=unregister.
 self.addEventListener('install', () => self.skipWaiting());
@@ -67,8 +68,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('parkio-app-shell-')).map((key) => caches.delete(key))))
-      .then(() => self.registration.unregister()),
+      .then((keys) => Promise.allSettled(keys.filter((key) => key.startsWith('parkio-app-shell-')).map((key) => caches.delete(key))))
+      .finally(() => self.registration.unregister()),
   );
 });
 `;

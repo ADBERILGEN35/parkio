@@ -20,8 +20,10 @@ function fixtureSource(scenario) {
   const bootstrap = scenario === 'white-screen'
     ? `throw new Error("fixture module-evaluation failure ${placeholder}")`
     : `document.getElementById("root").innerHTML="<main>Login<label>Email<input></label></main>"`;
-  // Like the real page in an `on` build: the worker is registered once the app has started.
-  const registration = scenario === 'service-worker-not-registered' ? '' : 'navigator.serviceWorker.register("/sw.js");';
+  // Like the real page in an `on` build: the worker is registered once the app has started. The
+  // page of an `off` or `unregister` build registers nothing.
+  const registers = !['service-worker-not-registered', 'mode-unset', 'unregister-build'].includes(scenario);
+  const registration = registers ? 'navigator.serviceWorker.register("/sw.js");' : '';
   return `import { injected } from "./env.js";globalThis.__fixture=injected;${bootstrap};${registration}`;
 }
 
@@ -39,7 +41,8 @@ function fixtureEnvSource(scenario) {
   const env = {
     VITE_APP_ENV: appEnv,
     VITE_API_BASE_URL: 'https://api.fixture.invalid/api/v1',
-    VITE_SERVICE_WORKER_MODE: scenario === 'service-worker-off' ? 'off' : 'on',
+    VITE_SERVICE_WORKER_MODE:
+      { 'service-worker-off': 'off', 'mode-unset': '', 'unregister-build': 'unregister' }[scenario] ?? 'on',
   };
   if (scenario !== 'missing-key') {
     env.VITE_MAPTILER_KEY = scenario === 'empty-key' ? '' : placeholder;
@@ -139,12 +142,17 @@ function buildFixtureImage(scenario) {
   ]) {
     writeFileSync(join(publicDir, path), 'fixture');
   }
-  // A stamped worker, or the one an unregister build ships in its place (D-F2).
+  // A stamped worker, one whose install fails, or the one an unregister build ships in its place (D-F2).
+  const workers = {
+    'self-removing-worker': "self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n",
+    'unregister-build': "self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n",
+    'worker-install-fails':
+      "const CACHE_VERSION = '0123456789abcdef';\n" +
+      "self.addEventListener('install', (event) => event.waitUntil(Promise.reject(new Error('install failed'))));\n",
+  };
   writeFileSync(
     join(publicDir, 'sw.js'),
-    scenario === 'self-removing-worker'
-      ? "self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n"
-      : "const CACHE_VERSION = '0123456789abcdef';\nself.addEventListener('fetch', () => undefined);\n",
+    workers[scenario] ?? "const CACHE_VERSION = '0123456789abcdef';\nself.addEventListener('fetch', () => undefined);\n",
   );
   const result = command(docker, ['build', '--quiet', '--tag', image, context]);
   rmSync(context, { recursive: true, force: true });
@@ -153,7 +161,7 @@ function buildFixtureImage(scenario) {
   return image;
 }
 
-function runSmoke(image, port, { mockExternal = false } = {}) {
+function runSmoke(image, port, { mockExternal = false, serviceWorkerMode } = {}) {
   const env = { ...process.env, SMOKE_ROOT_MOUNT_TIMEOUT_MS: '3000', SMOKE_SERVICE_WORKER_TIMEOUT_MS: '5000' };
   if (mockExternal) env.SMOKE_MOCK_EXTERNAL = '1';
   else delete env.SMOKE_MOCK_EXTERNAL;
@@ -167,6 +175,7 @@ function runSmoke(image, port, { mockExternal = false } = {}) {
     String(port),
     '--docker',
     docker,
+    ...(serviceWorkerMode ? ['--service-worker-mode', serviceWorkerMode] : []),
   ], { env });
 }
 
@@ -186,6 +195,7 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['service-worker-off', false, /VITE_SERVICE_WORKER_MODE is "off" but "on" was expected/],
     ['service-worker-not-registered', false, /the page registered no service worker at \/sw\.js after it loaded \(mode on\)/],
     ['self-removing-worker', false, /\/sw\.js is the self-removing worker, but the service worker mode should be on/],
+    ['worker-install-fails', false, /the service worker at \/sw\.js was registered but never became active/],
   ];
 
   try {
@@ -203,6 +213,23 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
           assert.match(output, /service workers=\/sw\.js/);
         }
         assert.doesNotMatch(output, new RegExp(placeholder));
+      });
+    }
+
+    // The kill switch and a build without a mode pass when the release expects them (D-F2): an
+    // empty VITE_SERVICE_WORKER_MODE is off, as in the build.
+    for (const [scenario, mode, served] of [
+      ['unregister-build', 'unregister', 'unregister'],
+      ['mode-unset', 'off', '\\(unset, off\\)'],
+    ]) {
+      await t.test(`${scenario} with --service-worker-mode ${mode}`, () => {
+        const image = buildFixtureImage(scenario);
+        const result = runSmoke(image, port++, { serviceWorkerMode: mode });
+        const output = `${result.stdout}${result.stderr}`;
+        assert.equal(result.status, 0, output);
+        assert.match(output, /smoke-image: OK/);
+        assert.match(output, new RegExp(`VITE_SERVICE_WORKER_MODE=${served}`));
+        assert.match(output, /service workers=\(none\)/);
       });
     }
 

@@ -41,10 +41,18 @@ export function registerServiceWorker(
   else window.addEventListener('load', register, { once: true });
 }
 
+/** Removes every registration and the worker's caches; one that fails does not stop the others. */
 async function removeServiceWorker() {
   const registrations = await navigator.serviceWorker.getRegistrations();
-  await Promise.all(registrations.map((registration) => registration.unregister()));
-  if (typeof caches === 'undefined') return;
-  const names = await caches.keys();
-  await Promise.all(names.filter((name) => name.startsWith(WORKER_CACHE_PREFIX)).map((name) => caches.delete(name)));
+  const results = await Promise.allSettled(registrations.map((registration) => registration.unregister()));
+  if (typeof caches !== 'undefined') {
+    const names = await caches.keys();
+    results.push(
+      ...(await Promise.allSettled(
+        names.filter((name) => name.startsWith(WORKER_CACHE_PREFIX)).map((name) => caches.delete(name)),
+      )),
+    );
+  }
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
