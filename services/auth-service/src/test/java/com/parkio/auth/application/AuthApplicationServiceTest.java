@@ -2423,6 +2423,29 @@ class AuthApplicationServiceTest {
         assertThat(accessTokens.appealSessions).isEmpty();
     }
 
+    /**
+     * #994 merge with #988: an appeal session checks the password like sign-in, so an account left without one
+     * gets none for any password (either registrant's, or the sentinel's text), after one dummy comparison.
+     */
+    @Test
+    void anAccountWithoutAPasswordGetsNoAppealSession() {
+        service.register(new RegisterCommand("appeal-cleared@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("appeal-cleared@example.com", NEW_PASSWORD));
+        assertThat(authUsers.findByEmail("appeal-cleared@example.com").orElseThrow().hasUsablePassword()).isFalse();
+
+        for (String password : List.of(VALID_PASSWORD, NEW_PASSWORD, AuthUser.UNUSABLE_PASSWORD_HASH)) {
+            int comparisons = passwordHasher.comparisons();
+            int dummy = passwordHasher.comparedWithoutAccount.size();
+            assertThatThrownBy(() -> service.appealSession(
+                    new LoginCommand("appeal-cleared@example.com", password, CLIENT)))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+            assertThat(passwordHasher.comparisons() - comparisons).as(password).isEqualTo(1);
+            assertThat(passwordHasher.comparedWithoutAccount.size() - dummy).as(password).isEqualTo(1);
+        }
+    }
+
     @Test
     void aWrongPasswordForAnAppealSessionCountsOnTheSignInBudget() {
         AuthResult session = registerVerifiedAndLogin("user@example.com");
