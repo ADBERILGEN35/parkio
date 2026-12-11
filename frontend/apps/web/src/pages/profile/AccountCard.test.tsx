@@ -1,5 +1,5 @@
 import type { ParkioLocale, Profile } from '@parkio/types';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
@@ -164,5 +164,45 @@ describe('AccountCard log out of all devices', () => {
     expect(toast.showWarning).toHaveBeenCalledWith(expected);
     expect(runtime.authStore.getState().lifecycle).toBe('anonymous');
     expect(runtime.authStore.getState().accessToken).toBeNull();
+  });
+});
+
+describe('AccountCard details and password fields', () => {
+  it('does not show the internal account id', async () => {
+    renderAccountCard();
+
+    await waitFor(() => expect(runtime.queryClient.getQueryData(['me', 'profile'])).toEqual(profile));
+    expect(screen.queryByText(profile.authUserId)).not.toBeInTheDocument();
+    expect(screen.queryByText('Account ID')).not.toBeInTheDocument();
+  });
+
+  // The server revokes every refresh token on a password change, so every device signs out.
+  it.each<[ParkioLocale, string]>([
+    [
+      'tr',
+      'Şifrenizi değiştirdiğinizde bu tarayıcı da dahil olmak üzere tüm cihazlardaki oturumlarınız kapanır. Ardından yeni şifrenizle giriş yapın.',
+    ],
+    [
+      'en',
+      'Changing your password signs you out on every device, this browser included. Then sign in with your new password.',
+    ],
+  ])('says in the active locale (%s) that every device signs out', async (locale, expected) => {
+    await withLocale(locale);
+    renderAccountCard();
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
+
+  it('lets each of the three password fields show what was typed', async () => {
+    renderAccountCard();
+    const user = userEvent.setup();
+    const label = (key: string) => i18n.t(`settings:account.${key}`);
+
+    for (const key of ['currentPassword', 'newPassword', 'confirmPassword']) {
+      const field = await screen.findByLabelText(label(key));
+      expect(field).toHaveAttribute('type', 'password');
+      await user.click(screen.getByRole('button', { name: `Show (${label(key)})` }));
+      expect(field).toHaveAttribute('type', 'text');
+    }
   });
 });
