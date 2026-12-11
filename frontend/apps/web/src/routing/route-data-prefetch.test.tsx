@@ -121,17 +121,62 @@ describe('page data on the visitor’s intent (E2E-WE-04)', () => {
     expect(sdk.notificationsApi.getMyNotifications).not.toHaveBeenCalled();
   });
 
-  it('asks for no data on a press that opens another tab, or on a link to the page already open', async () => {
+  it.each<[string, MouseEventInit, string?]>([
+    ['the middle button', { button: 1 }],
+    ['the right button', { button: 2 }],
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+    ['Alt', { altKey: true }],
+    ['a link that opens another tab', {}, '_blank'],
+  ])('asks for no data on a press with %s', async (_, init, target) => {
+    const { sdk } = signedIn(true);
+    const router = createAppRouter();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/profile';
+    if (target) link.target = target;
+    try {
+      link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ...init }));
+      await vi.dynamicImportSettled();
+
+      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
+    } finally {
+      link.remove();
+      router.dispose();
+    }
+  });
+
+  it('asks for no data on the focus that such a press gives the link, and for a later focus again', async () => {
+    const { sdk } = signedIn(true);
+    const router = createAppRouter();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/profile';
+    try {
+      // Chromium and Firefox focus a pressed link: the focus belongs to the Ctrl press.
+      link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ctrlKey: true }));
+      link.focus();
+      await vi.dynamicImportSettled();
+      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
+
+      link.blur();
+      await new Promise((done) => setTimeout(done, 0));
+      link.focus();
+      await vi.dynamicImportSettled();
+      expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+    } finally {
+      link.remove();
+      router.dispose();
+    }
+  });
+
+  it('asks for no data on a link to the page already open', async () => {
     const { sdk } = signedIn(true);
     const router = createAppRouter();
     try {
-      pressLink('/profile', { button: 1 });
-      pressLink('/profile', { ctrlKey: true });
       window.history.pushState({}, '', '/notifications');
       pressLink('/notifications');
       await vi.dynamicImportSettled();
 
-      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
       expect(sdk.notificationsApi.getMyNotifications).not.toHaveBeenCalled();
     } finally {
       window.history.pushState({}, '', '/');

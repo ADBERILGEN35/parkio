@@ -523,8 +523,17 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'import() from the page that needs it.',
           );
         }
-        // After the protected check, whose advice differs: protected code must never be imported
-        // statically.
+        const neverAtStartUp = neverAtStartUpModulesInBoot(bundle, entry);
+        if (neverAtStartUp.length > 0) {
+          this.error(
+            `modules that load on first use are in the start-up files: ${neverAtStartUp.join(', ')}. ` +
+              'src/app/sdk.ts loads these API clients on their first call (NEVER_AT_START_UP in ' +
+              'vite-plugins/bootAssets.ts). Usually a start-up module imports one of their creators ' +
+              'from @parkio/api-client again; take the client from the SDK instead.',
+          );
+        }
+        // After the protected and the first-use checks, whose advice differs: that code must never
+        // be imported statically.
         const lazyEntries = lazyEntriesInBoot(bundle, folded, (id) => this.getModuleInfo(id));
         if (lazyEntries.length > 0) {
           this.error(
@@ -533,15 +542,6 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'start-up (WX-26, lazyEntriesInBoot in vite-plugins/bootAssets.ts). Import such a module ' +
               'statically if it is needed at start-up anyway; otherwise keep it out of the small-chunk ' +
               'merging, as vite-plugins/staffOnDemand.ts does for the staff code.',
-          );
-        }
-        const neverAtStartUp = neverAtStartUpModulesInBoot(bundle, entry);
-        if (neverAtStartUp.length > 0) {
-          this.error(
-            `modules that load on first use are in the start-up files: ${neverAtStartUp.join(', ')}. ` +
-              'src/app/sdk.ts loads these API clients on their first call (NEVER_AT_START_UP in ' +
-              'vite-plugins/bootAssets.ts). Usually a start-up module imports one of their creators ' +
-              'from @parkio/api-client again; take the client from the SDK instead.',
           );
         }
         const crossings = staticImportsOutOfGroup(bundle);
