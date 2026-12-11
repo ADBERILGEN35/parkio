@@ -57,6 +57,8 @@ export const tr = {
   'common.error.retryAfterMinutes': 'Yaklaşık {minutes} dakika sonra yeniden deneyebilirsiniz.',
   'common.error.retryAfterHours': 'Yaklaşık {hours} saat sonra yeniden deneyebilirsiniz.',
   'common.error.trace': 'Hata kodu: {id}',
+  // A refused field value, with the field's label (the web's `validation:field.invalid`).
+  'common.error.fieldInvalid': '{label}: bu değeri kontrol edin.',
   'common.crash.title': 'Bu ekran açılamadı',
   'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
   'common.crash.home': 'Başlangıca dön',
@@ -1340,6 +1342,7 @@ export const en: Record<TranslationKey, string> = {
   'common.error.retryAfterMinutes': 'You can try again in about {minutes} minutes.',
   'common.error.retryAfterHours': 'You can try again in about {hours} hours.',
   'common.error.trace': 'Error code: {id}',
+  'common.error.fieldInvalid': '{label}: check this value.',
   'common.crash.title': 'This screen could not open',
   'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
   'common.crash.home': 'Back to the start',

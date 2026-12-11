@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
-import { isValidPhoneNumber, normalizePhoneNumber } from '@parkio/validation';
+import { createProfileUpdateSchema, isValidPhoneNumber, normalizePhoneNumber } from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -99,11 +99,27 @@ export default function ProfileEditScreen() {
   const setField = (field: keyof ProfileFields) => (value: string) =>
     setForm((current) => ({ ...current, values: { ...current.values, [field]: value } }));
 
+  const { displayName, phoneNumber: phone, city } = values;
+  // C22: a changed name follows user-service's rule (the shared schema). The stored one passes as it
+  // is, even one saved before the rule; a control character is refused, never trimmed away.
+  const nameRule = useMemo(
+    () => createProfileUpdateSchema(loaded?.displayName).shape.displayName,
+    [loaded?.displayName],
+  );
   // Only the fields the user changed: an omitted field stays as stored, so a value changed
   // elsewhere is never written back with an older one.
-  const changes = loaded ? changedFields(values, loaded) : {};
+  const changes: UpdateProfileRequest = loaded ? changedFields(values, loaded) : {};
+  const nameCheck = 'displayName' in changes ? nameRule.safeParse(displayName) : null;
+  const nameIssue = nameCheck && !nameCheck.success ? nameCheck.error.issues[0]?.code : undefined;
+  const nameInvalid = nameIssue === 'custom';
+  if (nameCheck?.success) {
+    // As user-service stores it, and only when that is not the stored name.
+    if (nameCheck.data === loaded?.displayName) delete changes.displayName;
+    else changes.displayName = nameCheck.data;
+  }
+  const nameLengthWrong =
+    'displayName' in changes && !nameInvalid && (displayName.trim().length < 2 || nameIssue !== undefined);
   const nothingToSave = Object.keys(changes).length === 0;
-  const { displayName, phoneNumber: phone, city } = values;
   // C15: only a phone the user changed is checked; one stored before the rule never blocks a save.
   const phoneInvalid = 'phoneNumber' in changes && !isValidPhoneNumber(phone);
   const [phoneError, setPhoneError] = useState(false);
@@ -167,6 +183,7 @@ export default function ProfileEditScreen() {
             value={displayName}
             onChangeText={setField('displayName')}
             maxLength={50}
+            error={nameInvalid ? t('common.error.fieldInvalid', { label: t('profile.account.displayName') }) : null}
           />
           <TextField
             label={t('profile.account.phone')}
@@ -185,14 +202,12 @@ export default function ProfileEditScreen() {
           <Button
             label={t('common.save')}
             onPress={() => {
-              if (phoneInvalid) {
-                setPhoneError(true);
-                return;
-              }
+              if (phoneInvalid) setPhoneError(true);
+              if (phoneInvalid || nameInvalid) return;
               save.mutate({ body: changes, sent: values });
             }}
             loading={save.isPending}
-            disabled={nothingToSave || ('displayName' in changes && displayName.trim().length < 2)}
+            disabled={nothingToSave || nameLengthWrong}
           />
         </ScrollView>
       )}
