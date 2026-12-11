@@ -228,6 +228,10 @@ async function installMocks(
     if (method === 'GET' && path === '/auth/me') return json(user);
     if (method === 'GET' && path === '/users/me/vehicle') return json({ vehicleType: 'SEDAN', plate: '35PK123' });
     if (method === 'GET' && path === '/parking/facilities/nearby') return json([]);
+    // With municipal discovery on (a built image), /map searches the default centre when it has no position
+    // (E2E-WB-36). The facilities answer above carries no roadside header, so the map asks for roadside rows
+    // once, as with an older server (C28).
+    if (method === 'GET' && path === '/parking/roadside/nearby') return json([]);
     if (method === 'GET' && path === '/geocoding/search') return json({ results: [] });
     // No active parking session: the map shows its default state.
     if (method === 'GET' && path === '/parking/sessions/active') return route.fulfill({ status: 204 });
