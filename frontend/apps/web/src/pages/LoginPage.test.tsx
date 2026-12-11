@@ -532,6 +532,38 @@ describe('LoginPage', () => {
     ).toBeInTheDocument();
   });
 
+  // WEBX-06: an address typed in capitals signs in like the lower-case one (the server compares the
+  // trimmed address in lower case), and a page address in capitals or with escaped letters is the
+  // page the router shows: the same landing and the same return path.
+  it.each([
+    ['tester@parkio.dev', '/profile?tab=security'],
+    ['Tester@Parkio.DEV', '/profile?tab=security'],
+    ['Tester@Parkio.DEV', '/Profile?tab=security'],
+    ['tester@parkio.dev', '/%70rofile?tab=security'],
+  ])('signs %s in and returns to %s', async (email, returnPath) => {
+    let sentEmail: unknown;
+    server.use(
+      http.post(`${API_BASE}/auth/login`, async ({ request }) => {
+        sentEmail = ((await request.json()) as { email?: unknown }).email;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+    const { runtime } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/profile" element={<ProfileRouteProbe />} />
+        <Route path="/map" element={<div>Map page stub</div>} />
+      </Routes>,
+      { initialEntries: [loginEntryWithReturn(returnPath)] },
+    );
+
+    await fillAndSubmit(email, 'password-1');
+
+    expect(await screen.findByText(`Profile page stub ${returnPath}`)).toBeInTheDocument();
+    expect(sentEmail).toBe(email);
+    expect(runtime.authStore.getState().user?.email).toBe('tester@parkio.dev');
+  });
+
   it('strips fragments from the login return target before restoring navigation', async () => {
     server.use(http.post(`${API_BASE}/auth/login`, () => HttpResponse.json(authResponse)));
     renderWithProviders(

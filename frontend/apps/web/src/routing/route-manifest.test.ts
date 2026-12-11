@@ -647,6 +647,25 @@ describe('derived route classifications', () => {
     expect(findRouteManifestEntryByPath('/checK-email')?.id).toBe(ROUTE_IDS.NOT_FOUND);
   });
 
+  // WEBX-06: the router also decodes each segment before it matches, so /admin/%75sers renders the
+  // users page. The lookup behind its title, its session restore and the return target agrees.
+  it('decodes each segment of a path before it matches, as the router does', () => {
+    const encodedUuid = `%${validUuid.charCodeAt(0).toString(16)}${validUuid.slice(1)}`;
+    expect(findRouteManifestEntryByPath('/admin/%75sers')?.id).toBe(ROUTE_IDS.ADMIN_USERS);
+    expect(findRouteManifestEntryByPath('/%41dmin/%55SERS')?.id).toBe(ROUTE_IDS.ADMIN_USERS);
+    expect(getRouteDocumentTitleKey('/%6Cogin')).toBe(getRouteDocumentTitleKey('/login'));
+    expect(classifyRoutePath('/%6Dap')).toBe('protected');
+    expect(isRedirectEligiblePath('/admin/%75sers?page=2')).toBe(true);
+    expect(isRedirectEligiblePath(`/spots/${encodedUuid}`)).toBe(true);
+    expect(isRedirectEligiblePath('/%6Cogin')).toBe(false);
+
+    // An encoded slash stays inside its segment, and a bad escape leaves the whole path undecoded.
+    expect(findRouteManifestEntryByPath('/admin%2Fusers')?.id).toBe(ROUTE_IDS.NOT_FOUND);
+    expect(isRedirectEligiblePath('/admin%2Fusers')).toBe(false);
+    expect(findRouteManifestEntryByPath('/%6Dap/%')?.id).toBe(ROUTE_IDS.NOT_FOUND);
+    expect(isRedirectEligiblePath('/%6Dap%')).toBe(false);
+  });
+
   it('owns the existing redirect-eligible protected route set', () => {
     expect(getRedirectEligibleRouteIds()).toEqual([
       ROUTE_IDS.AUTHENTICATED_ENTRY,

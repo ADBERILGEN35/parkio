@@ -1150,7 +1150,23 @@ function normalizeInternalPath(value: string): string | null {
   if (!pathname.startsWith('/') || pathname.startsWith('//')) {
     return null;
   }
-  return pathname.replace(/\/+$/, '') || '/';
+  return decodeSegmentsAsTheRouterDoes(pathname).replace(/\/+$/, '') || '/';
+}
+
+/**
+ * The router decodes each segment of a path before it matches it (react-router's `decodePath`), so
+ * /admin/%75sers renders the users page (WEBX-06). An encoded slash stays inside its segment, and a
+ * path with a bad escape anywhere is matched as it is, undecoded. The lookup does the same.
+ */
+function decodeSegmentsAsTheRouterDoes(pathname: string): string {
+  try {
+    return pathname
+      .split('/')
+      .map((segment) => decodeURIComponent(segment).replace(/\//g, '%2F'))
+      .join('/');
+  } catch {
+    return pathname;
+  }
 }
 
 /**
