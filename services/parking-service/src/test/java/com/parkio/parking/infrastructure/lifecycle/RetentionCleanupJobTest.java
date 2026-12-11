@@ -274,6 +274,40 @@ class RetentionCleanupJobTest {
     }
 
     @Test
+    void oneTickDrainsMoreThanOneOutboxAndInboxBatchUpToTheRunLimit() {
+        // 7 old published rows and 7 old inbox rows, batch-size=2, max-batches=3: one tick deletes 6 of each.
+        UUID recentPublished = insertOutbox(true, NOW.minus(Duration.ofDays(1)));
+        UUID unpublished = insertOutbox(false, NOW.minus(Duration.ofDays(40)));
+        UUID recentInbox = insertInbox(NOW.minus(Duration.ofDays(1)));
+        for (int i = 0; i < 7; i++) {
+            insertOutbox(true, NOW.minus(Duration.ofDays(40 - i)));
+            insertInbox(NOW.minus(Duration.ofDays(60 - i)));
+        }
+        RetentionCleanupJob job = new RetentionCleanupJob(
+                jdbc, fixedClock(), true, true, false, Duration.ofDays(7), Duration.ofDays(30),
+                Duration.ofDays(30), 2, 20, 3);
+
+        job.cleanup();
+
+        assertThat(ids("outbox_events")).hasSize(3).contains(recentPublished, unpublished);
+        assertThat(ids("inbox_events")).hasSize(2).contains(recentInbox);
+
+        assertThat(job.cleanupOutboxBounded()).isEqualTo(1);
+        assertThat(job.cleanupInboxBounded()).isEqualTo(1);
+        assertThat(ids("outbox_events")).containsExactlyInAnyOrder(recentPublished, unpublished);
+        assertThat(ids("inbox_events")).containsExactly(recentInbox);
+    }
+
+    @Test
+    void aNonPositiveTransportBatchLimitIsRefusedAtConstruction() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RetentionCleanupJob(
+                        jdbc, fixedClock(), true, true, false, Duration.ofDays(7), Duration.ofDays(30),
+                        Duration.ofDays(30), 2, 20, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("max-batches-per-run");
+    }
+
+    @Test
     void locationLogDisabledBoundedCleanupRemainsNoOp() {
         UUID oldSearch = insertSearchLog(NOW.minus(Duration.ofDays(40)));
         UUID oldView = insertViewLog(NOW.minus(Duration.ofDays(40)));

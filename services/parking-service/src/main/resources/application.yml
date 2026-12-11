@@ -441,6 +441,37 @@ parkio:
       location-log-max-batches-per-run: ${PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES:20}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:5000}
+      # Outbox and inbox batches per run, stopping at a short one (default 20*5000=100k rows per table).
+      max-batches-per-run: ${PARKIO_RETENTION_MAX_BATCHES:20}
+    # Record clean-ups (ParkingRecordRetentionJob), each in dry run until switched: the run only counts and
+    # logs what it would delete (gauge parkio_parking_<job>_dry_run_candidates). A real run deletes one
+    # batch per table per run (every retention.fixed-delay-ms), oldest first.
+    outcome-trigger-retention:
+      enabled: ${PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_OUTCOME_TRIGGER_RETENTION:P30D}
+      batch-size: ${PARKIO_OUTCOME_TRIGGER_RETENTION_BATCH_SIZE:5000}
+    municipal-sync-run-retention:
+      enabled: ${PARKIO_MUNICIPAL_SYNC_RUN_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_MUNICIPAL_SYNC_RUN_RETENTION_DRY_RUN:true}
+      # At least P1D: the source health reads the last 24 hours of runs.
+      retention: ${PARKIO_MUNICIPAL_SYNC_RUN_RETENTION:P30D}
+      batch-size: ${PARKIO_MUNICIPAL_SYNC_RUN_RETENTION_BATCH_SIZE:5000}
+    outbox-deadletter-retention:
+      enabled: ${PARKIO_OUTBOX_DEADLETTER_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_OUTBOX_DEADLETTER_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_OUTBOX_DEADLETTER_RETENTION:P30D}
+      batch-size: ${PARKIO_OUTBOX_DEADLETTER_RETENTION_BATCH_SIZE:5000}
+    decision-audit-retention:
+      enabled: ${PARKIO_DECISION_AUDIT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_DECISION_AUDIT_RETENTION:P365D}
+      batch-size: ${PARKIO_DECISION_AUDIT_RETENTION_BATCH_SIZE:5000}
+    calibration-retention:
+      enabled: ${PARKIO_CALIBRATION_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_CALIBRATION_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_CALIBRATION_RETENTION:P180D}
+      batch-size: ${PARKIO_CALIBRATION_RETENTION_BATCH_SIZE:5000}
     municipal-occupancy-retention:
       # Fail-closed: no production deletes until explicitly enabled after CI + backup gate.
       enabled: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_ENABLED:false}

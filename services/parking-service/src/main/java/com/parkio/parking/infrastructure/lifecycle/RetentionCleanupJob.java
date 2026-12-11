@@ -21,6 +21,9 @@ import org.springframework.stereotype.Component;
  * {@code location-log-max-batches-per-run} bounded batches of {@code batch-size} rows per
  * location-log table (CL-F17 sizing). The retention duration is validated at startup even
  * while the cleanup is disabled, so a bad value fails closed and loud. Default remains off.
+ *
+ * <p>The outbox and inbox purges likewise drain up to {@code max-batches-per-run} batches per tick:
+ * one batch an hour fell behind any inflow above one batch an hour, and the tables grew without bound.
  */
 @Component
 @EnableScheduling
@@ -38,6 +41,7 @@ public class RetentionCleanupJob {
     private final Duration locationLogRetention;
     private final int batchSize;
     private final int locationLogMaxBatchesPerRun;
+    private final int maxBatchesPerRun;
 
     @org.springframework.beans.factory.annotation.Autowired
     public RetentionCleanupJob(
@@ -50,7 +54,8 @@ public class RetentionCleanupJob {
             @Value("${parkio.lifecycle.retention.inbox-retention:P30D}") Duration inboxRetention,
             @Value("${parkio.lifecycle.retention.location-log-retention:P30D}") Duration locationLogRetention,
             @Value("${parkio.lifecycle.retention.batch-size:5000}") int batchSize,
-            @Value("${parkio.lifecycle.retention.location-log-max-batches-per-run:20}") int locationLogMaxBatchesPerRun) {
+            @Value("${parkio.lifecycle.retention.location-log-max-batches-per-run:20}") int locationLogMaxBatchesPerRun,
+            @Value("${parkio.lifecycle.retention.max-batches-per-run:20}") int maxBatchesPerRun) {
         if (locationLogRetention == null || locationLogRetention.isZero() || locationLogRetention.isNegative()) {
             throw new IllegalArgumentException(
                     "parkio.lifecycle.retention.location-log-retention must be a positive duration");
@@ -58,6 +63,9 @@ public class RetentionCleanupJob {
         if (locationLogMaxBatchesPerRun < 1) {
             throw new IllegalArgumentException(
                     "parkio.lifecycle.retention.location-log-max-batches-per-run must be >= 1");
+        }
+        if (maxBatchesPerRun < 1) {
+            throw new IllegalArgumentException("parkio.lifecycle.retention.max-batches-per-run must be >= 1");
         }
         this.jdbc = jdbc;
         this.clock = clock;
@@ -69,6 +77,33 @@ public class RetentionCleanupJob {
         this.locationLogRetention = locationLogRetention;
         this.batchSize = batchSize;
         this.locationLogMaxBatchesPerRun = locationLogMaxBatchesPerRun;
+        this.maxBatchesPerRun = maxBatchesPerRun;
+    }
+
+    /** Test/support constructor that keeps a single outbox and inbox batch per run (legacy callers). */
+    public RetentionCleanupJob(
+            JdbcTemplate jdbc,
+            Clock clock,
+            boolean outboxEnabled,
+            boolean inboxEnabled,
+            boolean locationLogsEnabled,
+            Duration outboxRetention,
+            Duration inboxRetention,
+            Duration locationLogRetention,
+            int batchSize,
+            int locationLogMaxBatchesPerRun) {
+        this(
+                jdbc,
+                clock,
+                outboxEnabled,
+                inboxEnabled,
+                locationLogsEnabled,
+                outboxRetention,
+                inboxRetention,
+                locationLogRetention,
+                batchSize,
+                locationLogMaxBatchesPerRun,
+                1);
     }
 
     /** Test/support constructor that keeps a single location-log batch per run (legacy callers). */
@@ -92,47 +127,54 @@ public class RetentionCleanupJob {
                 inboxRetention,
                 locationLogRetention,
                 batchSize,
+                1,
                 1);
     }
 
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
     public void cleanup() {
-        int outbox = cleanupOutbox();
-        int inbox = cleanupInbox();
+        int outbox = cleanupOutboxBounded();
+        int inbox = cleanupInboxBounded();
         int searchLogs = cleanupSearchLogsBounded();
         int viewLogs = cleanupViewLogsBounded();
         if (outbox + inbox + searchLogs + viewLogs > 0) {
             // Counts only: the operator can see that the cleanup is active and how fast a backlog drains.
             log.info(
-                    "Retention cleanup deleted rows; outbox={}, inbox={}, searchLogs={}, viewLogs={}, batchSize={}, locationLogMaxBatches={}",
-                    outbox, inbox, searchLogs, viewLogs, batchSize, locationLogMaxBatchesPerRun);
+                    "Retention cleanup deleted rows; outbox={}, inbox={}, searchLogs={}, viewLogs={}, batchSize={}, maxBatches={}, locationLogMaxBatches={}",
+                    outbox, inbox, searchLogs, viewLogs, batchSize, maxBatchesPerRun, locationLogMaxBatchesPerRun);
         }
+    }
+
+    /** Deletes up to {@link #maxBatchesPerRun} outbox batches in one scheduled tick, stopping at a short one. */
+    public int cleanupOutboxBounded() {
+        return drain(this::cleanupOutbox, maxBatchesPerRun);
+    }
+
+    /** Deletes up to {@link #maxBatchesPerRun} inbox batches in one scheduled tick, stopping at a short one. */
+    public int cleanupInboxBounded() {
+        return drain(this::cleanupInbox, maxBatchesPerRun);
+    }
+
+    private int drain(java.util.function.IntSupplier batch, int maxBatches) {
+        int total = 0;
+        for (int i = 0; i < maxBatches; i++) {
+            int deleted = batch.getAsInt();
+            total += deleted;
+            if (deleted < batchSize) {
+                break;
+            }
+        }
+        return total;
     }
 
     /** Deletes up to {@link #locationLogMaxBatchesPerRun} search-log batches in one scheduled tick. */
     public int cleanupSearchLogsBounded() {
-        int total = 0;
-        for (int i = 0; i < locationLogMaxBatchesPerRun; i++) {
-            int deleted = cleanupSearchLogs();
-            total += deleted;
-            if (deleted < batchSize) {
-                break;
-            }
-        }
-        return total;
+        return drain(this::cleanupSearchLogs, locationLogMaxBatchesPerRun);
     }
 
     /** Deletes up to {@link #locationLogMaxBatchesPerRun} view-log batches in one scheduled tick. */
     public int cleanupViewLogsBounded() {
-        int total = 0;
-        for (int i = 0; i < locationLogMaxBatchesPerRun; i++) {
-            int deleted = cleanupViewLogs();
-            total += deleted;
-            if (deleted < batchSize) {
-                break;
-            }
-        }
-        return total;
+        return drain(this::cleanupViewLogs, locationLogMaxBatchesPerRun);
     }
 
     public int cleanupOutbox() {
