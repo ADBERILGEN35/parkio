@@ -63,7 +63,7 @@ describe('MorningPromptModal (#682)', () => {
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes })} />);
 
     fireEvent.press(view.getByLabelText('Saati değiştir'));
-    fireEvent.press(view.getByLabelText('-15'));
+    fireEvent.press(view.getByLabelText('15 dakika erken'));
     expect(view.getByText('Tahmini dönüş 19:06')).toBeTruthy();
 
     fireEvent.press(view.getByText('Evet, arabayla'));
@@ -76,7 +76,7 @@ describe('MorningPromptModal (#682)', () => {
     const onYes = jest.fn(async () => undefined);
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes })} />);
     fireEvent.press(view.getByLabelText('Saati değiştir'));
-    fireEvent.press(view.getByLabelText('-15'));
+    fireEvent.press(view.getByLabelText('15 dakika erken'));
 
     act(() => {
       jest.setSystemTime(at(19, 20));
