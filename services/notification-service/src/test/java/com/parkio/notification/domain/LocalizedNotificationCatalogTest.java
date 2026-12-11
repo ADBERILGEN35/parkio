@@ -44,6 +44,55 @@ class LocalizedNotificationCatalogTest {
         assertThat(en.body()).isEqualTo("Your trust score decreased from 100 to 85.");
     }
 
+    /** D-B8: a decision's notice names what it moved once that is known, in both languages. */
+    @Test
+    void decisionNoticesNameWhatTheDecisionMoved() {
+        Map<String, String> penalty = Map.of("points", "10", "previousScore", "80", "newScore", "70",
+                "appliedAfterEnd", "true");
+        assertThat(LocalizedNotificationCatalog.render("spotRejectedPenalty", NotificationLocale.TR, penalty).body())
+                .isEqualTo("Paylaştığınız park yeri bir moderatör tarafından reddedildi. Karar, paylaşımınız sona"
+                        + " erdikten sonra uygulandı. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 70"
+                        + " değerine düştü. Nedenini Yerlerim sayfasında görebilirsiniz.");
+        assertThat(LocalizedNotificationCatalog.render("spotRejectedPenalty", NotificationLocale.EN, penalty).body())
+                .isEqualTo("The parking spot you shared was rejected by a moderator. The decision was applied after"
+                        + " your share had ended. 10 points were deducted for it. Your trust score went down from 80"
+                        + " to 70. You can see why in My spots.");
+
+        NotificationTemplate.RenderedContent account = LocalizedNotificationCatalog.render("moderationPenalty",
+                NotificationLocale.EN, Map.of("points", "25"));
+        assertThat(account.title()).isEqualTo("Moderation decision");
+        assertThat(account.body()).isEqualTo("A moderation case about your account was resolved."
+                + " 25 points were deducted.");
+
+        Map<String, String> givenBack = Map.of("accountRestored", "true", "points", "25", "previousScore", "70",
+                "newScore", "80");
+        assertThat(LocalizedNotificationCatalog.render("appealAccepted", NotificationLocale.TR, givenBack).body())
+                .isEqualTo("İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi. 25 puanınız iade edildi."
+                        + " Güven puanınız 70 değerinden 80 değerine yükseldi.");
+        assertThat(LocalizedNotificationCatalog.render("appealAccepted", NotificationLocale.EN, givenBack).body())
+                .isEqualTo("Your appeal was accepted. Your account has been restored. 25 points were given back."
+                        + " Your trust score went up from 70 to 80.");
+
+        // C3 amendment ("Appeal outcome"): an accepted appeal that lifted no suspension (D-A5).
+        NotificationTemplate.RenderedContent liftedNothing = LocalizedNotificationCatalog.render(
+                "appealAcceptedNotRestored", NotificationLocale.TR, Map.of("outcome", "accepted"));
+        assertThat(liftedNothing.title()).isEqualTo("İtiraz güncellemesi");
+        assertThat(liftedNothing.body()).isEqualTo("İtirazınız kabul edildi ve askıya alma kararı geri alındı."
+                + " Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.");
+        assertThat(LocalizedNotificationCatalog.render("appealAcceptedNotRestored", NotificationLocale.EN,
+                Map.of("outcome", "accepted")).body())
+                .isEqualTo("Your appeal was accepted and the suspension decision was reversed. If a later decision"
+                        + " has suspended your account, that suspension stays in force.");
+
+        NotificationTemplate.RenderedContent undone = LocalizedNotificationCatalog.render("spotClaimUndone",
+                NotificationLocale.EN, Map.of("points", "10"));
+        assertThat(undone.title()).isEqualTo("Your spot is listed again");
+        assertThat(undone.body()).isEqualTo("The driver who claimed your spot took the claim back, so your spot is"
+                + " listed again. The 10 points you earned for that claim were taken back.");
+        assertThat(LocalizedNotificationCatalog.render("spotClaimUndone", NotificationLocale.TR, Map.of()).body())
+                .isEqualTo("Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.");
+    }
+
     @Test
     void levelUpRendersTrAndEn() {
         Map<String, String> variables = Map.of("level", "4");
