@@ -754,6 +754,8 @@ public class AuthApplicationService {
         releasingWhenRefused(() -> verificationResendLimiter.release(user.email()), () -> {
             if (!sendThenStoreVerificationToken(user)) {
                 // #994 review N6: a cleared account that cannot reset (its invite went to another registration).
+                // Nothing was sent, so the cooldown taken for it is given back (N2).
+                verificationResendLimiter.release(user.email());
                 throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION,
                         "No link can be sent: the account has no password and cannot set one.");
             }

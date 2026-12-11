@@ -798,6 +798,8 @@ class AuthApplicationServiceTest {
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
         assertThat(passwordResetEmailSender.finishTokenFor("moved@example.com")).isEqualTo(before);
+        // #994 review N2: nothing was sent, so the resend cooldown taken for it is given back.
+        assertThat(verificationResendLimiter.released).containsExactly("moved@example.com");
     }
 
     private void seedInvite(String rawInvite) {
