@@ -7,6 +7,7 @@ import type { WebAppRuntime } from '@/app/runtime';
 import { AppRuntimeContext } from '@/app/AppRuntimeContext';
 import type { ParkioSdk } from '@/app/sdk';
 import { meKeys, notificationsKeys, parkingKeys } from '@/data/keys';
+import { createWebQueryClient } from '@/providers/query-client';
 import { createAppRouter } from './create-app-router';
 import { prefetchRouteData, setRouteDataContext } from './route-data-prefetch';
 import { ROUTE_COMPONENT_KEYS } from './route-manifest';
@@ -42,10 +43,10 @@ function signedIn(signedInNow: boolean) {
   return { sdk, queryClient };
 }
 
-function pressLink(href: string) {
+function pressLink(href: string, init: MouseEventInit = {}) {
   const link = document.body.appendChild(document.createElement('a'));
   link.href = href;
-  link.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ...init }));
   link.remove();
 }
 
@@ -80,13 +81,62 @@ describe('page data on the visitor’s intent (E2E-WE-04)', () => {
   });
 
   it('asks once while the data is fresh, however often the link is pressed', async () => {
-    const { sdk } = signedIn(true);
+    const sdk = fakeSdk();
+    sdk.usersApi.getMyProfile.mockResolvedValue({ id: 'user-1' } as never);
+    sdk.usersApi.getMyStats.mockResolvedValue({ points: 1 } as never);
+    // The app's own client, with its stale time.
+    restore = setRouteDataContext({
+      queryClient: createWebQueryClient(),
+      sdk: sdk as unknown as ParkioSdk,
+      signedIn: () => true,
+    });
 
     prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
     prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
     await vi.dynamicImportSettled();
+    await vi.waitFor(() => expect(sdk.usersApi.getMyStats).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    await vi.dynamicImportSettled();
 
     expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+    expect(sdk.usersApi.getMyStats).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for nothing when the session ends or the app stops while the query options load', async () => {
+    let session = true;
+    const sdk = fakeSdk();
+    restore = setRouteDataContext({ queryClient: new QueryClient(), sdk: sdk as unknown as ParkioSdk, signedIn: () => session });
+
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE);
+    session = false;
+    await vi.dynamicImportSettled();
+    session = true;
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE);
+    restore?.();
+    restore = undefined;
+    await vi.dynamicImportSettled();
+
+    expect(sdk.parkingApi.getMySpots).not.toHaveBeenCalled();
+    expect(sdk.notificationsApi.getMyNotifications).not.toHaveBeenCalled();
+  });
+
+  it('asks for no data on a press that opens another tab, or on a link to the page already open', async () => {
+    const { sdk } = signedIn(true);
+    const router = createAppRouter();
+    try {
+      pressLink('/profile', { button: 1 });
+      pressLink('/profile', { ctrlKey: true });
+      window.history.pushState({}, '', '/notifications');
+      pressLink('/notifications');
+      await vi.dynamicImportSettled();
+
+      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
+      expect(sdk.notificationsApi.getMyNotifications).not.toHaveBeenCalled();
+    } finally {
+      window.history.pushState({}, '', '/');
+      router.dispose();
+    }
   });
 
   it('asks for nothing for a visitor without a session, for a page without listed data, or before the app runs', async () => {
@@ -134,7 +184,7 @@ describe('page data on the visitor’s intent (E2E-WE-04)', () => {
     expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('loads the query options with import(), so the start-up files do not grow', () => {
+  it('adds no query option module to the start-up files: it loads them with import()', () => {
     const source = readFileSync(resolve(__dirname, 'route-data-prefetch.ts'), 'utf8');
 
     expect(source).not.toMatch(/^import\b(?!\s+type\b)[^;]*['"]@\/data\//m);

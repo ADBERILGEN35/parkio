@@ -505,16 +505,6 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'vite-plugins/bootAssets.ts.',
           );
         }
-        const lazyEntries = lazyEntriesInBoot(bundle, folded, (id) => this.getModuleInfo(id));
-        if (lazyEntries.length > 0) {
-          this.error(
-            `modules loaded with import() are in the start-up files: ${lazyEntries.join(', ')}. ` +
-              'Rollup folded their small chunks into a start-up chunk, so every visitor downloads them at ' +
-              'start-up (WX-26, lazyEntriesInBoot in vite-plugins/bootAssets.ts). Import such a module ' +
-              'statically if it is needed at start-up anyway; otherwise keep it out of the small-chunk ' +
-              'merging, as vite-plugins/staffOnDemand.ts does for the staff code.',
-          );
-        }
         const pathRoots = VISITOR_PATHS.flatMap(({ roots }) => roots);
         const unmatchedPathRoots = unmatchedRules(buildModules, pathRoots);
         if (unmatchedPathRoots.length > 0) {
@@ -531,6 +521,18 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
               'module imports one of them statically, or names it in manualChunks; import it with ' +
               'import() from the page that needs it.',
+          );
+        }
+        // After the protected check, whose advice differs: protected code must never be imported
+        // statically.
+        const lazyEntries = lazyEntriesInBoot(bundle, folded, (id) => this.getModuleInfo(id));
+        if (lazyEntries.length > 0) {
+          this.error(
+            `modules loaded with import() are in the start-up files: ${lazyEntries.join(', ')}. ` +
+              'Rollup folded their small chunks into a start-up chunk, so every visitor downloads them at ' +
+              'start-up (WX-26, lazyEntriesInBoot in vite-plugins/bootAssets.ts). Import such a module ' +
+              'statically if it is needed at start-up anyway; otherwise keep it out of the small-chunk ' +
+              'merging, as vite-plugins/staffOnDemand.ts does for the staff code.',
           );
         }
         const neverAtStartUp = neverAtStartUpModulesInBoot(bundle, entry);

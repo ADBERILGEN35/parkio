@@ -154,8 +154,10 @@ let intentRoutes: RouteObject[] = [];
 
 /**
  * A pressed or focused link starts loading its page, so the module is often there by the time the
- * click navigates, and the page's queries (E2E-WE-04). One pair of listeners per document, reading
- * the newest router's routes.
+ * click navigates, and the page's queries (E2E-WE-04). The queries are left out for a press that
+ * opens another tab or window (another button, a modifier key, `target="_blank"`), whose app has a
+ * cache of its own, and for a link to the page already open (the skip link). One pair of listeners
+ * per document, reading the newest router's routes.
  */
 function preloadOnLinkIntent(routes: RouteObject[]): void {
   const listening = intentRoutes.length > 0;
@@ -165,7 +167,12 @@ function preloadOnLinkIntent(routes: RouteObject[]): void {
     const link =
       event.target instanceof Element ? event.target.closest('a[href]') : null;
     if (link instanceof HTMLAnchorElement && link.origin === window.location.origin) {
-      preloadRouteModules(intentRoutes, link.pathname, { pageData: true });
+      const elsewhere =
+        link.target === '_blank' ||
+        (event instanceof MouseEvent &&
+          (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey));
+      const pageData = !elsewhere && link.pathname !== window.location.pathname;
+      preloadRouteModules(intentRoutes, link.pathname, { pageData });
     }
   };
   document.addEventListener('pointerdown', onIntent, { capture: true, passive: true });
