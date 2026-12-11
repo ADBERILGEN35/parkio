@@ -69,6 +69,7 @@ function renderNotifications(initialEntries = ['/notifications']) {
       <Route path="/map" element={<LocationProbe label="map" />} />
       <Route path="/my-spots" element={<LocationProbe label="my-spots" />} />
       <Route path="/spots/:spotId" element={<LocationProbe label="spot" />} />
+      <Route path="/reports" element={<LocationProbe label="reports" />} />
     </Routes>,
     { authRoles: ['USER'], initialEntries },
   );
@@ -298,6 +299,114 @@ describe('NotificationsPage', () => {
     const row = screen.getByText('Your shared spot was rejected').closest('li')!;
     expect(within(row).getByText('Moderation')).toBeInTheDocument();
     expect(screen.queryByText('Welcome to Parkio')).not.toBeInTheDocument();
+  });
+
+  it('opens My spots from a rejection that cost points', async () => {
+    useNotificationHandlers([
+      {
+        id: 'spot-rejected-penalty',
+        type: 'WARNING',
+        channel: 'IN_APP',
+        title: 'Paylaşımınız reddedildi',
+        body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü.',
+        metadata: {
+          messageKey: 'spotRejectedPenalty',
+          source: 'MODERATOR',
+          reasonCode: 'MANUAL_MODERATOR_REJECTION',
+          points: '10',
+          deeplink: '/my-spots',
+        },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('The parking spot you shared was rejected by a moderator. 10 points were deducted for it.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open My spots' }));
+
+    expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
+  });
+
+  it('opens the spot from a claim that was taken back', async () => {
+    const spotId = '0b8f6c3a-0000-0000-0000-000000000001';
+    useNotificationHandlers([
+      {
+        id: 'claim-undone',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'Park yeriniz yeniden listelendi',
+        body: 'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.',
+        metadata: { messageKey: 'spotClaimUndone', parkingSpotId: spotId, deeplink: `/spots/${spotId}` },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Your spot is listed again')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open spot' }));
+
+    expect(screen.getByText(`spot:/spots/${spotId}`)).toBeInTheDocument();
+  });
+
+  it('opens My reports from an accepted appeal, filed under Moderation', async () => {
+    useNotificationHandlers([
+      ...makeNotifications(),
+      {
+        id: 'appeal-accepted',
+        type: 'SYSTEM',
+        channel: 'IN_APP',
+        title: 'İtiraz güncellemesi',
+        body: 'İtirazınız kabul edildi.',
+        metadata: { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Your appeal was accepted.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Moderation/ }));
+    const row = screen.getByText('Your appeal was accepted.').closest('li')!;
+    expect(within(row).getByText('Moderation')).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'View the decision' }));
+
+    expect(screen.getByText('reports:/reports')).toBeInTheDocument();
+  });
+
+  it('offers one way to the decision of a penalty, on its case when it names one', async () => {
+    const caseId = '0b8f6c3a-0000-4000-8000-000000000009';
+    const penalty = (id: string, metadata: Record<string, string>): AppNotification => ({
+      id,
+      type: 'WARNING',
+      channel: 'IN_APP',
+      title: 'Moderasyon kararı',
+      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı.',
+      metadata: { messageKey: 'moderationPenalty', deeplink: '/reports', ...metadata },
+      status: 'READ',
+      createdAt: '2026-06-11T09:00:00Z',
+      readAt: '2026-06-11T09:05:00Z',
+    });
+    useNotificationHandlers([penalty('with-case', { caseId, points: '15' }), penalty('without-case', { points: '5' })]);
+    renderNotifications();
+    const user = userEvent.setup();
+
+    const withCase = (await screen.findByText(/resolved\. 15 points were deducted\./)).closest('li')!;
+    const withoutCase = screen.getByText(/resolved\. 5 points were deducted\./).closest('li')!;
+    expect(within(withCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
+    expect(within(withoutCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
+
+    await user.click(within(withCase).getByRole('button', { name: 'View the decision' }));
+    expect(screen.getByText(`reports:/reports?caseId=${caseId}`)).toBeInTheDocument();
   });
 
   it('opens the map from a parking session reminder', async () => {

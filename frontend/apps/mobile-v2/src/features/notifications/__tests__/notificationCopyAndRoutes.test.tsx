@@ -303,6 +303,126 @@ describe('notification text in the app language', () => {
   });
 });
 
+/** Decision notices that name what they took or gave (#987), rendered from their facts. */
+describe('decision notices in the app language', () => {
+  const en: Translator = (key, params) => interpolate(translations.en[key] ?? key, params);
+  const tr: Translator = (key, params) => interpolate(translations.tr[key] ?? key, params);
+  const copy = (type: AppNotification['type'], metadata: Record<string, string>, t: Translator) =>
+    localizeNotification(notification({ type, metadata }), t);
+
+  it("adds that a moderator's rejection was applied after the share had ended", () => {
+    const metadata = {
+      messageKey: 'spotRejected',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      appliedAfterEnd: 'true',
+    };
+    expect(copy('SYSTEM', metadata, en).body).toBe(
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. You can see why in My spots.',
+    );
+    expect(copy('SYSTEM', metadata, tr).body).toBe(
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Karar, paylaşımınız sona erdikten sonra uygulandı. Nedenini Yerlerim sayfasında görebilirsiniz.',
+    );
+  });
+
+  it('names the points and the trust a rejection with a penalty took', () => {
+    const metadata = {
+      messageKey: 'spotRejectedPenalty',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      parkingSpotId: SPOT_ID,
+      points: '10',
+      previousScore: '80',
+      newScore: '72',
+      deeplink: '/my-spots',
+    };
+    expect(copy('WARNING', metadata, tr)).toEqual({
+      title: 'Paylaşımınız reddedildi',
+      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 72 değerine düştü. Nedenini Yerlerim sayfasında görebilirsiniz.',
+    });
+    expect(copy('WARNING', { ...metadata, appliedAfterEnd: 'true' }, en)).toEqual({
+      title: 'Your shared spot was rejected',
+      body: 'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Your trust score went down from 80 to 72. You can see why in My spots.',
+    });
+  });
+
+  it('names what a moderation decision about the account took', () => {
+    const metadata = { messageKey: 'moderationPenalty', points: '15', previousScore: '60', newScore: '50' };
+    expect(copy('WARNING', metadata, tr)).toEqual({
+      title: 'Moderasyon kararı',
+      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü.',
+    });
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', points: '15' }, en)).toEqual({
+      title: 'Moderation decision',
+      body: 'A moderation case about your account was resolved. 15 points were deducted.',
+    });
+  });
+
+  it('names what an accepted appeal gave back', () => {
+    const metadata = {
+      messageKey: 'appealAccepted',
+      outcome: 'accepted',
+      accountRestored: 'true',
+      points: '15',
+      previousScore: '50',
+      newScore: '60',
+    };
+    expect(copy('SYSTEM', metadata, tr)).toEqual({
+      title: 'İtiraz güncellemesi',
+      body: 'İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi. 15 puanınız iade edildi. Güven puanınız 50 değerinden 60 değerine yükseldi.',
+    });
+    expect(copy('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted' }, en)).toEqual({
+      title: 'Appeal update',
+      body: 'Your appeal was accepted.',
+    });
+  });
+
+  it("says that a claim of the user's spot was taken back, and what it had earned", () => {
+    const metadata = { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, points: '5' };
+    expect(copy('SYSTEM', metadata, tr)).toEqual({
+      title: 'Park yeriniz yeniden listelendi',
+      body: 'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi. Bu alım için kazandığınız 5 puan geri alındı.',
+    });
+    expect(copy('SYSTEM', { ...metadata, previousScore: '70', newScore: '68' }, en)).toEqual({
+      title: 'Your spot is listed again',
+      body: 'The driver who claimed your spot took the claim back, so your spot is listed again. The 5 points you earned for that claim were taken back. Your trust score went down from 70 to 68.',
+    });
+  });
+
+  it('says "1 point" when a decision took or gave one point', () => {
+    const one = { points: '1' };
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, en).body).toBe(
+      'A moderation case about your account was resolved. 1 point was deducted.',
+    );
+    expect(
+      copy(
+        'WARNING',
+        { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION', ...one },
+        en,
+      ).body,
+    ).toBe('The parking spot you shared was rejected by a moderator. 1 point was deducted for it. You can see why in My spots.');
+    expect(copy('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', ...one }, en).body).toBe(
+      'Your appeal was accepted. 1 point was given back.',
+    );
+    expect(copy('SYSTEM', { messageKey: 'spotClaimUndone', ...one }, en).body).toBe(
+      'The driver who claimed your spot took the claim back, so your spot is listed again. The 1 point you earned for that claim was taken back.',
+    );
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, tr).body).toBe(
+      'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 1 puan düşüldü.',
+    );
+  });
+
+  it.each<[AppNotification['type'], Record<string, string>]>([
+    ['WARNING', { messageKey: 'moderationPenalty', points: 'many' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', newScore: '1000', previousScore: '9' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'SOMETHING_NEW', points: '5' }],
+    ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', newScore: '60' }],
+    ['SYSTEM', { messageKey: 'spotClaimUndone', points: '-5' }],
+  ])('keeps the server text of a %s notice whose facts it cannot read (%o)', (type, metadata) => {
+    expect(copy(type, metadata, en)).toEqual({ title: 'Stored title', body: 'Stored body.' });
+  });
+});
+
 /** #987: an accepted suspension appeal that lifted nothing; this build showed the stored text only. */
 describe('appealAcceptedNotRestored', () => {
   const facts = { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted', points: '5', previousScore: '40', newScore: '45' };
@@ -357,5 +477,26 @@ describe('appealAcceptedNotRestored', () => {
 
     expect(await screen.findByText('Server title')).toBeTruthy();
     expect(screen.getByText('Server body.')).toBeTruthy();
+  });
+});
+
+/** Where the decision notices of #987 lead (app/(main)/notifications.tsx routeFor). */
+describe('decision notice links', () => {
+  const CASE_ID = '0b8f6c3a-0000-4000-8000-000000000009';
+
+  it.each<[string, AppNotification['type'], Record<string, string>, string, string]>([
+    ['a rejection that cost points', 'WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', deeplink: '/my-spots' }, 'Paylaşımınız reddedildi', '/(main)/(tabs)/my-spots'],
+    ['a penalty that names its case', 'WARNING', { messageKey: 'moderationPenalty', caseId: CASE_ID, deeplink: '/reports' }, 'Moderasyon kararı', `/(main)/reports?caseId=${CASE_ID}`],
+    ['a penalty without a case', 'WARNING', { messageKey: 'moderationPenalty', deeplink: '/reports' }, 'Moderasyon kararı', '/(main)/reports'],
+    ['an accepted appeal', 'SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' }, 'İtiraz güncellemesi', '/(main)/reports'],
+    ['a claim taken back', 'SYSTEM', { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, deeplink: `/spots/${SPOT_ID}` }, 'Park yeriniz yeniden listelendi', `/(main)/spots/${SPOT_ID}`],
+    ['a claim taken back without its spot', 'SYSTEM', { messageKey: 'spotClaimUndone', deeplink: '/my-spots' }, 'Park yeriniz yeniden listelendi', '/(main)/(tabs)/my-spots'],
+  ])('opens %s where it leads', async (_case, type, metadata, title, route) => {
+    api.getMyNotifications.mockResolvedValue([notification({ type, metadata })]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await screen.findByLabelText(title));
+
+    expect(mockPush).toHaveBeenCalledWith(route);
   });
 });

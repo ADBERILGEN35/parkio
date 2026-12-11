@@ -246,15 +246,18 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
 
   const smartReturnAction = smartReturnNotificationAction(notification, navigate, roles, t);
   const decisionAction = decisionNotificationAction(notification, navigate, t);
-  const followUpAction = followUpNotificationAction(
-    notification,
-    (to) => {
-      if (unread) markRead.mutate(true);
-      navigate(to);
-    },
-    roles,
-    t,
-  );
+  // A decision that names its case already leads there, to its appeal: one way to it is enough.
+  const followUpAction = decisionAction
+    ? null
+    : followUpNotificationAction(
+        notification,
+        (to) => {
+          if (unread) markRead.mutate(true);
+          navigate(to);
+        },
+        roles,
+        t,
+      );
   const action = smartReturnAction || decisionAction || followUpAction || unread ? (
     <div className="flex flex-wrap gap-sm">
       {smartReturnAction}
@@ -301,13 +304,37 @@ function decisionNotificationAction(
   );
 }
 
-/** Rows that lead somewhere else: a share that was published or was not, a session to confirm. */
-const FOLLOW_UPS: Readonly<Record<string, { fallback: string; icon: string; labelKey: string }>> = {
-  spotPublished: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
-  spotRejected: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
-  spotReviewFailed: { fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
-  parkingSessionReminder1: { fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
-  parkingSessionReminder2: { fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
+interface FollowUp {
+  type: 'SYSTEM' | 'WARNING';
+  fallback: string;
+  icon: string;
+  labelKey: string;
+}
+
+/**
+ * Rows that lead somewhere else: a share that was published or was not, a claim of the user's spot
+ * taken back, a decision and its appeal, a session to confirm.
+ */
+const FOLLOW_UPS: Readonly<Record<string, FollowUp>> = {
+  spotPublished: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
+  spotRejected: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'notifications.openMySpots' },
+  spotRejectedPenalty: {
+    type: 'WARNING',
+    fallback: '/my-spots',
+    icon: 'local_parking',
+    labelKey: 'notifications.openMySpots',
+  },
+  spotReviewFailed: {
+    type: 'SYSTEM',
+    fallback: '/my-spots',
+    icon: 'local_parking',
+    labelKey: 'notifications.openMySpots',
+  },
+  spotClaimUndone: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
+  moderationPenalty: { type: 'WARNING', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
+  appealAccepted: { type: 'SYSTEM', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
+  parkingSessionReminder1: { type: 'SYSTEM', fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
+  parkingSessionReminder2: { type: 'SYSTEM', fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
 };
 
 function followUpNotificationAction(
@@ -317,7 +344,7 @@ function followUpNotificationAction(
   t: (key: string) => string,
 ): ReactNode {
   const followUp = FOLLOW_UPS[notification.metadata?.messageKey ?? ''];
-  if (!followUp || notification.type !== 'SYSTEM') return null;
+  if (!followUp || notification.type !== followUp.type) return null;
   const target = resolveNotificationNavigation(
     notification.metadata?.deeplink ?? followUp.fallback,
     notification.type,

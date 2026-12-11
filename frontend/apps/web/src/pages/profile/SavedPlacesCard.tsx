@@ -54,6 +54,19 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="m-0 mt-md text-label-md font-semibold text-on-surface-variant">{children}</h3>;
 }
 
+/** A list that did not load says so and can be loaded again, instead of looking empty. */
+function LoadFailed({ onRetry, retrying }: { onRetry: () => void; retrying: boolean }) {
+  const { t } = useTranslation('settings');
+  return (
+    <div className="flex flex-wrap items-center gap-sm">
+      <p className="m-0 text-label-sm text-error">{t('savedPlaces.loadFailed')}</p>
+      <Button type="button" variant="outline" disabled={retrying} onClick={onRetry}>
+        {t('savedPlaces.retry')}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * Saved places (#684): set or remove home and work, add and remove favourite places, remove
  * favourite parking, and clear recent places, on the endpoints the assistant reads. Removals and
@@ -252,6 +265,9 @@ export function SavedPlacesCard({
       {favourites.isSuccess && favourites.data.length === 0 ? (
         <p className="m-0 text-label-sm text-on-surface-variant">{t('savedPlaces.favouritesEmpty')}</p>
       ) : null}
+      {favourites.isError ? (
+        <LoadFailed onRetry={() => void favourites.refetch()} retrying={favourites.isFetching} />
+      ) : null}
       <div className="mt-xs">
         <Button type="button" variant="outline" onClick={() => setPicker('FAVOURITE')}>
           {t('savedPlaces.addFavourite')}
@@ -283,27 +299,44 @@ export function SavedPlacesCard({
           );
         })}
       </ul>
+      {favouriteParking.isError ? (
+        <LoadFailed onRetry={() => void favouriteParking.refetch()} retrying={favouriteParking.isFetching} />
+      ) : null}
       <p className="m-0 text-label-sm text-on-surface-variant">{t('savedPlaces.favouriteParkingHint')}</p>
 
       <Heading>{t('savedPlaces.recents')}</Heading>
+      {/* A count is printed only once its list has loaded. */}
       <div className="mt-xs flex flex-wrap gap-xs">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!recentDestinations.data?.length || actions.clearRecentDestinations.isPending}
-          onClick={() => setConfirm({ kind: 'clearRecentDestinations' })}
-        >
-          {t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data?.length ?? 0 })}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!recentParking.data?.length || actions.clearRecentParking.isPending}
-          onClick={() => setConfirm({ kind: 'clearRecentParking' })}
-        >
-          {t('savedPlaces.clearRecentParking', { count: recentParking.data?.length ?? 0 })}
-        </Button>
+        {recentDestinations.isSuccess ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={recentDestinations.data.length === 0 || actions.clearRecentDestinations.isPending}
+            onClick={() => setConfirm({ kind: 'clearRecentDestinations' })}
+          >
+            {t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data.length })}
+          </Button>
+        ) : null}
+        {recentParking.isSuccess ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={recentParking.data.length === 0 || actions.clearRecentParking.isPending}
+            onClick={() => setConfirm({ kind: 'clearRecentParking' })}
+          >
+            {t('savedPlaces.clearRecentParking', { count: recentParking.data.length })}
+          </Button>
+        ) : null}
       </div>
+      {recentDestinations.isError || recentParking.isError ? (
+        <LoadFailed
+          onRetry={() => {
+            if (recentDestinations.isError) void recentDestinations.refetch();
+            if (recentParking.isError) void recentParking.refetch();
+          }}
+          retrying={recentDestinations.isFetching || recentParking.isFetching}
+        />
+      ) : null}
 
       {feedback?.tone === 'error' ? (
         <p role="alert" className="m-0 mt-sm text-label-sm text-error">

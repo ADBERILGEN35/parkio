@@ -2,6 +2,7 @@ import type {
   GamificationAccessPolicy,
   LevelRule,
   LevelStanding,
+  ParkioLocale,
   PointsSummary,
 } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
@@ -13,6 +14,7 @@ import {
   createTestAppRuntime,
   renderWithProviders as renderWithBaseProviders,
   signInAs,
+  withLocale,
 } from '@/test/utils';
 import { GamificationPage } from './GamificationPage';
 import { failNextRead, pressRetry } from '@/test/failedRead';
@@ -144,6 +146,36 @@ describe('GamificationPage', () => {
     const row = badge.closest('li')!;
     expect(row.textContent).not.toContain('remove_circle');
     expect(row.textContent).toContain('radio_button_unchecked');
+  });
+
+  // A refund keeps the source of what it undoes, with the opposite direction.
+  it.each<[ParkioLocale, string, string, string]>([
+    ['en', 'Penalty: fake content', 'Penalty refunded', 'Reward reversed'],
+    ['tr', 'Ceza: sahte içerik', 'Ceza iade edildi', 'Ödül geri alındı'],
+  ])('says in %s that a refund row gives a penalty back or takes a reward back', async (locale, penalty, refunded, reversed) => {
+    await withLocale(locale);
+    useGamificationHandlers();
+    const row = { relatedSpotId: null, createdAt: '2026-06-11T09:00:00Z' };
+    server.use(
+      http.get(`${API_BASE}/gamification/me/points`, () =>
+        HttpResponse.json({
+          ...points,
+          recentTransactions: [
+            { ...row, sourceType: 'PENALTY_FAKE', direction: 'EARNED', points: 10, refund: true },
+            { ...row, sourceType: 'PARKING_CLAIMED', direction: 'DEDUCTED', points: 5, refund: true },
+            { ...row, sourceType: 'PENALTY_FAKE', direction: 'DEDUCTED', points: 10 },
+          ],
+        }),
+      ),
+    );
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    const rows = (await screen.findAllByText(penalty)).map((label) => label.closest('li')!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(refunded);
+    expect(rows[1]).not.toHaveTextContent(refunded);
+    expect(rows[1]).not.toHaveTextContent(reversed);
+    expect((await screen.findByText(new RegExp(reversed))).closest('li')).toHaveTextContent('−5');
   });
 
   it('underlines the in-text "view spot" link, not only on hover (WCAG 1.4.1, CL-F30)', async () => {

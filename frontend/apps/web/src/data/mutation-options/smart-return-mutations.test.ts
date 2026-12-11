@@ -1,7 +1,7 @@
 import type { SmartReturnSettings } from '@parkio/types';
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
-import { meKeys } from '@/data/keys';
+import { meKeys, placesKeys } from '@/data/keys';
 import { createTestQueryClient } from '@/test/utils';
 import {
   applySmartReturnSettings,
@@ -64,5 +64,16 @@ describe('smart return mutation options', () => {
       await update.mutationFn({ enabled: true, reminderLeadMinutes: 30 }),
     );
     expect(client.getQueryData(meKeys.smartReturn())).toEqual(updated);
+  });
+
+  // user-service keeps the Smart Return home as the saved home place too.
+  it('marks saved places stale after a settings save', async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(placesKeys.saved(), { items: [] });
+    const update = createUpdateSmartReturnSettingsMutationOptions(createSdk(settings), client);
+
+    update.onSuccess(await update.mutationFn({ enabled: true, homeLatitude: 41, homeLongitude: 29 }));
+
+    expect(client.getQueryState(placesKeys.saved())?.isInvalidated).toBe(true);
   });
 });

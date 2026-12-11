@@ -276,6 +276,8 @@
     "emptyActivityTitle": "Henüz puan etkinliği yok",
     "emptyActivityDescription": "Puan kazanmak için park yeri paylaşın veya doğrulayın.",
     "viewSpot": "Park yerini görüntüle",
+    "penaltyRefunded": "Ceza iade edildi",
+    "rewardReversed": "Ödül geri alındı",
     "currentBenefits": "Mevcut avantajlarınız",
     "benefitsIntro": "{{level}}. seviyede açılan ayrıcalıklar. Seviye atlamak ve daha fazlasını açmak için katkı vermeye devam edin.",
     "searchRadius": "Arama yarıçapı",
@@ -391,6 +393,15 @@
         "spotRejectedByModerator": {
           "title": "Uyarı",
           "body": "Park yeriniz bir moderatör tarafından reddedildi."
+        },
+        "spotRejectedPenalty": {
+          "points_one": "Bu nedenle {{count}} puan düşüldü.",
+          "points_other": "Bu nedenle {{count}} puan düşüldü."
+        },
+        "moderationPenalty": {
+          "title": "Moderasyon kararı",
+          "points_one": "{{count}} puan düşüldü.",
+          "points_other": "{{count}} puan düşüldü."
         }
       },
       "system": {
@@ -406,6 +417,10 @@
             "rejected": "reddedildi"
           }
         },
+        "appealAccepted": {
+          "points_one": "{{count}} puanınız iade edildi.",
+          "points_other": "{{count}} puanınız iade edildi."
+        },
         "moderationCaseResolved": {
           "title": "Güncelleme",
           "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
@@ -419,7 +434,14 @@
           "title": "Paylaşımınız reddedildi",
           "bodyAi": "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.",
           "bodyModerator": "Paylaştığınız park yeri bir moderatör tarafından reddedildi.",
-          "reason": "Neden: {{reason}}"
+          "reason": "Neden: {{reason}}",
+          "afterEnd": "Karar, paylaşımınız sona erdikten sonra uygulandı."
+        },
+        "spotClaimUndone": {
+          "title": "Park yeriniz yeniden listelendi",
+          "body": "Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.",
+          "points_one": "Bu alım için kazandığınız {{count}} puan geri alındı.",
+          "points_other": "Bu alım için kazandığınız {{count}} puan geri alındı."
         },
         "spotReviewFailed": {
           "title": "Paylaşımınız incelenemedi",
