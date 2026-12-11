@@ -58,6 +58,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -986,15 +987,12 @@ class TrustShadowPersistencePostgresIT {
         TrustSnapshotWritePort controllableTrustSnapshotWrites(TrustSnapshotRepositoryAdapter adapter) {
             return new TrustSnapshotWritePort() {
                 @Override
-                public void upsert(TrustSnapshot snapshot) {
-                    replaceLocked(snapshot.subject(), snapshot.domain(), () -> snapshot);
+                public Optional<TrustSnapshot> lock(TrustSubject subject, TrustDomain domain) {
+                    return adapter.lock(subject, domain);
                 }
 
                 @Override
-                public void replaceLocked(
-                        TrustSubject subject,
-                        TrustDomain domain,
-                        java.util.function.Supplier<TrustSnapshot> nextSnapshot) {
+                public void upsert(TrustSnapshot snapshot) {
                     if (FAIL_EVERY_SNAPSHOT_UPSERT.get()) {
                         throw new IllegalStateException("forced test failure");
                     }
@@ -1003,7 +1001,7 @@ class TrustShadowPersistencePostgresIT {
                                 "forced test conflict", new RuntimeException("forced"));
                     }
                     BEFORE_SNAPSHOT_WRITE.get().run();
-                    adapter.replaceLocked(subject, domain, nextSnapshot);
+                    adapter.upsert(snapshot);
                 }
             };
         }

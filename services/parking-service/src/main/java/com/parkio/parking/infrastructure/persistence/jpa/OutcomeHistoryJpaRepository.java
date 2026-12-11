@@ -44,6 +44,8 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      * become trust evidence. The others never get the ledger row that takes a row out of this
      * claim, so without the filter the oldest {@code limit} of them would fill every batch. For
      * the same reason an outcome whose runs keep failing waits for its next attempt.
+     * {@code policyVersion} is the trust policy the job writes (D-C2): after a switch, outcomes with
+     * only a ledger row of the other version are claimed again.
      */
     @Query(
             value = """
@@ -59,7 +61,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND tl.subject_type = 'REPORTER'
                           AND tl.subject_id = ps.owner_user_id
                           AND tl.trust_domain = 'PARKING_REPORT_ACCURACY'
-                          AND tl.trust_policy_version = 'trust-policy-v1'
+                          AND tl.trust_policy_version = :policyVersion
                     )
                       AND NOT EXISTS (
                         SELECT 1
@@ -74,6 +76,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(
             @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
+            @Param("policyVersion") String policyVersion,
             @Param("erasedOwner") UUID erasedOwner,
             @Param("limit") int limit);
 
