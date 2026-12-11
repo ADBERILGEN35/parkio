@@ -119,6 +119,21 @@ class IzelmanMapperTest {
     }
 
     @Test
+    void aThousandsDotIsReadAsThousandsAndADecimalCommaAsDecimals() {
+        Map<String, String> row = new LinkedHashMap<>();
+        row.put("OTOPARK_ADI", "Konak Abone");
+        row.put("0-1 Saat", "1.500 TL");
+        row.put("2-4 saat", "12.500");
+        row.put("4-8 saat", "2,50");
+        var plan = new IzelmanTariffMapper().map(row,
+                Instant.parse("2024-09-02T00:00:00Z"), Instant.parse("2026-07-30T00:00:00Z"));
+        assertThat(plan.bands()).extracting(NormalizedTariffPlan.RateBand::amount)
+                .usingElementComparator(java.math.BigDecimal::compareTo)
+                .containsExactly(new java.math.BigDecimal("1500"), new java.math.BigDecimal("12500"),
+                        new java.math.BigDecimal("2.50"));
+    }
+
+    @Test
     void ambiguousTariffTextCountsAsTextualFallback() {
         Map<String, String> row = new LinkedHashMap<>();
         row.put("OTOPARK / FIYAT", "Ornek");
