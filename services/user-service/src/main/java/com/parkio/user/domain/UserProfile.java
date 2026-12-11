@@ -18,7 +18,7 @@ public final class UserProfile {
 
     private final UUID id;
     private final UUID authUserId;
-    private final String email;
+    private String email;
     private String displayName;
     private String phoneNumber;
     private String city;
@@ -214,6 +214,19 @@ public final class UserProfile {
     /** When the last applied moderation status event occurred; null if none yet. */
     public Instant lastStatusEventAt() {
         return lastStatusEventAt;
+    }
+
+    /**
+     * #994 review N1: the address of a profile created without one (its {@code UserRegistrationRestarted} came
+     * first). An address already stored is never replaced.
+     */
+    public boolean fillMissingEmail(String address) {
+        String normalized = normalize(address);
+        if (email != null || normalized == null) {
+            return false;
+        }
+        this.email = normalized;
+        return true;
     }
 
     /** The user set the display name or the language at {@code at}. */

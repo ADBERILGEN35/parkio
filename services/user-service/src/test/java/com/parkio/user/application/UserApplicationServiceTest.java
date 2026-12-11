@@ -210,6 +210,33 @@ class UserApplicationServiceTest {
         assertThat(service.getMyProfile(localised).displayName()).isEqualTo("First Name");
     }
 
+    /**
+     * #994 review N1: whichever of UserRegistered and UserRegistrationRestarted arrives first, the profile ends
+     * with the address of the first and the name and language of the restart.
+     */
+    @Test
+    void theProfileEndsTheSameWhicheverRegistrationEventArrivesFirst() {
+        UUID registeredFirst = UUID.fromString("708192a3-0000-4000-8000-00000000000a");
+        UUID restartedFirst = UUID.fromString("8192a3b4-0000-4000-8000-00000000000b");
+
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), registeredFirst, "order-a@example.com", NOW, "tr", "First Name"));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), registeredFirst, "Second Name", "en", NOW.plusSeconds(60)));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), restartedFirst, "Second Name", "en", NOW.plusSeconds(60)));
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), restartedFirst, "order-b@example.com", NOW, "tr", "First Name"));
+
+        for (UUID authUserId : List.of(registeredFirst, restartedFirst)) {
+            assertThat(service.getMyProfile(authUserId).displayName()).as("%s", authUserId).isEqualTo("Second Name");
+            assertThat(service.getMyPreferences(authUserId).preferredLocale()).as("%s", authUserId)
+                    .isEqualTo(PreferredLocale.EN);
+        }
+        assertThat(service.getMyProfile(registeredFirst).email()).isEqualTo("order-a@example.com");
+        assertThat(service.getMyProfile(restartedFirst).email()).isEqualTo("order-b@example.com");
+    }
+
     /** D-D3 amendment (e): a restart whose UserRegistered never arrived creates the profile, without an address. */
     @Test
     void aRestartedRegistrationWithoutAProfileCreatesIt() {

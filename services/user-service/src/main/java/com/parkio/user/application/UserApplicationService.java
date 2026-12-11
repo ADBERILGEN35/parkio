@@ -194,12 +194,20 @@ public class UserApplicationService {
         if (!admitWrite(event.userId())) {
             return;
         }
-        if (!profiles.existsByAuthUserId(event.userId())) {
+        Optional<UserProfile> existing = profiles.findByAuthUserId(event.userId());
+        if (existing.isEmpty()) {
             PreferredLocale locale = PreferredLocale.parseOrDefault(event.locale());
             String displayName = UserProfile.isValidDisplayName(event.displayName())
                     ? event.displayName().strip()
                     : defaultDisplayName(event.userId(), locale);
             createProfile(new CreateProfileCommand(event.userId(), event.email(), displayName, null, null), locale);
+            return;
+        }
+        // #994 review N1: a UserRegistrationRestarted came first and created the profile without an address. Its
+        // name and language stay (they are the later registration's); only the address is filled in.
+        UserProfile profile = existing.get();
+        if (profile.fillMissingEmail(event.email())) {
+            profiles.save(profile);
         }
     }
 
