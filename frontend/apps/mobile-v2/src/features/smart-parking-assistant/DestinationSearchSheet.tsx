@@ -43,6 +43,8 @@ export type DestinationSearchSheetProps = {
   onSelect: (item: DestinationSearchItem) => void;
   /** What the pick is for, e.g. saving home (#684); replaces the search title. */
   title?: string;
+  /** A pick is being saved: the rows wait for it (MMAP-20). */
+  busy?: boolean;
 };
 
 function sourceSectionKey(source: DestinationSearchSource): TranslationKey {
@@ -89,6 +91,7 @@ export function DestinationSearchSheet({
   onClose,
   onSelect,
   title,
+  busy = false,
 }: DestinationSearchSheetProps) {
   // Remount body when opened so draft query resets without effect setState.
   return (
@@ -98,7 +101,9 @@ export function DestinationSearchSheet({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      {open ? <DestinationSearchBody onClose={onClose} onSelect={onSelect} title={title} /> : null}
+      {open ? (
+        <DestinationSearchBody onClose={onClose} onSelect={onSelect} title={title} busy={busy} />
+      ) : null}
     </Modal>
   );
 }
@@ -107,10 +112,12 @@ function DestinationSearchBody({
   onClose,
   onSelect,
   title,
+  busy,
 }: {
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
   title?: string;
+  busy: boolean;
 }) {
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -260,7 +267,9 @@ function DestinationSearchBody({
               ) : null}
               <Pressable
                 onPress={() => onSelect(item)}
+                disabled={busy}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
                 accessibilityLabel={a11y}
                 style={({ pressed }) => [
                   styles.row,
