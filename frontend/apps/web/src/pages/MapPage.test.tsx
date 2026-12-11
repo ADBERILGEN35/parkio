@@ -4183,6 +4183,41 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
   });
 
+  it('keeps a favourite car park selected that the facility filters leave out of the list', async () => {
+    // Live numbers with free spaces pass the "available" filter; the favourite, without numbers, does not.
+    const liveLot = makeMunicipalFacility({
+      ...nearbyLot,
+      displayName: 'Live Lot',
+      availableSpaces: 12,
+      availabilityFreshness: 'LIVE',
+      availabilityObservationTimestamp: new Date().toISOString(),
+    });
+    const fullFavourite = favourite;
+    assistantPicks.favouriteFacilityId = fullFavourite.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(fullFavourite.id), fullFavourite);
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        facilityLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [fullFavourite] : [liveLot], {
+          headers: { 'X-Parkio-Roadside-Published': 'false' },
+        });
+      }),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14&municipalAvailability=available'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Live Lot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    await waitFor(() => expect(facilityLatitudes.at(-1)).toBe('38.46'));
+    // The answer is in, with the favourite left out of the filtered list: its card stays open.
+    await waitFor(() => expect(screen.queryByText('Live Lot')).not.toBeInTheDocument());
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+  });
+
   it('selects a favourite car park the results hold where it is, without a new search', async () => {
     assistantPicks.favouriteFacilityId = nearbyLot.id;
     runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nearbyLot.id), nearbyLot);

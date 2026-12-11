@@ -934,6 +934,8 @@ export function MapPage({
     urlStateOptions,
   ]);
 
+  /** The car park last picked from the favourites or the recommendations (WMAP-18). */
+  const pickedFacilityRef = useRef<string | null>(null);
   // A selection goes once the answers for the current search do not hold it. Not before they are
   // there: a selection restored from the URL is still waiting for them, and the answer kept on
   // screen from the previous search says nothing about this one.
@@ -949,14 +951,18 @@ export function MapPage({
     if (!municipalAnswersSettled) return;
     const namedByUrl = awaitedSelectionRef.current === selectedMunicipalId;
     if (namedByUrl) awaitedSelectionRef.current = null;
-    const stillVisible = visibleMunicipalFacilities.some((facility) => facility.id === selectedMunicipalId);
+    // A car park picked from the favourites or the recommendations stays while the answer holds it,
+    // even where the facility filters leave it out of the list: the user asked for that one (WMAP-18).
+    const candidates =
+      pickedFacilityRef.current === selectedMunicipalId ? municipalFacilities : visibleMunicipalFacilities;
+    const stillVisible = candidates.some((facility) => facility.id === selectedMunicipalId);
     if (!stillVisible) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
       // The phone sheet stayed down for a preview that will not come: open it, as a search does.
       if (namedByUrl && !isDesktop) setSheetState('half');
     }
-  }, [isDesktop, municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
+  }, [isDesktop, municipalAnswersSettled, municipalFacilities, selectedMunicipalId, visibleMunicipalFacilities]);
   // A spot that is only filtered out of the list stays selected; one the search no longer
   // returns, or one that expired, does not. The answer kept after a failed refresh counts: the
   // page clock still takes expired spots out of it.
@@ -1169,6 +1175,7 @@ export function MapPage({
           if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
         }
       }
+      pickedFacilityRef.current = facilityId;
       selectMunicipalFacility(facilityId, 'list');
     },
     [
@@ -1196,6 +1203,7 @@ export function MapPage({
         if (!municipal && !communityLayerVisible) handleCommunityLayerVisibleChange(true);
       }
       if (municipal) {
+        pickedFacilityRef.current = candidate.refId;
         selectMunicipalFacility(candidate.refId, 'list');
       } else {
         selectSpot(candidate.refId, 'list');
