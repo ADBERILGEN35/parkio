@@ -29,6 +29,12 @@ export function clampPublicExploreFilters(
  * Anonymous public Explore discovery.
  * Never shares keys or queryFns with {@link nearbyMunicipalFacilitiesQueryOptions}.
  */
+/**
+ * How often an open Explore or facility detail reads the counts again (MMAP-13). A count ages to
+ * "aging" after 5 minutes and is hidden after 15; without a new read it only ever got older.
+ */
+export const OPEN_DISCOVERY_REFRESH_MS = 60_000;
+
 export function publicExploreQueryOptions(filters: PublicExploreFilters) {
   const clamped = clampPublicExploreFilters(filters);
   return queryOptions({

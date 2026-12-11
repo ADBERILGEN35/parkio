@@ -1,6 +1,7 @@
 import type { MunicipalFacility } from '@parkio/types';
-import { fireEvent } from '@testing-library/react-native';
+import { act, fireEvent } from '@testing-library/react-native';
 import { NotFoundError, RateLimitError, ValidationError } from '@parkio/api-client';
+import { parkingKeys } from '@/data/keys';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useAuthStore } from '@/state/authStore';
 
@@ -9,6 +10,7 @@ const mockMunicipalDiscovery = jest.fn(() => true);
 const mockUseQuery = jest.fn();
 const mockBack = jest.fn();
 const mockParams = jest.fn(() => ({ id: mockFacilityId }));
+const mockFocusCleanups: (() => void)[] = [];
 
 jest.mock('@/config/env', () => ({
   appConfig: {
@@ -39,6 +41,15 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => mockParams(),
   useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  // Runs on mount like a focused screen; the test runs the cleanup to cover it with another one.
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const { useEffect } = require('react');
+    useEffect(() => {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') mockFocusCleanups.push(cleanup);
+      return cleanup;
+    }, [effect]);
+  },
 }));
 
 jest.mock('@/providers/ToastProvider', () => ({
@@ -297,5 +308,39 @@ describe('MunicipalFacilityDetailScreen', () => {
     });
     const { getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
     expect(getByText('Özel')).toBeTruthy();
+  });
+
+  // MMAP-13: an open detail never read the counts again; they only aged until hidden.
+  describe('reading the counts again while open', () => {
+    // The detail read; the favourite toggle reads the favourites with its own query.
+    const lastOptions = () =>
+      mockUseQuery.mock.calls
+        .map((call) => call[0] as { queryKey: unknown[]; refetchInterval?: number | false })
+        .filter((options) => JSON.stringify(options.queryKey) === JSON.stringify(parkingKeys.municipalFacility(mockFacilityId)))
+        .at(-1)!;
+
+    it('reads every minute while on top, and not behind another screen', () => {
+      mockFocusCleanups.length = 0;
+      mockUseQuery.mockReturnValue({ data: makeFacility(), isPending: false, isError: false, error: null, refetch: jest.fn() });
+      renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(lastOptions().refetchInterval).toBe(60_000);
+
+      act(() => {
+        for (const cleanup of mockFocusCleanups.splice(0)) cleanup();
+      });
+      expect(lastOptions().refetchInterval).toBe(false);
+    });
+
+    it('reads again on a pull', async () => {
+      const refetch = jest.fn(async () => undefined);
+      mockUseQuery.mockReturnValue({ data: makeFacility(), isPending: false, isError: false, error: null, refetch });
+      const { getByTestId } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      const control = getByTestId('municipal-detail-scroll').props.refreshControl;
+      await act(async () => {
+        control.props.onRefresh();
+      });
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(getByTestId('municipal-detail-scroll').props.refreshControl.props.refreshing).toBe(false);
+    });
   });
 });

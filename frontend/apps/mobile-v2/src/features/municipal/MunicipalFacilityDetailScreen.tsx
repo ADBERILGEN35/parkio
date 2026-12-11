@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { municipalFacilityDetailQueryOptions } from '@/data/query-options/parking';
+import { OPEN_DISCOVERY_REFRESH_MS } from '@/data/query-options/publicExplore';
 import {
   buildMunicipalFacilityDetailFields,
   parseFacilityRouteId,
@@ -62,12 +63,30 @@ export function MunicipalFacilityDetailScreen() {
   const municipalDiscovery = appConfig.features.municipalDiscovery;
   const authenticated = authStatus === 'authenticated';
 
+  // MMAP-13: the counts are read again every minute while this screen is on top, and on a pull.
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
   const detailQuery = useQuery({
     ...municipalFacilityDetailQueryOptions(facilityId),
     // Hard gate: never call private facility detail before auth.
     enabled: authenticated && municipalDiscovery && facilityId.length > 0,
     retry: false,
+    refetchInterval: focused ? OPEN_DISCOVERY_REFRESH_MS : false,
   });
+  const [pulling, setPulling] = useState(false);
+  const refreshOnPull = useCallback(async () => {
+    setPulling(true);
+    try {
+      await detailQuery.refetch();
+    } finally {
+      setPulling(false);
+    }
+  }, [detailQuery]);
 
   const openInGoogleMaps = useCallback(async () => {
     const facility = detailQuery.data;
@@ -208,6 +227,15 @@ export function MunicipalFacilityDetailScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
           showsVerticalScrollIndicator={false}
+          testID="municipal-detail-scroll"
+          refreshControl={
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={() => void refreshOnPull()}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
         >
           <Card style={styles.card}>
             <AppText variant="titleLg" accessibilityRole="header">
