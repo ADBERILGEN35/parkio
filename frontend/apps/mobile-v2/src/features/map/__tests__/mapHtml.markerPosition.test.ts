@@ -51,3 +51,80 @@ describe('map marker roots keep the MapLibre position', () => {
     },
   );
 });
+
+/**
+ * MMAP-17: the check above only read rules whose whole selector is a root class and only looked for
+ * `position`. A rule on a root with a class `applySelection` toggles (`.pk-marker.pk-selected`), on
+ * `.maplibregl-marker`, or one that shifts a root with margin, top/left or transform moves every pin
+ * just the same. This reads every rule whose last compound selector names a root, a class toggled
+ * on a root, or MapLibre's marker class.
+ */
+const PLACEMENT = /(^|[;\s{])(position|margin(-[a-z]+)?|top|left|right|bottom|inset(-[a-z-]+)?|transform|translate)\s*:/;
+
+function cssRules(css: string): { selectors: string[]; declarations: string }[] {
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selectors: (match[1] ?? '').split(',').map((selector) => selector.trim()),
+    declarations: match[2] ?? '',
+  }));
+}
+
+/** Classes of the element a selector styles: its last compound (`.a .b.c` -> b, c). */
+function targetClasses(selector: string): string[] {
+  const compounds = selector.split(/\s*[\s>+~]\s*/).filter(Boolean);
+  const last = compounds[compounds.length - 1] ?? '';
+  return [...last.matchAll(/\.([\w-]+)/g)].map((match) => match[1] ?? '');
+}
+
+function rulesMovingARoot(html: string): string[] {
+  const pageCss = html
+    .slice(html.lastIndexOf('<style>'), html.lastIndexOf('</style>'))
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const roots = new Set([
+    ...[...html.matchAll(/\bel\.className = '([\w-]+)'/g)].map((match) => match[1] ?? ''),
+    // Classes toggled on a root element after it was made.
+    ...[...html.matchAll(/(?:entry\.el|getElement\(\))\.classList\.toggle\('([\w-]+)'/g)].map(
+      (match) => match[1] ?? '',
+    ),
+    'maplibregl-marker',
+  ]);
+  return cssRules(pageCss)
+    .filter(({ selectors }) =>
+      selectors.some((selector) => targetClasses(selector).some((name) => roots.has(name))),
+    )
+    .filter(({ declarations }) => PLACEMENT.test(declarations))
+    .map(({ selectors, declarations }) => `${selectors.join(', ')} { ${declarations.trim()} }`);
+}
+
+describe('no page rule moves a marker root (MMAP-17)', () => {
+  const html = buildMapHtml({ center: { lat: 38.42, lng: 27.14 }, zoom: 12, mode: 'light', colors });
+
+  it('reads the classes the page toggles on roots', () => {
+    for (const name of ['pk-selected', 'pk-recommended', 'pk-muni-selected', 'pk-muni-recommended', 'pk-user-approx']) {
+      expect(html).toContain(`classList.toggle('${name}'`);
+    }
+  });
+
+  it('has none today', () => {
+    expect(rulesMovingARoot(html)).toEqual([]);
+  });
+
+  it.each([
+    '.pk-marker.pk-selected { position: relative; }',
+    '.pk-muni-selected { margin-top: 4px; }',
+    '.pk-recommended { top: 2px; }',
+    '.maplibregl-marker { transform: none; }',
+    '.pk-user.pk-user-approx { left: -8px; }',
+    '@media (prefers-reduced-motion: reduce) { div > .pk-dest { inset: 0; } }',
+  ])('catches %s', (rule) => {
+    const withRule = html.replace(/<\/style>(?![\s\S]*<\/style>)/, `${rule}\n</style>`);
+    expect(rulesMovingARoot(withRule)).toHaveLength(1);
+  });
+
+  it('lets a rule on the inner pin be', () => {
+    const withRule = html.replace(
+      /<\/style>(?![\s\S]*<\/style>)/,
+      '.pk-selected .pk-spot-pin { transform: scale(1.2); }\n</style>',
+    );
+    expect(rulesMovingARoot(withRule)).toEqual([]);
+  });
+});
