@@ -1,0 +1,75 @@
+# promtool unit tests for the address search rules (group parkio-geocoding).
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Closed breaker with an occasional failed search: nothing fires.
+  - name: a closed breaker with a few failed searches stays quiet
+    interval: 1m
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{job="parkio-services",service="parking-service",name="geocoding",state="closed"}'
+        values: "1x40"
+      - series: 'resilience4j_circuitbreaker_calls_seconds_count{job="parkio-services",service="parking-service",name="geocoding",kind="failed"}'
+        values: "0 0 1 1 2x37"
+      - series: 'resilience4j_circuitbreaker_not_permitted_calls_total{job="parkio-services",service="parking-service",name="geocoding"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GeocodingCircuitBreakerOpen
+        exp_alerts: []
+
+  # The provider refuses from 5m: the breaker opens and turns the next searches away.
+  - name: a breaker that stays open while searches are turned away fires after 10m
+    interval: 1m
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{job="parkio-services",service="parking-service",name="geocoding",state="closed"}'
+        values: "1x4 0x30"
+      - series: 'resilience4j_circuitbreaker_calls_seconds_count{job="parkio-services",service="parking-service",name="geocoding",kind="failed"}'
+        values: "0x4 5x30"
+      - series: 'resilience4j_circuitbreaker_not_permitted_calls_total{job="parkio-services",service="parking-service",name="geocoding"}'
+        values: "0x4 1+1x30"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GeocodingCircuitBreakerOpen
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: GeocodingCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              alertname: GeocodingCircuitBreakerOpen
+              severity: warning
+              service: parking-service
+              name: geocoding
+            exp_annotations:
+              summary: "Geocoding circuit breaker is not closed"
+              description: "The geocoding circuit breaker in parking-service has been open or half-open for 10m while searches kept failing. Address search returns no suggestions until the provider answers again. Check the 'geocoding provider unavailable' WARN lines in the parking-service logs: Forbidden points at a blocked User-Agent or address, TooManyRequests at the provider's rate limit, timeouts or 5xx at an outage."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#geocodingcircuitbreakeropen"
+
+  # Searches fail from 5m to 10m, then nobody searches; the breaker is left half-open with no traffic.
+  - name: a half-open breaker without traffic clears the alert
+    interval: 1m
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{job="parkio-services",service="parking-service",name="geocoding",state="closed"}'
+        values: "1x4 0x40"
+      - series: 'resilience4j_circuitbreaker_calls_seconds_count{job="parkio-services",service="parking-service",name="geocoding",kind="failed"}'
+        values: "0x4 1+1x5 6x35"
+      - series: 'resilience4j_circuitbreaker_not_permitted_calls_total{job="parkio-services",service="parking-service",name="geocoding"}'
+        values: "0x44"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: GeocodingCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              alertname: GeocodingCircuitBreakerOpen
+              severity: warning
+              service: parking-service
+              name: geocoding
+            exp_annotations:
+              summary: "Geocoding circuit breaker is not closed"
+              description: "The geocoding circuit breaker in parking-service has been open or half-open for 10m while searches kept failing. Address search returns no suggestions until the provider answers again. Check the 'geocoding provider unavailable' WARN lines in the parking-service logs: Forbidden points at a blocked User-Agent or address, TooManyRequests at the provider's rate limit, timeouts or 5xx at an outage."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#geocodingcircuitbreakeropen"
+      - eval_time: 30m
+        alertname: GeocodingCircuitBreakerOpen
+        exp_alerts: []

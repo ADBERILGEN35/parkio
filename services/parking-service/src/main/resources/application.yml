@@ -307,6 +307,11 @@ parkio:
       stale-running-threshold: ${PARKIO_MUNICIPAL_SYNC_STALE_RUNNING_THRESHOLD:20m}
       stale-run-watchdog-enabled: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_WATCHDOG_ENABLED:true}
       stale-run-watchdog-fixed-delay-ms: ${PARKIO_MUNICIPAL_SYNC_STALE_RUN_WATCHDOG_FIXED_DELAY_MS:120000}
+      # A provider whose list rejects the same records for this many runs in a row, at most this share of
+      # the records received, is treated as complete: car parks absent from the whole list are removed and
+      # a rejected record that still names a car park keeps it (decision D-P10).
+      stable-rejected-runs: ${PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_RUNS:3}
+      stable-rejected-max-share: ${PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_MAX_SHARE:0.02}
     osm:
       import-enabled: ${PARKIO_MUNICIPAL_OSM_IMPORT_ENABLED:false}
       scheduler-enabled: ${PARKIO_MUNICIPAL_OSM_SCHEDULER_ENABLED:false}
@@ -471,7 +476,7 @@ parkio:
       # this at an SLA-backed provider for production; the adapter is swappable.
       base-url: ${PARKIO_GEOCODING_BASE_URL:https://nominatim.openstreetmap.org}
       # Nominatim's usage policy requires a descriptive User-Agent identifying the app.
-      user-agent: ${PARKIO_GEOCODING_USER_AGENT:Parkio/1.0 (+https://parkio.app)}
+      user-agent: ${PARKIO_GEOCODING_USER_AGENT:Parkio/1.0 (+https://parkio.dev)}
       country-codes: ${PARKIO_GEOCODING_COUNTRY_CODES:tr}
       language: ${PARKIO_GEOCODING_LANGUAGE:tr}
       # Short timeouts: a slow provider degrades to "no suggestions" fast, never stalls.
