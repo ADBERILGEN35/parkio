@@ -420,8 +420,8 @@ public class AuthApplicationService {
      * verification link, open reset links and sessions end, its name goes back to the default (the event carries
      * none) and its language becomes this registration's. The address gets a "choose a password" mail with a
      * reset link, which only the mailbox owner can use; completing it verifies the address (D-D3 (1)). Under the
-     * mail cooldown the account is cleared all the same and "Forgot password" finishes it. The invite moves as in
-     * a takeover (D-D4).
+     * mail cooldown the account is cleared all the same and "Forgot password" finishes it. An account that still
+     * holds its own invite keeps it; one without takes the caller's (D-D4, S1).
      */
     private Registration clearUnprovenRegistration(AuthUser existing, RegisterCommand command, UUID inviteId,
                                                    PendingLink link, Role userRole, boolean mayMail) {
@@ -429,16 +429,15 @@ public class AuthApplicationService {
         if (!existing.hasUsablePassword()) {
             return registerAgainWithoutAPassword(existing, command, inviteId, link, userRole, mayMail);
         }
+        boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
         existing.clearForUnprovenRegistration(command.locale());
-        existing.assignRegistrationInvite(inviteId);
-        AuthUser saved = authUsers.save(existing);
-        if (heldAnInvite) {
-            // Only an account that registered with an invite holds a reservation to give back.
-            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+        if (!keepsItsInvite) {
+            existing.assignRegistrationInvite(inviteId);
         }
-        if (inviteId != null) {
-            registrationInvites.reserve(inviteId, saved.id(), now);
+        AuthUser saved = authUsers.save(existing);
+        if (!keepsItsInvite) {
+            attachCallersInvite(saved, heldAnInvite, inviteId, now);
         }
         passwordResetTokens.consumeActiveForUser(saved.id(), now);
         refreshTokens.revokeAllActiveForUser(saved.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
@@ -460,15 +459,15 @@ public class AuthApplicationService {
     private Registration registerAgainWithoutAPassword(AuthUser existing, RegisterCommand command, UUID inviteId,
                                                        PendingLink link, Role userRole, boolean mayMail) {
         Instant now = link.sentAt();
+        boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
         existing.useRegistrationLocale(command.locale());
-        existing.assignRegistrationInvite(inviteId);
-        AuthUser saved = authUsers.save(existing);
-        if (heldAnInvite) {
-            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+        if (!keepsItsInvite) {
+            existing.assignRegistrationInvite(inviteId);
         }
-        if (inviteId != null) {
-            registrationInvites.reserve(inviteId, saved.id(), now);
+        AuthUser saved = authUsers.save(existing);
+        if (!keepsItsInvite) {
+            attachCallersInvite(saved, heldAnInvite, inviteId, now);
         }
         if (mayMail) {
             passwordResetTokens.save(PasswordResetToken.issue(
@@ -477,6 +476,30 @@ public class AuthApplicationService {
         outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
         log.info("Unverified registration without a password registered again; userId={}", saved.id());
         return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
+    }
+
+    /**
+     * S1 (#994 review): whether the account still holds its own invite, reserved for it and unspent. Such an
+     * account keeps it when another password registers its address (D-D4 made exact: registering an address that
+     * already has an account reserves nothing for that account), so an invite holder can neither replace the
+     * owner's invite nor, by spending their own elsewhere, take away the owner's way to finish.
+     */
+    private boolean holdsLiveInvite(AuthUser account) {
+        UUID own = account.registrationInviteId();
+        return own != null && registrationInvites.isReservedUnspentFor(own, account.id());
+    }
+
+    /**
+     * An account without a live reservation takes the caller's invite, as the takeover does: whatever it held is
+     * given back (every reservation is made with the account's invite set, so one without holds none).
+     */
+    private void attachCallersInvite(AuthUser saved, boolean heldAnInvite, UUID inviteId, Instant now) {
+        if (heldAnInvite) {
+            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+        }
+        if (inviteId != null) {
+            registrationInvites.reserve(inviteId, saved.id(), now);
+        }
     }
 
     /**

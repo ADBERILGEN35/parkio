@@ -138,7 +138,10 @@ Privilege boundaries / enforcement notes:
   an existing address leaves the invite unspent and not reserved for that account,
   and every registration with an invite takes it from the unverified account that
   held it, so the caller cannot tell which path ran. Accounts registered before
-  reservations (no invite recorded) verify freely.
+  reservations (no invite recorded) verify freely. An unverified account that another
+  password registers again (D-D3 (b)) keeps its own live reservation; only an account
+  holding none takes the caller's invite, so an invite holder cannot take away the
+  owner's way to finish.
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
   accounts. An unverified account gets a reset link too, and completing the reset
