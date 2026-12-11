@@ -352,8 +352,10 @@ class AccountErasureAckOutboxPostgresIT {
     /**
      * A case loaded before the erasure, as a staff member dismissing or taking it at that moment holds it, cannot
      * write the erased id back: the erasure raises the version of every case it rewrites, so the late save fails its
-     * version check (the 409 CONFLICT of the exception handler) and the row keeps the sentinel. One case is about
-     * the user and names them as its owner; the other is assigned to the user as staff.
+     * version check and the row keeps the sentinel. Through the API the late dismiss answers the exception handler's
+     * 409 CONFLICT, and the late take-over the controller's 409 CASE_ASSIGNED, after which a take-over goes through
+     * on the fresh row. One case is about the user and names them as its owner; the other is assigned to the user as
+     * staff.
      */
     @Test
     void aCaseLoadedBeforeTheErasureCannotWriteTheErasedIdBack() {
