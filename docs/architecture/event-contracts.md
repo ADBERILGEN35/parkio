@@ -150,7 +150,8 @@ configured so the contracts above hold and evolve safely:
   address, when its `UserRegistered` never arrived. Idempotent by `eventId` (inbox). No event goes back. An
   event older than the user's own last change of the name or the language (`user_profiles.user_edited_at`) or
   than the last restart applied to the profile (`user_profiles.registration_restarted_at`, both user V28)
-  changes nothing, so restarts that arrive out of order end as they happened.
+  changes nothing, so restarts that arrive out of order end as they happened. `notification-service`
+  (`AuthUserKafkaConsumer`) reads the same topic and skips the type.
 - **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId` (the record key, so it follows the account's
   `UserRegistered` in its partition), `eventType=UserRegistrationRestarted`.
 
