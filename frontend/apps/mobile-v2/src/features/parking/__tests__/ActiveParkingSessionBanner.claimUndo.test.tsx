@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { NetworkError } from '@parkio/api-client';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { tr } from '@/i18n/translations';
@@ -32,6 +33,7 @@ jest.mock('@/services/api', () => ({
     confirmActiveParkingSession: jest.fn(),
     completeParkingSession: jest.fn(),
     cancelParkingSession: jest.fn(),
+    getParkingSessionHistory: jest.fn(),
   },
 }));
 
@@ -193,5 +195,35 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
       expect.stringContaining('Park yeri'),
       expect.anything(),
     );
+  });
+  // Review N2: a lost cancel answer whose reconcile finds the record ended said nothing about the
+  // spot and left it as it was.
+  it('reads what cancelling did from the history when the answer is lost, and refreshes the spot', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+    (api.parkingApi.cancelParkingSession as jest.Mock).mockImplementation(async () => {
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(null);
+      throw new NetworkError('lost');
+    });
+    (api.parkingApi.getParkingSessionHistory as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          ...claimRecord,
+          status: 'CANCELLED',
+          endedAt: FAKE_NOW,
+          completionType: 'MANUAL',
+          claimUndoableUntil: null,
+          claimUndoResult: 'SPOT_REOPENED',
+        },
+      ],
+      nextCursor: null,
+    });
+    const { invalidate } = renderBanner();
+    await openCancelConfirm();
+    fireEvent.press(screen.getByText(tr['parkingSession.cancel.confirmCta']));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(tr['parkingSession.cancel.spotReopened'], 'success'),
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
   });
 });
