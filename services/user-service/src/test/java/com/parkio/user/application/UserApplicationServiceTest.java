@@ -181,6 +181,35 @@ class UserApplicationServiceTest {
         assertThat(profiles.byId).hasSize(1);
     }
 
+    /**
+     * Review of #994: a restart that arrives after the user changed the name or the language, and happened before
+     * that change, leaves both as the user set them. The edits are made at the service clock (NOW).
+     */
+    @Test
+    void aLateRestartNeverOverwritesANameOrLanguageTheUserSetAfterIt() {
+        UUID named = UUID.fromString("5e6f7081-0000-4000-8000-000000000008");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), named, "late-name@example.com", NOW.minusSeconds(600), "tr", "First Name"));
+        service.updateMyProfile(named, new UpdateProfileCommand("Chosen Name", null, null));
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), named, "Older Name", "en", NOW.minusSeconds(60)));
+
+        assertThat(service.getMyProfile(named).displayName()).isEqualTo("Chosen Name");
+        assertThat(service.getMyPreferences(named).preferredLocale()).isEqualTo(PreferredLocale.TR);
+
+        UUID localised = UUID.fromString("6f708192-0000-4000-8000-000000000009");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), localised, "late-locale@example.com", NOW.minusSeconds(600), "tr", "First Name"));
+        service.updateMyPreferences(localised, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), localised, null, "tr", NOW.minusSeconds(60)));
+
+        assertThat(service.getMyPreferences(localised).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(localised).displayName()).isEqualTo("First Name");
+    }
+
     /** D-D3 amendment (e): a restart whose UserRegistered never arrived creates the profile, without an address. */
     @Test
     void aRestartedRegistrationWithoutAProfileCreatesIt() {

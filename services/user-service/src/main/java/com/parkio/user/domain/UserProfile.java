@@ -26,6 +26,7 @@ public final class UserProfile {
     private Instant lastStatusEventAt;
     private final Instant createdAt;
     private final Long version;
+    private Instant userEditedAt;
 
     public UserProfile(UUID id,
                        UUID authUserId,
@@ -37,6 +38,21 @@ public final class UserProfile {
                        Instant lastStatusEventAt,
                        Instant createdAt,
                        Long version) {
+        this(id, authUserId, email, displayName, phoneNumber, city, status, lastStatusEventAt, createdAt, version,
+                null);
+    }
+
+    public UserProfile(UUID id,
+                       UUID authUserId,
+                       String email,
+                       String displayName,
+                       String phoneNumber,
+                       String city,
+                       UserStatus status,
+                       Instant lastStatusEventAt,
+                       Instant createdAt,
+                       Long version,
+                       Instant userEditedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.authUserId = Objects.requireNonNull(authUserId, "authUserId");
         this.email = email;
@@ -49,6 +65,7 @@ public final class UserProfile {
         this.lastStatusEventAt = lastStatusEventAt;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.version = version;
+        this.userEditedAt = userEditedAt;
     }
 
     /** Creates a new, active profile for the given auth account. */
@@ -197,6 +214,22 @@ public final class UserProfile {
     /** When the last applied moderation status event occurred; null if none yet. */
     public Instant lastStatusEventAt() {
         return lastStatusEventAt;
+    }
+
+    /** The user set the display name or the language at {@code at}. */
+    public void recordUserEdit(Instant at) {
+        if (userEditedAt == null || at.isAfter(userEditedAt)) {
+            this.userEditedAt = at;
+        }
+    }
+
+    /** Whether the user set the display name or the language after {@code moment} (#994 review). */
+    public boolean editedByUserAfter(Instant moment) {
+        return userEditedAt != null && moment != null && userEditedAt.isAfter(moment);
+    }
+
+    public Instant userEditedAt() {
+        return userEditedAt;
     }
 
     public Instant createdAt() {

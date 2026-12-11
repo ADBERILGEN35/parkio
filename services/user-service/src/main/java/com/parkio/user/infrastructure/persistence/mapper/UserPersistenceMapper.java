@@ -27,13 +27,13 @@ public final class UserPersistenceMapper {
     public static UserProfile toDomain(UserProfileEntity e) {
         return new UserProfile(e.getId(), e.getAuthUserId(), e.getEmail(), e.getDisplayName(),
                 e.getPhoneNumber(), e.getCity(), e.getStatus(), e.getLastStatusEventAt(),
-                e.getCreatedAt(), e.getVersion());
+                e.getCreatedAt(), e.getVersion(), e.getUserEditedAt());
     }
 
     public static UserProfileEntity toEntity(UserProfile p) {
         return new UserProfileEntity(p.id(), p.authUserId(), p.email(), p.displayName(),
                 p.phoneNumber(), p.city(), p.status(), p.lastStatusEventAt(),
-                p.createdAt(), p.version());
+                p.createdAt(), p.version(), p.userEditedAt());
     }
 
     public static PendingUserStatusEvent toDomain(PendingUserStatusEventEntity e) {

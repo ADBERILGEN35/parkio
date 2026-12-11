@@ -208,6 +208,7 @@ public class UserApplicationService {
      * name of that registration (stripped) when it is valid by the profile's name rule, otherwise the default
      * name, and the registration language. Missing profile (its {@code UserRegistered} never arrived): created
      * as {@link #handleUserRegistered} would, without an address. Inbox-deduplicated, so a replay changes nothing.
+     * A late event (the user set the name or the language after it happened) changes nothing either.
      * No {@code PreferredLocaleChanged} goes back: auth-service already holds this language.
      */
     public void handleUserRegistrationRestarted(UserRegistrationRestartedEvent event) {
@@ -227,6 +228,11 @@ public class UserApplicationService {
             return;
         }
         UserProfile profile = existing.get();
+        if (profile.editedByUserAfter(event.occurredAt())) {
+            // A late event: the user has set the name or the language since this registration; theirs stays.
+            log.info("Restarted registration older than the user's own edit skipped; userId={}", event.userId());
+            return;
+        }
         profile.update(displayName, null, null);
         profiles.save(profile);
         UserPreference preference = requirePreferences(profile.id());
@@ -423,7 +429,11 @@ public class UserApplicationService {
 
     public UserProfile updateMyProfile(UUID authUserId, UpdateProfileCommand command) {
         UserProfile profile = requireProfile(authUserId);
+        String previousName = profile.displayName();
         profile.update(command.displayName(), command.phoneNumber(), command.city());
+        if (!profile.displayName().equals(previousName)) {
+            profile.recordUserEdit(clock.instant());
+        }
         return profiles.save(profile);
     }
 
@@ -433,7 +443,8 @@ public class UserApplicationService {
     }
 
     public UserPreference updateMyPreferences(UUID authUserId, UpdatePreferencesCommand command) {
-        UserPreference preference = requirePreferences(requireProfile(authUserId).id());
+        UserProfile profile = requireProfile(authUserId);
+        UserPreference preference = requirePreferences(profile.id());
         boolean notificationsWereEnabled = preference.notificationsEnabled();
         PreferredLocale previousLocale = preference.preferredLocale();
         preference.update(command.preferredRadiusMeters(), command.notificationsEnabled(), command.preferredLocale());
@@ -443,6 +454,8 @@ public class UserApplicationService {
             outbox.append(NotificationsSwitchChangedEvent.of(authUserId, saved.notificationsEnabled(), clock.instant()));
         }
         if (saved.preferredLocale() != previousLocale) {
+            profile.recordUserEdit(clock.instant());
+            profiles.save(profile);
             // The account language outside this service (auth-service e-mails) follows the app language.
             outbox.append(PreferredLocaleChangedEvent.of(authUserId, saved.preferredLocale().code(), clock.instant()));
         }

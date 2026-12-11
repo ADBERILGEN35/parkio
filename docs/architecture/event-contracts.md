@@ -147,7 +147,9 @@ configured so the contracts above hold and evolve safely:
   another password (the account is cleared and keeps no password until the mailbox owner chooses one).
 - **Consumers:** `user-service` (`UserRegisteredKafkaConsumer`, same topic `parkio.auth.user` and group
   `parkio.user`): sets the profile's display name and preferred locale; creates the profile, without an
-  address, when its `UserRegistered` never arrived. Idempotent by `eventId` (inbox). No event goes back.
+  address, when its `UserRegistered` never arrived. Idempotent by `eventId` (inbox). No event goes back. An
+  event older than the user's own last change of the name or the language (`user_profiles.user_edited_at`,
+  user V28) changes nothing.
 - **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId` (the record key, so it follows the account's
   `UserRegistered` in its partition), `eventType=UserRegistrationRestarted`.
 

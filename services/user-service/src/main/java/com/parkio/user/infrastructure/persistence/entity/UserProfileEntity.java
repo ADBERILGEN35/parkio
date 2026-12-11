@@ -49,6 +49,9 @@ public class UserProfileEntity {
     @Column(name = "version", nullable = false)
     private Long version;
 
+    @Column(name = "user_edited_at")
+    private Instant userEditedAt;
+
     protected UserProfileEntity() {
         // for JPA
     }
@@ -73,6 +76,17 @@ public class UserProfileEntity {
         this.lastStatusEventAt = lastStatusEventAt;
         this.createdAt = createdAt;
         this.version = version;
+    }
+
+    public UserProfileEntity(UUID id, UUID authUserId, String email, String displayName, String phoneNumber,
+                             String city, UserStatus status, Instant lastStatusEventAt, Instant createdAt,
+                             Long version, Instant userEditedAt) {
+        this(id, authUserId, email, displayName, phoneNumber, city, status, lastStatusEventAt, createdAt, version);
+        this.userEditedAt = userEditedAt;
+    }
+
+    public Instant getUserEditedAt() {
+        return userEditedAt;
     }
 
     public UUID getId() {
