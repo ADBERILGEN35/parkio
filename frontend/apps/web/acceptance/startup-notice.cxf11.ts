@@ -13,6 +13,8 @@ import { installMockApi, snap, waitForApp } from './support';
  */
 const NOTICE_TR = 'Parkio henüz açılmadı.';
 const NOTICE_EN = 'Parkio has not started yet.';
+const NOSCRIPT_TR = "Parkio'nun çalışması için JavaScript gerekir.";
+const NOSCRIPT_EN = 'Parkio needs JavaScript.';
 
 /** No script arrives: the entry file on the dev server, the three files the page names in the image. */
 async function refuseScripts(page: Page) {
@@ -75,6 +77,33 @@ for (const [name, path, place] of [
     expect(label.bottom).toBeLessThanOrEqual(link.bottom);
   });
 }
+
+test('without JavaScript both pages say, in both languages, that Parkio needs it, and show no start-up notice (WEBX-04)', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: testInfo.project.use.baseURL });
+  try {
+    const page = await context.newPage();
+    for (const [name, path, place] of [
+      ['app-page', '/login', '#root + .startup-notice'],
+      ['explore-page', '/explore/', '#root .startup-notice'],
+    ] as const) {
+      await page.goto(path);
+      // By place, not by text: Playwright's text matching skips what is inside `noscript`.
+      const tr = page.locator('noscript p[lang="tr"]');
+      const en = page.locator('noscript p[lang="en"]');
+      await expect(tr).toBeVisible();
+      await expect(tr).toContainText(NOSCRIPT_TR);
+      await expect(en).toBeVisible();
+      await expect(en).toContainText(NOSCRIPT_EN);
+      // Out of the layout, so its ten seconds never show it: it would ask to wait or to reload.
+      const notice = page.locator(place);
+      await expect(notice).toHaveCount(1);
+      expect(await notice.evaluate((element) => getComputedStyle(element).display)).toBe('none');
+      await snap(page, testInfo, `no-javascript-${name}`);
+    }
+  } finally {
+    await context.close();
+  }
+});
 
 test('the start-up notice is gone once the app has drawn', async ({ page }) => {
   await installMockApi(page, 'tr');

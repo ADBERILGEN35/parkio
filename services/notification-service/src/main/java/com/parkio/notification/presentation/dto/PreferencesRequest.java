@@ -9,6 +9,10 @@ public record PreferencesRequest(
                         + " PATCH /api/v1/users/me/preferences (#666). A request that sets it is refused with"
                         + " 400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH.")
         Boolean pushEnabled,
+        @Schema(deprecated = true, description = "Ignored: Parkio sends no e-mail notifications (NOTIF-12). Accepted"
+                + " so installed clients that send it keep working; the answer says false.")
         Boolean emailEnabled,
+        @Schema(deprecated = true, description = "Ignored: the in-app notification list cannot be turned off"
+                + " (NOTIF-12). Accepted so installed clients that send it keep working; the answer says true.")
         Boolean inAppEnabled) {
 }

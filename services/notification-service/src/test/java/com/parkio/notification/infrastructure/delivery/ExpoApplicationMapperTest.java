@@ -65,7 +65,7 @@ class ExpoApplicationMapperTest {
         RestClient.Builder production = expoPushRestClient.mutate();
         server = MockRestServiceServer.bindTo(production).build();
         registry = new SimpleMeterRegistry();
-        sender = new ExpoPushNotificationSender(production.build(), new PushSenderMetrics(registry), "default");
+        sender = new ExpoPushNotificationSender(production.build(), new PushSenderMetrics(registry), "default", "quiet");
     }
 
     private double count(String meter) {
@@ -235,7 +235,7 @@ class ExpoApplicationMapperTest {
                 .configureMessageConverters(converters -> converters.registerDefaults()
                         .withJsonConverter(new MappingJackson2HttpMessageConverter(mapper)))
                 .build();
-        return new ExpoPushNotificationSender(client, new PushSenderMetrics(new SimpleMeterRegistry()), "default");
+        return new ExpoPushNotificationSender(client, new PushSenderMetrics(new SimpleMeterRegistry()), "default", "quiet");
     }
 
     @ParameterizedTest

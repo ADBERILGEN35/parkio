@@ -36,10 +36,11 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * The owner's notice of a rejected spot, through the real listeners, broker and database: parking-service's
- * {@code ParkingSpotRejectionApplied} on {@code parkio.parking.spot} and moderation-service's
- * {@code ParkingSpotRejectedByModerator} on {@code parkio.moderation.action}. Each test waits for the inbox row of
- * the last record it sent, so everything before it on that partition has been handled. user-service is
- * unreachable, so notices use the default locale.
+ * {@code ParkingSpotRejectionApplied} on {@code parkio.parking.spot}, moderation-service's
+ * {@code ParkingSpotRejectedByModerator} on {@code parkio.moderation.action} and the penalty gamification-service
+ * charges for it on {@code parkio.gamification.score}. Each test waits for the inbox row of the last record it sent,
+ * so everything before it on that partition has been handled. user-service is unreachable, so notices use the
+ * default locale.
  */
 @Tag("integration")
 @SpringBootTest(properties = {
@@ -50,6 +51,7 @@ class SpotRejectionNoticePostgresKafkaIT {
 
     private static final String SPOT_TOPIC = "parkio.parking.spot";
     private static final String MODERATION_ACTION_TOPIC = "parkio.moderation.action";
+    private static final String SCORE_TOPIC = "parkio.gamification.score";
     private static final Duration WAIT = Duration.ofSeconds(60);
 
     @Container
@@ -74,6 +76,7 @@ class SpotRejectionNoticePostgresKafkaIT {
                 Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(SPOT_TOPIC, 1, (short) 1),
                     new NewTopic(MODERATION_ACTION_TOPIC, 1, (short) 1),
+                    new NewTopic(SCORE_TOPIC, 1, (short) 1),
                     new NewTopic(NotificationKafkaConsumerConfig.DLT_NOTIFICATION, 1, (short) 1))).all().get();
         }
     }
@@ -142,32 +145,64 @@ class SpotRejectionNoticePostgresKafkaIT {
                 .satisfies(row -> assertThat((String) row.get("metadata")).contains("\"reasonCode\":\"OTHER\""));
     }
 
-    /** The causal order of a case rejection: the moderator's notice is rewritten in place, read state kept. */
+    /**
+     * D-B8 in the causal order of a case rejection: moderation's decision tells the owner nothing, the applied
+     * rejection is the one notice, and the penalty charged for it joins that notice in place, read state kept and
+     * no second push; a rejection sent again after the inbox rows expired leaves it as it is.
+     */
     @Test
-    void moderatorDecisionFirstThenAppliedRejectionRewritesTheNotice() throws Exception {
+    void theAppliedRejectionIsTheOneNoticeAndItsPenaltyJoinsItInPlace() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID spotId = UUID.randomUUID();
 
         awaitClaimed(sendModeratorRejection(spotId, owner));
+        assertThat(notices(owner)).isEmpty();
+        UUID applied = UUID.randomUUID();
+        sendRejectionApplied(applied, spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
+        awaitClaimed(applied);
         jdbc.update("UPDATE notifications SET status = 'READ', read_at = now() WHERE user_id = ?", owner);
         Map<String, Object> before = jdbc.queryForMap(
                 "SELECT id, created_at, read_at FROM notifications WHERE user_id = ?", owner);
         long attemptsBefore = attempts(owner);
-        UUID applied = UUID.randomUUID();
-        sendRejectionApplied(applied, spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
-        awaitClaimed(applied);
+        sendPenaltyPoints(owner, 10, applied);
+        awaitClaimed(sendPenaltyTrust(owner, 80, 70, applied));
 
-        assertThat(jdbc.queryForList("SELECT id, type, status, created_at, read_at, metadata FROM notifications"
-                + " WHERE user_id = ?", owner)).singleElement().satisfies(row -> {
+        assertThat(jdbc.queryForList("SELECT id, type, status, created_at, read_at, CAST(metadata AS TEXT) AS"
+                + " metadata FROM notifications WHERE user_id = ?", owner)).singleElement().satisfies(row -> {
             assertThat(row.get("id")).isEqualTo(before.get("id"));
-            assertThat(row.get("type")).isEqualTo("SYSTEM");
+            assertThat(row.get("type")).isEqualTo("WARNING");
             assertThat(row.get("status")).isEqualTo("READ");
             assertThat(row.get("created_at")).isEqualTo(before.get("created_at"));
             assertThat(row.get("read_at")).isEqualTo(before.get("read_at"));
-            assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejected\"")
+            assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejectedPenalty\"")
+                    .contains("\"points\":\"10\"").contains("\"newScore\":\"70\"")
                     .contains("\"source\":\"MODERATOR\"").contains("\"deeplink\":\"/my-spots\"");
         });
         assertThat(attempts(owner)).isEqualTo(attemptsBefore);
+
+        jdbc.update("DELETE FROM inbox_events");
+        sendRejectionApplied(applied, spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
+        awaitClaimed(applied);
+        assertThat(notices(owner)).singleElement().satisfies(row ->
+                assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejectedPenalty\""));
+    }
+
+    /** The penalty can overtake its rejection; the rejection then joins the notice the penalty made. */
+    @Test
+    void aPenaltyBeforeItsRejectionGivesOneNotice() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        UUID applied = UUID.randomUUID();
+
+        awaitClaimed(sendPenaltyPoints(owner, 10, applied));
+        sendRejectionApplied(applied, spotId, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION");
+        awaitClaimed(applied);
+
+        assertThat(notices(owner)).singleElement().satisfies(row -> {
+            assertThat(row.get("type")).isEqualTo("WARNING");
+            assertThat((String) row.get("metadata")).contains("\"messageKey\":\"spotRejectedPenalty\"")
+                    .contains("\"points\":\"10\"").contains("\"parkingSpotId\":\"" + spotId + "\"");
+        });
     }
 
     private long attempts(UUID owner) {
@@ -238,6 +273,41 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("reason", "ILLEGAL_OR_RISKY");
         payload.put("occurredAt", "2026-12-09T10:00:00Z");
         send(MODERATION_ACTION_TOPIC, "ParkingSpotRejectedByModerator", eventId, spotId, payload);
+        return eventId;
+    }
+
+    /** gamification-service's penalty points for a moderator's rejection, naming the rejection's event. */
+    private UUID sendPenaltyPoints(UUID owner, long points, UUID relatedEventId) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("userId", owner.toString());
+        payload.put("points", points);
+        payload.put("sourceType", "PENALTY_ILLEGAL_RISK");
+        payload.put("totalPoints", 90);
+        payload.put("relatedEventId", relatedEventId.toString());
+        payload.put("occurredAt", "2026-12-10T09:15:42.5Z");
+        payload.put("aggregateVersion", 4);
+        payload.put("refund", false);
+        send(SCORE_TOPIC, "PointsDeducted", eventId, owner, payload);
+        return eventId;
+    }
+
+    /** The trust penalty of the same rejection, on the owner's partition after its points. */
+    private UUID sendPenaltyTrust(UUID owner, int previousScore, int newScore, UUID relatedEventId)
+            throws Exception {
+        UUID eventId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("userId", owner.toString());
+        payload.put("previousScore", previousScore);
+        payload.put("newScore", newScore);
+        payload.put("reason", "TRUST_SPOT_REJECTED_OWNER");
+        payload.put("relatedEventId", relatedEventId.toString());
+        payload.put("occurredAt", "2026-12-10T09:15:42.5Z");
+        payload.put("aggregateVersion", 2);
+        payload.put("refund", false);
+        send(SCORE_TOPIC, "TrustScoreUpdated", eventId, owner, payload);
         return eventId;
     }
 

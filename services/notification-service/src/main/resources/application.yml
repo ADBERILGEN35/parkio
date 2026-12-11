@@ -161,6 +161,29 @@ parkio:
     provision-topics: true
     replication-factor: ${PARKIO_KAFKA_REPLICATION_FACTOR:1}
   notification:
+    # D-P1 (NOTIF-07): the two deleting jobs, on the retention schedule (parkio.lifecycle.retention.fixed-delay-ms).
+    # Dry run (the default) only counts and logs what a run would remove (gauges
+    # parkio_notification_notification_retention_dry_run_candidates and
+    # parkio_notification_delivery_attempt_retention_dry_run_candidates); the owner switches it off per job.
+    # Each run removes at most 20 batches of batch-size rows; the next run continues.
+    notification-retention:
+      enabled: ${PARKIO_NOTIFICATION_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_NOTIFICATION_RETENTION_DRY_RUN:true}
+      # Notifications go this long after they were created, with their delivery attempts. Below P38D nothing goes:
+      # the run logs an error and counts as in dry run, because an event the topics give back (up to 37 days old)
+      # must still find its notice, or it would notify again (D-B8).
+      retention: ${PARKIO_NOTIFICATION_RETENTION:P90D}
+      batch-size: ${PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE:500}
+      # A notice naming a moderation case stays at least this long, while its appeal may be open: moderation-service's
+      # appeal window. The production Compose file sets this variable from PARKIO_MODERATION_APPEAL_WINDOW, so one
+      # switch moves both.
+      appeal-window: ${PARKIO_NOTIFICATION_APPEAL_WINDOW:P30D}
+    delivery-attempt-retention:
+      enabled: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN:true}
+      # Finished attempts (sent, failed, skipped) go this long after they were created; queued ones stay.
+      retention: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION:P30D}
+      batch-size: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE:500}
     user-service:
       base-url: ${PARKIO_USER_SERVICE_URI:http://localhost:8082}
       # Bounds of the locale lookup that renders each notification (#721). It runs mostly in the Kafka
@@ -191,6 +214,11 @@ parkio:
           access-token: ${PARKIO_EXPO_ACCESS_TOKEN:}
           base-url: ${PARKIO_EXPO_PUSH_BASE_URL:https://exp.host/--/api/v2}
           android-channel-id: ${PARKIO_EXPO_ANDROID_CHANNEL_ID:default}
+          # D-P23 (NOTIF-11): the Android channel of every push that is not urgent; urgent pushes (ExpoPushOptions)
+          # keep android-channel-id. The app creates `quiet` with low importance: no sound, no pop-up. An app without
+          # it shows the push on expo-notifications' fallback channel, which rings as before; nothing is dropped.
+          # Set to the value of android-channel-id to put every push back on one channel.
+          android-quiet-channel-id: ${PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID:quiet}
           # Bounds of one send (#595); the tick holds its row claims while it sends. A connection not open
           # (TLS included) within connect-timeout stays retryable; a response not complete within
           # read-timeout is a terminal PROVIDER_OUTCOME_UNKNOWN, because Expo may already have it. The read
@@ -201,6 +229,16 @@ parkio:
           # <= 30s, 0 < read <= 60s. A tick lasts at most about batch-size x read-timeout (100 x 5s).
           connect-timeout: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:2s}
           read-timeout: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:5s}
+          # NOTIF-05: Expo's push receipts (ExpoPushReceiptJob), read `delay` after a send, once per ticket, up to
+          # batch-size tickets per run (Expo takes at most 1000 per request), on a scheduler of its own (one thread).
+          # It asks Expo outside any transaction and records the receipts in a short one. A DeviceNotRegistered
+          # receipt deactivates the device token unless it was registered again after the send. Runs only with
+          # provider=expo.
+          receipts:
+            enabled: ${PARKIO_EXPO_PUSH_RECEIPTS_ENABLED:true}
+            delay: ${PARKIO_EXPO_PUSH_RECEIPTS_DELAY:15m}
+            fixed-delay-ms: ${PARKIO_EXPO_PUSH_RECEIPTS_FIXED_DELAY_MS:300000}
+            batch-size: ${PARKIO_EXPO_PUSH_RECEIPTS_BATCH_SIZE:300}
         fcm:
           # Real FCM is backlog: disabled by default; no credentials committed. These
           # are placeholders for when the real adapter is implemented.
