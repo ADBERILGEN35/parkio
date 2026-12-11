@@ -1,4 +1,4 @@
-import './maplibreSetup';
+import { mapUnsupportedReason } from './maplibreSetup';
 import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
@@ -308,6 +308,19 @@ export function NearbySpotsMap({
   const descriptionId = useId();
   const selectionId = useId();
   const tileNoticeId = useId();
+  // A browser that cannot start the map's worker, or gives no WebGL 2 context, would show an empty
+  // map without a word (D-F3a). No MapLibre map is made there: the page is told as for a style that
+  // failed, says that the map could not load and keeps its lists. The locate button stays (see the
+  // return below), and says the reason in `data-reason`.
+  const unsupportedReason = mapUnsupportedReason();
+  const unsupported = unsupportedReason !== null;
+  useEffect(() => {
+    if (!unsupported || styleFailureReportedRef.current) return;
+    styleFailureReportedRef.current = true;
+    mapInitFailedReportedRef.current = true;
+    trackProductEvent('map_init_failed', { mapErrorCode: 'load_failed' });
+    onStyleUnavailable?.();
+  }, [unsupported, onStyleUnavailable]);
   // Stable selection handler: passed by reference to every marker so the memoized
   // `SpotMarker` only re-renders when *its own* `selected` flag flips. Selecting a
   // spot therefore re-renders two markers (the old + new selection), not all N.
@@ -431,6 +444,29 @@ export function NearbySpotsMap({
       </button>
     </div>
   );
+
+  // The map's place stays, empty: the page's own notice says why (see `unsupported`). Locate stays
+  // too, without zoom: on Explore it is the only way to move the lists to the user, as it is when a
+  // style failed and the controls stay over the empty map.
+  if (unsupported) {
+    return (
+      <div
+        data-testid="nearby-map-unsupported"
+        data-reason={unsupportedReason ?? undefined}
+        className="relative h-full w-full"
+        style={{ height, width: '100%' }}
+      >
+        {showFloatingControls && onLocate ? (
+          <MapFloatingControls
+            onLocate={onLocate}
+            locating={locating}
+            sidebarOpen={floatingControlsSidebarOpen}
+            zoom={false}
+          />
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div

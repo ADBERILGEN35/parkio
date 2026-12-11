@@ -66,21 +66,64 @@ export function isValidDisplayName(value: string): boolean {
 }
 
 /**
- * Profile edit form. Empty strings mean "not provided" — the app omits them
- * from the PATCH body (backend treats null/absent as "leave unchanged").
+ * Why a display name a profile form would send is refused: the issue the form shows (C22). A control
+ * character has the registration form's message (`registerProfileSchema`).
  */
-export const profileUpdateSchema = z.object({
-  displayName: z
-    .string()
-    .trim()
-    .max(DISPLAY_NAME_MAX_LENGTH, 'Display name must be at most 50 characters')
-    .refine(
-      (v) => v === '' || v.length >= DISPLAY_NAME_MIN_LENGTH,
-      'Display name must be at least 2 characters',
-    ),
-  phoneNumber: z.string().trim().max(32, 'Phone number must be at most 32 characters'),
-  city: z.string().trim().max(100, 'City must be at most 100 characters'),
-});
+function displayNameIssue(value: string): z.IssueData {
+  if (hasControlCharacter(value)) {
+    return { code: z.ZodIssueCode.custom, message: 'Name must not contain control characters' };
+  }
+  return stripDisplayName(value).length < DISPLAY_NAME_MIN_LENGTH
+    ? {
+        code: z.ZodIssueCode.too_small,
+        minimum: DISPLAY_NAME_MIN_LENGTH,
+        type: 'string',
+        inclusive: true,
+        message: 'Display name must be at least 2 characters',
+      }
+    : {
+        code: z.ZodIssueCode.too_big,
+        maximum: DISPLAY_NAME_MAX_LENGTH,
+        type: 'string',
+        inclusive: true,
+        message: 'Display name must be at most 50 characters',
+      };
+}
+
+/**
+ * Profile edit form of a profile whose stored display name is `storedDisplayName` (C22, profile edit).
+ * Empty strings mean "not provided": the forms leave an empty name out (phone and city: empty clears).
+ *
+ * The display name passes when it is the stored name (compared as user-service compares it, stripped at both
+ * ends, so a name stored before C22 still saves with the rest of the form), when it is empty, or when
+ * user-service accepts it as a new name (`isValidDisplayName`). Its issue codes: `custom` for a control
+ * character, `too_small` and `too_big` for the length. It comes out as the stored name when unchanged,
+ * otherwise as user-service stores it (`stripDisplayName`).
+ *
+ * "Unchanged" is checked first: the stored name as it is passes even when JavaScript's `trim()` empties it
+ * (U+00A0, U+2007, U+202F and U+FEFF stay under Java's `strip()`; the old `trim()` rule kept U+3000).
+ */
+export function createProfileUpdateSchema(storedDisplayName?: string | null) {
+  const stored = storedDisplayName ?? '';
+  const isEmpty = (value: string) => value.trim() === '';
+  const isStored = (value: string) => stripDisplayName(value) === stripDisplayName(stored);
+  const isUnchanged = (value: string) => value === stored || (!isEmpty(value) && isStored(value));
+  return z.object({
+    displayName: z
+      .string()
+      .superRefine((value, context) => {
+        if (!isUnchanged(value) && !isEmpty(value) && !isValidDisplayName(value)) {
+          context.addIssue(displayNameIssue(value));
+        }
+      })
+      .transform((value) => {
+        if (isUnchanged(value)) return stored;
+        return isEmpty(value) ? '' : stripDisplayName(value);
+      }),
+    phoneNumber: z.string().trim().max(32, 'Phone number must be at most 32 characters'),
+    city: z.string().trim().max(100, 'City must be at most 100 characters'),
+  });
+}
 
 export const preferencesUpdateSchema = z.object({
   preferredLocale: z.enum(['tr', 'en']).optional(),
@@ -305,7 +348,7 @@ export function smartReturnSettingsOnDay(
   };
 }
 
-export type ProfileUpdateFormValues = z.infer<typeof profileUpdateSchema>;
+export type ProfileUpdateFormValues = z.infer<ReturnType<typeof createProfileUpdateSchema>>;
 export type PreferencesUpdateFormValues = z.infer<typeof preferencesUpdateSchema>;
 export type VehicleUpsertFormValues = z.infer<typeof vehicleUpsertSchema>;
 export type SmartReturnSettingsFormValues = z.infer<typeof smartReturnSettingsSchema>;
