@@ -1042,6 +1042,7 @@ export default function MapScreen() {
             assistant.clearDestination();
           }}
           suppressed={sheetOpen}
+          closeOnBack={focused}
           parkHereEnabled={
             activeParkingSession.data?.status !== 'ACTIVE' && !activeParkingSession.isPending
           }

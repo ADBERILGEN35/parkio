@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import type { Destination, ParkingCandidate, RecommendationResponse } from '@parkio/types';
@@ -6,6 +6,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { useNowTick } from '@/components/spots/FreshnessRing';
+import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -21,6 +22,11 @@ export type RecommendationsSheetProps = {
   /** Hide sheet peek while SpotSheet / MunicipalFacilitySheet is open. */
   suppressed?: boolean;
   parkHereEnabled?: boolean;
+  /**
+   * Android Back: an expanded sheet drops to its peek, a peeking one closes the recommendations
+   * (as "clear destination" does). Off while another screen is on top of the map.
+   */
+  closeOnBack?: boolean;
 };
 
 const PEEK = 220;
@@ -34,6 +40,7 @@ export function RecommendationsSheet({
   onClearDestination,
   suppressed = false,
   parkHereEnabled = false,
+  closeOnBack = true,
 }: RecommendationsSheetProps) {
   const t = useT();
   const theme = useTheme();
@@ -50,8 +57,21 @@ export function RecommendationsSheet({
 
   const candidates = recommendations.data?.candidates ?? [];
   const loading = recommendations.isFetching && !recommendations.data;
-  const error = recommendations.isError;
-  const empty = recommendations.isSuccess && candidates.length === 0;
+  // A failed background refetch keeps the list it had (PKREC-21): only a sheet with no answer at
+  // all shows the error. The header count then matches what is listed.
+  const error = recommendations.isError && !recommendations.data;
+  const refreshFailed = recommendations.isError && Boolean(recommendations.data);
+  const empty = Boolean(recommendations.data) && !loading && candidates.length === 0;
+  const [expanded, setExpanded] = useState(false);
+
+  useCloseOnBack(closeOnBack && !suppressed, () => {
+    if (expanded) {
+      sheetRef.current?.snapToIndex(0);
+      setExpanded(false);
+      return;
+    }
+    onClearDestination();
+  });
   const partial = Boolean(recommendations.data?.partial);
 
   useEffect(() => {
@@ -62,8 +82,9 @@ export function RecommendationsSheet({
     sheetRef.current?.snapToIndex(0);
   }, [destination.label, suppressed]);
 
-  const handleChange = useCallback((_index: number) => {
+  const handleChange = useCallback((index: number) => {
     // Keep destination even if user pans sheet down — clear is explicit.
+    setExpanded(index > 0);
   }, []);
 
   if (suppressed) {
@@ -124,6 +145,23 @@ export function RecommendationsSheet({
             {t('assistant.partialInventory')}
           </AppText>
         ) : null}
+        {refreshFailed ? (
+          <View style={styles.refreshFailed} testID="assistant-recommendations-refresh-failed">
+            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.refreshText}>
+              {t('assistant.refreshFailed')}
+            </AppText>
+            <Pressable
+              onPress={() => void recommendations.refetch()}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.retry')}
+              style={styles.linkBtn}
+            >
+              <AppText variant="labelMd" color={colors.primary}>
+                {t('common.retry')}
+              </AppText>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {loading ? (
@@ -150,7 +188,7 @@ export function RecommendationsSheet({
         </View>
       ) : null}
 
-      {!loading && !error && candidates.length > 0 ? (
+      {!error && candidates.length > 0 ? (
         <BottomSheetFlatList
           data={candidates}
           keyExtractor={(item) => item.id}
@@ -177,6 +215,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 4 },
   linkBtn: { minHeight: 44, justifyContent: 'center' },
   banner: { marginTop: 4 },
+  refreshFailed: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  refreshText: { flex: 1 },
   list: { paddingHorizontal: 16, paddingBottom: 28, gap: 10 },
   centerBlock: { paddingHorizontal: 16, paddingVertical: 20, gap: 12 },
 });
