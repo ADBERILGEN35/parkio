@@ -109,6 +109,23 @@ describe('registerServiceWorker', () => {
     expect(warn).toHaveBeenCalledWith('[pwa] Service worker removal failed', failure);
   });
 
+  it('still removes every registration and the other caches when one cache cannot be deleted, and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('delete failed');
+    registrations = [{ unregister: vi.fn().mockResolvedValue(true) }];
+    cacheNames = [`${WORKER_CACHE_PREFIX}0123456789abcdef`, `${WORKER_CACHE_PREFIX}fedcba9876543210`];
+    deleteCache.mockImplementationOnce(async () => {
+      throw failure;
+    });
+
+    registerServiceWorker('unregister', true);
+    await settle();
+
+    expect(registrations[0]!.unregister).toHaveBeenCalledTimes(1);
+    expect(cacheNames).toEqual([`${WORKER_CACHE_PREFIX}0123456789abcdef`]);
+    expect(warn).toHaveBeenCalledWith('[pwa] Service worker removal failed', failure);
+  });
+
   it('does nothing in a development build, whatever the mode', async () => {
     registrations = [{ unregister: vi.fn() }];
 

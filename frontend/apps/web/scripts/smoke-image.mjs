@@ -372,19 +372,26 @@ async function checkMount() {
         await context.waitForEvent('serviceworker', { timeout: serviceWorkerTimeoutMs }).catch(() => undefined);
       }
       // Registered is not enough: a worker whose install fails never becomes active. This runs in
-      // the worker, not in the page, so the page's CSP stays as it is served.
+      // the worker, not in the page, so the page's CSP stays as it is served. The outer timer ends
+      // the wait for a worker whose thread is blocked, which never answers the evaluation.
       const [worker] = context.serviceWorkers();
       if (worker) {
-        serviceWorkerActive = await worker
-          .evaluate(async (timeout) => {
-            const until = Date.now() + timeout;
-            while (Date.now() < until) {
-              if (self.registration.active?.state === 'activated') return true;
-              await new Promise((done) => setTimeout(done, 100));
-            }
-            return false;
-          }, serviceWorkerTimeoutMs)
-          .catch(() => false);
+        let timer;
+        serviceWorkerActive = await Promise.race([
+          worker
+            .evaluate(async (timeout) => {
+              const until = Date.now() + timeout;
+              while (Date.now() < until) {
+                if (self.registration.active?.state === 'activated') return true;
+                await new Promise((done) => setTimeout(done, 100));
+              }
+              return false;
+            }, serviceWorkerTimeoutMs)
+            .catch(() => false),
+          new Promise((done) => {
+            timer = setTimeout(() => done(false), serviceWorkerTimeoutMs + 5_000);
+          }),
+        ]).finally(() => clearTimeout(timer));
       }
     } else {
       await page.waitForTimeout(serviceWorkerQuietMs);
@@ -499,7 +506,10 @@ async function main() {
       if (serviceWorkerMode === 'on' && !mount.serviceWorkers.includes('/sw.js')) {
         failures.push('the page registered no service worker at /sw.js after it loaded (mode on)');
       } else if (serviceWorkerMode === 'on' && !mount.serviceWorkerActive) {
-        failures.push('the service worker at /sw.js was registered but never became active (its install failed)');
+        failures.push(
+          'the service worker at /sw.js was registered but never became active ' +
+            `(its install failed, or it took longer than ${serviceWorkerTimeoutMs} ms)`,
+        );
       }
       if (serviceWorkerMode !== 'on' && mount.serviceWorkers.length > 0) {
         failures.push(`the page registered a service worker although the mode is ${serviceWorkerMode}`);
