@@ -743,23 +743,79 @@ class AuthApplicationServiceTest {
     }
 
     /**
-     * #994 review S1, an account that holds no live reservation (registered before invites were required): the
-     * caller's invite is reserved for it, and the owner's finish link spends it.
+     * #994 review S1b, an account registered without an invite (before invites were required, or by an image older
+     * than auth V32): another password clears it, but it takes no invite, so the caller's invite stays unreserved
+     * and the owner finishes as before (D-D4 made exact: registering an existing address reserves nothing for it).
      */
     @Test
-    void anAccountWithoutAReservationTakesTheCallersInviteAndTheOwnerFinishesWithIt() {
+    void anAccountWithoutAnInviteTakesNoneAndTheOwnerFinishes() {
         service.register(new RegisterCommand("open-first@example.com", VALID_PASSWORD));
         service = buildService(RegistrationMode.INVITE, false);
         seedInvite("invite-x-open");
 
         service.register(new RegisterCommand("open-first@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-open"));
+        service.register(new RegisterCommand("open-first@example.com", THIRD_PASSWORD, EmailLocale.TR, "invite-x-open"));
 
         AuthUser cleared = authUsers.findByEmail("open-first@example.com").orElseThrow();
-        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-x-open"))).isEqualTo(cleared.id());
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        assertThat(cleared.registrationInviteId()).isNull();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-x-open"))).isNull();
         service.resetPassword(new ResetPasswordCommand(
                 passwordResetEmailSender.finishTokenFor("open-first@example.com"), THIRD_PASSWORD));
-        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-x-open"))).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-x-open"))).isFalse();
         assertThat(service.login(new LoginCommand("open-first@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review S1b, the reviewer's scenario: X clears an account that has no invite, then spends X's invite on an
+     * address of X's own. The owner's finish link, forgot-password and the operator's resend still work, and the
+     * latest link finishes the account.
+     */
+    @Test
+    void anInviteHolderCannotStripAnAccountThatHasNoInvite() {
+        service.register(new RegisterCommand("open-strip@example.com", VALID_PASSWORD));
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-x-strip");
+        service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+        String finish = passwordResetEmailSender.finishTokenFor("open-strip@example.com");
+        assertThat(finish).isNotBlank();
+
+        service.register(new RegisterCommand("x-own-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+        service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+
+        service.checkResetToken(finish);
+        service.forgotPassword(new ForgotPasswordCommand("open-strip@example.com"));
+        assertThat(passwordResetEmailSender.tokenFor("open-strip@example.com")).isNotBlank();
+        AuthUser cleared = authUsers.findByEmail("open-strip@example.com").orElseThrow();
+        service.resendVerificationForUser(cleared);
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("open-strip@example.com"), THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("open-strip@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review S1b, the residual of the X-first order: X registered the owner's address first, so X's invite is
+     * the account's own. After the owner's registration clears it, X spending that invite elsewhere stops the
+     * owner's finish link once; one registration with the owner's own invite brings it back for good.
+     */
+    @Test
+    void inTheStrangerFirstOrderOneRegistrationOfTheOwnersInviteRecoversForGood() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-owner-xf");
+        seedInvite("invite-x-xf");
+        service.register(new RegisterCommand("owner-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        service.register(new RegisterCommand("owner-xf@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner-xf"));
+        String finish = passwordResetEmailSender.finishTokenFor("owner-xf@example.com");
+        service.register(new RegisterCommand("x-own-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        assertThatThrownBy(() -> service.checkResetToken(finish)).isInstanceOf(AuthException.class);
+
+        service.register(new RegisterCommand("owner-xf@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner-xf"));
+        service.register(new RegisterCommand("owner-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        service.register(new RegisterCommand("x-own-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+
+        service.resetPassword(new ResetPasswordCommand(finish, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("owner-xf@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner-xf"))).isTrue();
     }
 
     /** #994 review N4, D-D3 amendment (c): an operator's resend for a cleared account sends the finish link. */
