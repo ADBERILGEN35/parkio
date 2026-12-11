@@ -68,6 +68,28 @@ const baseUrl = `http://127.0.0.1:${port}`;
 const failures = [];
 const rootMountTimeoutMs = Number.parseInt(process.env.SMOKE_ROOT_MOUNT_TIMEOUT_MS ?? '20000', 10);
 
+/**
+ * A page's own element, which only the app renders. Explore ships its heading and loading state in
+ * #root of its HTML, so "#root has children and the body has text" holds before any script runs and
+ * after the app fails to start: that check alone proves nothing on this page.
+ */
+const PAGE_MARKERS = new Map([['/explore', '[data-testid="public-explore-product"]']]);
+
+/**
+ * The page's own element shows, and still shows once the page's requests have settled: an error
+ * screen that replaces the page after its data arrives fails too.
+ */
+async function showsPage(page, marker) {
+  const element = page.locator(marker).first();
+  try {
+    await element.waitFor({ state: 'visible', timeout: rootMountTimeoutMs });
+  } catch {
+    return false;
+  }
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  return element.isVisible();
+}
+
 async function waitForRootMount(page) {
   const rootChild = page.locator('#root > *');
   try {
@@ -329,6 +351,11 @@ async function checkMount() {
         }
         if (visible === 0) {
           failures.push(`${path} rendered no visible text`);
+          continue;
+        }
+        const marker = PAGE_MARKERS.get(path);
+        if (marker && !(await showsPage(page, marker))) {
+          failures.push(`${path} did not show its page (${marker}); start-up markup in #root is not the page`);
           continue;
         }
         routes.push(path);
