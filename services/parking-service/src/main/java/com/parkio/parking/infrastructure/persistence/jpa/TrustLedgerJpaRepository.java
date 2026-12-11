@@ -15,14 +15,16 @@ public interface TrustLedgerJpaRepository extends JpaRepository<TrustLedgerEntit
 
     List<TrustLedgerEntity> findBySubjectTypeAndSubjectIdOrderByEvaluatedAtAscIdAsc(String subjectType, UUID subjectId);
 
+    /** The version's rows in canonical order: idx_trust_ledger_subject_domain_version_evaluated (V52). */
     List<TrustLedgerEntity> findBySubjectTypeAndSubjectIdAndTrustDomainAndTrustPolicyVersionOrderByEvaluatedAtAscIdAsc(
             String subjectType, UUID subjectId, String trustDomain, String trustPolicyVersion);
 
+    /** One spot's rows of the version in order: idx_trust_ledger_subject_domain_version_group (V52). */
     List<TrustLedgerEntity>
             findBySubjectTypeAndSubjectIdAndTrustDomainAndTrustPolicyVersionAndSourceEvidenceGroupIdOrderByEvaluatedAtAscIdAsc(
                     String subjectType, UUID subjectId, String trustDomain, String trustPolicyVersion, UUID sourceEvidenceGroupId);
 
-    /** Served by idx_trust_ledger_subject_domain_evaluated (V23); reads no JSON. */
+    /** Served by idx_trust_ledger_subject_domain_version_evaluated (V52): one index entry; reads no JSON. */
     @Query("""
             SELECT max(entry.evaluatedAt) FROM TrustLedgerEntity entry
             WHERE entry.subjectType = :subjectType
