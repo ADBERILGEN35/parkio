@@ -11,15 +11,22 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The deletes of V50, a batch at a time: each statement finds its rows through the V46 subject_id indexes and
- * the calibration copies through V26's unique (engine_type, source_evaluation_id, label_source_id). Rows
- * another transaction holds are skipped and taken at a later run. Erasure is not retention: there is no dry
- * run, as in V50 and the erasure handler.
+ * The deletes of V50, a batch at a time, and the attempts rows of the erased owners' outcomes. Each statement
+ * picks its rows through an index: the V46 subject_id indexes for the shadow tables, the attempts tables (only
+ * outcomes that failed, so small) joined to their outcome and spot by primary key. The delete itself probes the
+ * calibration copies through V26's unique (engine_type, source_evaluation_id, label_source_id) and the picked
+ * rows by primary key when there are few; with a full batch against small tables the planner may hash-join a
+ * sequential scan instead, the cheaper plan at that size. Rows another transaction holds are skipped and taken at
+ * a later run. Erasure is not retention: there is no dry run, as in V50 and the erasure handler.
+ *
+ * <p>Attempts rows: the claims leave the erased owners' outcomes out, so an outcome set aside before its owner
+ * was erased would never be written and its row never cleared; the set-aside gauges and their alerts would not
+ * fall. Those rows hold only outcome ids and can never be used again.
  */
 @Component
 public class ErasedUserShadowRowsAdapter implements ErasedUserShadowRowsPort {
 
-    /** Rows per table and run; a run that finds none costs four index probes. */
+    /** Rows per table and run; a run that finds none costs four index probes and three reads of the attempts tables. */
     static final int BATCH_SIZE = 500;
 
     private static final Logger log = LoggerFactory.getLogger(ErasedUserShadowRowsAdapter.class);
@@ -51,6 +58,16 @@ public class ErasedUserShadowRowsAdapter implements ErasedUserShadowRowsPort {
             DELETE FROM pending_reward_ledger WHERE id IN (
                 SELECT id FROM pending_reward_ledger WHERE reward_subject_id = ? LIMIT ? FOR UPDATE SKIP LOCKED)
             """;
+    private static final String ATTEMPTS = """
+            DELETE FROM %1$s WHERE outcome_history_id IN (
+                SELECT a.outcome_history_id FROM %1$s a
+                JOIN outcome_history oh ON oh.id = a.outcome_history_id
+                JOIN parking_spots ps ON ps.id = oh.parking_spot_id
+                WHERE ps.owner_user_id = ? LIMIT ? FOR UPDATE OF a SKIP LOCKED)
+            """;
+    private static final String TRUST_ATTEMPTS = ATTEMPTS.formatted("trust_shadow_outcome_attempts");
+    private static final String REWARD_ATTEMPTS = ATTEMPTS.formatted("reward_shadow_outcome_attempts");
+    private static final String FRAUD_ATTEMPTS = ATTEMPTS.formatted("fraud_shadow_outcome_attempts");
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -71,11 +88,13 @@ public class ErasedUserShadowRowsAdapter implements ErasedUserShadowRowsPort {
                 int snapshots = delete(TRUST_SNAPSHOT);
                 int fraud = delete(FRAUD_LEDGER);
                 int reward = delete(REWARD_LEDGER);
-                if (trust + snapshots + fraud + reward > 0) {
+                int attempts = delete(TRUST_ATTEMPTS) + delete(REWARD_ATTEMPTS) + delete(FRAUD_ATTEMPTS);
+                int total = trust + snapshots + fraud + reward + attempts;
+                if (total > 0) {
                     log.info("Deleted shadow rows held under the erased-user id trustLedger={} trustSnapshot={} "
-                            + "fraudLedger={} rewardLedger={}", trust, snapshots, fraud, reward);
+                            + "fraudLedger={} rewardLedger={} attempts={}", trust, snapshots, fraud, reward, attempts);
                 }
-                return trust + snapshots + fraud + reward;
+                return total;
             });
             return deleted == null ? 0 : deleted;
         } catch (RuntimeException ex) {
