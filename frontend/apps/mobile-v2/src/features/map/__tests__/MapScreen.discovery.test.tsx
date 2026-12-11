@@ -2,6 +2,7 @@ import { NetworkError, RateLimitError, ServerError } from '@parkio/api-client';
 import { DEFAULT_MAP_CENTER } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
@@ -589,6 +590,32 @@ describe('MapScreen discovery (#683)', () => {
       mockSetSelectedMunicipal.mockClear();
       await reloadMap();
       expect(mockSetSelectedMunicipal).toHaveBeenCalledWith(facility.id);
+    });
+  });
+  describe('MMAP-18: the empty-area sheet closes for one area', () => {
+    const EMPTY = 'Bu bölgede henüz güncel boş yer bildirimi yok.';
+    const locateBottom = (getByTestId: (id: string) => { props: { [name: string]: unknown } }) =>
+      (StyleSheet.flatten(getByTestId('map-locate-column').props['style'] as never) as { bottom?: number }).bottom;
+
+    it('lowers the locate button when closed and explains the next empty area again', async () => {
+      mockNearbySpots.mockReturnValue(healthy([]));
+      mockNearbyMunicipal.mockReturnValue(healthy([]));
+      mockLocation.mockReturnValue(
+        locatedAt({ lat: 38.4237, lng: 27.1428 }, { refresh: jest.fn(async () => ({ lat: 38.4301, lng: 27.1501 })) }),
+      );
+      const { getByText, queryByText, getByTestId } = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(getByText(EMPTY)).toBeTruthy());
+      expect(locateBottom(getByTestId)).toBe(128);
+
+      fireEvent.press(within(getByTestId('map-area-status-sheet')).getByLabelText('Kapat'));
+      expect(queryByText(EMPTY)).toBeNull();
+      expect(locateBottom(getByTestId)).toBe(24);
+
+      await act(async () => {
+        fireEvent.press(within(getByTestId('map-locate-column')).getByLabelText('Konumuma git'));
+      });
+      await waitFor(() => expect(getByText(EMPTY)).toBeTruthy());
+      expect(locateBottom(getByTestId)).toBe(128);
     });
   });
 });

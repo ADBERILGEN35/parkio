@@ -31,7 +31,11 @@ import {
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
-import { MapAreaStatusSheet } from '@/features/map/MapAreaStatusSheet';
+import {
+  areaStatusKey,
+  MapAreaStatusSheet,
+  useAreaStatusDismissal,
+} from '@/features/map/MapAreaStatusSheet';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { SpotSheet } from '@/features/map/SpotSheet';
 import {
@@ -798,6 +802,9 @@ export default function MapScreen() {
     !selectedSpot &&
     !selectedMunicipal &&
     !assistant.destination;
+  // MMAP-18: closed for this search centre only; the locate button follows the sheet itself.
+  const areaStatus = useAreaStatusDismissal(areaStatusKey(effectiveSearchCenter));
+  const areaStatusShown = showEmptyCard && !areaStatus.dismissed;
   const showBanner =
     Boolean(smartReturn.data?.enabled) &&
     (smartReturn.data?.todayStatus === 'LEFT_BY_CAR' ||
@@ -1007,8 +1014,9 @@ export default function MapScreen() {
 
       {!sheetOpen && !showRecommendations ? (
         <View
-          style={[styles.fabColumn, showEmptyCard && styles.fabAboveEmpty]}
+          style={[styles.fabColumn, areaStatusShown && styles.fabAboveEmpty]}
           pointerEvents="box-none"
+          testID="map-locate-column"
         >
           <IconButton
             icon="crosshairs-gps"
@@ -1028,6 +1036,8 @@ export default function MapScreen() {
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
         closeOnBack={focused}
+        dismissed={areaStatus.dismissed}
+        onDismiss={areaStatus.dismiss}
       />
 
       {showRecommendations && assistant.destination ? (
