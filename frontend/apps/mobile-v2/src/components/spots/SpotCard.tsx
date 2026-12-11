@@ -13,7 +13,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { CountdownText } from './CountdownText';
 import { FreshnessRing, useNowTick } from './FreshnessRing';
 import { SpotPhoto } from './SpotPhoto';
-import { isLiveStatus, statusVisual } from './statusVisuals';
+import { isOpenSpot, spotCommunityWarning, statusVisual } from './statusVisuals';
 import { spotChips, spotTitle } from './spotChips';
 
 export interface SpotCardProps {
@@ -47,7 +47,8 @@ export function SpotCard({
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const live = isLiveStatus(spot.status);
+  const live = isOpenSpot(spot);
+  const warning = spotCommunityWarning(spot);
   // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
   const now = useNowTick(preview || !live ? 60_000 : 1000, !clockPaused);
   const { colors } = theme;
@@ -101,6 +102,14 @@ export function SpotCard({
               : ''}
           </AppText>
         </View>
+        {warning ? (
+          <View style={styles.metaRow} testID="spot-card-warning">
+            <MaterialCommunityIcons name="alert-outline" size={14} color={visual.fg} />
+            <AppText variant="bodySm" color={visual.fg} style={styles.metaText}>
+              {t(`spot.warning.${warning}`)}
+            </AppText>
+          </View>
+        ) : null}
         <View style={styles.chips}>
           {chips.map((chip) => (
             <Chip key={chip.key} icon={chip.icon} label={chip.label} accessibilityLabel={chip.accessibilityLabel} size="sm" />
@@ -144,7 +153,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   body: { padding: 12, gap: 6 },
-  metaRow: { flexDirection: 'row', alignItems: 'center' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { flexShrink: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

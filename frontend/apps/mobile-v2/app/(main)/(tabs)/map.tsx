@@ -18,7 +18,6 @@ import type {
   ParkingCandidate,
 } from '@parkio/types';
 import { useNowTick } from '@/components/spots/FreshnessRing';
-import { isLiveStatus } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
@@ -41,7 +40,7 @@ import {
   useNearbyMunicipalFacilities,
   useNearbySpots,
 } from '@/features/map/hooks';
-import type { MapSpotMarker } from '@/features/map/mapHtml';
+import { toMapSpotMarkers } from '@/features/map/spotMarkers';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   MunicipalFilterEntry,
@@ -411,17 +410,7 @@ export default function MapScreen() {
 
   useEffect(() => {
     if (!focused) return;
-    const markers: MapSpotMarker[] = spots.map((spot) => ({
-      id: spot.id,
-      lat: spot.latitude,
-      lng: spot.longitude,
-      createdAt: spot.createdAt,
-      expiresAt: spot.expiresAt,
-      live: isLiveStatus(spot.status),
-      warning: spot.status === 'SUSPICIOUS',
-      accessibilityLabel: t('map.community.markerA11y'),
-    }));
-    mapRef.current?.setSpots(markers);
+    mapRef.current?.setSpots(toMapSpotMarkers(spots, t));
   }, [spots, t, mapRevision, focused]);
 
   useEffect(() => {

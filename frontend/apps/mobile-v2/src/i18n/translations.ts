@@ -460,6 +460,11 @@ export const tr = {
   'spot.pendingReview.title': 'İncelemede',
   'spot.pendingReview.body': 'Moderatör onayı bekleniyor. Onaylanınca haritada görünecek.',
   'spot.suspicious.body': 'Topluluk bu yer hakkında olumsuz sinyal verdi — dikkatli olun.',
+  'spot.warning.MAYBE_TAKEN': 'Bir sürücü bu yerin dolu olabileceğini bildirdi.',
+  'spot.warning.REPORTED_RISKY':
+    'Bir sürücü bu yerle ilgili bir sorun bildirdi. Park etmeden önce kontrol edin.',
+  'spot.warningShort.MAYBE_TAKEN': 'Dolu olabilir',
+  'spot.warningShort.REPORTED_RISKY': 'Sorun bildirildi',
   'spot.filled.body': 'Bu yer alındı.',
   'spot.expired.body': 'Bu paylaşımın süresi doldu.',
   'spot.rejected.title': 'Paylaşım reddedildi',
@@ -540,6 +545,10 @@ export const tr = {
   'spot.invalidLink': 'Bu bağlantı geçersiz.',
   'spot.verifySheet.title': 'Bu yer şu an nasıl?',
   'spot.verifySheet.hint': 'Gördüğünüzü bildirin — sinyali herkes için güçlendirir.',
+  'spot.verifySheet.reportEffect':
+    '"Dolu" ya da bir sorun bildirirseniz yer uyarıyla gösterilir; başka bir sürücü de bildirirse haritadan kalkar.',
+  'spot.verifySheet.reportEffectWarned':
+    'Bu yeri bir sürücü zaten bildirdi. "Dolu" ya da bir sorun bildirirseniz yer haritadan kalkar; "Müsait" yeri yeniden onaylar.',
   'spot.ownSpotNote':
     'Bu park yerini siz paylaştınız. Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız.',
   'spot.verifyResult.AVAILABLE': 'Müsait',
@@ -557,6 +566,8 @@ export const tr = {
   'spot.claimed.body':
     'Park oturumunuz başladı. Arabanızın yerini haritada görebilir, ayrılırken oturumu bitirebilirsiniz.',
   'spot.claimed.cta': 'Haritaya dön',
+  'spot.claimed.ended': 'Bu park kaydınız sona erdi; park geçmişinizde görebilirsiniz.',
+  'spot.claimed.historyCta': 'Park geçmişi',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
@@ -1157,6 +1168,14 @@ export const tr = {
   'parkingSession.cancel.busy': 'İptal ediliyor…',
   'parkingSession.cancel.confirmTitle': 'Park oturumu iptal edilsin mi?',
   'parkingSession.cancel.confirmBody': 'Yanlışlıkla başlattıysanız iptal edebilirsiniz. Bu işlem geri alınamaz.',
+  'parkingSession.cancel.confirmBodyUndo':
+    'Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.',
+  'parkingSession.cancel.confirmBodyStaysTaken':
+    'Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.',
+  'parkingSession.cancel.spotReopened': 'Park kaydı iptal edildi. Park yeri yeniden açıldı.',
+  'parkingSession.cancel.spotStaysTaken': 'Park kaydı iptal edildi. Park yeri dolu kaldı.',
+  'parkingSession.claimUndo.until':
+    'Yanlışlıkla mı işaretlediniz? {time} saatine kadar iptal ederseniz park yeri yeniden açılır.',
   'parkingSession.cancel.confirmCta': 'İptal et',
   'parkingSession.cancel.ambiguousTitle': 'İptal belirsiz',
   'parkingSession.cancel.ambiguousBody': 'İptal isteği belirsiz kaldı. Tekrar deneyin.',
@@ -1723,6 +1742,10 @@ export const en: Record<TranslationKey, string> = {
   'spot.pendingReview.title': 'In review',
   'spot.pendingReview.body': 'Waiting for moderator approval. It goes live once approved.',
   'spot.suspicious.body': 'The community flagged concerns about this spot — be careful.',
+  'spot.warning.MAYBE_TAKEN': 'A driver reported that this spot may be taken.',
+  'spot.warning.REPORTED_RISKY': 'A driver reported a problem with this spot. Check before you park.',
+  'spot.warningShort.MAYBE_TAKEN': 'May be taken',
+  'spot.warningShort.REPORTED_RISKY': 'Problem reported',
   'spot.filled.body': 'This spot was taken.',
   'spot.expired.body': 'This listing expired.',
   'spot.rejected.title': 'Submission rejected',
@@ -1805,6 +1828,10 @@ export const en: Record<TranslationKey, string> = {
   'spot.invalidLink': 'This link is not valid.',
   'spot.verifySheet.title': 'How is this spot right now?',
   'spot.verifySheet.hint': 'Report what you see — it strengthens the signal for everyone.',
+  'spot.verifySheet.reportEffect':
+    'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+  'spot.verifySheet.reportEffectWarned':
+    'A driver has already reported this spot. If you report "Filled" or a problem, it leaves the map; "Available" confirms it again.',
   'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
   'spot.verifyResult.AVAILABLE': 'Available',
   'spot.verifyResult.FILLED': 'Filled',
@@ -1821,6 +1848,8 @@ export const en: Record<TranslationKey, string> = {
   'spot.claimed.body':
     'Your parking session has started. You can find your car on the map and end the session when you leave.',
   'spot.claimed.cta': 'Back to map',
+  'spot.claimed.ended': 'This parking record of yours has ended; you can see it in your parking history.',
+  'spot.claimed.historyCta': 'Parking history',
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
@@ -2395,6 +2424,13 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.cancel.busy': 'Cancelling…',
   'parkingSession.cancel.confirmTitle': 'Cancel parking session?',
   'parkingSession.cancel.confirmBody': 'Cancel if you started by mistake. This cannot be undone.',
+  'parkingSession.cancel.confirmBodyUndo':
+    'If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.',
+  'parkingSession.cancel.confirmBodyStaysTaken':
+    'Your parking record is cancelled; the spot stays taken and does not open again.',
+  'parkingSession.cancel.spotReopened': 'Parking record cancelled. The spot is open again.',
+  'parkingSession.cancel.spotStaysTaken': 'Parking record cancelled. The spot stays taken.',
+  'parkingSession.claimUndo.until': 'Marked it by mistake? Cancel before {time} and the spot opens again.',
   'parkingSession.cancel.confirmCta': 'Cancel session',
   'parkingSession.cancel.ambiguousTitle': 'Cancel unclear',
   'parkingSession.cancel.ambiguousBody': 'Cancellation may still finish. Retry safely.',

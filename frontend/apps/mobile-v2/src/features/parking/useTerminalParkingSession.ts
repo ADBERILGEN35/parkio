@@ -67,12 +67,25 @@ function isConclusiveRejection(error: unknown): boolean {
   );
 }
 
+export interface TerminalParkingOptions {
+  /** The server's answer to a complete or cancel that ended the session. */
+  onEnded?: (op: TerminalParkingOp, result: ParkingSessionResponse) => void;
+}
+
 /**
  * Complete / cancel ParkingSession (S1-P0-04).
  * Mutual exclusion + separate caller-owned idempotency keys per operation.
  */
-export function useTerminalParkingSession(sessionId: string | null): TerminalParkingControls {
+export function useTerminalParkingSession(
+  sessionId: string | null,
+  options: TerminalParkingOptions = {},
+): TerminalParkingControls {
   const queryClient = useQueryClient();
+  const onEnded = options.onEnded;
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+  }, [onEnded]);
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const sessionEpoch = useAuthStore((s) => s.sessionEpoch);
 
@@ -197,6 +210,12 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
           clearActiveCache();
           clearAttempt();
           trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
+          if (result.spotId) {
+            // Cancelling a claim inside its undo window reopens the spot: show it as it is now.
+            void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(result.spotId) });
+            void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
+          }
+          onEndedRef.current?.(op, result);
           return;
         }
 
@@ -330,7 +349,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
         inFlightRef.current = false;
       }
     },
-    [clearActiveCache, clearAttempt, reconcileActive, stillSameContext],
+    [clearActiveCache, clearAttempt, queryClient, reconcileActive, stillSameContext],
   );
 
   const complete = useCallback(
