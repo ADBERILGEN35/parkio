@@ -17,8 +17,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -106,15 +111,17 @@ public class PublicExploreQueryService {
         long municipalTotal = facilityTotal + roadsideTotal;
 
         List<Scored> scored = new ArrayList<>();
-        facilities
-                .publicExploreNearby(
-                        scope.latitude(),
-                        scope.longitude(),
-                        scope.radiusMeters(),
-                        scope.limit(),
-                        allowedKeys)
-                .stream()
-                .map(facility -> project(facility, allowedKeys))
+        List<MunicipalFacilityRepository.Facility> page = facilities.publicExploreNearby(
+                scope.latitude(),
+                scope.longitude(),
+                scope.radiusMeters(),
+                scope.limit(),
+                allowedKeys);
+        Map<UUID, String> publishingKeys = new LinkedHashMap<>();
+        page.forEach(facility -> publishingKeys.put(facility.id(), resolvePublishingSourceKey(facility, allowedKeys)));
+        Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = latestOccupancy(publishingKeys);
+        page.stream()
+                .map(facility -> project(facility, publishingKeys.get(facility.id()), latest))
                 .forEach(view -> scored.add(new Scored(view, distanceMeters(
                         scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
         if (includeRoadside) {
@@ -163,8 +170,23 @@ public class PublicExploreQueryService {
         return new ResolvedScope(lat, lng, radius, limit);
     }
 
-    private FacilityView project(MunicipalFacilityRepository.Facility facility, Set<String> allowedKeys) {
-        String publishingKey = resolvePublishingSourceKey(facility, allowedKeys);
+    /**
+     * The newest reading of every facility of the page, one batched query per publishing source (one
+     * probe per facility inside it) instead of one query per facility. The batch picks the reading the
+     * per-facility read picked, also for a facility whose link was moved to another facility.
+     */
+    private Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latestOccupancy(Map<UUID, String> publishingKeys) {
+        Map<String, List<UUID>> bySource = new TreeMap<>();
+        publishingKeys.forEach((id, key) -> bySource.computeIfAbsent(key, ignored -> new ArrayList<>()).add(id));
+        Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = new HashMap<>();
+        bySource.forEach((key, ids) -> latest.putAll(snapshots.latestRecordedForFacilitiesAndSourceKey(ids, key)));
+        return latest;
+    }
+
+    private FacilityView project(
+            MunicipalFacilityRepository.Facility facility,
+            String publishingKey,
+            Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest) {
         ParkingDataSourceDescriptor presentation = ParkingProviderCatalog.find(publishingKey)
                 .orElseThrow(() -> new IllegalStateException(
                         "Public explore facility missing reviewed catalog source"));
@@ -174,7 +196,7 @@ public class PublicExploreQueryService {
         Integer capacityTotal = facility.capacityTotal();
         Instant dataUpdatedAt = null;
 
-        var snapshot = snapshots.latestForFacilityAndSourceKey(facility.id(), publishingKey);
+        var snapshot = Optional.ofNullable(latest.get(facility.id()));
         if (snapshot.isPresent()) {
             var value = snapshot.get();
             freshness = new OccupancyFreshnessPolicy(

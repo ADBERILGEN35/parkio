@@ -6,8 +6,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
- * The scheduler of the municipal feed syncs (#615). Every other {@code @Scheduled} job, the outbox
- * relay among them, keeps Spring Boot's default {@code taskScheduler} (one {@code scheduling-} thread).
+ * The scheduler of the municipal feed syncs (#615). Every other {@code @Scheduled} job keeps Spring Boot's
+ * default {@code taskScheduler} ({@code scheduling-} threads, three in application.yml) unless it names a
+ * scheduler of its own, as the outbox relay does.
  * A feed run can hold its thread for minutes: about 87 s with the IZUM bounds when the feed never
  * answers, about 171 s when it stalls mid-body. On the shared thread every other job waited that long.
  *

@@ -1,0 +1,85 @@
+package com.parkio.parking.infrastructure.metrics;
+
+import com.parkio.parking.domain.ParkingSpotStatus;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * The stored spots per status, for every status gauge of {@link ParkingSpotMetrics} and
+ * {@link ModerationLifecycleMetrics}: one {@code GROUP BY} read at most once per {@link #CACHE_TTL},
+ * however many gauges a scrape reads and however often it is scraped. Each gauge used to run its own
+ * count, two of them over nearly every row of a table that is never purged, and each waited in turn
+ * for a pooled connection. A failed read is not cached: the gauge reports it like any other gauge,
+ * and the next read queries again.
+ */
+@Component
+public class ParkingSpotStatusCounts {
+
+    /** The counts are reused for this long: a status gauge lags the table by at most a minute. */
+    static final Duration CACHE_TTL = Duration.ofSeconds(60);
+
+    static final String COUNT_BY_STATUS_SQL = "SELECT status, count(*) FROM parking_spots GROUP BY status";
+
+    /** Served by the partial index of V53, which stays empty while the invariant holds. */
+    static final String EXPIRED_NEVER_ACTIVATED_SQL =
+            "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL";
+
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+
+    private Instant countedAt;
+    private Map<ParkingSpotStatus, Long> counts = Map.of();
+    private Instant expiredNeverActivatedCountedAt;
+    private long expiredNeverActivated;
+
+    public ParkingSpotStatusCounts(JdbcTemplate jdbc, Clock clock) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    /** Stored spots in {@code status}; zero for a status no spot has. */
+    public synchronized long count(ParkingSpotStatus status) {
+        Instant now = clock.instant();
+        if (expired(countedAt, now)) {
+            Map<ParkingSpotStatus, Long> read = new EnumMap<>(ParkingSpotStatus.class);
+            jdbc.query(COUNT_BY_STATUS_SQL, row -> {
+                ParkingSpotStatus stored = parse(row.getString(1));
+                if (stored != null) {
+                    read.put(stored, row.getLong(2));
+                }
+            });
+            counts = read;
+            countedAt = now;
+        }
+        return counts.getOrDefault(status, 0L);
+    }
+
+    /** Stored spots that expired without ever being published: must stay zero. */
+    public synchronized long expiredNeverActivated() {
+        Instant now = clock.instant();
+        if (expired(expiredNeverActivatedCountedAt, now)) {
+            Long read = jdbc.queryForObject(EXPIRED_NEVER_ACTIVATED_SQL, Long.class);
+            expiredNeverActivated = read == null ? 0L : read;
+            expiredNeverActivatedCountedAt = now;
+        }
+        return expiredNeverActivated;
+    }
+
+    private static boolean expired(Instant countedAt, Instant now) {
+        return countedAt == null || !now.isBefore(countedAt.plus(CACHE_TTL));
+    }
+
+    /** A status this build does not know (written by a newer image) is left out, not an error. */
+    private static ParkingSpotStatus parse(String status) {
+        try {
+            return status == null ? null : ParkingSpotStatus.valueOf(status);
+        } catch (IllegalArgumentException unknown) {
+            return null;
+        }
+    }
+}
