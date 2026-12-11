@@ -3,22 +3,27 @@ package com.parkio.parking.infrastructure.ispark;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.client.IsparkParkingClient;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver.Rejection;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -77,7 +82,7 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, REQUIRED);
         if (!fingerprint.fields().containsAll(REQUIRED)) {
             throw new IllegalArgumentException("ISPARK contract missing required keys");
         }
@@ -106,6 +111,40 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
         }
         rejectedRecords.observe(accepted.rejections());
         return result;
+    }
+
+    /**
+     * api.ibb.gov.tr refuses the production host's address 15:00-17:00 and 22:00-06:00 UTC (#523): the same
+     * windows as the {@code parkio:municipal_source:ispark_known_access_window} recording rule, which holds
+     * back the critical alerts meanwhile.
+     */
+    @Override
+    public Optional<Instant> knownRefusalWindowEnd(Instant now) {
+        return accessWindowEnd(now);
+    }
+
+    static Optional<Instant> accessWindowEnd(Instant now) {
+        ZonedDateTime utc = now.atZone(ZoneOffset.UTC);
+        LocalDate day = utc.toLocalDate();
+        int hour = utc.getHour();
+        if (hour >= 15 && hour < 17) {
+            return Optional.of(day.atTime(17, 0).toInstant(ZoneOffset.UTC));
+        }
+        if (hour >= 22) {
+            return Optional.of(day.plusDays(1).atTime(6, 0).toInstant(ZoneOffset.UTC));
+        }
+        if (hour < 6) {
+            return Optional.of(day.atTime(6, 0).toInstant(ZoneOffset.UTC));
+        }
+        return Optional.empty();
+    }
+
+    /** The records this payload rejects, by id and reasons, for the sync run's stable-rejected-set check. */
+    @Override
+    public List<RejectedMunicipalRecord> rejectedRecords(JsonNode payload) {
+        return accept(payload).rejections().stream()
+                .map(rejection -> new RejectedMunicipalRecord(rejection.id(), rejection.reasons()))
+                .toList();
     }
 
     /** The valid records, the first one of each parkID, and why the others were left out. */
@@ -137,10 +176,6 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
     private record Accepted(List<IsparkParkingRecordDto> records, List<Rejection> rejections) {}
 
     private List<IsparkParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(IsparkParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid ISPARK payload", ex);
-        }
+        return FeedRecords.bindEach(objectMapper, payload, IsparkParkingRecordDto.class);
     }
 }

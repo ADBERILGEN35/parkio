@@ -59,6 +59,26 @@ class IzumMunicipalParkingAdapterBadRecordTest {
     }
 
     @Test
+    void aFirstRecordWithoutARequiredKeyIsRejectedAloneAndTheFeedIsRead() throws IOException {
+        ArrayNode payload = fixture();
+        int records = payload.size();
+        ((ObjectNode) payload.get(0)).remove("occupancy");
+
+        assertThat(adapter.validateContract(payload).fields()).contains("ufid", "lat", "lng", "occupancy");
+        assertThat(adapter.normalizeFacilities(payload, FETCHED_AT)).hasSize(records - 1);
+    }
+
+    @Test
+    void aValueThatCannotBeReadCostsThatRecordOnly() throws IOException {
+        ArrayNode payload = fixture();
+        int records = payload.size();
+        ((ObjectNode) payload.get(1)).put("lat", "n/a");
+
+        assertThat(adapter.normalizeFacilities(payload, FETCHED_AT)).hasSize(records - 1);
+        assertThat(adapter.normalizeOccupancy(payload, FETCHED_AT)).hasSize(records - 1);
+    }
+
+    @Test
     void aRecordPlacedOutsideTurkeyIsDropped() throws IOException {
         ArrayNode payload = fixture();
         int records = payload.size();

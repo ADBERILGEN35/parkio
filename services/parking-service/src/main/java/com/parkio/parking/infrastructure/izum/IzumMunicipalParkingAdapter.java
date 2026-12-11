@@ -3,16 +3,17 @@ package com.parkio.parking.infrastructure.izum;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.client.IzumParkingClient;
 import java.time.Instant;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -64,7 +65,7 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, REQUIRED);
         if (!fingerprint.fields().containsAll(REQUIRED)) {
             throw new IllegalArgumentException("IZUM contract missing required keys");
         }
@@ -97,6 +98,14 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
         return result;
     }
 
+    /** The records this payload rejects, by id and reasons, for the sync run's stable-rejected-set check. */
+    @Override
+    public List<RejectedMunicipalRecord> rejectedRecords(JsonNode payload) {
+        return accept(payload).rejections().stream()
+                .map(rejection -> new RejectedMunicipalRecord(rejection.id(), rejection.reasons()))
+                .toList();
+    }
+
     /** The valid records, the first one of each ufid, and why the others were left out. */
     private Accepted accept(JsonNode payload) {
         List<IzumParkingRecordDto> records = new ArrayList<>();
@@ -122,10 +131,6 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
             List<IzumParkingRecordDto> records, List<IzumRejectedRecordObserver.Rejection> rejections) {}
 
     private List<IzumParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(IzumParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid IZUM payload", ex);
-        }
+        return FeedRecords.bindEach(objectMapper, payload, IzumParkingRecordDto.class);
     }
 }

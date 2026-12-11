@@ -39,6 +39,20 @@ class IsparkMunicipalParkingAdapterTest {
     }
 
     @Test
+    void aValueThatCannotBeReadCostsThatRecordOnly() throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"parkID":1,"parkName":"A","lat":"41.0","lng":"29.0","capacity":"many","emptyCapacity":3},
+                  {"parkID":2,"parkName":"B","lat":"41.0","lng":"29.0","capacity":10,"emptyCapacity":4}
+                ]
+                """);
+
+        assertThat(adapter.validateContract(payload)).isNotNull();
+        assertThat(adapter.normalizeFacilities(payload, Instant.parse("2026-08-07T10:00:00Z")))
+                .extracting(facility -> facility.externalId()).containsExactly("2");
+    }
+
+    @Test
     void aRunNamesAndCountsTheRecordsItRejectsOnce(CapturedOutput output) throws Exception {
         JsonNode payload = mapper.readTree("""
                 [

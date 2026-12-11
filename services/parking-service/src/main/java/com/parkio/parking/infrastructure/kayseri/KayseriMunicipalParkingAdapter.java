@@ -8,13 +8,13 @@ import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.infrastructure.client.KayseriParkingClient;
 import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver.Rejection;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -83,7 +83,7 @@ public class KayseriMunicipalParkingAdapter implements MunicipalParkingSourceAda
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, KayseriParkingClient.REQUIRED_FIELDS);
         if (!fingerprint.fields().containsAll(KayseriParkingClient.REQUIRED_FIELDS)) {
             throw new IllegalArgumentException("Kayseri contract missing required keys");
         }
@@ -135,10 +135,6 @@ public class KayseriMunicipalParkingAdapter implements MunicipalParkingSourceAda
     private record Accepted(List<KayseriParkingRecordDto> records, List<Rejection> rejections) {}
 
     private List<KayseriParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(KayseriParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid Kayseri payload", ex);
-        }
+        return FeedRecords.bindEach(objectMapper, payload, KayseriParkingRecordDto.class);
     }
 }

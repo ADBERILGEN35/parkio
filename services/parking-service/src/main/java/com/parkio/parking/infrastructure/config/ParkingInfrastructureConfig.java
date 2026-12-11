@@ -75,9 +75,13 @@ public class ParkingInfrastructureConfig {
             MunicipalSourceSyncRunRepository runs,
             com.parkio.parking.application.MunicipalFacilityIngestWriter ingestWriter,
             OsmImportSupportRepository setReconciliation,
-            Clock clock) {
+            Clock clock,
+            MunicipalSourceProperties properties) {
         return new MunicipalFacilitySyncService(
-                adapters, sources, runs, ingestWriter, setReconciliation, clock);
+                adapters, sources, runs, ingestWriter, setReconciliation, clock,
+                new com.parkio.parking.application.StableRejectedRecords(
+                        properties.getSync().getStableRejectedRuns(),
+                        properties.getSync().getStableRejectedMaxShare()));
     }
 
     @Bean

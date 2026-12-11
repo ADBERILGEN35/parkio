@@ -8,6 +8,8 @@ import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 
 /**
@@ -62,5 +64,31 @@ public interface MunicipalParkingSourceAdapter {
         // This default preserves current behavior for adapters that do not have an "active=false
         // filtering" concept: valid != accepted implies 0 trustworthiness and reconciliation is skipped.
         return normalizeFacilities(payload, Instant.EPOCH).size();
+    }
+
+    /**
+     * How many records this payload holds in the unit the adapter stores, when that is not one per element: a
+     * run compares it with the records it accepted. Empty means one record per element; Konya lists bays and
+     * Parkio stores zones.
+     */
+    default OptionalInt receivedRecordCount(JsonNode payload) {
+        return OptionalInt.empty();
+    }
+
+    /**
+     * The records this payload rejects, or {@code null} when the adapter does not report them. A sync run uses
+     * them to recognise a provider whose list carries the same few bad records run after run.
+     */
+    default List<RejectedMunicipalRecord> rejectedRecords(JsonNode payload) {
+        return null;
+    }
+
+    /**
+     * When the provider is known to refuse Parkio's address at {@code now}, the end of that window; empty
+     * otherwise. A run that fails with a connection timeout inside such a window is retried less often until
+     * the window ends.
+     */
+    default Optional<Instant> knownRefusalWindowEnd(Instant now) {
+        return Optional.empty();
     }
 }

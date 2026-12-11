@@ -4,18 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.infrastructure.client.AnparkParkingClient;
 import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver.Rejection;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -86,7 +87,7 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, REQUIRED);
         if (!fingerprint.fields().containsAll(REQUIRED)) {
             throw new IllegalArgumentException("ANPARK contract missing required keys");
         }
@@ -100,6 +101,14 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
             result.add(normalizer.facility(record));
         }
         return result;
+    }
+
+    /** The records this payload rejects, by id and reasons, for the sync run's stable-rejected-set check. */
+    @Override
+    public List<RejectedMunicipalRecord> rejectedRecords(JsonNode payload) {
+        return accept(payload).rejections().stream()
+                .map(rejection -> new RejectedMunicipalRecord(rejection.id(), rejection.reasons()))
+                .toList();
     }
 
     /** The valid active records, the first one of each id, and why the others were rejected. */
@@ -184,10 +193,6 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
     }
 
     private List<AnparkParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(AnparkParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid ANPARK payload", ex);
-        }
+        return FeedRecords.bindEach(objectMapper, payload, AnparkParkingRecordDto.class);
     }
 }

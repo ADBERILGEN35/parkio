@@ -9,9 +9,12 @@ import com.parkio.parking.externalsource.MunicipalSourceOperatingMode;
 import com.parkio.parking.externalsource.MunicipalSourceOperationalState;
 import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
+import com.parkio.parking.infrastructure.anpark.AnparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
+import com.parkio.parking.infrastructure.kayseri.KayseriMunicipalParkingAdapter;
+import com.parkio.parking.infrastructure.konya.KonyaMunicipalParkingAdapter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -39,6 +42,9 @@ public class MunicipalSourceMetrics {
     private static final String IZUM = IzumMunicipalParkingAdapter.SOURCE_KEY;
     private static final String ISPARK = IsparkMunicipalParkingAdapter.SOURCE_KEY;
     private static final String OSM = MunicipalSourceIdentity.OSM;
+    private static final String ANPARK = AnparkMunicipalParkingAdapter.SOURCE_KEY;
+    private static final String KONYA = KonyaMunicipalParkingAdapter.SOURCE_KEY;
+    private static final String KAYSERI = KayseriMunicipalParkingAdapter.SOURCE_KEY;
 
     private final MeterRegistry registry;
     private final MunicipalSourceHealthService healthService;
@@ -47,6 +53,9 @@ public class MunicipalSourceMetrics {
     private final SourceGaugeState izum = new SourceGaugeState();
     private final SourceGaugeState ispark = new SourceGaugeState();
     private final SourceGaugeState osm = new SourceGaugeState();
+    private final SourceGaugeState anpark = new SourceGaugeState();
+    private final SourceGaugeState konya = new SourceGaugeState();
+    private final SourceGaugeState kayseri = new SourceGaugeState();
 
     public MunicipalSourceMetrics(
             MeterRegistry registry,
@@ -62,6 +71,9 @@ public class MunicipalSourceMetrics {
         registerSourceGauges(IZUM, MunicipalSourceOperatingMode.SCHEDULED, izum);
         registerSourceGauges(ISPARK, MunicipalSourceOperatingMode.SCHEDULED, ispark);
         registerSourceGauges(OSM, MunicipalSourceOperatingMode.OPERATOR_IMPORTED, osm);
+        registerSourceGauges(ANPARK, MunicipalSourceOperatingMode.SCHEDULED, anpark);
+        registerSourceGauges(KONYA, MunicipalSourceOperatingMode.SCHEDULED, konya);
+        registerSourceGauges(KAYSERI, MunicipalSourceOperatingMode.SCHEDULED, kayseri);
         registerUnchangedFeedGauges(IZUM, MunicipalSourceOperatingMode.SCHEDULED, izum,
                 properties == null ? null : properties.getIzum().getUnchangedFeedAlertAfter());
         registerUnchangedFeedGauges(ISPARK, MunicipalSourceOperatingMode.SCHEDULED, ispark,
@@ -281,6 +293,11 @@ public class MunicipalSourceMetrics {
         ispark.previousConsecutiveFailures.set(ispark.consecutiveFailures.get());
         applySnapshot(osm, osmSnapshot());
         osm.previousConsecutiveFailures.set(osm.consecutiveFailures.get());
+        for (String sourceKey : List.of(ANPARK, KONYA, KAYSERI)) {
+            SourceGaugeState state = stateFor(sourceKey);
+            applySnapshot(state, snapshotFor(sourceKey));
+            state.previousConsecutiveFailures.set(state.consecutiveFailures.get());
+        }
     }
 
     /**
@@ -288,7 +305,7 @@ public class MunicipalSourceMetrics {
      * whose job is gone or hangs would keep its last values.
      */
     public void refreshBetweenRuns() {
-        for (String sourceKey : List.of(IZUM, ISPARK, OSM)) {
+        for (String sourceKey : List.of(IZUM, ISPARK, OSM, ANPARK, KONYA, KAYSERI)) {
             try {
                 applySnapshot(stateFor(sourceKey), snapshotFor(sourceKey));
             } catch (RuntimeException ex) {
@@ -340,6 +357,18 @@ public class MunicipalSourceMetrics {
         if (OSM.equals(sourceKey)) {
             return osmSnapshot();
         }
+        if (ANPARK.equals(sourceKey)) {
+            return healthService.snapshot(ANPARK, properties.getAnpark().isEnabled(),
+                    properties.getAnpark().isSchedulerEnabled());
+        }
+        if (KONYA.equals(sourceKey)) {
+            return healthService.snapshot(KONYA, properties.getKonya().isEnabled(),
+                    properties.getKonya().isSchedulerEnabled());
+        }
+        if (KAYSERI.equals(sourceKey)) {
+            return healthService.snapshot(KAYSERI, properties.getKayseri().isEnabled(),
+                    properties.getKayseri().isSchedulerEnabled());
+        }
         return null;
     }
 
@@ -366,6 +395,15 @@ public class MunicipalSourceMetrics {
         }
         if (OSM.equals(sourceKey)) {
             return osm;
+        }
+        if (ANPARK.equals(sourceKey)) {
+            return anpark;
+        }
+        if (KONYA.equals(sourceKey)) {
+            return konya;
+        }
+        if (KAYSERI.equals(sourceKey)) {
+            return kayseri;
         }
         return null;
     }
