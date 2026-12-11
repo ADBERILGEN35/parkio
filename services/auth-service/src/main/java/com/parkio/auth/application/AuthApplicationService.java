@@ -373,11 +373,16 @@ public class AuthApplicationService {
             // D-D3: the address was never confirmed and its link is gone; the same registrant starts again. The
             // stored hash is kept (it matched): a concurrent second submit of the same password then still matches
             // it and takes this path again, instead of seeing a new salt and clearing the person's own account.
+            boolean heldAnInvite = existing.registrationInviteId() != null;
             existing.restartRegistration(existing.passwordHash(), link.tokenHash(), link.expiresAt(), now,
                     command.locale());
             existing.assignRegistrationInvite(inviteId);
             AuthUser saved = authUsers.save(existing);
-            registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+            if (heldAnInvite) {
+                // As on the clearing paths: every reservation is made with the account's invite set, so an account
+                // without one holds no reservation to give back.
+                registrationInvites.releaseReservationsOf(saved.id(), inviteId);
+            }
             invite.ifPresent(held -> registrationInvites.reserve(held.id(), saved.id(), now));
             passwordResetTokens.consumeActiveForUser(saved.id(), now);
             outbox.append(UserRegistrationRestartedEvent.of(
