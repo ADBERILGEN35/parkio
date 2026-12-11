@@ -682,6 +682,51 @@ class AuthApplicationServiceTest {
         assertThat(service.verifyEmail(new VerifyEmailCommand("legacy-link")).emailVerified()).isTrue();
     }
 
+    /**
+     * #994 review N4, D-D4 with path (b): in invite mode another password with another invite clears the account,
+     * gives back the invite it held and reserves the new one; the owner's finish link then spends the new invite.
+     */
+    @Test
+    void inInviteModeAnotherPasswordClearsTheAccountAndTheFinishLinkSpendsTheNewInvite() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-owner");
+        seedInvite("invite-stranger");
+        RegisterResult owner = service.register(
+                new RegisterCommand("invited@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner"));
+
+        service.register(new RegisterCommand("invited@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-stranger"));
+
+        AuthUser cleared = authUsers.findByEmail("invited@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-owner"))).isNull();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-stranger")))
+                .isEqualTo(owner.user().id());
+
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("invited@example.com"), THIRD_PASSWORD));
+
+        assertThat(authUsers.findByEmail("invited@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-stranger"))).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner"))).isFalse();
+        assertThat(service.login(new LoginCommand("invited@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /** #994 review N4, D-D3 amendment (c): an operator's resend for a cleared account sends the finish link. */
+    @Test
+    void anOperatorsResendForAClearedAccountSendsTheChooseAPasswordMail() {
+        service.register(new RegisterCommand("admin-cleared@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("admin-cleared@example.com");
+        service.register(new RegisterCommand("admin-cleared@example.com", NEW_PASSWORD));
+
+        service.resendVerificationForUser(authUsers.findByEmail("admin-cleared@example.com").orElseThrow());
+
+        String finishLink = passwordResetEmailSender.finishTokenFor("admin-cleared@example.com");
+        assertThat(finishLink).isNotBlank();
+        assertThat(emailVerificationSender.sendCount("admin-cleared@example.com")).isEqualTo(1);
+        service.resetPassword(new ResetPasswordCommand(finishLink, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("admin-cleared@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
     private void seedInvite(String rawInvite) {
         registrationInvites.save(RegistrationInvite.issue(
                 refreshTokenHasher.hash(rawInvite), NOW.plus(Duration.ofDays(7)), NOW, "operator"));
