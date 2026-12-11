@@ -181,6 +181,47 @@ describe('NearbySpotsMap', () => {
     expect(onViewCenterChange).toHaveBeenLastCalledWith({ lat: 38.4237, lng: 27.1428 }, expect.any(Number), false);
   });
 
+  it('counts a zoom with the + and − buttons as the user moving the map (S4 of #1012)', () => {
+    mapProps.length = 0;
+    const onViewCenterChange = vi.fn();
+    // As MapLibre does, the zoom ends with a moveend that carries the event data it was given.
+    const settle = (_options: unknown, eventData?: { originalEvent?: Event }) => {
+      const { onMoveEnd } = mapProps.at(-1) as {
+        onMoveEnd: (event: Record<string, unknown>) => void;
+      };
+      onMoveEnd({
+        viewState: { latitude: 38.4237, longitude: 27.1428, zoom: 14 },
+        target: { getBounds: () => ({ getWest: () => 27.1178, getEast: () => 27.1678 }) },
+        ...eventData,
+      });
+    };
+    mapInstance.current = { zoomIn: vi.fn(settle), zoomOut: vi.fn(settle), getZoom: () => 13, easeTo: vi.fn() };
+    try {
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 38.4237, lng: 27.1428 }}
+          spots={spots}
+          onPickCenter={() => undefined}
+          onViewCenterChange={onViewCenterChange}
+          showFloatingControls
+          onLocate={() => undefined}
+        />,
+      );
+
+      for (const control of ['Zoom in', 'Zoom out']) {
+        onViewCenterChange.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: control }));
+        expect(onViewCenterChange).toHaveBeenCalledWith(
+          { lat: 38.4237, lng: 27.1428 },
+          expect.any(Number),
+          true,
+        );
+      }
+    } finally {
+      mapInstance.current = null;
+    }
+  });
+
   it('moves the map for a repeated recentre request and for a result chosen in the list', () => {
     const easeTo = vi.fn();
     const flyTo = vi.fn();

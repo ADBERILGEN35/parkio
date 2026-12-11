@@ -82,7 +82,9 @@ export function MapFloatingControls({
               aria-label={t('zoomIn')}
               title={t('zoomIn')}
               data-testid="map-floating-zoom-in"
-              onClick={() => map?.zoomIn()}
+              // The press goes with the move, as MapLibre's own zoom buttons do: the page counts a move
+              // that carries a browser event as the user's.
+              onClick={(event) => map?.zoomIn(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >
               <Icon name="add" className="text-[20px] leading-none" />
@@ -93,7 +95,7 @@ export function MapFloatingControls({
               aria-label={t('zoomOut')}
               title={t('zoomOut')}
               data-testid="map-floating-zoom-out"
-              onClick={() => map?.zoomOut()}
+              onClick={(event) => map?.zoomOut(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >
               <Icon name="remove" className="text-[20px] leading-none" />
