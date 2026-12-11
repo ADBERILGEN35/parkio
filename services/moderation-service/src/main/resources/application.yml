@@ -170,6 +170,15 @@ parkio:
       batch-size: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:1000}
       max-batches-per-run: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:50}
       fixed-delay: PT6H
+    # Owner decision D-P7 for what erasures before it left stored (ErasureBackfillJob): on, in dry run (counts per
+    # column as parkio_moderation_erasure_backfill_dry_run_candidates and changes nothing) until dry-run is
+    # false. docker/docker-compose.apps.yml pins the same defaults.
+    erasure-backfill:
+      enabled: ${PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED:true}
+      dry-run: ${PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN:true}
+      batch-size: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:500}
+      max-batches-per-run: ${PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES:50}
+      fixed-delay: PT6H
     appeal:
       # How long after a decision the person it costs may appeal it. PT0S closes new appeals.
       # docker/docker-compose.apps.yml pins the same default.

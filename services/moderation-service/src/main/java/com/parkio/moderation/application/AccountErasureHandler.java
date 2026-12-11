@@ -112,12 +112,15 @@ public class AccountErasureHandler {
                     closed.spots(), closed.spotCases(), closed.photoCases());
         }
         // The words the user wrote in reports and appeals are deleted, not only detached from them: while the
-        // user id still finds them, before it becomes the sentinel below.
+        // user id still finds them, before it becomes the sentinel below. An appeal it rewrites gets a new
+        // version, as a case does: a copy an admin loaded before the erasure then fails its version check instead
+        // of resolving the appeal and naming the erased appellant in its events.
         jdbc.update("UPDATE user_reports SET description = NULL WHERE reporter_user_id = ?", authUserId);
-        jdbc.update("UPDATE appeals SET note = NULL WHERE appeal_user_id = ?", authUserId);
+        jdbc.update("UPDATE appeals SET note = NULL, version = version + 1 WHERE appeal_user_id = ?", authUserId);
         // Where the user decided as staff, their id leaves the record; the decision, its time, its outcome and
         // its note stay.
-        jdbc.update("UPDATE appeals SET resolver_moderator_id = ? WHERE resolver_moderator_id = ?",
+        jdbc.update("UPDATE appeals SET resolver_moderator_id = ?, version = version + 1 "
+                        + "WHERE resolver_moderator_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE moderation_decisions SET moderator_id = ? WHERE moderator_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
@@ -128,13 +131,17 @@ public class AccountErasureHandler {
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE user_reports SET target_id = ? WHERE target_type = 'USER' AND target_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET owner_user_id = ? WHERE owner_user_id = ?",
+        // A case it rewrites gets a new version: a copy loaded before the erasure (a staff member dismissing or
+        // taking the case at that moment) then fails its version check instead of writing the user's id back.
+        jdbc.update("UPDATE moderation_cases SET owner_user_id = ?, version = version + 1 WHERE owner_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET target_id = ? WHERE target_type = 'USER' AND target_id = ?",
+        jdbc.update("UPDATE moderation_cases SET target_id = ?, version = version + 1 "
+                        + "WHERE target_type = 'USER' AND target_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE moderation_cases SET assigned_moderator_id = ? WHERE assigned_moderator_id = ?",
+        jdbc.update("UPDATE moderation_cases SET assigned_moderator_id = ?, version = version + 1 "
+                        + "WHERE assigned_moderator_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
-        jdbc.update("UPDATE appeals SET appeal_user_id = ? WHERE appeal_user_id = ?",
+        jdbc.update("UPDATE appeals SET appeal_user_id = ?, version = version + 1 WHERE appeal_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE user_violations SET user_id = ? WHERE user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
