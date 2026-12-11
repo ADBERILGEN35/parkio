@@ -69,9 +69,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     selectionSummary,
     fanOutMunicipalMarkers,
     onViewCenterChange,
+    onStyleUnavailable,
+    onStyleRecovered,
     recenterRequest = 0,
     resultFocusRequest,
   }: {
+    onStyleUnavailable?: () => void;
+    onStyleRecovered?: () => void;
     recenterRequest?: number;
     resultFocusRequest?: { latitude: number; longitude: number; token: number } | null;
     center: { lat: number; lng: number };
@@ -106,6 +110,15 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       </span>
       <span data-testid="stub-spot-count">{spots.length}</span>
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
+      {/* The style failing, and loading after the map's own retry. */}
+      <button type="button" onClick={() => onStyleUnavailable?.()}>
+        stub-style-failed
+      </button>
+      {onStyleRecovered ? (
+        <button type="button" onClick={() => onStyleRecovered()}>
+          stub-style-recovered
+        </button>
+      ) : null}
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
         stub-pick-center
       </button>
@@ -630,6 +643,21 @@ describe('MapPage', () => {
     ).toBeInTheDocument();
     expect(searched).toEqual(['41.5']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+  });
+
+  it('takes the map and its markers back once a style that failed loads after a retry', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-style-failed' }));
+    expect(await screen.findByTestId('map-page-map-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
+
+    await user.click(screen.getByRole('button', { name: 'stub-style-recovered' }));
+    expect(screen.queryByTestId('map-page-map-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1');
   });
 
   it('fills the coordinate fields when a location is picked on the map', async () => {

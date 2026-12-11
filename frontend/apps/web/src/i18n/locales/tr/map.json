@@ -62,6 +62,7 @@
   "geoFailed": "Konumunuz belirlenemedi. Elle arama yapabilirsiniz.",
   "mapUnavailableTitle": "Harita yüklenemedi.",
   "mapUnavailableBody": "Arama sonuçları listede kullanılabilir durumda kalır.",
+  "mapStyleRetry": "Haritayı yeniden yükle",
   "mapTileDegradedTitle": "Harita döşemeleri yüklenirken sorun oluşuyor.",
   "mapTileDegradedBody": "İşaretçiler kullanılabilir durumda kalır. Alt haritayı yeniden deneyebilirsiniz.",
   "mapTileDegradedRetry": "Tekrar dene",

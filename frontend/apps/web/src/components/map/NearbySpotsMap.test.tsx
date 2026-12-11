@@ -450,6 +450,44 @@ describe('NearbySpotsMap', () => {
       expect(screen.queryByTestId('map-tile-degraded-notice')).not.toBeInTheDocument();
     });
 
+    it('loads the map again on request after a style failure, and says when it is back', () => {
+      const onStyleUnavailable = vi.fn();
+      const onStyleRecovered = vi.fn();
+      mapProps.length = 0;
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 41, lng: 29 }}
+          spots={spots}
+          onPickCenter={() => undefined}
+          onStyleUnavailable={onStyleUnavailable}
+          onStyleRecovered={onStyleRecovered}
+        />,
+      );
+      const styleError = { type: 'error', error: new Error('Failed to fetch') };
+      act(() => (mapProps.at(-1) as unknown as Handlers).onError(styleError));
+      expect(onStyleUnavailable).toHaveBeenCalledOnce();
+
+      // The style fails again on the first retry: reported again, and the button comes back.
+      fireEvent.click(screen.getByRole('button', { name: 'Load the map again' }));
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
+      act(() => (mapProps.at(-1) as unknown as Handlers).onError(styleError));
+      expect(onStyleUnavailable).toHaveBeenCalledTimes(2);
+      expect(onStyleRecovered).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load the map again' }));
+      act(() => (mapProps.at(-1) as unknown as Handlers).onStyleData());
+      expect(onStyleRecovered).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
+    });
+
+    it('offers no retry to a page that cannot take the map back', () => {
+      const map = renderMap(vi.fn());
+
+      act(() => map.onError({ type: 'error', error: new Error('Failed to fetch') }));
+
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
+    });
+
     it('emits map_init_failed at most once per page view', () => {
       trackProductEvent.mockClear();
       const map = renderMap(vi.fn());

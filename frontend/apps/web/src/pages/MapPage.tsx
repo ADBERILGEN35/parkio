@@ -1655,6 +1655,7 @@ export function MapPage({
               assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
             }
             onStyleUnavailable={() => setMapUnavailable(true)}
+            onStyleRecovered={() => setMapUnavailable(false)}
           />
         </Suspense>
       </div>

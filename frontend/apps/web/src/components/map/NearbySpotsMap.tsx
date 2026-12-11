@@ -1,7 +1,7 @@
 import { mapUnsupportedReason } from './maplibreSetup';
 import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
-import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
+import { Icon, cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -96,6 +96,11 @@ export interface NearbySpotsMapProps {
    * style has loaded stay on the map as a recoverable notice and do not fire this callback.
    */
   onStyleUnavailable?: () => void;
+  /**
+   * A page that can take the map back after a style failure passes this: the map then offers to
+   * load again, and calls it once a style loads after that retry.
+   */
+  onStyleRecovered?: () => void;
   /**
    * Public Explore only (Asana 1219147334320125, owner decision 2026-10-05): municipal markers that would
    * cover one another, or share a point, fan out on a small ring, each tied to its true location by a dot
@@ -292,6 +297,7 @@ export function NearbySpotsMap({
   attributionTarget,
   tileNoticeTarget,
   onStyleUnavailable,
+  onStyleRecovered,
   fanOutMunicipalMarkers = false,
   topOverlayRef,
   municipalFreshnessClock,
@@ -304,6 +310,8 @@ export function NearbySpotsMap({
   const mapInitFailedReportedRef = useRef(false);
   const tileErrorTimestampsRef = useRef<number[]>([]);
   const [tileDegraded, setTileDegraded] = useState(false);
+  const [styleFailed, setStyleFailed] = useState(false);
+  const styleRetryPendingRef = useRef(false);
   const [mapReloadKey, setMapReloadKey] = useState(0);
   const descriptionId = useId();
   const selectionId = useId();
@@ -339,6 +347,20 @@ export function NearbySpotsMap({
     styleReadyRef.current = false;
     setMapReloadKey((key) => key + 1);
   }, [clearTileDegradation]);
+  // A new map from scratch: a style that failed once (a timeout, a moment offline) is asked for
+  // again, and its failure, if it comes, is reported again.
+  const handleRetryStyle = useCallback(() => {
+    styleFailureReportedRef.current = false;
+    styleRetryPendingRef.current = true;
+    setStyleFailed(false);
+    handleRetryTiles();
+  }, [handleRetryTiles]);
+  const markStyleReady = useCallback(() => {
+    styleReadyRef.current = true;
+    if (!styleRetryPendingRef.current) return;
+    styleRetryPendingRef.current = false;
+    onStyleRecovered?.();
+  }, [onStyleRecovered]);
   const [fanOffsets, setFanOffsets] = useState<ReadonlyMap<string, PixelOffset>>(NO_OFFSETS);
   const handleFanOffsets = useCallback(
     (next: ReadonlyMap<string, PixelOffset>) => setFanOffsets((previous) => (sameOffsets(previous, next) ? previous : next)),
@@ -445,6 +467,28 @@ export function NearbySpotsMap({
     </div>
   );
 
+  // The page's own notice says that the map could not load; the retry is the map's, where the tile
+  // notice would be.
+  const styleRetry =
+    styleFailed && onStyleRecovered ? (
+      <div
+        data-testid="map-style-retry"
+        className={cn(
+          'pointer-events-auto flex justify-center',
+          tileNoticeTarget === undefined && 'absolute inset-x-0 top-0 z-30 m-sm',
+        )}
+      >
+        <button
+          type="button"
+          className="inline-flex items-center gap-xs rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary shadow-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          onClick={handleRetryStyle}
+        >
+          <Icon name="refresh" className="text-[16px] leading-none" />
+          {t('mapStyleRetry')}
+        </button>
+      </div>
+    ) : null;
+
   // The map's place stays, empty: the page's own notice says why (see `unsupported`). Locate stays
   // too, without zoom: on Explore it is the only way to move the lists to the user, as it is when a
   // style failed and the controls stay over the empty map.
@@ -501,6 +545,9 @@ export function NearbySpotsMap({
         : tileDegraded
           ? tileNotice
           : null}
+      {styleRetry && tileNoticeTarget !== undefined
+        ? tileNoticeTarget && createPortal(styleRetry, tileNoticeTarget)
+        : styleRetry}
       <Map
         key={mapReloadKey}
         initialViewState={{ longitude: center.lng, latitude: center.lat, zoom }}
@@ -512,13 +559,13 @@ export function NearbySpotsMap({
         dragRotate={false}
         pitchWithRotate={false}
         onLoad={() => {
-          styleReadyRef.current = true;
+          markStyleReady();
           // Not recovery: MapLibre counts a source whose tiles failed as loaded, so `load` follows
           // the very errors that raised the notice. Only source data that arrives clears it.
           trackProductEvent('map_ready');
         }}
         onStyleData={() => {
-          styleReadyRef.current = true;
+          markStyleReady();
           // Style readiness alone is not recovery; successful sourcedata clears the notice.
         }}
         onSourceData={() => {
@@ -536,6 +583,8 @@ export function NearbySpotsMap({
           }
           if (!styleReadyRef.current && !fromTileOrSource) {
             styleFailureReportedRef.current = true;
+            styleRetryPendingRef.current = false;
+            setStyleFailed(true);
             onStyleUnavailable?.();
             return;
           }
