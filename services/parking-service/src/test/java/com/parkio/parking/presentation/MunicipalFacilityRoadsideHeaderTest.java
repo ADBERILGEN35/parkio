@@ -26,6 +26,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * Every answer of the facilities nearby list says whether the roadside nearby list is published, so
  * clients ask for roadside parking only where it exists instead of collecting a 404 per tab.
  * {@code true} exactly when the roadside endpoint is there: all three publication switches on.
+ * {@link RoadsidePublishedHeaderFilter} sets it; the answers it puts the header on before any handler
+ * runs are pinned over the whole filter chain in {@link RoadsidePublishedHeaderHttpTest}.
  */
 class MunicipalFacilityRoadsideHeaderTest {
 
@@ -50,6 +52,7 @@ class MunicipalFacilityRoadsideHeaderTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBeanNamesForType(RoadsideParkingController.class)).hasSize(published ? 1 : 0);
             MockMvc mvc = MockMvcBuilders.standaloneSetup(context.getBean(MunicipalFacilityController.class))
+                    .addFilters(context.getBean(RoadsidePublishedHeaderFilter.class))
                     .build();
 
             mvc.perform(get("/api/v1/parking/facilities/nearby").param("lat", "38.42").param("lng", "27.14"))
@@ -67,6 +70,7 @@ class MunicipalFacilityRoadsideHeaderTest {
             when(service.nearby(anyDouble(), anyDouble(), anyInt(), anyInt()))
                     .thenThrow(new IllegalArgumentException("radiusMeters must be between 1 and 5000"));
             MockMvc mvc = MockMvcBuilders.standaloneSetup(context.getBean(MunicipalFacilityController.class))
+                    .addFilters(context.getBean(RoadsidePublishedHeaderFilter.class))
                     .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC()))
                     .build();
 
@@ -93,6 +97,7 @@ class MunicipalFacilityRoadsideHeaderTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @Import({MunicipalFacilityController.class, RoadsideParkingController.class})
+    @Import({MunicipalFacilityController.class, RoadsideParkingController.class,
+            RoadsidePublishedHeaderFilter.class})
     static class Controllers {}
 }

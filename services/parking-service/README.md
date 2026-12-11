@@ -176,12 +176,17 @@ server's clock when the answer was built; its `Cache-Control` stays
 `private, max-age=30, stale-while-revalidate=120`, so a client shows the answer's age
 from `generatedAt` rather than from when a cache handed it over.
 
-Every answer of `GET /api/v1/parking/facilities/nearby` carries the header
-`X-Parkio-Roadside-Published: true|false`: `true` exactly when
+Every answer parking-service gives on `GET /api/v1/parking/facilities/nearby` carries the
+header `X-Parkio-Roadside-Published: true|false`: `true` exactly when
 `GET /api/v1/parking/roadside/nearby` exists (`parkio.municipal.enabled`,
 `parkio.municipal.izelman.enabled` and
 `parkio.municipal.izelman.roadside-publication-enabled` all `true`). Clients ask for
-roadside parking only after an answer said `true`.
+roadside parking only after an answer said `true`. `RoadsidePublishedHeaderFilter` sets it
+before the gateway check and before the query is read, so refusals and failures carry it
+too: the 401 for a request that skipped the gateway, the 400 `MALFORMED_REQUEST` for a
+missing or mistyped coordinate, the 400 `INVALID_REQUEST` for a refused query and a 500.
+The API gateway's own refusals (its 401 and 429) never reach parking-service and come
+without the header, which clients read as today's behaviour.
 
 ## Spot review queue (#808)
 
