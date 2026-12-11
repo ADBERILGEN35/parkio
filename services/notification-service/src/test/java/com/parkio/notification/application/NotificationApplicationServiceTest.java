@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
+import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import com.parkio.notification.application.event.NotificationsSwitchChangedEvent;
 import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
@@ -681,6 +682,24 @@ class NotificationApplicationServiceTest {
                             .containsEntry("messageKey", "moderationCaseResolved")
                             .doesNotContainKey("caseId"));
         }
+    }
+
+    /**
+     * moderation-service names the erasure sentinel where an appeal's or a case's user was erased (D-P7): nobody is
+     * behind it, so no notice is created, stored or pushed for it.
+     */
+    @Test
+    void moderationEventsNamingTheErasureSentinelCreateNoNotice() {
+        UUID sentinel = NotificationApplicationService.ERASED_OWNER_SENTINEL;
+
+        service.handleAppealResolved(new AppealResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), sentinel, true, NOW));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), "USER", sentinel, "APPROVE", UUID.randomUUID(), NOW, false));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(deliveryAttempts.byId).isEmpty();
     }
 
     @Test

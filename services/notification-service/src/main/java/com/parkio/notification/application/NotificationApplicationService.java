@@ -81,7 +81,7 @@ public class NotificationApplicationService {
     /** The inbox event type of the per-activation key that lets one publication notify its owner once. */
     static final String SPOT_PUBLISHED_NOTICE = "SpotPublishedNotice";
 
-    /** The owner parking-service writes in place of an erased user; nobody to tell. */
+    /** The id parking-service and moderation-service write in place of an erased user; nobody to tell. */
     static final UUID ERASED_OWNER_SENTINEL = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private final NotificationRepository notifications;
@@ -674,7 +674,9 @@ public class NotificationApplicationService {
 
     private Notification createInAppNotification(UUID id, UUID userId, NotificationType type,
                                                 Map<String, String> variables, Map<String, String> metadata) {
-        if (!ownerFence.admitWrite(userId)) {
+        // The sentinel stands for erased users (D-P7): moderation-service names it where an appeal's or a case's
+        // user was erased, and nobody is behind it.
+        if (ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
             return null;
         }
         Instant now = clock.instant();
