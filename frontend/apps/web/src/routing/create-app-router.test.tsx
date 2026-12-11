@@ -572,6 +572,8 @@ describe('manifest lookup and router agree (WEBX-06)', () => {
     '/admin/users%2F',
     '/%6Cogin',
     '/%6Dap%',
+    // A bad escape anywhere leaves every segment undecoded: not the user's page with id '%'.
+    '/admin/%75sers/%',
     '/spots/%36f9619ff-8b86-4d01-b42d-00cf4fc964ff',
     '/profile/',
     '/explore',

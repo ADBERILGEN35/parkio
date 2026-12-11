@@ -664,6 +664,7 @@ describe('derived route classifications', () => {
     expect(isRedirectEligiblePath('/admin%2Fusers')).toBe(false);
     expect(findRouteManifestEntryByPath('/%6Dap/%')?.id).toBe(ROUTE_IDS.NOT_FOUND);
     expect(isRedirectEligiblePath('/%6Dap%')).toBe(false);
+    expect(findRouteManifestEntryByPath('/admin/%75sers/%')?.id).toBe(ROUTE_IDS.NOT_FOUND);
   });
 
   it('owns the existing redirect-eligible protected route set', () => {
