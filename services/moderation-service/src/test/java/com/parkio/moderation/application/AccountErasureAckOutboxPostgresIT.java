@@ -10,7 +10,9 @@ import com.parkio.moderation.application.event.AccountSuspendedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
+import com.parkio.moderation.application.port.AppealRepository;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.domain.Appeal;
 import com.parkio.moderation.domain.ModerationAction;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.infrastructure.messaging.ModerationOutboxRelay;
@@ -117,6 +119,7 @@ class AccountErasureAckOutboxPostgresIT {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ModerationCaseRepository cases;
+    @Autowired private AppealRepository appeals;
 
     @Test
     void commitFailureLeavesNoEraseNoAckIntentAndNothingIsPublished() {
@@ -374,6 +377,42 @@ class AccountErasureAckOutboxPostgresIT {
                 .containsEntry("status", "OPEN");
         assertThat(jdbc.queryForObject("SELECT assigned_moderator_id FROM moderation_cases WHERE id = ?", UUID.class,
                 assignedToTheUser)).isEqualTo(SENTINEL);
+        assertThat(residue(user)).isEmpty();
+    }
+
+    /**
+     * An appeal loaded before its appellant's erasure, as an admin deciding it at that moment holds it, cannot be
+     * resolved afterwards: the erasure raises the version of every appeal it rewrites, so the late save fails its
+     * version check and the decision, with the events that would name the erased appellant, is rolled back. The
+     * user's appeal gets one raise per rewritten column (its note and its appellant); an appeal the user resolved
+     * as staff gets one.
+     */
+    @Test
+    void anAppealLoadedBeforeTheErasureCannotBeResolvedAfterIt() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        UUID usersAppeal = UUID.randomUUID();
+        UUID resolvedByTheUser = UUID.randomUUID();
+        insertCase(caseId, "USER", user, null, null);
+        jdbc.update("INSERT INTO appeals (id, appeal_user_id, case_id, note, status) VALUES (?, ?, ?, 'synthetic', 'OPEN')",
+                usersAppeal, user, caseId);
+        jdbc.update("""
+                INSERT INTO appeals (id, appeal_user_id, case_id, note, status, resolver_moderator_id,
+                    resolution_note, resolved_at)
+                VALUES (?, ?, ?, 'synthetic', 'REJECTED', ?, 'synthetic staff note', now())
+                """, resolvedByTheUser, UUID.randomUUID(), caseId, user);
+        Appeal deciding = appeals.findById(usersAppeal).orElseThrow();
+
+        handler.handle(request(user));
+
+        deciding.resolve(false, UUID.randomUUID(), "late", Instant.parse("2026-12-10T12:00:00Z"));
+        assertThatThrownBy(() -> appeals.save(deciding)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThat(jdbc.queryForMap("SELECT appeal_user_id, note, status, resolver_moderator_id, version FROM appeals "
+                + "WHERE id = ?", usersAppeal)).containsEntry("appeal_user_id", SENTINEL).containsEntry("note", null)
+                .containsEntry("status", "OPEN").containsEntry("resolver_moderator_id", null)
+                .containsEntry("version", 2L);
+        assertThat(jdbc.queryForObject("SELECT version FROM appeals WHERE id = ?", Long.class, resolvedByTheUser))
+                .isEqualTo(1L);
         assertThat(residue(user)).isEmpty();
     }
 
