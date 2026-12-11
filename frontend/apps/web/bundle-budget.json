@@ -4,5 +4,7 @@
   "totalJsGzip": 850000,
   "largestJsGzip": 270000,
   "cssGzip": 28000,
-  "bootFontBytes": 155000
+  "bootFontBytes": 155000,
+  "signedOutExploreGzip": 640000,
+  "signedInMapGzip": 672000
 }

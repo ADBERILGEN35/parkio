@@ -8,7 +8,9 @@ type OutputChunk = Rollup.OutputChunk;
 /**
  * The limits in bundle-budget.json, in bytes (gzip level 9 for JavaScript and CSS) except
  * bootFiles. They sit a little above the current output: raise one only together with the change
- * that needs it, in the same pull request.
+ * that needs it, in the same pull request. D-F3: `bootJsGzip` (310,000) and `totalJsGzip`
+ * (850,000) are not raised; room comes from trimming. The two path budgets ({@link VISITOR_PATHS})
+ * sit between them.
  */
 export interface BundleBudget {
   readonly bootJsGzip: number;
@@ -17,6 +19,8 @@ export interface BundleBudget {
   readonly largestJsGzip: number;
   readonly cssGzip: number;
   readonly bootFontBytes: number;
+  readonly signedOutExploreGzip: number;
+  readonly signedInMapGzip: number;
 }
 
 export type BundleMeasurement = { -readonly [K in keyof BundleBudget]: number };
@@ -90,6 +94,28 @@ export function lazyModulesInBoot(
 }
 
 /**
+ * The modules of {@link lazyModulesInBoot} that something loads with `import()`: route pages, lazy
+ * components such as the maps and dialogs, the on-demand catalogues and API clients (WX-26). Each
+ * `import()` is a boundary drawn on purpose; folded into a start-up chunk (Rollup's small-chunk
+ * merging does that to a small one that runs no side effect), the module loads with every start-up
+ * and its `import()` only resolves at once. The build refuses them. The other folded modules, small
+ * helpers that came along with a lazy page, stay allowed and are reported.
+ */
+export function lazyEntriesInBoot(
+  bundle: OutputBundle,
+  folded: readonly string[],
+  moduleInfo: (moduleId: string) => ModuleImports | null,
+): string[] {
+  const loadedOnDemand = new Set(
+    Object.values(bundle)
+      .filter(isChunk)
+      .flatMap((chunk) => chunk.moduleIds)
+      .flatMap((id) => moduleInfo(id)?.dynamicallyImportedIds ?? []),
+  );
+  return folded.filter((id) => loadedOnDemand.has(id));
+}
+
+/**
  * The staff-only code: the staff catalogue and namespaces, and the staff pages with their parts.
  * Part of {@link PROTECTED_ON_DEMAND}; the build also keeps it out of small-chunk folding
  * (vite-plugins/staffOnDemand.ts).
@@ -122,7 +148,8 @@ export const ENGLISH_CATALOGUE: readonly RegExp[] = [
  * Other on-demand modules may end up in a start-up file: Rollup folds small chunks (under
  * `experimentalMinChunkSize`) into a neighbour, a start-up chunk included, when a lazy page shares
  * a small helper with code that is loaded anyway. That costs a few hundred bytes of start-up
- * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused.
+ * weight, which the `bootJsGzip` budget limits; it is reported in the build log, not refused. A
+ * module that is itself loaded with `import()` is refused wherever it is ({@link lazyEntriesInBoot}).
  *
  * `components/moderation/` is not in the list: it is the shared display of moderation decisions,
  * which a user's own spot shows too (`components/product/SpotRejectionPanel.tsx`). The staff pages
@@ -299,6 +326,79 @@ export function foldedModuleSizes(bundle: OutputBundle, folded: readonly string[
 
 const gzipSize = (content: string | Uint8Array) => gzipSync(content, { level: 9 }).byteLength;
 
+export type VisitorPathKey = 'signedOutExploreGzip' | 'signedInMapGzip';
+
+export interface VisitorPath {
+  readonly key: VisitorPathKey;
+  readonly description: string;
+  /** The modules the path loads besides the start-up files, the ones it loads with import() at once included. */
+  readonly roots: readonly RegExp[];
+}
+
+const MAP_ON_A_PAGE: readonly RegExp[] = [
+  /\/src\/components\/map\/NearbySpotsMap\.tsx$/,
+  // The map's worker, a file of its own (vite-plugins/mapWorker.ts).
+  /\/node_modules\/(?:.*\/)?maplibre-gl\/dist\/maplibre-gl-worker\.mjs$/,
+];
+
+/**
+ * D-F3 (WX-37): what one visitor downloads on the two paths most visitors take, measured next to
+ * the start-up and total limits, so that growth hidden inside the total is caught where people pay
+ * for it. A signed-out visitor of `/` is sent on to public Explore, with its map; a signed-in one
+ * lands on the map page. Fonts have their own budget (`bootFontBytes`).
+ */
+export const VISITOR_PATHS: readonly VisitorPath[] = [
+  {
+    key: 'signedOutExploreGzip',
+    description: 'a signed-out visitor of / (public Explore and its map)',
+    roots: [/\/src\/pages\/PublicExplorePage\.tsx$/, ...MAP_ON_A_PAGE],
+  },
+  {
+    key: 'signedInMapGzip',
+    description: 'a signed-in visitor of /map',
+    roots: [/\/src\/pages\/MapPage\.tsx$/, ...MAP_ON_A_PAGE],
+  },
+];
+
+/**
+ * The files of one path: the start-up files ({@link bootChunks}), every chunk that holds one of
+ * the path's modules, the chunks those import statically, and the stylesheets of all of them.
+ */
+export function visitorPathFiles(bundle: OutputBundle, entry: OutputChunk, roots: readonly RegExp[]): string[] {
+  const chunks = new Set<string>();
+  const add = (fileName: string) => {
+    const chunk = bundle[fileName];
+    if (!isChunk(chunk) || chunks.has(fileName)) return;
+    chunks.add(fileName);
+    chunk.imports.forEach(add);
+  };
+  bootChunks(bundle, entry).forEach((chunk) => add(chunk.fileName));
+  for (const chunk of Object.values(bundle).filter(isChunk)) {
+    if ((chunk.moduleIds ?? []).some((id) => roots.some((root) => root.test(modulePath(id))))) add(chunk.fileName);
+  }
+  const stylesheets = new Set<string>();
+  for (const fileName of chunks) {
+    (bundle[fileName] as OutputChunk).viteMetadata?.importedCss.forEach((css) => stylesheets.add(css));
+  }
+  return [...chunks, ...stylesheets];
+}
+
+/** Each path of {@link VISITOR_PATHS} in gzip bytes, JavaScript and stylesheets together. */
+export function measureVisitorPaths(
+  bundle: OutputBundle,
+  entry: OutputChunk,
+  paths: readonly VisitorPath[] = VISITOR_PATHS,
+): Record<VisitorPathKey, number> {
+  const size = (fileName: string) => {
+    const item = bundle[fileName];
+    if (!item) return 0;
+    return gzipSize(item.type === 'chunk' ? item.code : item.source);
+  };
+  return Object.fromEntries(
+    paths.map(({ key, roots }) => [key, visitorPathFiles(bundle, entry, roots).reduce((sum, file) => sum + size(file), 0)]),
+  ) as Record<VisitorPathKey, number>;
+}
+
 export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleMeasurement {
   const boot = bootChunks(bundle, entry);
   const assets = Object.values(bundle).filter((item) => item.type === 'asset');
@@ -319,6 +419,7 @@ export function measureBundle(bundle: OutputBundle, entry: OutputChunk): BundleM
     bootFontBytes: assets
       .filter((asset) => BOOT_FONT.test(asset.fileName))
       .reduce((sum, asset) => sum + Buffer.byteLength(asset.source), 0),
+    ...measureVisitorPaths(bundle, entry),
   };
 }
 
@@ -402,6 +503,25 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP ' +
               'or PAGE_MODULE in ' +
               'vite-plugins/bootAssets.ts.',
+          );
+        }
+        const lazyEntries = lazyEntriesInBoot(bundle, folded, (id) => this.getModuleInfo(id));
+        if (lazyEntries.length > 0) {
+          this.error(
+            `modules loaded with import() are in the start-up files: ${lazyEntries.join(', ')}. ` +
+              'Rollup folded their small chunks into a start-up chunk, so every visitor downloads them at ' +
+              'start-up (WX-26, lazyEntriesInBoot in vite-plugins/bootAssets.ts). Import such a module ' +
+              'statically if it is needed at start-up anyway; otherwise keep it out of the small-chunk ' +
+              'merging, as vite-plugins/staffOnDemand.ts does for the staff code.',
+          );
+        }
+        const pathRoots = VISITOR_PATHS.flatMap(({ roots }) => roots);
+        const unmatchedPathRoots = unmatchedRules(buildModules, pathRoots);
+        if (unmatchedPathRoots.length > 0) {
+          this.error(
+            `visitor path modules that match no module of this build: ${unmatchedPathRoots.map(String).join(', ')}. ` +
+              'A page or the map was moved or renamed: update VISITOR_PATHS in vite-plugins/bootAssets.ts, ' +
+              'or the path budget measures less than the visitor downloads.',
           );
         }
         const refused = protectedModulesInBoot(folded);
