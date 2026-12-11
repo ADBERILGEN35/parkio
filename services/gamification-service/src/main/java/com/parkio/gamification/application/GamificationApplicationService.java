@@ -307,7 +307,8 @@ public class GamificationApplicationService {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
             return;
         }
-        if (event.targetsUser()) {
+        // The sentinel stands for erased users (D-P7): nobody is behind it to take anything from.
+        if (event.targetsUser() && !AccountErasureHandler.ERASED_USER_SENTINEL.equals(event.targetId())) {
             if (event.caseId() != null && reversalMarks.appealReversedForCase(event.caseId())) {
                 // The appeal was accepted before this decision was handled (C16): it costs nothing.
                 log.info("Penalty of case {} arrived after its accepted appeal; nothing is taken", event.caseId());
@@ -343,7 +344,9 @@ public class GamificationApplicationService {
         }
         UUID user = event.userId();
         UUID caseId = event.caseId();
-        if (user == null || caseId == null || !ownerFence.admitWrite(user)) {
+        // moderation-service names the sentinel where the appellant was erased (D-P7): nothing to give back.
+        if (user == null || caseId == null || AccountErasureHandler.ERASED_USER_SENTINEL.equals(user)
+                || !ownerFence.admitWrite(user)) {
             return;
         }
         // The mark outlives the inbox row: a redelivery finds it and changes nothing, and a penalty

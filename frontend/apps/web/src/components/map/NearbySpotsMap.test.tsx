@@ -158,6 +158,19 @@ describe('NearbySpotsMap', () => {
     expect(viewWidthMeters).toBeGreaterThan(8_400);
     expect(viewWidthMeters).toBeLessThan(8_650);
 
+    // WEBX-07 (WMAP-26): a double click or a double tap zooms the map with the browser event that
+    // did it, so it is the user's move too.
+    for (const originalEvent of [new MouseEvent('dblclick'), new Event('touchend')]) {
+      act(() =>
+        onMoveEnd({
+          viewState: { latitude: 39.9208, longitude: 32.8541, zoom: 14 },
+          target: { getBounds: () => ({ getWest: () => 32.8291, getEast: () => 32.8791 }) },
+          originalEvent,
+        }),
+      );
+      expect(onViewCenterChange).toHaveBeenLastCalledWith({ lat: 39.9208, lng: 32.8541 }, expect.any(Number), true);
+    }
+
     // A move the page asked for, such as easing to a new centre, comes without a browser event.
     act(() =>
       onMoveEnd({

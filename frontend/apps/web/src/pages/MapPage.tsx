@@ -174,22 +174,49 @@ const SEARCH_AREA_MIN_DISTANCE_METERS = 250;
 const SEARCH_AREA_VIEW_WIDTH_SHARE = 0.15;
 
 /**
- * The space the phone bottom sheet leaves free at the top of the page for `overlay`: the overlay's
- * bottom edge plus a small gap, kept current as the overlay or the page resizes. It never takes the
- * sheet's always-visible peek, however tall the overlay grows (e.g. an open destination search).
+ * Where the phone's floating parts may start below the page's own top overlay: its bottom edge plus a
+ * small gap, never into the sheet's always-visible peek, however tall the overlay grows (e.g. an open
+ * destination search).
  */
-function useSheetTopInset(overlay: HTMLElement | null): number {
-  const [inset, setInset] = useState(0);
+interface PhoneTopEdge {
+  /** The edge in pixels, as last measured: the room the bottom sheet leaves free at the top. */
+  readonly inset: number;
+  /** The edge without the offline banner's room, which is the overlay's top padding. */
+  readonly belowBannerRoom: number;
+  /** The lowest the edge may be, above the sheet's peek (none before the page is known). */
+  readonly limit: number | null;
+}
+
+const NO_PHONE_TOP_EDGE: PhoneTopEdge = { inset: 0, belowBannerRoom: 0, limit: null };
+
+/**
+ * The {@link PhoneTopEdge} below `overlay`, kept current as the overlay or the page resizes. A resize
+ * is measured when the ResizeObserver answers, a frame or more after the change.
+ */
+function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
+  const [edge, setEdge] = useState<PhoneTopEdge>(NO_PHONE_TOP_EDGE);
   useLayoutEffect(() => {
     if (!overlay) {
-      setInset(0);
+      setEdge(NO_PHONE_TOP_EDGE);
       return;
     }
     const page = overlay.offsetParent as HTMLElement | null;
     const measure = () => {
       const bottom = overlay.offsetTop + overlay.offsetHeight + SHEET_TOP_GAP;
-      const limit = page ? page.clientHeight - COLLAPSED_PEEK : bottom;
-      setInset(Math.max(0, Math.min(bottom, limit)));
+      const bannerRoom = Number.parseFloat(getComputedStyle(overlay).paddingTop) || 0;
+      const limit = page ? page.clientHeight - COLLAPSED_PEEK : null;
+      const next: PhoneTopEdge = {
+        inset: Math.max(0, limit === null ? bottom : Math.min(bottom, limit)),
+        belowBannerRoom: bottom - bannerRoom,
+        limit,
+      };
+      setEdge((previous) =>
+        previous.inset === next.inset &&
+        previous.belowBannerRoom === next.belowBannerRoom &&
+        previous.limit === next.limit
+          ? previous
+          : next,
+      );
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -199,7 +226,19 @@ function useSheetTopInset(overlay: HTMLElement | null): number {
     if (page) observer.observe(page);
     return () => observer.disconnect();
   }, [overlay]);
-  return inset;
+  return edge;
+}
+
+/**
+ * The edge in CSS, `extra` pixels lower. The offline banner's room is read from
+ * --parkio-offline-inset, which the banner sets in the commit that shows it: what is placed with this
+ * moves with the overlay in that same frame, not when the overlay's ResizeObserver answers later
+ * (WEBX-03: a toast lay over the overlay's bottom until then).
+ */
+function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0): string {
+  const below = `var(--parkio-offline-inset, 0px) + ${edge.belowBannerRoom}px`;
+  const bounded = edge.limit === null ? `calc(${below})` : `min(${below}, ${edge.limit}px)`;
+  return `max(0px, ${bounded}) + ${extra}px`;
 }
 
 /**
@@ -369,7 +408,8 @@ export function MapPage({
   // On phones the expanded sheet stops below the page's own top overlay (search, quick actions, alerts),
   // so the overlay cannot cover the sheet's handle or the attribution in its peek.
   const [phoneTopOverlay, setPhoneTopOverlay] = useState<HTMLElement | null>(null);
-  const sheetTopInset = useSheetTopInset(phoneTopOverlay);
+  const phoneTopEdge = usePhoneTopEdge(phoneTopOverlay);
+  const sheetTopInset = phoneTopEdge.inset;
   /** Visual emphasis for the parked-car marker (card stays non-dismissible). */
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
   const [parkedCarFocusRequest, setParkedCarFocusRequest] =
@@ -387,11 +427,11 @@ export function MapPage({
   useLayoutEffect(() => {
     if (isDesktop) return;
     const root = document.documentElement;
-    root.style.setProperty('--parkio-phone-toast-top', `${sheetTopInset}px`);
+    root.style.setProperty('--parkio-phone-toast-top', `calc(${phoneTopEdgeCss(phoneTopEdge)})`);
     return () => {
       root.style.removeProperty('--parkio-phone-toast-top');
     };
-  }, [isDesktop, sheetTopInset]);
+  }, [isDesktop, phoneTopEdge]);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   // One page clock (#669): ages cached municipal occupancy, ticks spot countdowns and
   // drops spots past expiresAt between the nearby queries' 30 s refetches.
@@ -1892,7 +1932,11 @@ export function MapPage({
             {showActiveCard && activeSession ? (
               <ActiveParkingSessionCard session={activeSession} onFocusCar={focusParkedCar} />
             ) : null}
-            {showParkHere ? <ParkHereStartControl /> : null}
+            {showParkHere ? (
+              // On a phone, a place's card below takes the room: "I parked" keeps one row, so its
+              // title and the place's actions both stay in view under a toast (WEBX-07, WMAP-27).
+              <ParkHereStartControl compact={!isDesktop && selectedCardKey !== null} />
+            ) : null}
             {showSpotPreview && selectedSpot ? (
               <SelectedSpotPreview spot={selectedSpot} onClose={() => selectSpot(null)} />
             ) : null}
@@ -1925,7 +1969,7 @@ export function MapPage({
             data-testid="map-phone-card-stack"
             className="pointer-events-none absolute inset-x-0 z-[1060] flex flex-col justify-end px-sm"
             style={{
-              top: sheetTopInset + (toastShown ? PHONE_TOAST_ROOM : 0),
+              top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown ? PHONE_TOAST_ROOM : 0)})`,
               bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
             }}
           >

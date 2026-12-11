@@ -38,6 +38,11 @@
     "region": "Bildirimler",
     "close": "Bildirimi kapat"
   },
+  "appUpdate": {
+    "notLoaded": "Parkio'nun bir bölümü yüklenemedi. Bağlantınızı kontrol edin; sorun sürerse sayfayı yenileyin. Bu sayfada yazdıklarınız silinir.",
+    "newVersion": "Parkio'nun yeni bir sürümü var. Devam etmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",
+    "reload": "Yenile"
+  },
   "language": {
     "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin.",
     "newVersion": "Parkio'nun yeni bir sürümü var ve İngilizce için gerekli. Geçmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",

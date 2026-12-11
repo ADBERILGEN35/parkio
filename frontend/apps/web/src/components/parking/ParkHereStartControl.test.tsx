@@ -1,7 +1,8 @@
 import { API_ERROR_CATALOGUE, type ParkingSessionResponse } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { parkingKeys } from '@/data/keys';
@@ -72,6 +73,53 @@ describe('ParkHereStartControl', () => {
     });
     expect(startCalls).toBe(1);
     expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(createdSession);
+  });
+
+  it('keeps one row in its compact form, with the same names and the lead for screen readers (WEBX-07)', async () => {
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, () => HttpResponse.json(createdSession, { status: 201 })),
+    );
+    const { unmount } = renderControl();
+    const fullLead = screen.getByText('Save your current location as a parking session');
+    expect(fullLead).not.toHaveClass('sr-only');
+    // The full card puts its button below the title's row, across the card.
+    expect(screen.getByTestId('park-here-start')).not.toHaveClass('flex');
+    expect(screen.getByTestId('park-here-cta')).toHaveClass('w-full');
+    unmount();
+
+    renderWithBaseProviders(<ParkHereStartControl compact />, { runtime });
+    const region = screen.getByRole('region', { name: 'Start parking session' });
+    const title = within(region).getByText('I parked', { selector: 'p' });
+    const lead = within(region).getByText('Save your current location as a parking session');
+    const button = within(region).getByRole('button', { name: 'Start a parking session with your current location' });
+    expect(lead).toHaveClass('sr-only');
+    // One row: the title's block and the button stand side by side.
+    expect(region).toHaveClass('flex', 'items-center');
+    expect(title.closest('[data-testid="park-here-start"] > div')?.nextElementSibling).toBe(button);
+    expect(button).not.toHaveClass('w-full');
+
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
+  });
+
+  it('keeps its button, and the focus on it, when it changes form (WEBX-07)', () => {
+    let setCompact: (compact: boolean) => void = () => undefined;
+    function Harness() {
+      const [compact, set] = useState(false);
+      setCompact = set;
+      return <ParkHereStartControl compact={compact} />;
+    }
+    renderWithBaseProviders(<Harness />, { runtime });
+    const button = screen.getByTestId('park-here-cta');
+    act(() => button.focus());
+
+    act(() => setCompact(true));
+    expect(screen.getByTestId('park-here-cta')).toBe(button);
+    expect(button).toHaveFocus();
+
+    act(() => setCompact(false));
+    expect(screen.getByTestId('park-here-cta')).toBe(button);
+    expect(button).toHaveFocus();
   });
 
   it('shows Locating then Saving while work is in flight', async () => {
