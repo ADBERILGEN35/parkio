@@ -170,7 +170,7 @@ The UI honors the OS **"reduce motion"** preference:
 - A global fallback in `apps/web/src/styles/index.css`
   (`@media (prefers-reduced-motion: reduce)`) drops transition/animation
   durations to near-zero, stops looping effects (`pulse-glow`, `float`,
-  slide/fade-in), and disables the `hover-lift` translate. The loading spinner
+  slide/fade-in) and the skeleton shimmer. The loading spinner
   is intentionally preserved (at a calmer speed) so it still reads as busy.
 - Button/IconButton press-scale uses Tailwind `motion-safe:` so it only animates
   for users who haven't opted out.
