@@ -545,6 +545,51 @@ describe('UploadPage', () => {
     expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
   });
 
+  describe('a refused-details answer (422) has one message, the page box (WSHARE-30, D-X2)', () => {
+    // jsdom has no scrollIntoView: record which element asked to be scrolled into view.
+    const scrolled: { element: Element; options: unknown }[] = [];
+    beforeEach(() => {
+      scrolled.length = 0;
+      Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+        scrolled.push({ element: this, options });
+      };
+    });
+    afterEach(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
+    async function submitRefused(error: ParkioApiError) {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(error);
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    }
+
+    it('names the refused detail in the box, announced, scrolled into view, and shows no toast', async () => {
+      await submitRefused(
+        new ParkioApiError(422, apiErrorBody('ILLEGAL_SPOT_REJECTED', 'A spot reported as illegal or risky cannot be created.')),
+      );
+
+      const message = await screen.findByText('Spots marked risky cannot be shared.');
+      const box = screen.getByTestId('upload-submit-error');
+      expect(box).toContainElement(message);
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      expect(within(box).getByText(/Fix the details/)).toBeInTheDocument();
+      expect(showError).not.toHaveBeenCalled();
+      expect(scrolled).toEqual([{ element: box, options: { block: 'center' } }]);
+    });
+
+    it('keeps the toast, and scrolls nothing, for a 422 about the photo', async () => {
+      await submitRefused(new ParkioApiError(422, apiErrorBody('MEDIA_NOT_READY', 'Media is not ready')));
+
+      expect(await screen.findByText(/still in the security scan/)).toBeInTheDocument();
+      expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
+      expect(scrolled).toEqual([]);
+    });
+  });
+
   it('names the daily upload limit and when the next upload is possible', async () => {
     vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
       new ParkioApiError(429, apiErrorBody('MEDIA_QUOTA_EXCEEDED', 'Daily upload limit reached'), {

@@ -158,6 +158,21 @@ function detailsAtFault(error: unknown): boolean {
   );
 }
 
+/** Refusals of the photo's state, not of the details: still in the security scan, or gone. */
+const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDIA_UNAVAILABLE']);
+
+/**
+ * A 422 answer that refuses what was entered (D-X2, WSHARE-30). The page's box is its one message:
+ * the box sits by the details and names what was refused, so no toast repeats it. The box is
+ * scrolled into view instead (its panel is an alert, so it is announced), which a small screen
+ * would otherwise leave below the fold. Other failures keep their toast.
+ */
+function refusedDetails(error: unknown): boolean {
+  return (
+    isParkioApiError(error) && error.status === 422 && !PHOTO_STATE_CODES.has(error.code) && detailsAtFault(error)
+  );
+}
+
 /** The photo upload ran out of time or lost the connection: nothing says the server refused it. */
 function isStalledUpload(error: unknown): boolean {
   return isParkioSdkError(error) && (error.kind === 'timeout' || error.kind === 'network');
@@ -245,6 +260,10 @@ export function UploadPage() {
   const [uploadedMedia, setUploadedMedia] = useState<UploadMediaResponse | null>(null);
   const [phase, setPhase] = useState<SubmitPhase>('idle');
   const [submitError, setSubmitError] = useState<unknown>(null);
+  const submitErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusedDetails(submitError)) submitErrorRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [submitError]);
   const [createdSpot, setCreatedSpot] = useState<Spot | null>(null);
   // Human-readable label for the current pin source (place name or map point).
   const [locationLabel, setLocationLabel] = useState<string | null>(null);
@@ -543,8 +562,9 @@ export function UploadPage() {
         return;
       }
       setSubmitError(error);
-      // One message per failure: the page names it, the toast only adds "check the details".
-      if (detailsAtFault(error)) showError(t('upload.createErrorRetry'));
+      // One message per failure: the page names it, the toast only adds "check the details". A
+      // refused-details answer has the box alone (refusedDetails).
+      if (detailsAtFault(error) && !refusedDetails(error)) showError(t('upload.createErrorRetry'));
     } finally {
       setPhase('idle');
     }
@@ -907,7 +927,7 @@ export function UploadPage() {
             />
 
             {submitError !== null ? (
-              <div className="mt-md flex flex-col gap-sm">
+              <div ref={submitErrorRef} data-testid="upload-submit-error" className="mt-md flex flex-col gap-sm">
                 {uploadedMedia === null && isStalledUpload(submitError) ? (
                   <ErrorMessage message={t('upload.uploadTimedOut')} />
                 ) : (
