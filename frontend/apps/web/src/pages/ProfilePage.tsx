@@ -10,6 +10,7 @@ import { PreferencesCard } from './profile/PreferencesCard';
 import { ProfileDetailsCard } from './profile/ProfileDetailsCard';
 import { SettingsNav, type SettingsSection } from './profile/SettingsNav';
 import { SmartReturnCard } from './profile/SmartReturnCard';
+import { SmartReturnDistanceCard } from './profile/SmartReturnDistanceCard';
 import { TrustProgressCard } from './profile/TrustProgressCard';
 import { ParkingHistoryCard } from './profile/ParkingHistoryCard';
 import { SavedPlacesCard } from './profile/SavedPlacesCard';
@@ -120,7 +121,10 @@ export function ProfilePage({
           {section === 'vehicle' ? <VehicleCard /> : null}
           {section === 'notifications' ? <PreferencesCard /> : null}
           {section === 'smart-return' && smartReturnEnabled ? (
-            <SmartReturnCard autoFocusToday={requestedSection === 'smart-return'} />
+            <>
+              <SmartReturnCard autoFocusToday={requestedSection === 'smart-return'} />
+              <SmartReturnDistanceCard />
+            </>
           ) : null}
           {section === 'saved-places' && savedPlacesEnabled ? <SavedPlacesCard /> : null}
           {section === 'parking-history' ? <ParkingHistoryCard /> : null}

@@ -171,14 +171,72 @@ describe('ProfilePage', () => {
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
     const user = userEvent.setup();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Push notifications in the phone app' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Push notifications' });
     expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      'When off, no push notification is sent to your phone, and Smart Return reminders stop too. It has no effect in the browser; your notifications always appear on the Notifications page.',
+    );
     await user.click(toggle);
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
 
-    await waitFor(() =>
-      expect(saved).toContainEqual(expect.objectContaining({ notificationsEnabled: false })),
+    // Only the switch: the search distance belongs to Smart Return and is saved there.
+    await waitFor(() => expect(saved).toEqual([{ notificationsEnabled: false }]));
+  });
+
+  it('names the push switch in Turkish and says it has no effect in the browser', async () => {
+    await withLocale('tr');
+    useProfileHandlers();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredLocale: 'tr' }),
+      ),
     );
+    renderProfile({ initialEntries: ['/profile?section=notifications'] });
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Anlık bildirimler' });
+    expect(toggle).toHaveAccessibleDescription(
+      'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Tarayıcıda bir etkisi yoktur; bildirimleriniz Bildirimler sayfasında her zaman görünür.',
+    );
+    expect(screen.queryByText('Tercih edilen arama yarıçapı')).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+  });
+
+  it('offers the Smart Return search distance next to Smart Return and saves the chosen one', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    expect(
+      screen.getByText('Near your return time, we look for free spots within this distance of your home.'),
+    ).toBeInTheDocument();
+    expect(within(group).getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
+      '300 m',
+      '600 m',
+      '1 km',
+      '1.5 km',
+      '2.5 km',
+    ]);
+    expect(within(group).getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(within(group).getByRole('radio', { name: '600 m' }));
+
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 600 }]));
+    await waitFor(() =>
+      expect(within(group).getByRole('radio', { name: '600 m' })).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(within(group).getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'false');
   });
 
   it('renders the impact stats from the backend', async () => {
@@ -206,9 +264,10 @@ describe('ProfilePage', () => {
     // Account section is active by default.
     expect(await screen.findByLabelText('Display name')).toBeInTheDocument();
 
-    // Switch to Notifications — the radius control appears, the profile form goes away.
+    // Switch to Notifications — the push switch appears, the profile form goes away.
     await user.click(screen.getByRole('tab', { name: 'Notifications' }));
-    expect(await screen.findByText('Preferred search radius')).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Push notifications' })).toBeInTheDocument();
+    expect(screen.queryByText('Preferred search radius')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
 
     // Switch to Trust & Progress — the honest "no streaks" note appears.
@@ -615,7 +674,7 @@ describe('ProfilePage', () => {
     expect(screen.queryByDisplayValue('Test Driver')).not.toBeInTheDocument();
   });
 
-  it('explains a too long phone number, plate and radius in Turkish before sending', async () => {
+  it('explains a too long phone number and plate in Turkish before sending', async () => {
     await withLocale('tr');
     useProfileHandlers();
     const sent: string[] = [];
@@ -647,13 +706,6 @@ describe('ProfilePage', () => {
     await user.type(await screen.findByRole('textbox', { name: /^Plaka/ }), 'A'.repeat(17));
     await user.click(screen.getByRole('button', { name: 'Aracı kaydet' }));
     expect(await screen.findByText('Plaka: en fazla 16 karakter olabilir.')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
-    const radius = await screen.findByLabelText('Yarıçap (metre)');
-    await user.clear(radius);
-    await user.type(radius, '50');
-    await user.click(screen.getByRole('button', { name: 'Tercihleri kaydet' }));
-    expect(await screen.findByText('Yarıçap (metre): en az 100 olmalı.')).toBeInTheDocument();
 
     expect(sent).toEqual([]);
     expect(screen.queryByText(/must be|characters/)).not.toBeInTheDocument();
@@ -717,11 +769,11 @@ describe('ProfilePage', () => {
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
-    expect(await screen.findByLabelText('Yarıçap (metre)')).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Anlık bildirimler' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
   });
 
-  it('does not show "Saved." again for an unsaved radius after a language switch', async () => {
+  it('does not show "Saved." again for an unsaved switch after a language switch', async () => {
     useProfileHandlers();
     let stored: UserPreference = { ...preferences };
     server.use(
@@ -734,14 +786,12 @@ describe('ProfilePage', () => {
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
     const user = userEvent.setup();
 
-    const radius = await screen.findByLabelText('Radius in meters');
-    await user.clear(radius);
-    await user.type(radius, '2000');
+    const toggle = await screen.findByRole('checkbox', { name: 'Push notifications' });
+    await user.click(toggle);
     await user.click(screen.getByRole('button', { name: 'Save preferences' }));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
 
-    await user.clear(radius);
-    await user.type(radius, '3000');
+    await user.click(toggle);
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
     // The language lives in the first section now (E2E-WA-40).
     await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
@@ -749,9 +799,9 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
 
     await waitFor(() => expect(stored.preferredLocale).toBe('tr'));
-    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(2000);
+    expect(await screen.findByRole('checkbox', { name: 'Anlık bildirimler' })).not.toBeChecked();
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
-    expect(stored.preferredRadiusMeters).toBe(2000);
+    expect(stored.notificationsEnabled).toBe(false);
   });
 
   it('saves only the language when it is switched and does not call the other edits saved', async () => {
@@ -770,9 +820,7 @@ describe('ProfilePage', () => {
     renderProfile({ initialEntries: ['/profile?section=notifications'] });
     const user = userEvent.setup();
 
-    const radius = await screen.findByLabelText('Radius in meters');
-    await user.clear(radius);
-    await user.type(radius, '5000');
+    await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
     await user.click(screen.getByRole('tab', { name: 'Profile & Account' }));
     await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
     await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
@@ -780,7 +828,7 @@ describe('ProfilePage', () => {
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(screen.queryByText('Kaydedildi.')).not.toBeInTheDocument();
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    expect(await screen.findByLabelText('Yarıçap (metre)')).toHaveValue(1500);
+    expect(await screen.findByRole('checkbox', { name: 'Anlık bildirimler' })).toBeChecked();
   });
 
   it('shows a saved confirmation after saving preferences', async () => {
@@ -1076,7 +1124,7 @@ describe('ProfilePage', () => {
     [1960, '2 km'],
     [1500, '1,5 km'],
     [800, '800 m'],
-  ])('writes a %i m search radius as "%s" in Turkish', async (meters, label) => {
+  ])('writes a %i m search distance as "%s" in Turkish, a stored one among the choices', async (meters, label) => {
     await withLocale('tr');
     useProfileHandlers();
     server.use(
@@ -1084,11 +1132,10 @@ describe('ProfilePage', () => {
         HttpResponse.json({ ...preferences, preferredRadiusMeters: meters, preferredLocale: 'tr' }),
       ),
     );
-    renderProfile();
-    const user = userEvent.setup();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
 
-    await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
-    expect(await screen.findByText(label)).toBeInTheDocument();
+    const group = await screen.findByRole('radiogroup', { name: 'Akıllı Dönüş arama mesafesi' });
+    expect(within(group).getByRole('radio', { name: label })).toHaveAttribute('aria-checked', 'true');
   });
 
   describe('Smart Return check on an open page (E2E-WC-28)', () => {
