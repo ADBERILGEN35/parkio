@@ -98,6 +98,13 @@ spring:
     # Inert everywhere else: nothing baselines unless managed-baseline-enabled is true.
     baseline-version: ${SPRING_FLYWAY_BASELINE_VERSION:1}
     baseline-description: ${SPRING_FLYWAY_BASELINE_DESCRIPTION:PostGIS preprovisioned by infrastructure bootstrap}
+    postgresql:
+      # Flyway's default lock is a transactional advisory lock held by a second pool connection that sits
+      # idle in a transaction while each migration runs: the idle-in-transaction guard above would end it
+      # during any migration longer than the guard, and the service would fail to start on every restart.
+      # A session lock keeps the lock and the migrations on one connection that is never idle in a
+      # transaction (and does not hold a transaction open that a CREATE INDEX CONCURRENTLY would wait for).
+      transactional-lock: false
 
 server:
   port: ${SERVER_PORT:8083}
