@@ -10,17 +10,17 @@ import { showError, showSuccess } from '@/lib/toast';
 import { ChipRadioGroup } from './ChipRadioGroup';
 
 /** The distances offered, in metres; the phone app offers the same. */
-export const SMART_RETURN_DISTANCE_PRESETS: readonly number[] = [300, 600, 1000, 1500, 2500];
+const SMART_RETURN_DISTANCE_PRESETS: readonly number[] = [300, 600, 1000, 1500, 2500];
 
 /** The presets, and the stored distance among them in order when it is none of them. */
-export function smartReturnDistanceOptions(stored: number): number[] {
+function smartReturnDistanceOptions(stored: number): number[] {
   const options = [...SMART_RETURN_DISTANCE_PRESETS];
   if (!options.includes(stored)) options.push(stored);
   return options.sort((a, b) => a - b);
 }
 
 /** A distance as the glossary writes radii: "600 m", "1 km", "1,5 km" ("1.5 km" in English). */
-export function formatSearchDistance(meters: number, locale: string): string {
+function formatSearchDistance(meters: number, locale: string): string {
   if (meters < 1000) return `${meters} m`;
   const km = (meters / 1000).toFixed(1).replace(/\.0$/, '');
   return `${locale === 'tr' ? km.replace('.', ',') : km} km`;
