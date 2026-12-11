@@ -395,11 +395,13 @@
           "body": "Park yeriniz bir moderatör tarafından reddedildi."
         },
         "spotRejectedPenalty": {
-          "points": "Bu nedenle {{points}} puan düşüldü."
+          "points_one": "Bu nedenle {{count}} puan düşüldü.",
+          "points_other": "Bu nedenle {{count}} puan düşüldü."
         },
         "moderationPenalty": {
           "title": "Moderasyon kararı",
-          "points": "{{points}} puan düşüldü."
+          "points_one": "{{count}} puan düşüldü.",
+          "points_other": "{{count}} puan düşüldü."
         }
       },
       "system": {
@@ -416,7 +418,8 @@
           }
         },
         "appealAccepted": {
-          "points": "{{points}} puanınız iade edildi."
+          "points_one": "{{count}} puanınız iade edildi.",
+          "points_other": "{{count}} puanınız iade edildi."
         },
         "moderationCaseResolved": {
           "title": "Güncelleme",
@@ -437,7 +440,8 @@
         "spotClaimUndone": {
           "title": "Park yeriniz yeniden listelendi",
           "body": "Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.",
-          "points": "Bu alım için kazandığınız {{points}} puan geri alındı."
+          "points_one": "Bu alım için kazandığınız {{count}} puan geri alındı.",
+          "points_other": "Bu alım için kazandığınız {{count}} puan geri alındı."
         },
         "spotReviewFailed": {
           "title": "Paylaşımınız incelenemedi",

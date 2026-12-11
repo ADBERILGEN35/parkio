@@ -389,6 +389,29 @@ describe('decision notices in the app language', () => {
     });
   });
 
+  it('says "1 point" when a decision took or gave one point', () => {
+    const one = { points: '1' };
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, en).body).toBe(
+      'A moderation case about your account was resolved. 1 point was deducted.',
+    );
+    expect(
+      copy(
+        'WARNING',
+        { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION', ...one },
+        en,
+      ).body,
+    ).toBe('The parking spot you shared was rejected by a moderator. 1 point was deducted for it. You can see why in My spots.');
+    expect(copy('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', ...one }, en).body).toBe(
+      'Your appeal was accepted. 1 point was given back.',
+    );
+    expect(copy('SYSTEM', { messageKey: 'spotClaimUndone', ...one }, en).body).toBe(
+      'The driver who claimed your spot took the claim back, so your spot is listed again. The 1 point you earned for that claim was taken back.',
+    );
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, tr).body).toBe(
+      'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 1 puan düşüldü.',
+    );
+  });
+
   it.each<[AppNotification['type'], Record<string, string>]>([
     ['WARNING', { messageKey: 'moderationPenalty', points: 'many' }],
     ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', newScore: '1000', previousScore: '9' }],
@@ -454,5 +477,26 @@ describe('appealAcceptedNotRestored', () => {
 
     expect(await screen.findByText('Server title')).toBeTruthy();
     expect(screen.getByText('Server body.')).toBeTruthy();
+  });
+});
+
+/** Where the decision notices of #987 lead (app/(main)/notifications.tsx routeFor). */
+describe('decision notice links', () => {
+  const CASE_ID = '0b8f6c3a-0000-4000-8000-000000000009';
+
+  it.each<[string, AppNotification['type'], Record<string, string>, string, string]>([
+    ['a rejection that cost points', 'WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', deeplink: '/my-spots' }, 'Paylaşımınız reddedildi', '/(main)/(tabs)/my-spots'],
+    ['a penalty that names its case', 'WARNING', { messageKey: 'moderationPenalty', caseId: CASE_ID, deeplink: '/reports' }, 'Moderasyon kararı', `/(main)/reports?caseId=${CASE_ID}`],
+    ['a penalty without a case', 'WARNING', { messageKey: 'moderationPenalty', deeplink: '/reports' }, 'Moderasyon kararı', '/(main)/reports'],
+    ['an accepted appeal', 'SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' }, 'İtiraz güncellemesi', '/(main)/reports'],
+    ['a claim taken back', 'SYSTEM', { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, deeplink: `/spots/${SPOT_ID}` }, 'Park yeriniz yeniden listelendi', `/(main)/spots/${SPOT_ID}`],
+    ['a claim taken back without its spot', 'SYSTEM', { messageKey: 'spotClaimUndone', deeplink: '/my-spots' }, 'Park yeriniz yeniden listelendi', '/(main)/(tabs)/my-spots'],
+  ])('opens %s where it leads', async (_case, type, metadata, title, route) => {
+    api.getMyNotifications.mockResolvedValue([notification({ type, metadata })]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await screen.findByLabelText(title));
+
+    expect(mockPush).toHaveBeenCalledWith(route);
   });
 });

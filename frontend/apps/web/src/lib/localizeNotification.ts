@@ -160,7 +160,7 @@ function sentences(...parts: string[]): string {
 /** The points a decision took or gave: '' without points, null for points this build cannot read. */
 function pointsSentence(meta: Record<string, string>, key: string, t: typeof i18n.t): string | null {
   if (meta.points === undefined) return '';
-  return POINTS.test(meta.points) ? t(key, { points: meta.points }) : null;
+  return POINTS.test(meta.points) ? t(key, { count: Number(meta.points) }) : null;
 }
 
 /** The trust score a decision moved: '' without scores, null for scores this build cannot read. */

@@ -315,6 +315,34 @@ describe('localizeNotification', () => {
     });
   });
 
+  it('says "1 point" when a decision took or gave one point', async () => {
+    const one = { points: '1' };
+    expect(localizeNotification(stored('WARNING', { messageKey: 'moderationPenalty', ...one })).body).toBe(
+      'A moderation case about your account was resolved. 1 point was deducted.',
+    );
+    expect(
+      localizeNotification(
+        stored('WARNING', {
+          messageKey: 'spotRejectedPenalty',
+          source: 'MODERATOR',
+          reasonCode: 'MANUAL_MODERATOR_REJECTION',
+          ...one,
+        }),
+      ).body,
+    ).toBe('The parking spot you shared was rejected by a moderator. 1 point was deducted for it.');
+    expect(
+      localizeNotification(stored('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', ...one })).body,
+    ).toBe('Your appeal was accepted. 1 point was given back.');
+    expect(localizeNotification(stored('SYSTEM', { messageKey: 'spotClaimUndone', ...one })).body).toBe(
+      'The driver who claimed your spot took the claim back, so your spot is listed again. The 1 point you earned for that claim was taken back.',
+    );
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('WARNING', { messageKey: 'moderationPenalty', ...one })).body).toBe(
+      'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 1 puan düşüldü.',
+    );
+  });
+
   it('files an accepted appeal under Moderation, and a claim taken back not', () => {
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAccepted' }))).toBe(true);
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'spotClaimUndone' }))).toBe(false);
