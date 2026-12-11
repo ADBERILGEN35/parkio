@@ -2774,6 +2774,48 @@ class ModerationApplicationServiceTest {
                 locksInOrder).isNotNegative().isLessThan(locksInOrder.indexOf("lock " + user));
     }
 
+    // --- Erased staff and erased accounts (D-P7) ---
+
+    /** An erased staff member is not recorded as a decider again: their case decision is refused, as their take is. */
+    @Test
+    void anErasedModeratorCannotResolveACase() {
+        UUID moderator = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        erasedUsers.add(moderator);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, moderator,
+                ModerationAction.APPROVE, "x", false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+    }
+
+    /** An erased admin is not recorded as an appeal's resolver: their decision on the appeal is refused. */
+    @Test
+    void anErasedAdminCannotResolveAnAppeal() {
+        UUID user = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        Appeal appeal = service.createAppeal(user, decideAccountCase(user, ModerationAction.SUSPEND_USER,
+                NOW.minusSeconds(600)), "please");
+        erasedUsers.add(admin);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveAppeal(appeal.id(), admin, true, "ok", true))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+
+        Appeal stored = appeals.findById(appeal.id()).orElseThrow();
+        assertThat(stored.status()).isEqualTo(AppealStatus.OPEN);
+        assertThat(stored.resolverModeratorId()).isNull();
+        assertThat(outbox.events).isEmpty();
+    }
+
     @Test
     void staffSeeTheAppealedDecisionBesideEachAppeal() {
         UUID user = UUID.randomUUID();

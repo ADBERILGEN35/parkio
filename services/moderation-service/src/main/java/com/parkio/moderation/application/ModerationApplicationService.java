@@ -431,7 +431,8 @@ public class ModerationApplicationService {
      * Resolves a case, records the decision/violation, and emits the resulting events. A moderator
      * may not resolve a case about a spot they submitted (#808): {@code OWN_SPOT_DECISION}. A case
      * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
-     * whatever the action, before parking-service is asked anything.
+     * whatever the action, before parking-service is asked anything. An erased moderator's decision is
+     * refused: {@code FORBIDDEN}.
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
@@ -445,6 +446,11 @@ public class ModerationApplicationService {
         if (action.requiresAdmin() && !command.callerIsAdmin()) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
+        }
+        // An erased staff member is not recorded as the decider again (D-P7), as their take is refused. The fence
+        // comes before every lock this decision takes.
+        if (!ownerFence.admitWrite(command.moderatorId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "Moderator is erased; decision refused.");
         }
         ModerationCase moderationCase = requireCase(command.caseId());
         moderationCase.ensureNotExpired();
@@ -653,6 +659,10 @@ public class ModerationApplicationService {
         if (!callerIsAdmin) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Admin role required to resolve appeals.");
+        }
+        // An erased admin is not recorded as the appeal's resolver again (D-P7).
+        if (!ownerFence.admitWrite(adminId)) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "Admin is erased; decision refused.");
         }
         Appeal appeal = appeals.findById(appealId)
                 .orElseThrow(() -> new ModerationException(ModerationErrorCode.APPEAL_NOT_FOUND));
