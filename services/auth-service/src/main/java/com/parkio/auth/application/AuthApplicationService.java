@@ -708,22 +708,29 @@ public class AuthApplicationService {
         if (!verificationResendLimiter.tryAcquire(user.email())) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "Verification resend is on cooldown.");
         }
-        releasingWhenRefused(
-                () -> verificationResendLimiter.release(user.email()), () -> sendThenStoreVerificationToken(user));
+        releasingWhenRefused(() -> verificationResendLimiter.release(user.email()), () -> {
+            if (!sendThenStoreVerificationToken(user)) {
+                // #994 review N6: a cleared account that cannot reset (its invite went to another registration).
+                throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION,
+                        "No link can be sent: the account has no password and cannot set one.");
+            }
+        });
     }
 
     /**
      * The link is sent first and stored once the provider has taken it, with no connection held during the
      * call. A failed delivery therefore leaves the previous link valid, as when both ran in one transaction.
+     * False when nothing was sent: an account without a password that cannot reset.
      */
-    private void sendThenStoreVerificationToken(AuthUser user) {
+    private boolean sendThenStoreVerificationToken(AuthUser user) {
         if (!user.hasUsablePassword()) {
             // D-D3 amendment (c): an account without a password gets the choose-a-password mail (a reset link),
             // never a verification link, under the same cooldown.
-            if (canReset(user)) {
-                sendThenStoreResetToken(user, user.preferredLocale(), true);
+            if (!canReset(user)) {
+                return false;
             }
-            return;
+            sendThenStoreResetToken(user, user.preferredLocale(), true);
+            return true;
         }
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
@@ -737,6 +744,7 @@ public class AuthApplicationService {
                             refreshTokenHasher.hash(rawVerificationToken), expiresAt, now);
                     authUsers.save(current);
                 }));
+        return true;
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

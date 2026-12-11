@@ -727,6 +727,28 @@ class AuthApplicationServiceTest {
         assertThat(service.login(new LoginCommand("admin-cleared@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
     }
 
+    /**
+     * #994 review N6: when a cleared account cannot reset (its invite went to another registration), an operator's
+     * resend sends nothing and says so, instead of reporting a mail that never went out.
+     */
+    @Test
+    void anOperatorsResendForAClearedAccountThatCannotResetIsRefused() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-moved");
+        service.register(new RegisterCommand("moved@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-moved"));
+        service.register(new RegisterCommand("moved@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-moved"));
+        service.register(new RegisterCommand("taker@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-moved"));
+        AuthUser cleared = authUsers.findByEmail("moved@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        String before = passwordResetEmailSender.finishTokenFor("moved@example.com");
+
+        assertThatThrownBy(() -> service.resendVerificationForUser(cleared))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(passwordResetEmailSender.finishTokenFor("moved@example.com")).isEqualTo(before);
+    }
+
     private void seedInvite(String rawInvite) {
         registrationInvites.save(RegistrationInvite.issue(
                 refreshTokenHasher.hash(rawInvite), NOW.plus(Duration.ofDays(7)), NOW, "operator"));
