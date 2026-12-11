@@ -62,6 +62,46 @@ for (const locale of ['tr', 'en'] as const) {
   });
 }
 
+test('a refused-details answer on a phone is told by the page box alone, in view (en, WSHARE-30)', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const api = await installMockApi(page, 'en', { signedIn: member });
+  api.answers.set('POST /parking/spots', {
+    status: 422,
+    body: {
+      code: 'ILLEGAL_SPOT_REJECTED',
+      message: 'A spot reported as illegal or risky cannot be created.',
+      traceId: 'cxf11',
+      timestamp: '2026-12-11T00:00:00Z',
+    },
+  });
+
+  await page.goto('/map');
+  await waitForApp(page);
+  await spaGoto(page, '/upload');
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles(testPhotoFile('spot'));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Advanced coordinates').click();
+  await page.getByLabel('Latitude').fill('41.01');
+  await page.getByLabel('Longitude').fill('28.97');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Sedan', { exact: true }).click();
+  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByText('Looks legal', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+
+  const box = page.getByTestId('upload-submit-error');
+  await expect(box.getByRole('alert')).toContainText('Spots marked risky cannot be shared.');
+  // Whole, not cut by the bottom of the screen: without the scroll it sits half under the tab bar.
+  await expect(box).toBeInViewport({ ratio: 1 });
+  // Sonner adds a toast in a timer of its own: one more timer, queued after it, lets it land first.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  // The success toast of the photo may show; no toast repeats the refusal.
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Could not create spot' })).toHaveCount(0);
+  await snap(page, testInfo, '1-refused-details-in-view');
+  expect(api.count('POST /parking/spots')).toBe(1);
+});
+
 test('a double submit of a new spot uploads once and creates one spot (en)', async ({ page }, testInfo) => {
   const api = await installMockApi(page, 'en', { signedIn: member });
   api.delays.set('POST /parking/spots', 1_500);
