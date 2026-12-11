@@ -153,8 +153,8 @@ const PAGES: WebPage[] = [
   { name: 'terms', path: '/terms', signedIn: false, inApp: true },
   { name: 'privacy', path: '/privacy', signedIn: false, inApp: true },
   { name: 'explore', path: '/explore', signedIn: false, shows: 'Synthetic Car Park 1' },
-  // /map has no position in this run, so it searches the default centre (E2E-WB-36); the mocked searches
-  // answer no rows, so it lists none. /upload has no list.
+  // /map has no position in this run, so it searches the default centre (E2E-WB-36) and is measured with
+  // the mocked answers of that search. /upload has no list.
   { name: 'map', path: '/map', signedIn: true },
   { name: 'upload', path: '/upload', signedIn: true },
   { name: 'profile', path: '/profile', signedIn: true, shows: 'Ayşe Yılmaz' },
