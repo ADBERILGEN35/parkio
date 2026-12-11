@@ -3239,6 +3239,82 @@ describe('MapPage searches where the user points the map', () => {
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
   });
 
+  describe('with a radius typed that cannot be read', () => {
+    const separatorsMessage =
+      'Radius (m, default 1000): type the radius in metres without separators, for example 50000.';
+
+    /** Counts the searches the page sends, with the radius each one asked for. */
+    function countSearches() {
+      const radii: (string | null)[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          radii.push(new URL(request.url).searchParams.get('radius'));
+          return HttpResponse.json([]);
+        }),
+      );
+      return radii;
+    }
+
+    async function typeRadius(user: ReturnType<typeof userEvent.setup>, typed: string) {
+      await openSearchOptions(user);
+      await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+    }
+
+    it('does not search a chosen place with the default radius instead', async () => {
+      const radii = countSearches();
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await typeRadius(user, '50.000');
+
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+
+      // The form opens on the field's message, and nothing is searched until it is fixed.
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([]);
+
+      // The field's name now holds its message too.
+      const radius = screen.getByLabelText(/^Radius \(m, default 1000\)/);
+      await user.clear(radius);
+      await user.type(radius, '50000');
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await user.clear(screen.getByLabelText('Search location'));
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      await waitFor(() => expect(radii).toEqual(['50000']));
+    });
+
+    it('does not search this area with the default radius instead', async () => {
+      const radii = countSearches();
+      locateAt(38.5, 27.2);
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await waitFor(() => expect(radii).toEqual([null]));
+      await typeRadius(user, '1,000');
+
+      await user.click(screen.getByRole('button', { name: 'stub-pan-to-ankara' }));
+      await user.click(await screen.findByRole('button', { name: 'Search this area' }));
+
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([null]);
+    });
+
+    it('does not search a point picked on the map with the default radius instead', async () => {
+      const radii = countSearches();
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await typeRadius(user, '60000');
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      expect(
+        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+      ).toBeInTheDocument();
+      expect(radii).toEqual([]);
+    });
+  });
+
   it('measures "Search this area" against the visible map: a small drag at city zoom does not offer it', async () => {
     locateAt(38.5, 27.2);
     renderWithProviders(<MapPage />);

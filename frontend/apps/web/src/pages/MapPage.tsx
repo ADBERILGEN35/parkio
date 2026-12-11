@@ -157,12 +157,6 @@ function parseCoord(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
-function optionalNumber(value: unknown): number | undefined {
-  if (value === '' || value === null || value === undefined) return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
 /** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap. */
@@ -269,6 +263,8 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0): string {
 const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., \u00a0\u202f]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+/** The form's rules for the fields a search away from the typed coordinates still takes. */
+const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
 export function MapPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
@@ -985,6 +981,7 @@ export function MapPage({
     setValue,
     watch,
     getValues,
+    trigger,
     formState: { errors },
   } = useForm<NearbySearchFormValues>({
     resolver: zodResolver(nearbySearchSchema),
@@ -1099,21 +1096,30 @@ export function MapPage({
     setValue('lng', Number(lng.toFixed(6)), { shouldValidate: true });
   }, [setValue]);
 
+  /**
+   * Radius and limit from the form, for a search that does not submit it (a chosen place, a
+   * picked point, "search this area", the device position). `null` while one of them cannot be
+   * read: such a search then waits and the form opens on the field's message, instead of
+   * searching with the default radius.
+   */
   const currentOptionalSearchFields = useCallback(() => {
     const values = getValues();
-    return {
-      radius: optionalNumber(values.radius),
-      limit: optionalNumber(values.limit),
-    };
-  }, [getValues]);
+    const optional = OPTIONAL_SEARCH_FIELDS.safeParse({ radius: values.radius, limit: values.limit });
+    if (optional.success) return { radius: optional.data.radius, limit: optional.data.limit };
+    setAdvancedOpen(true);
+    void trigger(['radius', 'limit']);
+    return null;
+  }, [getValues, trigger]);
 
   /** Center on a geocoded place and run the existing nearby search there. */
   const selectPlace = (result: GeocodeResult) => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     applyCoords(result.lat, result.lng);
     setMapZoom(LOCATED_ZOOM);
     setRecenterRequest((request) => request + 1);
     setCenterSource({ kind: 'place', label: result.primary || result.secondary });
-    runSearch({ lat: result.lat, lng: result.lng, ...currentOptionalSearchFields() });
+    runSearch({ lat: result.lat, lng: result.lng, ...optional });
   };
 
   // When a destination is confirmed (or restored from URL), center discovery nearby.
@@ -1142,10 +1148,12 @@ export function MapPage({
    * sheet and an open coordinate form stay as they are, since the user is working on the map.
    */
   const handlePickCenter = (lat: number, lng: number) => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     const point = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
     applyCoords(point.lat, point.lng);
     setCenterSource({ kind: 'point' });
-    runSearch({ ...point, ...currentOptionalSearchFields() }, { reveal: false });
+    runSearch({ ...point, ...optional }, { reveal: false });
   };
 
   const searchThisArea = () => {
@@ -1174,6 +1182,8 @@ export function MapPage({
         (position) => {
           setGeoStatus('idle');
           if (initial && searchCommittedRef.current) return;
+          const optional = currentOptionalSearchFields();
+          if (!optional) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
           setValue('lat', lat, { shouldValidate: true });
@@ -1182,10 +1192,7 @@ export function MapPage({
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
           // A selection restored from the URL keeps the phone sheet down for its preview.
-          runSearch(
-            { lat, lng, ...currentOptionalSearchFields() },
-            { reveal: !(initial && restoredSelection) },
-          );
+          runSearch({ lat, lng, ...optional }, { reveal: !(initial && restoredSelection) });
         },
         (error) => {
           setGeoStatus('error');
