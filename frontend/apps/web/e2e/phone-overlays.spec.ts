@@ -59,6 +59,33 @@ async function installMocks(page: Page) {
   await mockSignedInSession(page);
 }
 
+/**
+ * Holds every ResizeObserver callback while `window.__holdResizeObservers` is set and runs them when
+ * `window.__releaseResizeObservers()` is called. The page then shows what it shows before its
+ * observers have answered, which a slow phone or a busy runner can otherwise catch now and then.
+ */
+async function installResizeObserverHold(page: Page) {
+  await page.addInitScript(() => {
+    type HoldWindow = Window & { __holdResizeObservers?: boolean; __releaseResizeObservers?: () => void };
+    const holder = window as HoldWindow;
+    const Native = window.ResizeObserver;
+    const held: Array<() => void> = [];
+    holder.__holdResizeObservers = false;
+    window.ResizeObserver = class extends Native {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          if (holder.__holdResizeObservers) held.push(() => callback(entries, observer));
+          else callback(entries, observer);
+        });
+      }
+    };
+    holder.__releaseResizeObservers = () => {
+      holder.__holdResizeObservers = false;
+      for (const run of held.splice(0)) run();
+    };
+  });
+}
+
 /** What the browser reports while the device has no network (the requests themselves are mocked). */
 async function goOffline(page: Page) {
   await page.evaluate(() => {
@@ -167,6 +194,7 @@ test.describe('floating parts at 360x740', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize(PHONE);
     await installMocks(page);
+    await installResizeObserverHold(page);
   });
 
   test('on /map the pill, the cards and a toast leave each other uncovered, offline too', async ({ page }) => {
@@ -188,9 +216,22 @@ test.describe('floating parts at 360x740', () => {
     await toastSettled(page);
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
 
+    // WEBX-03: the banner takes its room at the top in the commit that shows it, and the overlay moves
+    // down at once. The toast and the cards must move with it in that frame, not when the overlay's
+    // ResizeObserver answers: the observers are held while the banner comes, which is the moment a
+    // check right after it could catch now and then.
+    await page.evaluate(() => {
+      (window as Window & { __holdResizeObservers?: boolean }).__holdResizeObservers = true;
+    });
     await goOffline(page);
     await expect(page.getByTestId('offline-banner')).toBeVisible();
     expect(await controlsUnderBanner(page), 'offline').toEqual([]);
+    expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast, before the observers answer').toEqual([]);
+
+    await page.evaluate(() => {
+      (window as Window & { __releaseResizeObservers?: () => void }).__releaseResizeObservers?.();
+    });
+    await toastSettled(page);
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
   });
 
