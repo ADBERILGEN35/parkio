@@ -364,6 +364,9 @@ public class AuthApplicationService {
         // B1 (#994): the row lock serialises concurrent registrations of one address, so the second sees the
         // first's result instead of failing its versioned write (which would answer 409 only for existing addresses).
         AuthUser existing = authUsers.findByEmailForUpdate(email).orElse(null);
+        // #994 review S2: restarts are stamped under the row lock, so their occurredAt follows the order auth applied
+        // them (the request time can be older than a registration that took the lock first).
+        Instant appliedAt = clock.instant();
         UUID target = existing == null ? null : existing.id();
         invite.ifPresent(held -> takeFromEarlierHolder(held, target));
 
@@ -382,7 +385,7 @@ public class AuthApplicationService {
         boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
         UUID inviteId = invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null);
         if (pending && !samePassword && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now))) {
-            return clearUnprovenRegistration(existing, command, inviteId, link, userRole, mayMail);
+            return clearUnprovenRegistration(existing, command, inviteId, link, appliedAt, userRole, mayMail);
         }
         if (pending && existing.emailVerificationTokenExpired(now)) {
             // D-D3: the address was never confirmed and its link is gone; the same registrant starts again. The
@@ -401,7 +404,7 @@ public class AuthApplicationService {
             invite.ifPresent(held -> registrationInvites.reserve(held.id(), saved.id(), now));
             passwordResetTokens.consumeActiveForUser(saved.id(), now);
             outbox.append(UserRegistrationRestartedEvent.of(
-                    saved.id(), command.displayName(), saved.preferredLocale(), now));
+                    saved.id(), command.displayName(), saved.preferredLocale(), appliedAt));
             log.info("Expired registration taken over; userId={}", saved.id());
             return new Registration(RegistrationPath.TAKEN_OVER, saved, userRole, mayMail);
         }
@@ -421,7 +424,7 @@ public class AuthApplicationService {
             }
             AuthUser saved = authUsers.save(existing);
             outbox.append(UserRegistrationRestartedEvent.of(
-                    saved.id(), command.displayName(), saved.preferredLocale(), now));
+                    saved.id(), command.displayName(), saved.preferredLocale(), appliedAt));
             return new Registration(RegistrationPath.FRESH_LINK, saved, userRole, mayMail);
         }
         // S5: one row write on this path as on the others, so a known address costs what a new one does.
@@ -440,10 +443,11 @@ public class AuthApplicationService {
      * invite takes none (D-D4, S1, S1b).
      */
     private Registration clearUnprovenRegistration(AuthUser existing, RegisterCommand command, UUID inviteId,
-                                                   PendingLink link, Role userRole, boolean mayMail) {
+                                                   PendingLink link, Instant appliedAt, Role userRole,
+                                                   boolean mayMail) {
         Instant now = link.sentAt();
         if (!existing.hasUsablePassword()) {
-            return registerAgainWithoutAPassword(existing, command, inviteId, link, userRole, mayMail);
+            return registerAgainWithoutAPassword(existing, command, inviteId, link, appliedAt, userRole, mayMail);
         }
         boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
@@ -462,7 +466,7 @@ public class AuthApplicationService {
             passwordResetTokens.save(PasswordResetToken.issue(
                     saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
         }
-        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
+        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), appliedAt));
         log.info("Unverified registration cleared for another password; userId={}", saved.id());
         return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
     }
@@ -474,7 +478,8 @@ public class AuthApplicationService {
      * rules are those of the first clear (D-D4).
      */
     private Registration registerAgainWithoutAPassword(AuthUser existing, RegisterCommand command, UUID inviteId,
-                                                       PendingLink link, Role userRole, boolean mayMail) {
+                                                       PendingLink link, Instant appliedAt, Role userRole,
+                                                       boolean mayMail) {
         Instant now = link.sentAt();
         boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
@@ -491,7 +496,7 @@ public class AuthApplicationService {
             passwordResetTokens.save(PasswordResetToken.issue(
                     saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
         }
-        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), now));
+        outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), appliedAt));
         log.info("Unverified registration without a password registered again; userId={}", saved.id());
         return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
     }

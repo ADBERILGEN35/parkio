@@ -241,6 +241,30 @@ class UserApplicationServiceTest {
     }
 
     /**
+     * #994 review S2: X's named restart and the owner's clear overlapped; auth applied X's first and the owner's
+     * last, and now stamps each after the row lock, so the clear carries the later occurredAt even though its
+     * request started first. In relay order and in commit order alike the owner's state wins.
+     */
+    @Test
+    void theClearAuthAppliedLastWinsInEitherDeliveryOrder() {
+        for (UUID authUserId : List.of(UUID.fromString("92a3b4c5-0000-4000-8000-0000000000c3"),
+                UUID.fromString("92a3b4c5-0000-4000-8000-0000000000c4"))) {
+            service.handleUserRegistered(new UserRegisteredEvent(
+                    UUID.randomUUID(), authUserId, authUserId + "@example.com", NOW.minusSeconds(600), "tr", null));
+            UserRegistrationRestartedEvent strangersNamed = new UserRegistrationRestartedEvent(
+                    UUID.randomUUID(), authUserId, "Evil Name", "en", NOW.minusSeconds(60));
+            UserRegistrationRestartedEvent ownersClear = new UserRegistrationRestartedEvent(
+                    UUID.randomUUID(), authUserId, null, "tr", NOW.minusSeconds(60).plusMillis(10));
+            boolean relayOrder = authUserId.toString().endsWith("c3");
+            service.handleUserRegistrationRestarted(relayOrder ? strangersNamed : ownersClear);
+            service.handleUserRegistrationRestarted(relayOrder ? ownersClear : strangersNamed);
+
+            assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 92A3");
+            assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        }
+    }
+
+    /**
      * #994 review N1: whichever of UserRegistered and UserRegistrationRestarted arrives first, the profile ends
      * with the address of the first and the name and language of the restart.
      */

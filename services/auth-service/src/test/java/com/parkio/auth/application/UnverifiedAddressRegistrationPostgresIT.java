@@ -32,7 +32,10 @@ import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -131,6 +134,13 @@ class UnverifiedAddressRegistrationPostgresIT {
             if (address.equals(armed) && meet != null) {
                 meet.await(10, TimeUnit.SECONDS);
             }
+            CountDownLatch go = release;
+            if (address.equals(held) && go != null && heldOnce.compareAndSet(false, true)) {
+                // The first registration of a held address waits here, inside its transaction and before the row
+                // lock, as two BCrypt operations and a Redis call can make it wait in production.
+                inside.countDown();
+                go.await(20, TimeUnit.SECONDS);
+            }
             if (address.contains("-once-")) {
                 // Like the Redis limiter: one slot per address per period, to whichever request asks first.
                 return slotsTaken.add(address);
@@ -140,6 +150,52 @@ class UnverifiedAddressRegistrationPostgresIT {
     }
 
     private final java.util.Set<String> slotsTaken = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile String held;
+    private volatile CountDownLatch inside;
+    private volatile CountDownLatch release;
+    private final java.util.concurrent.atomic.AtomicBoolean heldOnce = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * #994 review S2: the restart stamp follows the order auth applied the registrations. X registered the address
+     * first. The owner's registration (another password) starts first and waits before the row lock; X's
+     * same-password registration with a name starts later, takes the row and commits; then the owner's clear
+     * commits. The clear, applied last, must carry the later occurredAt, so user-service ends with the owner's
+     * state in any delivery order.
+     */
+    @Test
+    void theRestartAppliedLastCarriesTheLaterOccurredAt() throws Exception {
+        String email = email("restart-order");
+        auth.register(new RegisterCommand(email, STRANGER_PASSWORD));
+        inside = new CountDownLatch(1);
+        release = new CountDownLatch(1);
+        heldOnce.set(false);
+        held = email;
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> owner = pool.submit(() -> registerStatus(email, OWNER_PASSWORD, "tr", null));
+            assertThat(inside.await(20, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(5);
+            int stranger = registerStatus(email, STRANGER_PASSWORD, "en", "Other Name");
+            release.countDown();
+            assertThat(List.of(stranger, owner.get(30, TimeUnit.SECONDS))).containsExactly(201, 201);
+        } finally {
+            held = null;
+            release = null;
+            pool.shutdownNow();
+        }
+
+        assertThat(storedPasswordHash(email)).isEqualTo(AuthUser.UNUSABLE_PASSWORD_HASH);
+        List<Map<String, Object>> restarts = jdbc.queryForList("""
+                SELECT payload::jsonb ->> 'displayName' AS name, payload::jsonb ->> 'occurredAt' AS occurred
+                  FROM outbox_events WHERE aggregate_id = ? AND event_type = 'UserRegistrationRestarted'""",
+                storedId(email));
+        assertThat(restarts).hasSize(2);
+        Instant strangers = restarts.stream().filter(r -> "Other Name".equals(r.get("name")))
+                .map(r -> Instant.parse((String) r.get("occurred"))).findFirst().orElseThrow();
+        Instant owners = restarts.stream().filter(r -> r.get("name") == null)
+                .map(r -> Instant.parse((String) r.get("occurred"))).findFirst().orElseThrow();
+        assertThat(owners).isAfter(strangers);
+    }
 
     /**
      * #994 review N1: two first registrations of a new address at once, with different passwords. The unique
@@ -276,11 +332,18 @@ class UnverifiedAddressRegistrationPostgresIT {
     }
 
     private int registerStatus(String email, String password) throws Exception {
+        return registerStatus(email, password, "en", null);
+    }
+
+    private int registerStatus(String email, String password, String locale, String name) throws Exception {
+        String body = name == null
+                ? "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"%s\"}".formatted(email, password, locale)
+                : "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"%s\",\"displayName\":\"%s\"}"
+                        .formatted(email, password, locale, name);
         return mockMvc.perform(post("/api/v1/auth/register")
                         .header("X-Gateway-Auth", GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}"
-                                .formatted(email, password)))
+                        .content(body))
                 .andReturn().getResponse().getStatus();
     }
 

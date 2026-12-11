@@ -161,7 +161,7 @@ configured so the contracts above hold and evolve safely:
 | `userId` | UUID (string) | yes | The account's authUserId. |
 | `displayName` | string or null | no | The name typed at this registration when the same password was given; null when the account was cleared for another password (a stranger's text never reaches the owner's profile). Null, or a name the profile rule refuses, means the default name. |
 | `locale` | string | yes | Language of this registration, `tr` or `en`. Another value keeps the product default. |
-| `occurredAt` | timestamp (UTC) | yes | When the registration committed. |
+| `occurredAt` | timestamp (UTC) | yes | When auth-service applied the registration, read under the account's row lock, so the restarts of one account carry times in the order they were applied. user-service skips a restart older than the last one it applied. |
 
 - **Version:** 1. Carries no address.
 - **Deploy order:** user-service first. A user-service image from before this event logs it at debug level and
