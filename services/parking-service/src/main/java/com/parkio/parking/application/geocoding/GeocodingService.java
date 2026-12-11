@@ -34,9 +34,10 @@ public class GeocodingService {
 
     /**
      * Cache-key namespace; bump the version to invalidate when provider config changes (including
-     * the size of the area a near point asks the provider to prefer).
+     * the size of the area a near point asks the provider to prefer) or a result gains a field: v2 results
+     * carry the province, which a v1 entry cached before it would lack for a day.
      */
-    private static final String CACHE_KEY_PREFIX = "geo:v1";
+    private static final String CACHE_KEY_PREFIX = "geo:v2";
 
     private final GeocodingProvider provider;
     private final GeocodingCache cache;
