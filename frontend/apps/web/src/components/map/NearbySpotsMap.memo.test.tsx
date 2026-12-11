@@ -13,7 +13,7 @@ import { NearbySpotsMap } from './NearbySpotsMap';
  * freshness (community, from its own update time) or occupancy kind (municipal) once per render, so
  * those calls say which markers rendered.
  */
-const rendered = vi.hoisted(() => ({ spots: [] as string[], facilities: [] as string[] }));
+const rendered = vi.hoisted(() => ({ spots: [] as string[], facilities: [] as unknown[] }));
 
 vi.mock('@parkio/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@parkio/ui')>();
@@ -31,7 +31,7 @@ vi.mock('@parkio/geo', async (importOriginal) => {
   return {
     ...actual,
     municipalOccupancyPresentationKind: (...args: Parameters<typeof actual.municipalOccupancyPresentationKind>) => {
-      rendered.facilities.push(args[0].id);
+      rendered.facilities.push(args[0]);
       return actual.municipalOccupancyPresentationKind(...args);
     },
   };
@@ -76,7 +76,7 @@ const spotByUpdate = new Map(spots.map((spot) => [spot.updatedAt, spot.id]));
 function takeRendered() {
   const result = {
     spots: [...new Set(rendered.spots.map((updatedAt) => spotByUpdate.get(updatedAt)))].sort(),
-    facilities: [...new Set(rendered.facilities)].sort(),
+    facilities: [...new Set(rendered.facilities.map((facility) => facilities.find((f) => f === facility)?.id))].sort(),
   };
   rendered.spots.length = 0;
   rendered.facilities.length = 0;
