@@ -83,6 +83,16 @@ public class RewardShadowMetrics implements RewardShadowObserverPort {
     }
 
     @Override
+    public void recordOutcomeUnreadable() {
+        registry.counter("parkio.parking.reward.outcome.unreadable").increment();
+    }
+
+    @Override
+    public void recordOutcomeSetAside() {
+        registry.counter("parkio.parking.reward.outcome.set_aside").increment();
+    }
+
+    @Override
     public void recordSchedulerCandidates(int count) {
         registry.summary("parkio.parking.reward.scheduler.candidates").record(count);
     }

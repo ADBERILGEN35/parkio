@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence.reward;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.parking.application.RewardShadowApplicationService;
 import com.parkio.parking.application.RewardShadowRowProcessor;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.RewardLedgerPort;
@@ -13,6 +14,7 @@ import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
+import com.parkio.parking.infrastructure.persistence.PendingRewardLedgerRepositoryAdapter;
 import com.parkio.parking.infrastructure.persistence.jpa.PendingRewardLedgerJpaRepository;
 import com.parkio.parking.outcome.OutcomeClassification;
 import com.parkio.parking.outcome.OutcomeEvaluation;
@@ -33,8 +35,10 @@ import com.parkio.parking.reward.RewardSubject;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,6 +49,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -115,11 +122,143 @@ class RewardShadowPersistencePostgresIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private RewardShadowApplicationService rewardService;
+
+    /** Outcomes whose ledger append fails in this test, like a bug or a broken row would. */
+    private static final Set<UUID> FAILING_OUTCOMES = ConcurrentHashMap.newKeySet();
+
+    private static final int FAILED_RUNS_BEFORE_SET_ASIDE = 5;
+
     @BeforeEach
     void cleanDatabase() {
+        FAILING_OUTCOMES.clear();
         jdbc.update("DELETE FROM pending_reward_ledger");
         jdbc.update("DELETE FROM outcome_history");
         jdbc.update("DELETE FROM parking_spots");
+    }
+
+    /**
+     * PKDB-12: an outcome whose run fails writes nothing, so it stayed at the head of the claim and
+     * a batch of such outcomes stalled the job for good. After a few failed runs in a row it is set
+     * aside for a day, and the outcomes behind it go through.
+     */
+    @Test
+    void outcomeWhoseRunsKeepFailingIsSetAsideAndTheOnesBehindItGoThrough() {
+        ValidatedOutcomeForReward failing = candidate(fixedReporter(), UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForReward behind = candidate(fixedReporter(), UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:05:00Z"));
+        FAILING_OUTCOMES.add(failing.outcomeRecord().recordId());
+
+        // A batch of one: the older, failing outcome takes the only place.
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            assertThat(runOnce(1)).containsExactly(RewardShadowProcessingResult.Status.FAILED);
+        }
+        assertThat(runOnce(1)).containsExactly(RewardShadowProcessingResult.Status.APPENDED);
+        assertThat(jpa.count()).isEqualTo(1);
+        assertThat(latest(behind).sourceOutcomeRecordId()).isEqualTo(behind.outcomeRecord().recordId());
+
+        // A day later it gets one run again; once it goes through, its failed runs are forgotten.
+        FAILING_OUTCOMES.clear();
+        jdbc.update("UPDATE reward_shadow_outcome_attempts SET next_attempt_at = now() - INTERVAL '1 second'");
+        assertThat(runOnce(1)).containsExactly(RewardShadowProcessingResult.Status.APPENDED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reward_shadow_outcome_attempts", Long.class)).isZero();
+    }
+
+    /** PKDB-12: a row this build cannot read must not fail the rows claimed with it, nor keep its place. */
+    @Test
+    void outcomeThisBuildCannotReadIsSetAsideWithoutFailingTheOthers() {
+        ValidatedOutcomeForReward unreadable = candidate(fixedReporter(), UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForReward readable = candidate(fixedReporter(), UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:05:00Z"));
+        jdbc.update("UPDATE outcome_history SET trigger_type = 'ADDED_BY_A_NEWER_BUILD' WHERE id = ?",
+                unreadable.outcomeRecord().recordId());
+
+        assertThat(claim(10)).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+        for (int run = 1; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            assertThat(claim(1)).isEmpty();
+        }
+        assertThat(claim(1)).extracting(candidate -> candidate.outcomeRecord().recordId())
+                .containsExactly(readable.outcomeRecord().recordId());
+    }
+
+    /**
+     * PKDB-12: the contribution id is one per spot and reporter, so two outcomes of one spot can be
+     * claimed in one batch and the second collides with the first. That is a duplicate, and it must
+     * leave the row's transaction usable rather than abort it.
+     */
+    @Test
+    void secondOutcomeOfASpotInTheSameBatchIsADuplicateThatLeavesTheTransactionUsable() {
+        UUID reporter = fixedReporter();
+        UUID spotId = UUID.randomUUID();
+        candidate(reporter, spotId, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T10:00:00Z"));
+        OutcomeHistoryRecord later = outcomeRecord(spotId, OutcomeClassification.CONFIRMED_INCORRECT,
+                OutcomeReason.MODERATOR_REJECTION, 95, Instant.parse("2026-07-28T10:30:00Z"));
+        outcomeHistory.append(later);
+
+        assertThat(runOnce(10)).containsExactly(
+                RewardShadowProcessingResult.Status.APPENDED, RewardShadowProcessingResult.Status.DUPLICATE);
+        assertThat(jpa.count()).isEqualTo(1);
+
+        Long rows = new TransactionTemplate(transactionManager).execute(row -> {
+            assertThat(rewardService.process(new ValidatedOutcomeForReward(later, reporter)).status())
+                    .isEqualTo(RewardShadowProcessingResult.Status.DUPLICATE);
+            return jdbc.queryForObject("SELECT count(*) FROM pending_reward_ledger", Long.class);
+        });
+        assertThat(rows).isEqualTo(1);
+    }
+
+    private List<RewardShadowProcessingResult.Status> runOnce(int limit) {
+        return new TransactionTemplate(transactionManager).execute(tick ->
+                outcomes.claimPendingReporterOutcomes(limit).stream()
+                        .map(candidate -> processor.process(candidate).status())
+                        .toList());
+    }
+
+    private List<ValidatedOutcomeForReward> claim(int limit) {
+        return new TransactionTemplate(transactionManager)
+                .execute(tick -> outcomes.claimPendingReporterOutcomes(limit));
+    }
+
+    @TestConfiguration
+    static class FailingLedgerConfig {
+
+        @Bean
+        @Primary
+        RewardLedgerPort failingRewardLedger(PendingRewardLedgerRepositoryAdapter adapter) {
+            return new RewardLedgerPort() {
+                @Override
+                public void append(PendingRewardIntent intent) {
+                    if (FAILING_OUTCOMES.contains(intent.sourceOutcomeRecordId())) {
+                        throw new IllegalStateException("test: append fails");
+                    }
+                    adapter.append(intent);
+                }
+
+                @Override
+                public Optional<PendingRewardIntent> findByEvaluationId(UUID evaluationId) {
+                    return adapter.findByEvaluationId(evaluationId);
+                }
+
+                @Override
+                public List<PendingRewardIntent> findBySubject(RewardSubject subject) {
+                    return adapter.findBySubject(subject);
+                }
+
+                @Override
+                public Optional<PendingRewardIntent> findLatestForContribution(UUID sourceContributionId) {
+                    return adapter.findLatestForContribution(sourceContributionId);
+                }
+            };
+        }
     }
 
     @Test

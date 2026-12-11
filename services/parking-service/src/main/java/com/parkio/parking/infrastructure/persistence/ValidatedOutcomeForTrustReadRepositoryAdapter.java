@@ -1,9 +1,11 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.AccountErasureHandler;
 import com.parkio.parking.application.port.TrustShadowAttemptsPort;
 import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
+import com.parkio.parking.application.trust.TrustShadowPolicy;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeHistoryJpaRepository;
 import com.parkio.parking.infrastructure.persistence.jpa.ValidatedOutcomeForTrustRow;
@@ -34,22 +36,26 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
     private final OutcomeHistoryRecordReader historyReader;
     private final TrustShadowObserverPort observer;
     private final TrustShadowAttemptsPort attempts;
+    private final TrustShadowPolicy policy;
 
     public ValidatedOutcomeForTrustReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
             OutcomeHistoryRecordReader historyReader,
             TrustShadowObserverPort observer,
-            TrustShadowAttemptsPort attempts) {
+            TrustShadowAttemptsPort attempts,
+            TrustShadowPolicy policy) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
         this.attempts = attempts;
+        this.policy = policy;
     }
 
     @Override
     public List<ValidatedOutcomeForTrust> claimPendingReporterOutcomes(int limit) {
         List<ValidatedOutcomeForTrust> batch = new ArrayList<>();
-        for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(EVIDENCE_OUTCOMES, limit)) {
+        for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(
+                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, limit)) {
             try {
                 batch.add(new ValidatedOutcomeForTrust(
                         historyReader.read(row.getId())

@@ -128,6 +128,14 @@ evaluation time from the trigger outcome record.
 produces bounded counts: eligible contributions, direct confirmed-incorrect,
 likely incorrect, confirmed correct, unknown, expired-without-evidence.
 
+`fraud-aggregation-v2` (owner decision D-C3, PKTRUST-05) counts each spot once,
+by its latest outcome in the window, so a publication and the outcomes that
+follow it are one contribution, not several; an `UNKNOWN` outcome (a
+publication) is not evidence; and a single `COMMUNITY_FILLED_REPORTS` outcome
+is neutral, neither eligible nor likely incorrect. New evaluations carry
+`fraud-aggregation-v2`; `FraudReplayer` replays v1 and v2 snapshots. The fraud
+flag stays off.
+
 ## 18. Minimum-evidence safeguards
 
 `FraudPolicyConfig.minimumEvidenceVolume` = 1 for evaluation, but elevated
@@ -226,6 +234,13 @@ evaluation per trigger outcome.
 Fraud failures return `FraudShadowProcessingResult.failed` without rolling back
 outcome/trust/reward/exposure source domains.
 
+A failed row rolls its own transaction back. Failed runs are counted per outcome
+in `fraud_shadow_outcome_attempts` (V51, PKDB-12): an outcome this build cannot
+read (`OUTCOME_READ_FAILURE`) or whose evaluation fails is set aside for a day
+after five failed runs in a row, so it no longer holds up the outcomes behind it.
+The ledger insert uses `ON CONFLICT DO NOTHING` and checks the update count, so a
+duplicate evaluation leaves the transaction usable.
+
 ## 37. Replay/versioning
 
 `FraudReplayer.replay(FraudLedgerEntry)` re-evaluates frozen snapshot; unknown
@@ -264,8 +279,9 @@ any authority consumer (WP-05.15+).
 
 ## 44. Retention/erasure review
 
-Ledger stores subject UUID and outcome record FK. Account-deletion cascade
-behavior follows existing outcome/parking retention policies — legal/product
+Ledger stores subject UUID and outcome record FK. At account erasure the user's
+fraud ledger rows and their calibration copies are deleted (owner decision D-C1);
+outcomes of spots whose owner was erased are never claimed again. Legal/product
 retention period not invented here.
 
 ## 45. PostgreSQL verification
