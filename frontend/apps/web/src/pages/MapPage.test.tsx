@@ -3861,7 +3861,9 @@ describe('MapPage searches where the user points the map', () => {
       expect(await screen.findByText(message)).toBeInTheDocument();
       await waitFor(() => expect(router.state.location.search).toBe(''));
       expect(searchedLatitudes).toEqual(['38.4237']);
-      // No preview is coming, so the results open as they do after any search.
+      // The search on mount is quiet itself. The sheet stayed down for the named selection's preview,
+      // which will not come, so it opens: the rule for a selection the URL named and its answer does
+      // not hold, as on `api`.
       expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
     },
   );
@@ -4311,14 +4313,30 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
 
   /** A browser whose position request answers only when the test says so (a prompt left open, a slow fix). */
   function stubLateGeolocation() {
-    const answer: { fix: (lat: number, lng: number) => void } = { fix: () => undefined };
+    const answer: { fix: (lat: number, lng: number) => void; deny: () => void } = {
+      fix: () => undefined,
+      deny: () => undefined,
+    };
     stubGeolocation({
-      getCurrentPosition: (success) => {
+      getCurrentPosition: (success, error) => {
         answer.fix = (latitude, longitude) =>
           success({ coords: { latitude, longitude, accuracy: 10 } } as GeolocationPosition);
+        answer.deny = () =>
+          error?.({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError);
       },
     });
     return answer;
+  }
+
+  /** Spots only around the user's position (41.51,29.51), as when a shared spot is far from the centre. */
+  function serveSpotOnlyNearTheUser() {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json(query.get('lat') === '41.51' ? [spot] : []);
+      }),
+    );
   }
 
   it('keeps the phone sheet down when it searches around the default centre on its own', async () => {
@@ -4366,6 +4384,99 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.1,29.1');
     expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('waits for a late position, and keeps the spot the URL names, instead of searching the default centre (B2 of #1012)', async () => {
+    serveSpotOnlyNearTheUser();
+    const answer = stubLateGeolocation();
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: [`/map?spot=${spot.id}`] });
+    await screen.findByTestId('map-center');
+
+    await advance(3_500);
+    expect(searched).toEqual([]);
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    act(() => answer.fix(41.51, 29.51));
+
+    await waitFor(() => expect(searched).toEqual(['41.51,29.51']));
+    expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('keeps the spot the URL names through the wait when the position is refused after it (B2 of #1012)', async () => {
+    serveSpotOnlyNearTheUser();
+    const answer = stubLateGeolocation();
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: [`/map?spot=${spot.id}`] });
+    await screen.findByTestId('map-center');
+
+    await advance(3_500);
+    expect(searched).toEqual([]);
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    // The refusal then ends it as one on mount does (see "gives up %s the URL named ..."): the default
+    // centre is searched quietly, its answer does not hold the spot, and the sheet that waited for the
+    // spot's preview opens.
+    act(() => answer.deny());
+
+    expect(await screen.findByText(`Location permission was not granted, so ${aroundTheCentre}. You can search elsewhere.`)).toBeInTheDocument();
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  it('leaves the map and the selection where they are when a late position comes after the user selected a spot', async () => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(['38.4237,27.1428']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+  });
+
+  it('leaves the map where it is when a late position comes after the user took it to the parked car', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () => HttpResponse.json(activeParkingSession)),
+    );
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('active-parking-session-card');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
+    expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(['38.4237,27.1428']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+  });
+
+  it('keeps the locate controls off while the first position is still on its way after the wait', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+    // The page's own request is still running: locating again cannot start a second one, or move the map.
+    const locateControls = screen.getAllByRole('button', { name: /Use my location|Locating/ });
+    expect(locateControls.length).toBeGreaterThan(0);
+    for (const control of locateControls) expect(control).toBeDisabled();
   });
 
   it.each([

@@ -370,6 +370,12 @@ export function MapPage({
   const [geoError, setGeoError] = useState<string | null>(null);
   // The on-mount position request has not answered yet.
   const [firstPositionPending, setFirstPositionPending] = useState(false);
+  // Whether the search on screen is the page's own one around the default centre, made for want of a
+  // position, and whether the user moved the map since: by hand, with the zoom buttons, or with a
+  // control that takes the map to a result or the parked car. A position that comes after that
+  // search may replace it while the user has done neither, and nothing is selected (E2E-WB-36).
+  const defaultCenterSearchRef = useRef(false);
+  const mapMovedSinceDefaultSearchRef = useRef(false);
   const [mapZoom, setMapZoom] = useState(initialSearch.center ? LOCATED_ZOOM : DEFAULT_MAP_ZOOM);
   // Bumped when the user asks to be taken somewhere (locate, a chosen place): the map goes there
   // even when the centre and zoom it is given are the ones it already had.
@@ -440,6 +446,11 @@ export function MapPage({
   const sheetTopInset = phoneTopEdge.inset;
   /** Visual emphasis for the parked-car marker (card stays non-dismissible). */
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
+  // Whether a spot, a car park or the parked car is selected, for the position answers that come late.
+  const selectionSetRef = useRef(false);
+  useLayoutEffect(() => {
+    selectionSetRef.current = selectedId !== null || selectedMunicipalId !== null || parkedCarSelected;
+  });
   const [parkedCarFocusRequest, setParkedCarFocusRequest] =
     useState<ParkedCarFocusRequest | null>(null);
   const [resultFocusRequest, setResultFocusRequest] = useState<ParkedCarFocusRequest | null>(null);
@@ -536,6 +547,7 @@ export function MapPage({
   const focusParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
     if (confirmAfterMs == null || needsActiveConfirmation(activeSession, confirmAfterMs)) return;
+    mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setParkedCarSelected(true);
     setParkedCarFocusRequest({
@@ -789,6 +801,7 @@ export function MapPage({
   /** The list's "show on map": the marker comes into view on every press, selected already or not. */
   const showResultOnMap = useCallback((result: { latitude: number; longitude: number } | undefined) => {
     if (!result) return;
+    mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setResultFocusRequest({
       latitude: result.latitude,
@@ -1030,11 +1043,6 @@ export function MapPage({
 
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
-  // Whether the search on screen is the page's own one around the default centre, made for want of a
-  // position, and whether the user moved the map since. A position that comes after it may replace
-  // it while the user has done neither (E2E-WB-36).
-  const defaultCenterSearchRef = useRef(false);
-  const mapMovedSinceDefaultSearchRef = useRef(false);
   const runSearch = useCallback(
     (
       values: NearbySearchParams,
@@ -1338,8 +1346,12 @@ export function MapPage({
           if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
           // A late position replaces the page's default-centre search, not a search the user made,
-          // nor a map the user moved since.
-          const replaceable = defaultCenterSearchRef.current && !mapMovedSinceDefaultSearchRef.current;
+          // nor a map the user moved since, nor one with something selected: the new answer may not
+          // hold it, and the fallback never clears a selection (B2 of #1012).
+          const replaceable =
+            defaultCenterSearchRef.current &&
+            !mapMovedSinceDefaultSearchRef.current &&
+            !selectionSetRef.current;
           if (initial && searchCommittedRef.current && !replaceable) return;
           const optional = currentOptionalSearchFields();
           if (!optional) return;
@@ -1373,16 +1385,19 @@ export function MapPage({
   // One bounded wait for the first position (E2E-WB-36): when it ends with no answer, the map searches
   // around the default centre quietly and says so. One timer per wait, cleared by the answer or on
   // unmount; it does not repeat.
-  const searchWithoutPositionRef = useRef(searchWithoutPosition);
+  // Not while the URL names a selection or something is selected: the default centre would not hold
+  // it, and the fallback never clears a selection. The page then waits for the answer, as before
+  // (B2 of #1012).
+  const firstPositionWaitEndedRef = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
-    searchWithoutPositionRef.current = searchWithoutPosition;
+    firstPositionWaitEndedRef.current = () => {
+      if (awaitedSelectionRef.current !== null || selectionSetRef.current) return;
+      searchWithoutPosition('pending', { initial: true });
+    };
   });
   useEffect(() => {
     if (!firstPositionPending) return;
-    const timer = setTimeout(
-      () => searchWithoutPositionRef.current('pending', { initial: true }),
-      FIRST_POSITION_WAIT_MS,
-    );
+    const timer = setTimeout(() => firstPositionWaitEndedRef.current(), FIRST_POSITION_WAIT_MS);
     return () => clearTimeout(timer);
   }, [firstPositionPending]);
 
