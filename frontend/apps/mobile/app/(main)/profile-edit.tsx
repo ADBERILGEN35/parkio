@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Profile } from '@parkio/types';
-import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
+import { createProfileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
 import { Button, Card, Screen, SkeletonCard, StateView } from '@/components/ui';
@@ -48,8 +49,11 @@ function ProfileForm({ profile }: { profile: Profile }) {
     onError: (error) => toast.showError(toUserMessage(error)),
   });
 
+  // C22: a new name follows the server rule; the stored one passes as it is, even one saved before it.
+  const storedDisplayName = profile.displayName ?? '';
+  const schema = useMemo(() => createProfileUpdateSchema(storedDisplayName), [storedDisplayName]);
   const { control, handleSubmit } = useForm<ProfileUpdateFormValues>({
-    resolver: zodResolver(profileUpdateSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       displayName: profile.displayName ?? '',
       phoneNumber: profile.phoneNumber ?? '',
@@ -59,7 +63,9 @@ function ProfileForm({ profile }: { profile: Profile }) {
 
   const onSubmit = handleSubmit((values) => {
     mutation.mutate({
-      displayName: values.displayName || undefined,
+      // Only a changed name is sent: the stored one is the server's already.
+      displayName:
+        values.displayName && values.displayName !== storedDisplayName ? values.displayName : undefined,
       phoneNumber: values.phoneNumber || undefined,
       city: values.city || undefined,
     });
