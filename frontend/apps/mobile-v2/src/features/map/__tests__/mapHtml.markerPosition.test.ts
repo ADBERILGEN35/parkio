@@ -128,3 +128,51 @@ describe('no page rule moves a marker root (MMAP-17)', () => {
     expect(rulesMovingARoot(withRule)).toEqual([]);
   });
 });
+
+/**
+ * #887's second half (review S1): the destination and parked-car pins carry a label under the pin,
+ * so they are anchored at their top and moved up by half the pin. With the default centre anchor
+ * the place sat in the middle of pin plus label. The offset is read against the pin's own CSS box,
+ * so a resized pin needs its offset changed too.
+ */
+describe('each marker is anchored at the point it marks', () => {
+  const html = buildMapHtml({ center: { lat: 38.42, lng: 27.14 }, zoom: 12, mode: 'light', colors });
+  const pageCss = html
+    .slice(html.lastIndexOf('<style>'), html.lastIndexOf('</style>'))
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+
+  /** The options of the Marker made right after the root element of this class. */
+  function markerOptions(rootClass: string): { anchor: string | null; offset: [number, number] | null } {
+    const start = html.indexOf(`el.className = '${rootClass}'`);
+    expect(start).toBeGreaterThan(-1);
+    const options = html.slice(start).match(/new maplibregl\.Marker\(\{([^}]*)\}\)/)?.[1] ?? '';
+    const anchor = options.match(/anchor:\s*'([\w-]+)'/)?.[1] ?? null;
+    const offset = options.match(/offset:\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]/);
+    return { anchor, offset: offset ? [Number(offset[1]), Number(offset[2])] : null };
+  }
+
+  /** Outer height of a pin from its rule: height plus top and bottom border. */
+  function pinHeight(pinClass: string): number {
+    const rule = cssRules(pageCss).find(({ selectors }) => selectors.includes(`.${pinClass}`));
+    const declarations = rule?.declarations ?? '';
+    const height = Number(declarations.match(/(?:^|[;\s])height:\s*(\d+(?:\.\d+)?)px/)?.[1]);
+    const border = Number(declarations.match(/(?:^|[;\s])border:\s*(\d+(?:\.\d+)?)px/)?.[1] ?? 0);
+    expect(height).toBeGreaterThan(0);
+    return height + 2 * border;
+  }
+
+  it.each([
+    ['pk-dest', 'pk-dest-pin'],
+    ['pk-parked', 'pk-parked-pin'],
+  ])('anchors .%s at the top and moves it up by half of .%s', (rootClass, pinClass) => {
+    expect(markerOptions(rootClass)).toEqual({ anchor: 'top', offset: [0, -pinHeight(pinClass) / 2] });
+  });
+
+  it.each(['pk-marker', 'pk-muni'])('anchors .%s at its caret, the bottom', (rootClass) => {
+    expect(markerOptions(rootClass)).toEqual({ anchor: 'bottom', offset: null });
+  });
+
+  it('centres the user dot', () => {
+    expect(markerOptions('pk-user')).toEqual({ anchor: null, offset: null });
+  });
+});
