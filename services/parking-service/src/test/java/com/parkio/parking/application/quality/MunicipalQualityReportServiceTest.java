@@ -103,6 +103,16 @@ class MunicipalQualityReportServiceTest {
                 .isSameAs(izum);
         assertThatThrownBy(() -> MunicipalQualityReportService.sectionOf(List.of(ispark), MunicipalSourceIdentity.IZUM))
                 .isInstanceOf(IllegalStateException.class);
+
+        // The report itself: with İSPARK listed first, its izum section still carries İZUM's own figures
+        // (300/900 s and 4 facilities), not İSPARK's (120/600 s).
+        MunicipalQualityReport report = service.overallReport(
+                List.of(MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.IZUM));
+        assertThat(report.occupancy()).extracting(OccupancyQualitySection::sourceKey)
+                .containsExactly(MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.IZUM);
+        assertThat(report.izum().agingAfterSeconds()).isEqualTo(300L);
+        assertThat(report.izum().staleAfterSeconds()).isEqualTo(900L);
+        assertThat(report.izum().facilitiesWithOccupancy()).isEqualTo(4L);
     }
 
     private static OccupancyQualitySection section(String sourceKey) {

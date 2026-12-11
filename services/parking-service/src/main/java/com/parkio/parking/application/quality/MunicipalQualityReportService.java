@@ -61,13 +61,18 @@ public class MunicipalQualityReportService {
     }
 
     public MunicipalQualityReport overallReport() {
+        return overallReport(MunicipalQualityReportPolicy.OCCUPANCY_SOURCE_KEYS);
+    }
+
+    /** The report with its occupancy sections in the given order; the İZUM section is found by its key. */
+    MunicipalQualityReport overallReport(List<String> occupancySourceKeys) {
         Instant generatedAt = clock.instant();
         long activeFacilities = queries.countActiveFacilities();
         Thresholds izum = thresholds(MunicipalSourceIdentity.IZUM);
         List<SourceQualitySummary> summaries = MunicipalQualityReportPolicy.REPORTED_SOURCE_KEYS.stream()
                 .map(sourceKey -> summary(sourceKey, activeFacilities))
                 .toList();
-        List<OccupancyQualitySection> occupancy = MunicipalQualityReportPolicy.OCCUPANCY_SOURCE_KEYS.stream()
+        List<OccupancyQualitySection> occupancy = occupancySourceKeys.stream()
                 .map(sourceKey -> occupancySection(sourceKey, generatedAt))
                 .toList();
         return new MunicipalQualityReport(
