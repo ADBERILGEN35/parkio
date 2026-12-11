@@ -23,6 +23,7 @@ import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { parkingApi } from '@/services/api';
 import { formatClock } from '@/lib/time';
+import { serverDeadline } from '@/services/serverClock';
 import { formatElapsedFromStartedAt } from './elapsedDuration';
 import { useActiveParkingSession } from './useActiveParkingSession';
 import { useNowTicker } from './useNowTicker';
@@ -194,7 +195,10 @@ export function ActiveParkingSessionBanner() {
   const locationBlocked = busy || requiresActiveConfirmation;
   // A record that claimed a community spot: cancelling it inside its window reopens the spot.
   const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
-  const claimUndoOpen = claimUndoUntil !== null && Date.parse(claimUndoUntil) > now;
+  // The window is the server's: counted on its time, so a wrong phone clock neither hides the
+  // undo nor promises it too long (review N1). The ticker re-renders this every second.
+  const claimUndo = claimUndoUntil !== null ? serverDeadline(claimUndoUntil) : null;
+  const claimUndoOpen = claimUndo !== null && claimUndo.leftMs > 0;
   const cancelConfirmBody = !session.spotId
     ? t('parkingSession.cancel.confirmBody')
     : claimUndoOpen
@@ -229,14 +233,17 @@ export function ActiveParkingSessionBanner() {
           <Chip label={t('parkingSession.active.status')} selected size="sm" />
         </View>
 
-        {claimUndoOpen && claimUndoUntil ? (
+        {claimUndoOpen && claimUndo ? (
           <AppText
             variant="labelSm"
             color={colors.onSurfaceVariant}
             numberOfLines={3}
             testID="active-parking-claim-undo"
           >
-            {t('parkingSession.claimUndo.until', { time: formatClock(claimUndoUntil) })}
+            {t('parkingSession.claimUndo.until', {
+              // On the phone's own clock, so "until" matches the time the user sees.
+              time: formatClock(new Date(claimUndo.onPhoneClockMs).toISOString()),
+            })}
           </AppText>
         ) : null}
 

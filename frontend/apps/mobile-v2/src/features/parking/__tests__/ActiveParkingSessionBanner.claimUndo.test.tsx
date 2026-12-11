@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { NetworkError } from '@parkio/api-client';
@@ -11,6 +11,7 @@ import { formatClock } from '@/lib/time';
 import { useAuthStore } from '@/state/authStore';
 import { ActiveParkingSessionBanner } from '../ActiveParkingSessionBanner';
 import * as api from '@/services/api';
+import { recordServerDate, resetServerClock } from '@/services/serverClock';
 
 const mockToast = jest.fn();
 jest.mock('@/providers/ToastProvider', () => ({
@@ -118,6 +119,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
 
   afterEach(() => {
     cleanup();
+    resetServerClock();
     jest.useRealTimers();
   });
 
@@ -225,5 +227,39 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
     );
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
+  });
+  // Review N1: the window is the server's. The server said 09:02 in its last answer.
+  describe('with a phone clock that is wrong', () => {
+    const MINUTE = 60_000;
+
+    it('still offers the undo, and says until when on the phone clock, when the phone runs 10 minutes fast', async () => {
+      recordServerDate(new Date(FAKE_NOW).toUTCString());
+      jest.setSystemTime(Date.parse(FAKE_NOW) + 10 * MINUTE);
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+      renderBanner();
+      await waitFor(() => expect(screen.getByTestId('active-parking-claim-undo')).toBeTruthy());
+      const onPhone = new Date(Date.now() + 3 * MINUTE).toISOString();
+      expect(
+        screen.getByText(tr['parkingSession.claimUndo.until'].replace('{time}', formatClock(onPhone))),
+      ).toBeTruthy();
+      await openCancelConfirm();
+      expect(screen.getByText(tr['parkingSession.cancel.confirmBodyUndo'])).toBeTruthy();
+    });
+
+    it('closes the undo when the server window ends, when the phone runs 10 minutes slow', async () => {
+      recordServerDate(new Date(FAKE_NOW).toUTCString());
+      jest.setSystemTime(Date.parse(FAKE_NOW) - 10 * MINUTE);
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+      renderBanner();
+      await waitFor(() => expect(screen.getByTestId('active-parking-claim-undo')).toBeTruthy());
+
+      act(() => {
+        jest.advanceTimersByTime(4 * MINUTE);
+      });
+
+      await waitFor(() => expect(screen.queryByTestId('active-parking-claim-undo')).toBeNull());
+      await openCancelConfirm();
+      expect(screen.getByText(tr['parkingSession.cancel.confirmBodyStaysTaken'])).toBeTruthy();
+    });
   });
 });
