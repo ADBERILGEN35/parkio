@@ -97,10 +97,13 @@ ARG PARKIO_IOS_BUNDLE_ID=dev.parkio.mobilev2
 RUN node apps/web/scripts/render-app-links.mjs --out apps/web/dist/.well-known
 
 # ---- runtime stage ----
-# linux/amd64 digest of nginx:1.30.8-alpine3.24 (Alpine 3.24.4). nginx 1.30.8 fixes
-# CVE-2026-132779 (TLS 1.3 ssl_early_data; this server listens on plain HTTP only), and
-# 1.30.7 fixed CVE-2026-121810, -123007 and -123633 (CRITICAL in nginx 1.30.5-r1).
-FROM nginx:1.30.8-alpine3.24@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5 AS runtime
+# linux/amd64 digest of nginx:1.30.9-alpine3.24 (Alpine 3.24.4; nginx 1.30.9-r1, njs and xslt
+# modules 1.30.9). nginx 1.30.9 (stable, 09 Dec 2026) fixes CVE-2026-137663, -141128, -141132,
+# -141133, -141135 and -141138, which affect 1.30.8. 1.30.8 fixed CVE-2026-132779 (TLS 1.3
+# ssl_early_data; this server listens on plain HTTP only), and 1.30.7 fixed CVE-2026-121810,
+# -123007 and -123633 (CRITICAL in nginx 1.30.5-r1). Stay on the stable line: Trivy does not
+# flag vulnerable mainline tags, so a mainline base needs its own check against nginx.org.
+FROM nginx:1.30.9-alpine3.24@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90 AS runtime
 
 ARG IMAGE_VERSION=0.0.1-SNAPSHOT
 ARG IMAGE_REVISION=unknown
