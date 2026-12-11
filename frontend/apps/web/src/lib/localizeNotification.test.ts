@@ -1,7 +1,7 @@
 import type { AppNotification } from '@parkio/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { initI18n } from '@/i18n';
-import { localizeNotification } from './localizeNotification';
+import { isModerationNotification, localizeNotification } from './localizeNotification';
 
 describe('localizeNotification', () => {
   beforeEach(async () => {
@@ -183,6 +183,141 @@ describe('localizeNotification', () => {
     expect(localizeNotification(unknownCode)).toEqual({ title: 'Stored title', body: 'Stored body.' });
     const unknownSource = stored('SYSTEM', { messageKey: 'spotRejected', source: 'ROBOT', reasonCode: 'OTHER' });
     expect(localizeNotification(unknownSource)).toEqual({ title: 'Stored title', body: 'Stored body.' });
+  });
+
+  it("adds that a moderator's rejection was applied after the share had ended", async () => {
+    const afterEnd = {
+      messageKey: 'spotRejected',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      appliedAfterEnd: 'true',
+    };
+    expect(localizeNotification(stored('SYSTEM', afterEnd)).body).toBe(
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended.',
+    );
+    expect(
+      localizeNotification(stored('SYSTEM', { ...afterEnd, reasonCode: 'LEGALITY_CONCERN' })).body,
+    ).toBe(
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. Reason: The submission was rejected due to a legality or access concern.',
+    );
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('SYSTEM', afterEnd)).body).toBe(
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Karar, paylaşımınız sona erdikten sonra uygulandı.',
+    );
+  });
+
+  it('names the points and the trust a rejection with a penalty took', async () => {
+    const base = {
+      messageKey: 'spotRejectedPenalty',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      parkingSpotId: '0b8f6c3a-0000-0000-0000-000000000001',
+      points: '10',
+      deeplink: '/my-spots',
+    };
+    const penalty = { ...base, previousScore: '80', newScore: '72' };
+    expect(localizeNotification(stored('WARNING', penalty))).toEqual({
+      title: 'Your shared spot was rejected',
+      body: 'The parking spot you shared was rejected by a moderator. 10 points were deducted for it. Your trust score decreased from 80 to 72.',
+    });
+    expect(
+      localizeNotification(
+        stored('WARNING', { ...base, appliedAfterEnd: 'true', reasonCode: 'LEGALITY_CONCERN' }),
+      ).body,
+    ).toBe(
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Reason: The submission was rejected due to a legality or access concern.',
+    );
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('WARNING', penalty))).toEqual({
+      title: 'Paylaşımınız reddedildi',
+      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 72 değerine düştü.',
+    });
+  });
+
+  it('names what a moderation decision about the account took', async () => {
+    const penalty = {
+      messageKey: 'moderationPenalty',
+      action: 'WARN_USER',
+      caseId: '0b8f6c3a-0000-4000-8000-000000000009',
+      points: '15',
+      previousScore: '60',
+      newScore: '50',
+      deeplink: '/reports',
+    };
+    expect(localizeNotification(stored('WARNING', penalty))).toEqual({
+      title: 'Moderation decision',
+      body: 'A moderation case about your account was resolved. 15 points were deducted. Your trust score decreased from 60 to 50.',
+    });
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('WARNING', penalty))).toEqual({
+      title: 'Moderasyon kararı',
+      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü.',
+    });
+  });
+
+  it('names what an accepted appeal gave back', async () => {
+    const accepted = {
+      messageKey: 'appealAccepted',
+      outcome: 'accepted',
+      accountRestored: 'true',
+      points: '15',
+      previousScore: '50',
+      newScore: '60',
+      deeplink: '/reports',
+    };
+    expect(localizeNotification(stored('SYSTEM', accepted))).toEqual({
+      title: 'Appeal update',
+      body: 'Your appeal was accepted. Your account has been restored. 15 points were given back. Your trust score increased from 50 to 60.',
+    });
+    expect(
+      localizeNotification(stored('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', points: '15' })).body,
+    ).toBe('Your appeal was accepted. 15 points were given back.');
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('SYSTEM', accepted))).toEqual({
+      title: 'İtiraz güncellemesi',
+      body: 'İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi. 15 puanınız iade edildi. Güven puanınız 50 değerinden 60 değerine yükseldi.',
+    });
+  });
+
+  it("says that a claim of the user's spot was taken back, and what it had earned", async () => {
+    const undone = {
+      messageKey: 'spotClaimUndone',
+      parkingSpotId: '0b8f6c3a-0000-0000-0000-000000000001',
+      points: '5',
+      deeplink: '/spots/0b8f6c3a-0000-0000-0000-000000000001',
+    };
+    expect(localizeNotification(stored('SYSTEM', undone))).toEqual({
+      title: 'Your spot is listed again',
+      body: 'The driver who claimed your spot took the claim back, so your spot is listed again. The 5 points you earned for that claim were taken back.',
+    });
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('SYSTEM', { ...undone, previousScore: '70', newScore: '68' }))).toEqual({
+      title: 'Park yeriniz yeniden listelendi',
+      body: 'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi. Bu alım için kazandığınız 5 puan geri alındı. Güven puanınız 70 değerinden 68 değerine düştü.',
+    });
+  });
+
+  it.each([
+    ['WARNING', { messageKey: 'moderationPenalty', points: 'many' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', newScore: '1000', previousScore: '9' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'NEW_CODE', points: '5' }],
+    ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', newScore: '60' }],
+    ['SYSTEM', { messageKey: 'spotClaimUndone', points: '-5' }],
+  ] as const)('keeps the server text of a %s notice whose facts it cannot read (%o)', (type, metadata) => {
+    expect(localizeNotification(stored(type, metadata as Record<string, string>))).toEqual({
+      title: 'Stored title',
+      body: 'Stored body.',
+    });
+  });
+
+  it('files an accepted appeal under Moderation, and a claim taken back not', () => {
+    expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAccepted' }))).toBe(true);
+    expect(isModerationNotification(stored('SYSTEM', { messageKey: 'spotClaimUndone' }))).toBe(false);
   });
 
   it('re-renders the parking session reminders', async () => {

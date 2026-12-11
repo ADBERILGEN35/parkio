@@ -393,6 +393,13 @@
         "spotRejectedByModerator": {
           "title": "Heads up",
           "body": "Your parking spot was rejected by a moderator."
+        },
+        "spotRejectedPenalty": {
+          "points": "{{points}} points were deducted for it."
+        },
+        "moderationPenalty": {
+          "title": "Moderation decision",
+          "points": "{{points}} points were deducted."
         }
       },
       "system": {
@@ -408,6 +415,9 @@
             "rejected": "rejected"
           }
         },
+        "appealAccepted": {
+          "points": "{{points}} points were given back."
+        },
         "moderationCaseResolved": {
           "title": "Update",
           "body": "A moderation case about your account was resolved."
@@ -421,7 +431,13 @@
           "title": "Your shared spot was rejected",
           "bodyAi": "The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.",
           "bodyModerator": "The parking spot you shared was rejected by a moderator.",
-          "reason": "Reason: {{reason}}"
+          "reason": "Reason: {{reason}}",
+          "afterEnd": "The decision was applied after your share had ended."
+        },
+        "spotClaimUndone": {
+          "title": "Your spot is listed again",
+          "body": "The driver who claimed your spot took the claim back, so your spot is listed again.",
+          "points": "The {{points}} points you earned for that claim were taken back."
         },
         "spotReviewFailed": {
           "title": "Your spot could not be reviewed",

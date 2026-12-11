@@ -6,6 +6,12 @@ export interface LocalizedNotificationCopy {
   body: string;
 }
 
+const SCORE = /^\d{1,3}$/;
+
+const POINTS = /^\d{1,9}$/;
+
+const CONTENT = 'parking:notifications.content';
+
 export function localizeNotification(notification: AppNotification): LocalizedNotificationCopy {
   const meta = notification.metadata ?? {};
   const t = i18n.t.bind(i18n);
@@ -114,9 +120,67 @@ function localizeWarning(
         title: t('parking:notifications.content.warnings.spotRejectedByModerator.title'),
         body: t('parking:notifications.content.warnings.spotRejectedByModerator.body'),
       };
+    case 'spotRejectedPenalty': {
+      // Only a moderator's rejection of a published share costs points or trust.
+      const reason = rejectionReason(meta, t);
+      const points = pointsSentence(meta, `${CONTENT}.warnings.spotRejectedPenalty.points`, t);
+      const trust = trustSentence(meta, 'decreased', t);
+      if (reason === null || points === null || trust === null) return null;
+      return {
+        title: t(`${CONTENT}.system.spotRejected.title`),
+        body: sentences(
+          t(`${CONTENT}.system.spotRejected.bodyModerator`),
+          afterEnd(meta, t),
+          points,
+          trust,
+          reason,
+        ),
+      };
+    }
+    case 'moderationPenalty': {
+      // Its case, when it names one, opens the appeal (see NotificationsPage).
+      const points = pointsSentence(meta, `${CONTENT}.warnings.moderationPenalty.points`, t);
+      const trust = trustSentence(meta, 'decreased', t);
+      if (points === null || trust === null) return null;
+      return {
+        title: t(`${CONTENT}.warnings.moderationPenalty.title`),
+        body: sentences(t(`${CONTENT}.system.moderationCaseResolved.body`), points, trust),
+      };
+    }
     default:
       return null;
   }
+}
+
+/** Sentences of one notice, those that apply, in order. */
+function sentences(...parts: string[]): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+/** The points a decision took or gave: '' without points, null for points this build cannot read. */
+function pointsSentence(meta: Record<string, string>, key: string, t: typeof i18n.t): string | null {
+  if (meta.points === undefined) return '';
+  return POINTS.test(meta.points) ? t(key, { points: meta.points }) : null;
+}
+
+/** The trust score a decision moved: '' without scores, null for scores this build cannot read. */
+function trustSentence(
+  meta: Record<string, string>,
+  direction: 'increased' | 'decreased',
+  t: typeof i18n.t,
+): string | null {
+  if (meta.newScore === undefined) return '';
+  if (!SCORE.test(meta.newScore) || !SCORE.test(meta.previousScore ?? '')) return null;
+  return t(`${CONTENT}.warnings.trustChanged.body`, {
+    previousScore: meta.previousScore,
+    newScore: meta.newScore,
+    directionLabel: t(`${CONTENT}.warnings.trustChanged.direction.${direction}`),
+  });
+}
+
+/** A moderator's rejection that reached the share after it had ended did not take it down. */
+function afterEnd(meta: Record<string, string>, t: typeof i18n.t): string {
+  return meta.appliedAfterEnd === 'true' ? t(`${CONTENT}.system.spotRejected.afterEnd`) : '';
 }
 
 function localizeSystem(
@@ -147,6 +211,31 @@ function localizeSystem(
       };
     case 'spotRejected':
       return localizeSpotRejected(meta, t);
+    case 'appealAccepted': {
+      const points = pointsSentence(meta, `${CONTENT}.system.appealAccepted.points`, t);
+      const trust = trustSentence(meta, 'increased', t);
+      if (points === null || trust === null) return null;
+      return {
+        title: t(`${CONTENT}.system.appealResolved.title`),
+        body: sentences(
+          t(`${CONTENT}.system.appealResolved.body`, {
+            outcomeLabel: t(`${CONTENT}.system.appealResolved.outcome.accepted`),
+          }),
+          meta.accountRestored === 'true' ? t(`${CONTENT}.system.accountRestored.body`) : '',
+          points,
+          trust,
+        ),
+      };
+    }
+    case 'spotClaimUndone': {
+      const points = pointsSentence(meta, `${CONTENT}.system.spotClaimUndone.points`, t);
+      const trust = trustSentence(meta, 'decreased', t);
+      if (points === null || trust === null) return null;
+      return {
+        title: t(`${CONTENT}.system.spotClaimUndone.title`),
+        body: sentences(t(`${CONTENT}.system.spotClaimUndone.body`), points, trust),
+      };
+    }
     case 'spotPublished':
       // The share's reward joins the notice a moment after the publication, so the points can be absent.
       // Points this build cannot read keep the server's text, as in the mobile app.
@@ -176,23 +265,32 @@ const SPOT_REJECTION_BODY_KEYS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A rejection that ended the owner's share: who decided and, where the app knows the code, why.
- * A decider or code this build does not know keeps the server's own text.
+ * A rejection that ended the owner's share: who decided, whether it came after the share had ended,
+ * and, where the app knows the code, why. A decider or code this build does not know keeps the
+ * server's own text.
  */
 function localizeSpotRejected(
   meta: Record<string, string>,
   t: typeof i18n.t,
 ): LocalizedNotificationCopy | null {
   const bodyKey = meta.source ? SPOT_REJECTION_BODY_KEYS[meta.source] : undefined;
+  const reason = rejectionReason(meta, t);
+  if (!bodyKey || reason === null) return null;
+  return {
+    title: t('parking:notifications.content.system.spotRejected.title'),
+    body: sentences(t(bodyKey), afterEnd(meta, t), reason),
+  };
+}
+
+/**
+ * Why a share was rejected: '' for the moderator code, which only repeats the lead sentence, and
+ * null for a code this build does not know.
+ */
+function rejectionReason(meta: Record<string, string>, t: typeof i18n.t): string | null {
   const reasonKey = `parking:rejection.codes.${meta.reasonCode ?? ''}`;
-  if (!bodyKey || !meta.reasonCode || !i18n.exists(reasonKey)) return null;
-  const lead = t(bodyKey);
-  // The moderator code only repeats the lead sentence.
-  const body =
-    meta.reasonCode === 'MANUAL_MODERATOR_REJECTION'
-      ? lead
-      : `${lead} ${t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) })}`;
-  return { title: t('parking:notifications.content.system.spotRejected.title'), body };
+  if (!meta.reasonCode || !i18n.exists(reasonKey)) return null;
+  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION') return '';
+  return t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) });
 }
 
 /** System rows about a decision on the user's own share or account (their type stays SYSTEM). */
@@ -202,6 +300,7 @@ const MODERATION_SYSTEM_KEYS = new Set([
   'spotReviewFailed',
   'moderationCaseResolved',
   'appealResolved',
+  'appealAccepted',
   'accountRestored',
 ]);
 
