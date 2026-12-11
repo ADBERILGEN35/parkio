@@ -65,7 +65,7 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR` |
+| `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR`; a case about an erased account (it names the erased-account sentinel, or an id erasure left in it) is refused (`409 INVALID_CASE_STATE`, D-P7) and can still be dismissed with `APPROVE` |
 | `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for the suspension in force (D-A5), `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
