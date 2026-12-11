@@ -22,7 +22,7 @@ in `.github/ci-gate-policy.json`.
 | Resolve | checks the id, its ancestry in `api`, selects services | the candidate is a pinned api revision |
 | Build (one job per service, one for web) | checks out the exact commit, verifies a clean tree, and runs the composite action `.github/actions/candidate-image-build`: the pinned `docker/setup-buildx-action` and `docker/build-push-action` release.yml uses, the same Dockerfile and build arguments (`IMAGE_VERSION=candidate-<sha12>`, `IMAGE_REVISION`, `IMAGE_CREATED`; for web the release bake arguments from `scripts/ci/candidate-web-build-args.sh` and the `WEB_MAPTILER_KEY` secret, which lives on the `release` environment, so the `Candidate web image` job runs on that environment), `push: false`, `load: true`; records `docker image inspect`; scans with Security CI's container policy verbatim (Trivy 0.64.1, the source revision's `.trivyignore.yaml`, fixed-only report at HIGH/CRITICAL, gate 1 = CRITICAL fixed over every package type, gate 2 = HIGH/CRITICAL fixed over application libraries); saves the image as `image.tar.gz` with `SHA256SUMS` | release-equivalent bytes exist, with their identity (image id, labels, platform) and scan on record |
 | Full stack acceptance | loads every candidate, checks each loaded id against its record, starts the Compose stack from `docker-compose.images.yml` tags with `pull_policy: never` on the services, proves every container runs the recorded image id (`scripts/ci/compose_image_identity.py`), waits for all healthchecks, runs the runtime-validation checks (readiness per service, gateway JWKS, protected routes 401, direct service call 401 `GATEWAY_AUTH_REQUIRED`, traversal 400; `scripts/ci/candidate-stack-checks.sh`) | the candidate set boots and guards the ingress as the source-built stack does |
-| Auth+gateway artifact acceptance | the U03 disposable stack (`scripts/ci/candidate-acceptance/`, reused from the September release package where it passed 22/22): privileged-token revocation (a role removal and a revoke-all that the gateway relays end the token at its next request; a change the gateway does not relay ends it inside the configured epoch-cache bound, fixture `PT3S`), fail-closed epoch lookups (null, malformed, mismatch, empty, missing → 503), direct auth admin ingress without or with a wrong gateway secret → 401, single-session revocation semantics | the U03 rollout properties hold on these exact images |
+| Auth+gateway artifact acceptance | the U03 disposable stack (`scripts/ci/candidate-acceptance/`, reused from the September release package where it passed 22/22): privileged-token revocation (a role removal and a revoke-all that the gateway relays end the admin's token at its next request), the configured epoch-cache bound for a change the gateway does not relay (the one-time super-admin bootstrap goes to auth-service directly: that account's earlier ordinary token is still accepted inside the bound, fixture `PT3S`, and refused after it), fail-closed epoch lookups (null, malformed, mismatch, empty, missing → 503), direct auth admin ingress without or with a wrong gateway secret → 401, single-session revocation semantics | the U03 rollout properties hold on these exact images |
 | Web suites | `scripts/web-candidate-evidence.sh` in prebuilt mode against the candidate web image: a11y-web (axe, keyboard walk, TR/EN) and cxf11-acceptance | the web candidate passes the same suites the source-built evidence runs |
 | Manifest | `scripts/ci/candidate-manifest.py` collects every identity record, scan summary and acceptance result into `candidate-manifest.json` + `SUMMARY.md`; verdict `accepted-candidate` only when every selected service has a record with a scan summary, every revision label equals `source_sha`, every platform is linux/amd64, every Trivy gate passed and every requested acceptance passed | one document the owner reviews before approving publication |
 
@@ -32,18 +32,17 @@ trivy.txt, trivy-critical.txt, trivy-library.txt, trivy-summary.json, SHA256SUMS
 The images are kept as bytes rather than rebuilt at publication time because service jars carry
 build timestamps: the accepted image and the published image must be the same bytes.
 
-Known limitation at the time of writing: the `Web candidate image evidence` workflow is red on `api`
-since the U16 fan-out merge (five a11y tests of the dense car-park scenarios fail only against the
-nginx image; Frontend CI's dev-server runs pass), so the web suites job will fail on the current api
-until that is fixed; the manifest then reports the web candidate as not accepted. Supply-chain parity
-with release.yml (SBOM, attestations, cosign) is not part of the candidate flow; the release workflow
-remains the path that produces those.
+Supply-chain parity with release.yml (SBOM, attestations, cosign) is not part of the candidate flow;
+the release workflow remains the path that produces those.
 
 The auth+gateway acceptance follows the gateway of the current `api`: since #904 the gateway drops
 a user's cached session epoch when it relays that user's role change or revoke-all
 (`SessionEpochChangeGlobalFilter`), and two of the 22 checks expect the token to be refused at its
 next request. A candidate built from a commit before #904 keeps such a token until the cache entry
-expires and fails those two checks; that is the older behaviour, not a fault of the build.
+expires and fails those two checks; that is the older behaviour, not a fault of the build. Such a run
+ends `not-accepted`, and `candidate-publish.yml` takes only a successful run whose manifest says
+`accepted-candidate` with all three acceptances passed, so a commit before #904 can no longer be
+published through this flow. Images that are already published are not affected.
 
 What the acceptance does not prove: production configuration and data (synthetic env, synthetic
 accounts, `PT3S` fixtures), the MapTiler style (third-party hosts are blocked in the suites), and
