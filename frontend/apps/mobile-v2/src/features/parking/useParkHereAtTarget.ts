@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  CancellationError,
   NetworkError,
   TimeoutError,
   UnauthorizedError,
@@ -44,8 +45,20 @@ export interface ParkHereAtTargetInput {
   originSurface?: SpaParkHereOriginSurface;
 }
 
+/** Same place as the attempt: the server keeps the coordinates it was sent. */
+function samePlace(session: ParkingSessionResponse, input: ParkHereAtTargetInput): boolean {
+  return (
+    Math.abs(session.latitude - input.latitude) < 1e-6 &&
+    Math.abs(session.longitude - input.longitude) < 1e-6
+  );
+}
+
 /**
  * Explicit Park Here at known coordinates (municipal / recommendation).
+ *
+ * MSHARE-10: when the answer is lost (network, timeout) the server may have started the session.
+ * The hook then reads the active session: one at these coordinates is this start. Otherwise the
+ * attempt keeps its key, so tapping again at the same place cannot start a second session.
  */
 export function useParkHereAtTarget() {
   const queryClient = useQueryClient();
@@ -55,6 +68,12 @@ export function useParkHereAtTarget() {
   const [phase, setPhase] = useState<ParkHereAtTargetPhase>('idle');
   const inFlightRef = useRef(false);
   const recentAttemptsRef = useRef(new Set<string>());
+  const unclearAttemptRef = useRef<{
+    key: string;
+    latitude: number;
+    longitude: number;
+    identity: string;
+  } | null>(null);
 
   const reset = useCallback(() => {
     setPhase('idle');
@@ -78,22 +97,17 @@ export function useParkHereAtTarget() {
       const startedUserId = userId;
       const startedEpoch = sessionEpoch;
       const originSurface = input.originSurface ?? 'unknown';
+      const identity = `${startedUserId ?? 'anon'}:${startedEpoch}`;
       inFlightRef.current = true;
       setPhase('starting');
 
-      try {
-        const session = await parkingApi.startParkingSession(
-          { latitude: input.latitude, longitude: input.longitude },
-          createIdempotencyKey(),
-        );
+      const sameUser = () => {
         const state = useAuthStore.getState();
-        if (
-          (state.user?.id ?? null) !== startedUserId ||
-          state.sessionEpoch !== startedEpoch
-        ) {
-          return { status: 'error' };
-        }
+        return (state.user?.id ?? null) === startedUserId && state.sessionEpoch === startedEpoch;
+      };
 
+      const started = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
+        unclearAttemptRef.current = null;
         queryClient.setQueryData(parkingKeys.activeSession(), session);
         trackParkingSessionStarted(originSurface, input.target?.kind ?? null);
         if (originSurface === 'recommendation') {
@@ -115,15 +129,72 @@ export function useParkHereAtTarget() {
 
         setPhase('success');
         return { status: 'success', session };
+      };
+
+      // A retry at the place of an unclear attempt resends its key; anything else is a new attempt.
+      const unclear = unclearAttemptRef.current;
+      const idempotencyKey =
+        unclear &&
+        unclear.identity === identity &&
+        unclear.latitude === input.latitude &&
+        unclear.longitude === input.longitude
+          ? unclear.key
+          : createIdempotencyKey();
+
+      try {
+        const session = await parkingApi.startParkingSession(
+          { latitude: input.latitude, longitude: input.longitude },
+          idempotencyKey,
+        );
+        if (!sameUser()) {
+          return { status: 'error' };
+        }
+        return started(session);
       } catch (error) {
-        const state = useAuthStore.getState();
-        if (
-          (state.user?.id ?? null) !== startedUserId ||
-          state.sessionEpoch !== startedEpoch
-        ) {
+        if (!sameUser()) {
           return { status: 'error' };
         }
 
+        if (
+          error instanceof NetworkError ||
+          error instanceof TimeoutError ||
+          error instanceof CancellationError
+        ) {
+          unclearAttemptRef.current = {
+            key: idempotencyKey,
+            latitude: input.latitude,
+            longitude: input.longitude,
+            identity,
+          };
+          let existing: ParkingSessionResponse | null = null;
+          try {
+            existing = await queryClient.fetchQuery({
+              ...activeParkingSessionQueryOptions(),
+              networkMode: 'always',
+            });
+          } catch {
+            // Still unclear: the kept key makes the next tap safe.
+          }
+          if (!sameUser()) {
+            return { status: 'error' };
+          }
+          if (existing && samePlace(existing, input)) {
+            return started(existing);
+          }
+          if (existing) {
+            // A session elsewhere was already running: the server would refuse this start.
+            unclearAttemptRef.current = null;
+            queryClient.setQueryData(parkingKeys.activeSession(), existing);
+            trackParkHereFailed('conflict', originSurface);
+            setPhase('conflict');
+            return { status: 'conflict' };
+          }
+          trackParkHereFailed('error', originSurface);
+          setPhase('error');
+          return { status: 'error' };
+        }
+
+        unclearAttemptRef.current = null;
         if (isParkioApiError(error) && error.code === ACTIVE_PARKING_SESSION_EXISTS) {
           try {
             const existing = await queryClient.fetchQuery(activeParkingSessionQueryOptions());
@@ -141,8 +212,6 @@ export function useParkHereAtTarget() {
         if (
           error instanceof ValidationError ||
           error instanceof UnauthorizedError ||
-          error instanceof NetworkError ||
-          error instanceof TimeoutError ||
           isParkioApiError(error)
         ) {
           trackParkHereFailed('error', originSurface);
