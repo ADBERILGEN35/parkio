@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AccountSuspendedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
@@ -416,6 +417,30 @@ class AccountErasureAckOutboxPostgresIT {
         assertThat(jdbc.queryForObject("SELECT version FROM appeals WHERE id = ?", Long.class, resolvedByTheUser))
                 .isEqualTo(1L);
         assertThat(residue(user)).isEmpty();
+    }
+
+    /**
+     * A case row that still names an erased account (an id written back before erasure raised the case version) can
+     * be dismissed, and the outbox names the sentinel, never the erased id: an erased id does not reach Kafka again.
+     */
+    @Test
+    void dismissingACaseThatStillNamesAnErasedAccountSendsTheSentinel() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        insertCase(caseId, "USER", user, null, null);
+        handler.handle(request(user));
+        // The write-back of a copy loaded before the erasure, as images without the version raise allowed.
+        jdbc.update("UPDATE moderation_cases SET target_id = ? WHERE id = ?", user, caseId);
+
+        moderation.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE,
+                "erased", false));
+
+        assertThat(jdbc.queryForList("SELECT payload FROM outbox_events WHERE event_type = 'ModerationCaseResolved' "
+                + "AND aggregate_id = ?", String.class, caseId)).singleElement()
+                .satisfies(payload -> assertThat(payload).contains(SENTINEL.toString())
+                        .doesNotContain(user.toString()));
+        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE event_type <> 'UserErasureAcknowledged' "
+                + "AND payload LIKE ?", "%" + user + "%")).isZero();
     }
 
     /** An admin-panel suspension recorded as a case (and a spot's recorded end) leaves no copy after erasure. */

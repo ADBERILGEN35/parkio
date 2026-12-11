@@ -581,15 +581,20 @@ public class ModerationApplicationService {
         }
         cases.save(moderationCase);
         decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
-        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now,
+        UUID publishedTarget = moderationCase.targetType() == ModerationTargetType.USER
+                ? publishedUserId(moderationCase.targetId()) : moderationCase.targetId();
+        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, publishedTarget, moderatorId, now,
                 moderationCase.isAppealableBy(moderationCase.appellant(), now, appealSettings.window())));
 
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
+            // An erased owner is named by nobody (D-P7): the decision then names no owner, as one from the review
+            // queue does, so nobody is charged or told.
+            UUID owner = isErasedUser(moderationCase.ownerUserId()) ? null : moderationCase.ownerUserId();
             if (spotRejection) {
                 // A rejection in the review queue is a quality gate on an unpublished spot: it names
                 // no owner, so it costs nobody anything.
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), fromReviewQueue ? null : moderationCase.ownerUserId(),
+                        moderationCase.targetId(), fromReviewQueue ? null : owner,
                         moderatorId, moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
@@ -597,7 +602,7 @@ public class ModerationApplicationService {
                 // per spot. Emitting the approval is what lets parking-service publish it (and
                 // start its advertised lifetime from now, so the delay costs the owner nothing).
                 outbox.append(ParkingSpotApprovedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.targetId(), owner, moderatorId,
                         moderationCase.reason().name(), now, fromReviewQueue));
             }
         }
@@ -681,16 +686,22 @@ public class ModerationApplicationService {
         Instant now = clock.instant();
         appeal.resolve(accepted, adminId, note, now);
         appeals.save(appeal);
-        outbox.append(AppealResolvedEvent.of(appeal, now));
+        UUID appellant = publishedUserId(appeal.appealUserId());
+        outbox.append(AppealResolvedEvent.of(appeal, appellant, now));
 
         if (appeal.isAccepted()) {
             cases.findById(appeal.caseId()).ifPresent(reversed -> {
+                UUID reversedTarget = reversed.targetType() == ModerationTargetType.USER
+                        ? publishedUserId(reversed.targetId()) : reversed.targetId();
                 // An appeal is stored only against a decision that cost its appellant something.
                 if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
-                    outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
+                    outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, appellant, reversedTarget,
+                            now));
                 }
+                // An erased account has no suspension left to lift (D-P7).
                 if (reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER
+                        && !AccountErasureHandler.ERASED_USER_SENTINEL.equals(reversedTarget)
                         && isSuspensionInForce(reversed)) {
                     outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
                             reversed.reason().name()));
@@ -698,6 +709,23 @@ public class ModerationApplicationService {
             });
         }
         return appeal;
+    }
+
+    /**
+     * The id an event names for a user (D-P7): the sentinel when the user was erased, never their id. A row an
+     * earlier erasure left behind can still name an erased user (an id written back before erasure raised the
+     * version, which the erasure backfill moves), and nothing this service sends names them again. The tombstones
+     * are read without the fence's lock: an erasure that commits after this read raised the version of the case or
+     * appeal the id came from, so the decision fails its version check and sends nothing.
+     */
+    private UUID publishedUserId(UUID userId) {
+        return isErasedUser(userId) ? AccountErasureHandler.ERASED_USER_SENTINEL : userId;
+    }
+
+    /** Whether {@code userId} is the sentinel or the id of an erased user; null is neither. */
+    private boolean isErasedUser(UUID userId) {
+        return userId != null && (AccountErasureHandler.ERASED_USER_SENTINEL.equals(userId)
+                || !ownerFence.erasedAmong(List.of(userId)).isEmpty());
     }
 
     /**

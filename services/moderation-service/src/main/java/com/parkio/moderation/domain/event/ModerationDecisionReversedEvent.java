@@ -31,10 +31,19 @@ public record ModerationDecisionReversedEvent(
     public static final String AGGREGATE_TYPE = "ModerationCase";
 
     public static ModerationDecisionReversedEvent of(Appeal appeal, ModerationCase reversed, Instant occurredAt) {
+        return of(appeal, reversed, appeal.appealUserId(), reversed.targetId(), occurredAt);
+    }
+
+    /**
+     * As {@link #of(Appeal, ModerationCase, Instant)}, naming {@code userId} and {@code targetId}: the sentinel for
+     * an erased user.
+     */
+    public static ModerationDecisionReversedEvent of(Appeal appeal, ModerationCase reversed, UUID userId,
+                                                     UUID targetId, Instant occurredAt) {
         UUID eventId = UUID.nameUUIDFromBytes(
                 ("parkio:moderation-decision-reversed:" + appeal.id()).getBytes(StandardCharsets.UTF_8));
-        return new ModerationDecisionReversedEvent(eventId, appeal.id(), reversed.id(), appeal.appealUserId(),
-                reversed.targetType().name(), reversed.targetId(), reversed.resolutionAction().name(), occurredAt,
+        return new ModerationDecisionReversedEvent(eventId, appeal.id(), reversed.id(), userId,
+                reversed.targetType().name(), targetId, reversed.resolutionAction().name(), occurredAt,
                 reversed.reason().name(), reversed.resolvedAt());
     }
 

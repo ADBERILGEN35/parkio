@@ -17,8 +17,13 @@ public record AppealResolvedEvent(
     public static final String AGGREGATE_TYPE = "Appeal";
 
     public static AppealResolvedEvent of(Appeal appeal, Instant occurredAt) {
+        return of(appeal, appeal.appealUserId(), occurredAt);
+    }
+
+    /** As {@link #of(Appeal, Instant)}, naming {@code userId}: the sentinel for an erased appellant. */
+    public static AppealResolvedEvent of(Appeal appeal, UUID userId, Instant occurredAt) {
         return new AppealResolvedEvent(UUID.randomUUID(), appeal.id(), appeal.caseId(),
-                appeal.appealUserId(), appeal.isAccepted(), occurredAt);
+                userId, appeal.isAccepted(), occurredAt);
     }
 
     @Override

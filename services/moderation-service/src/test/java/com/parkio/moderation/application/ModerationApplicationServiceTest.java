@@ -2871,6 +2871,101 @@ class ModerationApplicationServiceTest {
         assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.REJECTED);
     }
 
+    /**
+     * A case row that still names an erased account can still be dismissed, and the event names the sentinel, never
+     * the erased id (D-P7): an erased id does not reach Kafka again.
+     */
+    @Test
+    void dismissingACaseAboutAnErasedAccountNamesTheSentinel() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+        erasedUsers.add(user);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                false));
+
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ModerationCaseResolvedEvent.class,
+                resolved -> assertThat(resolved.targetId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL));
+    }
+
+    /** A case erasure left open names the sentinel: its dismissal names the sentinel too. */
+    @Test
+    void dismissingACaseAboutTheSentinelNamesTheSentinel() {
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, AccountErasureHandler.ERASED_USER_SENTINEL);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                false));
+
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ModerationCaseResolvedEvent.class,
+                resolved -> assertThat(resolved.targetId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL));
+    }
+
+    /**
+     * An appeal row that still names its erased appellant can still be decided: its events name the sentinel, and
+     * nothing restores the erased account (D-P7).
+     */
+    @Test
+    void decidingTheAppealOfAnErasedAppellantNamesTheSentinelAndRestoresNothing() {
+        UUID accepted = UUID.randomUUID();
+        UUID rejected = UUID.randomUUID();
+        Appeal acceptedAppeal = service.createAppeal(accepted, decideAccountCase(accepted,
+                ModerationAction.SUSPEND_USER, NOW.minusSeconds(600)), "please");
+        Appeal rejectedAppeal = service.createAppeal(rejected, decideAccountCase(rejected,
+                ModerationAction.SUSPEND_USER, NOW.minusSeconds(600)), "please");
+        erasedUsers.add(accepted);
+        erasedUsers.add(rejected);
+        outbox.events.clear();
+
+        service.resolveAppeal(acceptedAppeal.id(), UUID.randomUUID(), true, "ok", true);
+        service.resolveAppeal(rejectedAppeal.id(), UUID.randomUUID(), false, "no", true);
+
+        UUID sentinel = AccountErasureHandler.ERASED_USER_SENTINEL;
+        assertThat(outbox.events).filteredOn(AppealResolvedEvent.class::isInstance).hasSize(2)
+                .allSatisfy(e -> assertThat(((AppealResolvedEvent) e).userId()).isEqualTo(sentinel));
+        assertThat(outbox.events).filteredOn(ModerationDecisionReversedEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ModerationDecisionReversedEvent.class, reversed -> {
+                    assertThat(reversed.userId()).isEqualTo(sentinel);
+                    assertThat(reversed.targetId()).isEqualTo(sentinel);
+                });
+        assertThat(outbox.events).noneMatch(UserRestoredEvent.class::isInstance);
+        assertThat(outbox.events).hasSize(3);
+    }
+
+    /**
+     * A spot case that still names its erased owner, or names the sentinel, can still be decided: the decision
+     * names no owner, as one from the review queue does, so nobody is charged or told and no erased id is sent.
+     */
+    @Test
+    void decidingASpotCaseOfAnErasedOwnerNamesNoOwner() {
+        UUID erasedOwner = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
+        UUID approvedSpot = UUID.randomUUID();
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), rejectedSpot, erasedOwner, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(UUID.randomUUID(), approvedSpot,
+                AccountErasureHandler.ERASED_USER_SENTINEL, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID rejectedCase = cases.byId.values().stream().filter(c -> c.targetId().equals(rejectedSpot))
+                .findFirst().orElseThrow().id();
+        UUID approvedCase = cases.byId.values().stream().filter(c -> c.targetId().equals(approvedSpot))
+                .findFirst().orElseThrow().id();
+        erasedUsers.add(erasedOwner);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(rejectedCase, UUID.randomUUID(), ModerationAction.REJECT,
+                "confirmed", false));
+        service.resolveCase(new ResolveCaseCommand(approvedCase, UUID.randomUUID(), ModerationAction.APPROVE,
+                "fine", false));
+
+        assertThat(outbox.events).filteredOn(ParkingSpotRejectedByModeratorEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectedByModeratorEvent.class,
+                        emitted -> assertThat(emitted.ownerUserId()).isNull());
+        assertThat(outbox.events).filteredOn(ParkingSpotApprovedByModeratorEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotApprovedByModeratorEvent.class,
+                        emitted -> assertThat(emitted.ownerUserId()).isNull());
+    }
+
     @Test
     void staffSeeTheAppealedDecisionBesideEachAppeal() {
         UUID user = UUID.randomUUID();
