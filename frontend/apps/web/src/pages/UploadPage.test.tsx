@@ -1,7 +1,14 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
-import { ParkioApiError, TimeoutError, type MediaApi, type ParkingApi } from '@parkio/api-client';
+import {
+  CancellationError,
+  ParkioApiError,
+  TimeoutError,
+  type MediaApi,
+  type ParkingApi,
+  type UploadMediaOptions,
+} from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1007,6 +1014,154 @@ describe('UploadPage', () => {
 
     await router.navigate('/map');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  describe('upload progress and cancel (E2E-WC-42, D-X3)', () => {
+    type HeldUpload = {
+      file: unknown;
+      key: string;
+      options: UploadMediaOptions | undefined;
+      resolve: (media: UploadMediaResponse) => void;
+    };
+
+    /** Holds each upload open until the test answers it; an aborted signal fails it as the client does. */
+    function holdUploads() {
+      const uploads: HeldUpload[] = [];
+      vi.mocked(mediaApi.uploadMedia).mockImplementation(
+        (file, key, options) =>
+          new Promise((resolve, reject) => {
+            uploads.push({ file, key, options, resolve });
+            options?.signal?.addEventListener?.('abort', () => reject(new CancellationError()));
+          }),
+      );
+      return uploads;
+    }
+
+    /** The browser reports `loaded` of `total` bytes sent. */
+    function sent(upload: HeldUpload, loaded: number, total: number) {
+      const event = { loaded, total } as Parameters<NonNullable<UploadMediaOptions['onUploadProgress']>>[0];
+      act(() => upload.options?.onUploadProgress?.(event));
+    }
+
+    const submit = () => screen.getByRole('button', { name: 'Upload & create spot' });
+
+    it('shows the share of the photo sent as a progress bar with its percent', async () => {
+      const uploads = holdUploads();
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(submit());
+      await waitFor(() => expect(uploads).toHaveLength(1));
+      sent(uploads[0]!, 256, 1024);
+
+      const bar = screen.getByRole('progressbar', { name: 'Uploading photo…' });
+      expect(bar).toHaveAttribute('aria-valuenow', '25');
+      expect(bar).toHaveAttribute('aria-valuetext', '25%');
+      sent(uploads[0]!, 512, 1024);
+      expect(bar).toHaveAttribute('aria-valuenow', '50');
+      expect(screen.getByText('50%')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancel upload' })).toBeEnabled();
+    });
+
+    it('Cancel stops the upload, keeps the photo and every detail, and shows no error', async () => {
+      const uploads = holdUploads();
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+      await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
+      await completeDetailsStep(user);
+
+      await user.click(submit());
+      await waitFor(() => expect(uploads).toHaveLength(1));
+      sent(uploads[0]!, 300, 1024);
+      await user.click(screen.getByRole('button', { name: 'Cancel upload' }));
+
+      expect(uploads[0]!.options?.signal?.aborted).toBe(true);
+      expect(await screen.findByText('Upload cancelled. Your photo and details are kept.')).toHaveAttribute(
+        'role',
+        'status',
+      );
+      expect(screen.queryByRole('progressbar', { name: 'Uploading photo…' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('upload-submit-error')).not.toBeInTheDocument();
+      expect(showError).not.toHaveBeenCalled();
+      await clickBack(user);
+      expect(screen.getByLabelText('Description (optional)')).toHaveValue('Near the gate');
+      await clickNext(user);
+
+      // A new try sends the same photo under the same key, so a body that did arrive is replayed.
+      await user.click(submit());
+      await waitFor(() => expect(uploads).toHaveLength(2));
+      expect(uploads[1]!.file).toBe(uploads[0]!.file);
+      expect(uploads[1]!.key).toBe(uploads[0]!.key);
+      expect(screen.queryByText(/Upload cancelled/)).not.toBeInTheDocument();
+      await act(async () => uploads[1]!.resolve(uploadedMedia()));
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0].description).toBe('Near the gate');
+    });
+
+    it('at 100 % says the photo is being processed, and once the server has answered there is nothing to cancel', async () => {
+      const uploads = holdUploads();
+      let created: (spot: Spot) => void = () => {};
+      vi.mocked(parkingApi.createParkingSpot).mockImplementation(
+        () =>
+          new Promise<Spot>((resolve) => {
+            created = resolve;
+          }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(submit());
+      await waitFor(() => expect(uploads).toHaveLength(1));
+      sent(uploads[0]!, 1024, 1024);
+
+      const processing = screen.getByRole('button', { name: 'Processing…' });
+      expect(processing).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Cancel upload' })).not.toBeInTheDocument();
+      fireEvent.click(processing);
+      expect(uploads[0]!.options?.signal?.aborted).toBe(false);
+
+      await act(async () => uploads[0]!.resolve(uploadedMedia()));
+      expect(screen.getByText('Creating spot…')).toBeInTheDocument();
+      expect(screen.queryByRole('progressbar', { name: 'Uploading photo…' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Cancel upload|Processing/ })).not.toBeInTheDocument();
+      await act(async () => created(createdSpot));
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    });
+
+    it('a retry after a lost upload answer sends the same key, and a new photo gets a new one', async () => {
+      vi.mocked(mediaApi.uploadMedia)
+        .mockRejectedValueOnce(new TimeoutError())
+        .mockRejectedValueOnce(new TimeoutError())
+        .mockResolvedValueOnce(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(submit());
+      await screen.findByTestId('upload-submit-error');
+      await user.click(submit());
+      await waitFor(() => expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(submit()).toBeEnabled());
+      await clickBack(user);
+      await clickBack(user);
+      await clickBack(user);
+      await completePhotoStep(user, imageFile('other.jpg'));
+      await clickNext(user);
+      await clickNext(user);
+      await user.click(submit());
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      const keys = vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1]);
+      expect(keys).toHaveLength(3);
+      expect(keys[1]).toBe(keys[0]);
+      expect(keys[2]).not.toBe(keys[0]);
+    });
   });
 
   describe('one idempotency key per draft (#676 SHARE-02)', () => {
