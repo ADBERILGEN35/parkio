@@ -10,6 +10,7 @@ import { PreferencesCard } from './profile/PreferencesCard';
 import { ProfileDetailsCard } from './profile/ProfileDetailsCard';
 import { SettingsNav, type SettingsSection } from './profile/SettingsNav';
 import { SmartReturnCard } from './profile/SmartReturnCard';
+import { SmartReturnDistanceCard } from './profile/SmartReturnDistanceCard';
 import { TrustProgressCard } from './profile/TrustProgressCard';
 import { ParkingHistoryCard } from './profile/ParkingHistoryCard';
 import { SavedPlacesCard } from './profile/SavedPlacesCard';
@@ -63,11 +64,13 @@ export function ProfilePage({
     return list;
   }, [savedPlacesEnabled, smartReturnEnabled, t]);
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedSection = searchParams.get('section');
   const initialSection: SectionId =
     smartReturnEnabled && requestedSection === 'smart-return' ? 'smart-return' : 'account';
   const [section, setSection] = useState<SectionId>(initialSection);
+  // The section last chosen from the tabs. Its address is the page's own, not a link to follow.
+  const [chosenSection, setChosenSection] = useState<SectionId | null>(null);
   // The ids, not the labels: a language switch must not send the user back to the URL's section.
   const sectionIds = sections.map((s) => s.id).join(',');
 
@@ -98,7 +101,20 @@ export function ProfilePage({
           <SettingsNav
             sections={sections}
             active={section}
-            onSelect={(id) => setSection(id as SectionId)}
+            onSelect={(id) => {
+              setSection(id as SectionId);
+              setChosenSection(id as SectionId);
+              // In the address, so a reload or a shared link opens the same section; replaced, so
+              // Back leaves the page instead of stepping through the tabs.
+              setSearchParams(
+                (current) => {
+                  const next = new URLSearchParams(current);
+                  next.set('section', id);
+                  return next;
+                },
+                { replace: true },
+              );
+            }}
             panelId={SETTINGS_PANEL_ID}
             tabIdFor={settingsTabId}
           />
@@ -120,7 +136,12 @@ export function ProfilePage({
           {section === 'vehicle' ? <VehicleCard /> : null}
           {section === 'notifications' ? <PreferencesCard /> : null}
           {section === 'smart-return' && smartReturnEnabled ? (
-            <SmartReturnCard autoFocusToday={requestedSection === 'smart-return'} />
+            <>
+              <SmartReturnCard
+                autoFocusToday={requestedSection === 'smart-return' && chosenSection !== 'smart-return'}
+              />
+              <SmartReturnDistanceCard />
+            </>
           ) : null}
           {section === 'saved-places' && savedPlacesEnabled ? <SavedPlacesCard /> : null}
           {section === 'parking-history' ? <ParkingHistoryCard /> : null}

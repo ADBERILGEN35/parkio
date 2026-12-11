@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isParkioSdkError } from '@parkio/api-client';
 import { passwordRequirementState, type ChangePasswordFormValues } from '@parkio/validation';
-import { Button, Icon, Input, SoftBadge } from '@parkio/ui';
+import { Button, Icon, SoftBadge } from '@parkio/ui';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { performLogout } from '@/auth/logout';
 import { useAuthStore } from '@/auth/store';
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
@@ -21,10 +22,9 @@ import { showError, showSuccess, showWarning } from '@/lib/toast';
 import { accountStatusTone } from './accountVisuals';
 
 /**
- * Account summary + settings: email, status, roles and (best-effort) the
- * platform auth user id, plus the sign-out action. Identity comes from the
- * auth session (so sign-out never depends on a network call); `authUserId`
- * is enriched from the profile query when available.
+ * Account summary + settings: email, status and roles, the password change and
+ * the sign-out actions. Identity comes from the auth session (so sign-out never
+ * depends on a network call); the email falls back to the profile query.
  */
 export function AccountCard() {
   const {
@@ -152,14 +152,6 @@ export function AccountCard() {
             )}
           </dd>
         </div>
-        {profile.data?.authUserId ? (
-          <div className="flex flex-col gap-xs">
-            <dt className="text-label-sm font-medium text-on-surface-variant">{t('account.authUserId')}</dt>
-            <dd className="m-0 break-all font-mono text-label-sm text-on-surface-variant">
-              {profile.data.authUserId}
-            </dd>
-          </div>
-        ) : null}
       </dl>
 
       <div className="mt-lg border-t border-outline-variant/30 pt-md">
@@ -168,16 +160,14 @@ export function AccountCard() {
           <p className="m-0 text-label-sm text-on-surface-variant">
             {t('account.changePasswordHelp')}
           </p>
-          <Input
+          <PasswordInput
             label={t('account.currentPassword')}
-            type="password"
             autoComplete="current-password"
             error={errors.currentPassword?.message}
             {...register('currentPassword')}
           />
-          <Input
+          <PasswordInput
             label={t('account.newPassword')}
-            type="password"
             autoComplete="new-password"
             error={errors.password?.message}
             {...register('password')}
@@ -192,9 +182,8 @@ export function AccountCard() {
               );
             })}
           </ul>
-          <Input
+          <PasswordInput
             label={t('account.confirmPassword')}
-            type="password"
             autoComplete="new-password"
             error={errors.confirmPassword?.message}
             {...register('confirmPassword')}

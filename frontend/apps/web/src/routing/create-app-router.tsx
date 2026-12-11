@@ -9,6 +9,7 @@ import {
   type RouteObject,
 } from 'react-router-dom';
 import { readSessionHint } from '@/auth/sessionHint';
+import { prefetchRouteData } from './route-data-prefetch';
 import {
   ROUTE_MANIFEST,
   getRoutePath,
@@ -130,12 +131,13 @@ const LAZY_ROUTE_IDS: ReadonlySet<string> = new Set(
 
 /**
  * Starts loading the page modules of the routes that match a path, as the router matches it. With
- * `protectedPages: false` the modules of protected pages are left out.
+ * `protectedPages: false` the modules of protected pages are left out; with `pageData: true` the
+ * pages' listed queries start too (route-data-prefetch.ts, for a signed-in visitor only).
  */
 export function preloadRouteModules(
   routes: RouteObject[],
   pathname: string,
-  { protectedPages = true }: { protectedPages?: boolean } = {},
+  { protectedPages = true, pageData = false }: { protectedPages?: boolean; pageData?: boolean } = {},
 ): void {
   for (const { route } of matchRoutes(routes, pathname) ?? []) {
     const entry = route.id && LAZY_ROUTE_IDS.has(route.id)
@@ -143,6 +145,7 @@ export function preloadRouteModules(
       : undefined;
     if (entry && (protectedPages || entry.access !== 'protected')) {
       ROUTE_ELEMENT_REGISTRY[entry.componentKey].preload?.();
+      if (pageData) prefetchRouteData(entry.componentKey);
     }
   }
 }
@@ -151,17 +154,34 @@ let intentRoutes: RouteObject[] = [];
 
 /**
  * A pressed or focused link starts loading its page, so the module is often there by the time the
- * click navigates. One pair of listeners per document, reading the newest router's routes.
+ * click navigates, and the page's queries (E2E-WE-04). The queries are left out for a press that
+ * opens another tab or window (another button, a modifier key, `target="_blank"`), whose app has a
+ * cache of its own, and for the focus that such a press gives the link (Chromium and Firefox focus a
+ * pressed link), also when the link gets it again as the visitor comes back to this tab; also for a
+ * link to the page already open (the skip link). One pair of listeners per document, reading the
+ * newest router's routes.
  */
 function preloadOnLinkIntent(routes: RouteObject[]): void {
   const listening = intentRoutes.length > 0;
   intentRoutes = routes;
   if (listening) return;
+  // The link of the last press that opens another tab or window, until the next press or a focus on
+  // another element: the focus that link gets meanwhile is still that press's.
+  let pressedElsewhere: Element | null = null;
   const onIntent = (event: Event) => {
-    const link =
-      event.target instanceof Element ? event.target.closest('a[href]') : null;
-    if (link instanceof HTMLAnchorElement && link.origin === window.location.origin) {
-      preloadRouteModules(intentRoutes, link.pathname);
+    const found = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const link = found instanceof HTMLAnchorElement && found.origin === window.location.origin ? found : null;
+    const elsewhere =
+      link !== null &&
+      (link.target === '_blank' ||
+        (event instanceof MouseEvent &&
+          (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)));
+    const focusOfThatPress = event.type === 'focusin' && link !== null && link === pressedElsewhere;
+    if (event.type === 'pointerdown') pressedElsewhere = elsewhere ? link : null;
+    else if (!focusOfThatPress) pressedElsewhere = null;
+    if (link) {
+      const pageData = !elsewhere && !focusOfThatPress && link.pathname !== window.location.pathname;
+      preloadRouteModules(intentRoutes, link.pathname, { pageData });
     }
   };
   document.addEventListener('pointerdown', onIntent, { capture: true, passive: true });

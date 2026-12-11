@@ -336,6 +336,33 @@ test.describe('Mobile layout integrity', () => {
     await assertNoDocumentOverflow(page);
   });
 
+  test('profile buttons are a 44 px touch target at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await login(page);
+
+    const sections = [
+      { id: 'account', ready: /Şifreyi değiştir|Change password/ },
+      { id: 'vehicle', ready: /Aracı kaydet|Save vehicle/ },
+      { id: 'notifications', ready: /Tercihleri kaydet|Save preferences/ },
+    ];
+    const short: string[] = [];
+    let measured = 0;
+    for (const section of sections) {
+      await page.goto(`/profile?section=${section.id}`);
+      await expect(page.getByRole('button', { name: section.ready })).toBeVisible();
+      // The shared pill Button, not the tabs, chips or the icons inside fields.
+      const boxes = await page.locator('main button.rounded-full.px-lg.py-sm').evaluateAll((els) =>
+        els
+          .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+          .map((el) => ({ name: el.textContent?.trim() ?? '', height: el.getBoundingClientRect().height })),
+      );
+      measured += boxes.length;
+      short.push(...boxes.filter((box) => box.height < 43.5).map((box) => `${section.id}: ${box.name} ${box.height}px`));
+    }
+    expect(measured).toBeGreaterThanOrEqual(5);
+    expect(short).toEqual([]);
+  });
+
   test('notification filters scroll without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

@@ -1,7 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { posix, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { rollup, type ModuleInfo } from 'rollup';
 import type { Rollup } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
   bootChunks,
+  lazyEntriesInBoot,
+  measureVisitorPaths,
+  VISITOR_PATHS,
+  visitorPathFiles,
   bootPreloadTags,
   budgetViolations,
   lazyModulesInBoot,
@@ -349,5 +357,183 @@ describe('boot assets', () => {
         'English catalogue C:\\repo\\frontend\\apps\\web\\src\\pages\\profile\\LanguagePage.tsx',
       ]);
     });
+  });
+});
+
+describe('modules loaded with import() in the start-up files (WX-26)', () => {
+  // Rollup folds a chunk under experimentalMinChunkSize into a neighbour, a start-up chunk
+  // included, when the move runs no side effect earlier. A small lazy component then loads with
+  // every start-up, and its import() only resolves at once. App runs code when it loads, as the
+  // real one does, so it keeps a chunk of its own that main awaits.
+  async function startUp({ sideEffect }: { sideEffect: boolean }) {
+    const sources: Record<string, string> = {
+      '/src/main.ts': "import { shell } from './shell.ts'; shell(); import('./App.ts').then((m) => m.app());",
+      '/src/shell.ts': "export function shell() { document.title = 'Parkio'; }",
+      '/src/App.ts':
+        "import { shell } from './shell.ts'; document.documentElement.lang = 'tr';\n" +
+        "export function app() { shell(); return import('./components/ReportDialog.ts'); }",
+      '/src/components/ReportDialog.ts':
+        (sideEffect ? "document.body.dataset.dialog = 'loaded';\n" : '') +
+        "export default function ReportDialog() { return 'Report this place'; }",
+    };
+    let moduleInfo: (id: string) => ModuleInfo | null = () => null;
+    const build = await rollup({
+      input: '/src/main.ts',
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'in-memory',
+          resolveId: (source, importer) => (importer ? posix.resolve(posix.dirname(importer), source) : source),
+          load: (id) => sources[id],
+          generateBundle() {
+            moduleInfo = (id) => this.getModuleInfo(id);
+          },
+        },
+      ],
+    });
+    // The value the web build uses (vite.config.ts).
+    const { output } = await build.generate({ format: 'es', experimentalMinChunkSize: 3000 });
+    const bundle = Object.fromEntries(output.map((item) => [item.fileName, item])) as Rollup.OutputBundle;
+    const main = output.find((item) => item.type === 'chunk' && item.isEntry)!;
+    // The HTML entry's facade, which imports the main script.
+    const entry = { ...chunk('index.html', [main.fileName]), facadeModuleId: '/src/main.ts', moduleIds: [] } as Rollup.OutputChunk;
+    const folded = lazyModulesInBoot(bundle, entry, moduleInfo);
+    return { folded, lazyEntries: lazyEntriesInBoot(bundle, folded, moduleInfo) };
+  }
+
+  it('finds a small lazy component that Rollup folded into a start-up chunk', async () => {
+    const { folded, lazyEntries } = await startUp({ sideEffect: false });
+
+    expect(folded).toEqual(['/src/components/ReportDialog.ts']);
+    expect(lazyEntries).toEqual(['/src/components/ReportDialog.ts']);
+  });
+
+  it('finds nothing when the lazy component runs a side effect, which keeps it in a chunk of its own', async () => {
+    const { folded, lazyEntries } = await startUp({ sideEffect: true });
+
+    expect(folded).toEqual([]);
+    expect(lazyEntries).toEqual([]);
+  });
+
+  it('refuses only what something loads with import(): a page, not the helper that came with it', () => {
+    const app = 'C:\\repo\\frontend\\apps\\web\\src';
+    const page = `${app}\\pages\\ReportsPage.tsx`;
+    const part = `${app}\\pages\\ReportsPage.parts.tsx`;
+    const helper = `${app}\\lib\\format.ts`;
+    const graph: Record<string, { importedIds: string[]; dynamicallyImportedIds: string[] }> = {
+      [`${app}\\routing\\route-elements.tsx`]: { importedIds: [], dynamicallyImportedIds: [page] },
+      [page]: { importedIds: [part, helper], dynamicallyImportedIds: [] },
+      [part]: { importedIds: [], dynamicallyImportedIds: [] },
+      [helper]: { importedIds: [], dynamicallyImportedIds: [] },
+    };
+    const built = {
+      'assets/App-1.js': {
+        ...chunk('assets/App-1.js'),
+        moduleIds: [`${app}\\routing\\route-elements.tsx`, page, part, helper],
+      },
+    } as unknown as Rollup.OutputBundle;
+
+    expect(lazyEntriesInBoot(built, [page, part, helper], (id) => graph[id] ?? null)).toEqual([page]);
+    expect(lazyEntriesInBoot(built, [part, helper], (id) => graph[id] ?? null)).toEqual([]);
+  });
+});
+
+describe('what one visitor downloads (D-F3, WX-37)', () => {
+  const app = '/repo/frontend/apps/web/src';
+  const nm = '/repo/frontend/node_modules';
+  const withModules = (item: Rollup.OutputChunk, moduleIds: string[], css: string[] = []) =>
+    ({ ...item, moduleIds, viteMetadata: { importedCss: new Set(css), importedAssets: new Set() } }) as Rollup.OutputChunk;
+  const css = (fileName: string, text: string) =>
+    ({ type: 'asset', fileName, source: text }) as unknown as Rollup.OutputAsset;
+  // The start-up files of the shared bundle, then the explore page and the map page, which both
+  // load the map component with import(); the map component imports the library, whose worker is
+  // a file of its own with the code both share. The profile page belongs to neither path.
+  const visited = {
+    ...bundle,
+    'assets/main-1.js': withModules(bundle['assets/main-1.js'] as Rollup.OutputChunk, [`${app}/main.tsx`], ['assets/main-1.css']),
+    'assets/App-1.js': {
+      ...withModules(bundle['assets/App-1.js'] as Rollup.OutputChunk, [`${app}/App.tsx`]),
+      dynamicImports: ['assets/MapPage-1.js', 'assets/PublicExplorePage-1.js', 'assets/ProfilePage-1.js'],
+    },
+    'assets/MapPage-1.js': {
+      ...withModules(chunk('assets/MapPage-1.js', ['assets/places-1.js'], ['assets/NearbySpotsMap-1.js']), [
+        `${app}/pages/MapPage.tsx`,
+      ], ['assets/MapPage-1.css']),
+    },
+    'assets/PublicExplorePage-1.js': withModules(
+      chunk('assets/PublicExplorePage-1.js', ['assets/places-1.js'], ['assets/NearbySpotsMap-1.js']),
+      ['C:\\repo\\frontend\\apps\\web\\src\\pages\\PublicExplorePage.tsx'],
+    ),
+    'assets/places-1.js': withModules(chunk('assets/places-1.js'), [`${app}/components/map/PlaceSearch.tsx`]),
+    'assets/NearbySpotsMap-1.js': withModules(chunk('assets/NearbySpotsMap-1.js', ['assets/maplibre-1.js']), [
+      `${app}/components/map/NearbySpotsMap.tsx`,
+    ], ['assets/maplibre-1.css']),
+    'assets/maplibre-1.js': withModules(chunk('assets/maplibre-1.js', ['assets/maplibre-shared-1.js']), [
+      `${nm}/maplibre-gl/dist/maplibre-gl.mjs`,
+    ]),
+    'assets/maplibre-shared-1.js': withModules(chunk('assets/maplibre-shared-1.js'), [`${nm}/maplibre-gl/dist/maplibre-gl-shared.mjs`]),
+    'assets/maplibre-gl-worker-1.js': withModules(chunk('assets/maplibre-gl-worker-1.js', ['assets/maplibre-shared-1.js']), [
+      `${nm}/.pnpm/maplibre-gl@6.4.1/node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs`,
+    ]),
+    'assets/ProfilePage-1.js': withModules(chunk('assets/ProfilePage-1.js'), [`${app}/pages/ProfilePage.tsx`], ['assets/ProfilePage-1.css']),
+    'assets/main-1.css': css('assets/main-1.css', 'body{margin:0}'),
+    'assets/MapPage-1.css': css('assets/MapPage-1.css', '.map{inset:0}'),
+    'assets/maplibre-1.css': css('assets/maplibre-1.css', '.maplibregl-map{overflow:hidden}'),
+    'assets/ProfilePage-1.css': css('assets/ProfilePage-1.css', '.profile{gap:1rem}'),
+  } as Rollup.OutputBundle;
+  const startUp = ['assets/App-1.js', 'assets/i18n-1.js', 'assets/lib-vendor-1.js', 'assets/main-1.js', 'assets/react-vendor-1.js'];
+  const map = [
+    'assets/NearbySpotsMap-1.js',
+    'assets/maplibre-1.css',
+    'assets/maplibre-1.js',
+    'assets/maplibre-gl-worker-1.js',
+    'assets/maplibre-shared-1.js',
+    'assets/places-1.js',
+  ];
+  const path = (key: string) => VISITOR_PATHS.find((candidate) => candidate.key === key)!;
+
+  it('counts the start-up files, the chunks of the path with their static imports, and their stylesheets', () => {
+    expect(visitorPathFiles(visited, facade, path('signedInMapGzip').roots).sort()).toEqual(
+      [...startUp, 'assets/main-1.css', ...map, 'assets/MapPage-1.css', 'assets/MapPage-1.js'].sort(),
+    );
+    expect(visitorPathFiles(visited, facade, path('signedOutExploreGzip').roots).sort()).toEqual(
+      [...startUp, 'assets/main-1.css', ...map, 'assets/PublicExplorePage-1.js'].sort(),
+    );
+  });
+
+  it('measures each path in gzip bytes, JavaScript and stylesheets together, and reports them with the budget', () => {
+    const gzip = (fileName: string) => {
+      const item = visited[fileName]!;
+      return gzipSync(item.type === 'chunk' ? item.code : item.source, { level: 9 }).byteLength;
+    };
+    const sum = (files: string[]) => files.reduce((total, fileName) => total + gzip(fileName), 0);
+    const measured = measureVisitorPaths(visited, facade);
+
+    expect(measured).toEqual({
+      signedOutExploreGzip: sum(visitorPathFiles(visited, facade, path('signedOutExploreGzip').roots)),
+      signedInMapGzip: sum(visitorPathFiles(visited, facade, path('signedInMapGzip').roots)),
+    });
+    expect(measured.signedInMapGzip).toBeGreaterThan(measured.signedOutExploreGzip);
+    expect(measureBundle(visited, facade)).toMatchObject(measured);
+  });
+
+  it('names a path root that matches no module of a build', () => {
+    const modules = Object.values(visited).flatMap((item) => (item.type === 'chunk' ? item.moduleIds ?? [] : []));
+    const roots = VISITOR_PATHS.flatMap(({ roots: pathRoots }) => pathRoots);
+    const renamed = modules.filter((id) => !id.endsWith('/pages/MapPage.tsx'));
+
+    expect(unmatchedRules(modules, roots)).toEqual([]);
+    expect(unmatchedRules(renamed, roots).map(String)).toEqual([String(/\/src\/pages\/MapPage\.tsx$/)]);
+  });
+
+  it('keeps each path budget under the unchanged start-up and total limits', () => {
+    const budget = JSON.parse(readFileSync(resolve(__dirname, '../bundle-budget.json'), 'utf8')) as BundleBudget;
+
+    expect(budget).toMatchObject({ bootJsGzip: 310_000, totalJsGzip: 850_000 });
+    for (const { key } of VISITOR_PATHS) {
+      expect(budget[key]).toBeGreaterThan(budget.bootJsGzip);
+      expect(budget[key]).toBeLessThan(budget.totalJsGzip);
+    }
+    expect(VISITOR_PATHS.map(({ key }) => key)).toEqual(['signedOutExploreGzip', 'signedInMapGzip']);
   });
 });

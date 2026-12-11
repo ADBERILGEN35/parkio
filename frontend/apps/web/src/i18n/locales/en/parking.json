@@ -276,6 +276,8 @@
     "emptyActivityTitle": "No point activity yet",
     "emptyActivityDescription": "Share or verify spots to start earning points.",
     "viewSpot": "View spot",
+    "penaltyRefunded": "Penalty refunded",
+    "rewardReversed": "Reward reversed",
     "currentBenefits": "Your current benefits",
     "benefitsIntro": "Perks unlocked at level {{level}}. Keep contributing to level up and unlock more.",
     "searchRadius": "Search radius",
@@ -391,6 +393,15 @@
         "spotRejectedByModerator": {
           "title": "Heads up",
           "body": "Your parking spot was rejected by a moderator."
+        },
+        "spotRejectedPenalty": {
+          "points_one": "{{count}} point was deducted for it.",
+          "points_other": "{{count}} points were deducted for it."
+        },
+        "moderationPenalty": {
+          "title": "Moderation decision",
+          "points_one": "{{count}} point was deducted.",
+          "points_other": "{{count}} points were deducted."
         }
       },
       "system": {
@@ -406,6 +417,10 @@
             "rejected": "rejected"
           }
         },
+        "appealAccepted": {
+          "points_one": "{{count}} point was given back.",
+          "points_other": "{{count}} points were given back."
+        },
         "moderationCaseResolved": {
           "title": "Update",
           "body": "A moderation case about your account was resolved."
@@ -419,7 +434,14 @@
           "title": "Your shared spot was rejected",
           "bodyAi": "The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.",
           "bodyModerator": "The parking spot you shared was rejected by a moderator.",
-          "reason": "Reason: {{reason}}"
+          "reason": "Reason: {{reason}}",
+          "afterEnd": "The decision was applied after your share had ended."
+        },
+        "spotClaimUndone": {
+          "title": "Your spot is listed again",
+          "body": "The driver who claimed your spot took the claim back, so your spot is listed again.",
+          "points_one": "The {{count}} point you earned for that claim was taken back.",
+          "points_other": "The {{count}} points you earned for that claim were taken back."
         },
         "spotReviewFailed": {
           "title": "Your spot could not be reviewed",
