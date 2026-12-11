@@ -792,6 +792,14 @@ export const tr = {
   'notifications.message.spotRejected.byModerator':
     'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
   'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
+  'notifications.message.appealAcceptedNotRestored.title': 'İtiraz güncellemesi',
+  'notifications.message.appealAcceptedNotRestored.body':
+    'İtirazınız kabul edildi ve askıya alma kararı geri alındı.',
+  'notifications.message.appealAcceptedNotRestored.pointsBack': '{points} puanınız iade edildi.',
+  'notifications.message.appealAcceptedNotRestored.trustBack':
+    'Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.',
+  'notifications.message.appealAcceptedNotRestored.laterSuspension':
+    'Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -2074,6 +2082,14 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotRejected.byModerator':
     'The parking spot you shared was rejected by a moderator.',
   'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
+  'notifications.message.appealAcceptedNotRestored.title': 'Appeal update',
+  'notifications.message.appealAcceptedNotRestored.body':
+    'Your appeal was accepted and the suspension decision was reversed.',
+  'notifications.message.appealAcceptedNotRestored.pointsBack': '{points} points were given back.',
+  'notifications.message.appealAcceptedNotRestored.trustBack':
+    'Your trust score went up from {previousScore} to {newScore}.',
+  'notifications.message.appealAcceptedNotRestored.laterSuspension':
+    'If a later decision has suspended your account, that suspension stays in force.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',
