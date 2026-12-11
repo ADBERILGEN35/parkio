@@ -1,5 +1,6 @@
 import { LoadingState } from '@parkio/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -8,6 +9,9 @@ import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { showError, showSuccess } from '@/lib/toast';
 import { ChipRadioGroup } from './ChipRadioGroup';
+
+/** How long a choice rests before it is saved, so the arrow keys can walk past distances. */
+const SETTLE_MS = 600;
 
 /** The distances offered, in metres; the phone app offers the same. */
 const SMART_RETURN_DISTANCE_PRESETS: readonly number[] = [300, 600, 1000, 1500, 2500];
@@ -65,8 +69,31 @@ function DistanceChoice({ stored }: { stored: number }) {
     },
     onError: () => showError(t('preferences.saveError')),
   });
-  // The choice shows as selected while it is being saved.
-  const selected = save.isPending && save.variables !== undefined ? save.variables : stored;
+  const { mutate } = save;
+  // A choice resting before its save, shown as selected at once.
+  const [resting, setResting] = useState<number | null>(null);
+  const pending = useRef<{ meters: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+
+  const saveResting = useCallback(() => {
+    const choice = pending.current;
+    if (!choice) return;
+    clearTimeout(choice.timer);
+    pending.current = null;
+    setResting(null);
+    mutate(choice.meters);
+  }, [mutate]);
+
+  // A choice made just before leaving the card is saved all the same.
+  useEffect(() => saveResting, [saveResting]);
+
+  const choose = (meters: number) => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { meters, timer: setTimeout(saveResting, SETTLE_MS) };
+    setResting(meters);
+  };
+
+  // The choice shows as selected while it rests and while it is being saved.
+  const selected = resting ?? (save.isPending && save.variables !== undefined ? save.variables : stored);
 
   return (
     <ChipRadioGroup
@@ -76,7 +103,7 @@ function DistanceChoice({ stored }: { stored: number }) {
         label: formatSearchDistance(meters, i18n.language),
       }))}
       value={selected}
-      onChange={(meters) => save.mutate(meters)}
+      onChange={choose}
     />
   );
 }

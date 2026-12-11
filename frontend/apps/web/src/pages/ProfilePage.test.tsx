@@ -215,6 +215,56 @@ describe('ProfilePage', () => {
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 
+  function useStoredPreferences() {
+    const saved: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    return saved;
+  }
+
+  it('saves only the distance the arrow keys settle on, once', async () => {
+    useProfileHandlers();
+    const saved = useStoredPreferences();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    within(group).getByRole('radio', { name: '1.5 km' }).focus();
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+
+    // The selection moves at once, from 1.5 km over 1 km to 600 m.
+    expect(within(group).getByRole('radio', { name: '600 m' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(group).getByRole('radio', { name: '600 m' })).toHaveFocus();
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 600 }]), { timeout: 3000 });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(saved).toEqual([{ preferredRadiusMeters: 600 }]);
+    expect(showSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('still saves a distance chosen just before leaving Smart Return', async () => {
+    useProfileHandlers();
+    const saved = useStoredPreferences();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    within(group).getByRole('radio', { name: '1.5 km' }).focus();
+    await user.keyboard('{ArrowLeft}');
+    await user.click(screen.getByRole('tab', { name: 'Vehicle' }));
+
+    expect(screen.queryByRole('radiogroup', { name: 'Smart Return search distance' })).not.toBeInTheDocument();
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }]), { timeout: 3000 });
+  });
+
   it('offers the Smart Return search distance next to Smart Return and saves the chosen one', async () => {
     useProfileHandlers();
     const saved: unknown[] = [];
@@ -246,7 +296,7 @@ describe('ProfilePage', () => {
 
     await user.click(within(group).getByRole('radio', { name: '600 m' }));
 
-    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 600 }]));
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 600 }]), { timeout: 3000 });
     await waitFor(() =>
       expect(within(group).getByRole('radio', { name: '600 m' })).toHaveAttribute('aria-checked', 'true'),
     );
