@@ -1932,7 +1932,11 @@ export function MapPage({
             {showActiveCard && activeSession ? (
               <ActiveParkingSessionCard session={activeSession} onFocusCar={focusParkedCar} />
             ) : null}
-            {showParkHere ? <ParkHereStartControl /> : null}
+            {showParkHere ? (
+              // On a phone, a place's card below takes the room: "I parked" keeps one row, so its
+              // title and the place's actions both stay in view under a toast (WEBX-07, WMAP-27).
+              <ParkHereStartControl compact={!isDesktop && selectedCardKey !== null} />
+            ) : null}
             {showSpotPreview && selectedSpot ? (
               <SelectedSpotPreview spot={selectedSpot} onClose={() => selectSpot(null)} />
             ) : null}

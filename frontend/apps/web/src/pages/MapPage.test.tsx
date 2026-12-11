@@ -1414,6 +1414,40 @@ describe('MapPage Parking Session (Park Here)', () => {
     expect(screen.getByRole('button', { name: /start a parking session/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['phone', false],
+    ['desktop', true],
+  ])('keeps "I parked" on one row only on a phone with a place selected: %s (WEBX-07)', async (_, isDesktop) => {
+    // WMAP-27: on a phone the selected place's card and "I parked" share the room above the sheet,
+    // which a toast makes smaller, so "I parked" keeps one row while a place is selected.
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+
+      expect(await screen.findByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+      await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      // The desktop sidebar shows the search options without a toggle.
+      if (!isDesktop) await openSearchOptions(user);
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      if (isDesktop) {
+        expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+      } else {
+        expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
+      }
+
+      await user.click(screen.getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+      expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+    } finally {
+      desktop.restore();
+    }
+  });
+
   it('does not flash Park Here while the active query is pending', async () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, async () => {

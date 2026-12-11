@@ -1,5 +1,5 @@
 import { API_ERROR_CATALOGUE, type ParkingSessionResponse } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -72,6 +72,30 @@ describe('ParkHereStartControl', () => {
     });
     expect(startCalls).toBe(1);
     expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(createdSession);
+  });
+
+  it('keeps one row in its compact form, with the same names and the lead for screen readers (WEBX-07)', async () => {
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, () => HttpResponse.json(createdSession, { status: 201 })),
+    );
+    const { unmount } = renderControl();
+    const fullLead = screen.getByText('Save your current location as a parking session');
+    expect(fullLead).not.toHaveClass('sr-only');
+    // The full card puts its button below the title's row.
+    expect(screen.getByTestId('park-here-cta').parentElement).toBe(screen.getByTestId('park-here-start'));
+    unmount();
+
+    renderWithBaseProviders(<ParkHereStartControl compact />, { runtime });
+    const region = screen.getByRole('region', { name: 'Start parking session' });
+    const title = within(region).getByText('I parked', { selector: 'p' });
+    const lead = within(region).getByText('Save your current location as a parking session');
+    const button = within(region).getByRole('button', { name: 'Start a parking session with your current location' });
+    expect(lead).toHaveClass('sr-only');
+    // The button stands in the title's row.
+    expect(button.parentElement).toBe(title.parentElement?.parentElement);
+
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
   });
 
   it('shows Locating then Saving while work is in flight', async () => {

@@ -26,13 +26,18 @@ export type ParkHerePhase = 'idle' | 'locating' | 'saving';
 
 export interface ParkHereStartControlProps {
   className?: string;
+  /**
+   * One row: icon, title and button, with the lead line for screen readers only. The phone map
+   * uses it while a place's card stands below, so both fit under a toast at 360x740 (WEBX-07).
+   */
+  compact?: boolean;
 }
 
 /**
  * Map chrome "Park Here" entry for manual Parking Session start (PR3).
  * Hidden by the parent while ACTIVE exists or the active query is still pending.
  */
-export function ParkHereStartControl({ className }: ParkHereStartControlProps) {
+export function ParkHereStartControl({ className, compact = false }: ParkHereStartControlProps) {
   const { t } = useTranslation(['map', 'common', 'errors']);
   const sdk = useParkioSdk();
   const authStore = useAuthStoreApi();
@@ -151,48 +156,57 @@ export function ParkHereStartControl({ className }: ParkHereStartControlProps) {
         ? t('parkingSession.start.saving')
         : t('parkingSession.start.cta');
 
+  const button = (
+    <Button
+      type="button"
+      className={compact ? 'shrink-0' : 'mt-md w-full'}
+      disabled={busy}
+      aria-busy={busy}
+      aria-label={t('parkingSession.start.a11y')}
+      data-testid="park-here-cta"
+      onClick={() => void start()}
+    >
+      <Icon
+        name={busy ? 'progress_activity' : 'local_parking'}
+        className={cn('text-[18px] leading-none', busy && 'animate-spin')}
+      />
+      {label}
+    </Button>
+  );
+
   return (
     <div
       role="region"
       aria-label={t('parkingSession.start.regionAria')}
       data-testid="park-here-start"
+      data-compact={compact || undefined}
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-primary/10',
         className,
       )}
     >
-      <div className="flex items-start gap-md">
+      <div className={cn('flex gap-md', compact ? 'items-center' : 'items-start')}>
         <span
           aria-hidden
-          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-sm"
+          className={cn(
+            'relative flex shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-sm',
+            compact ? 'h-10 w-10' : 'h-14 w-14',
+          )}
         >
-          <Icon name="directions_car" className="text-[28px] leading-none" />
+          <Icon name="directions_car" className={cn('leading-none', compact ? 'text-[20px]' : 'text-[28px]')} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="m-0 text-body-md font-semibold text-on-surface">
             {t('parkingSession.start.title')}
           </p>
-          <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+          <p className={cn('m-0 mt-xs text-label-sm text-on-surface-variant', compact && 'sr-only')}>
             {t('parkingSession.start.lead')}
           </p>
         </div>
+        {compact ? button : null}
       </div>
 
-      <Button
-        type="button"
-        className="mt-md w-full"
-        disabled={busy}
-        aria-busy={busy}
-        aria-label={t('parkingSession.start.a11y')}
-        data-testid="park-here-cta"
-        onClick={() => void start()}
-      >
-        <Icon
-          name={busy ? 'progress_activity' : 'local_parking'}
-          className={cn('text-[18px] leading-none', busy && 'animate-spin')}
-        />
-        {label}
-      </Button>
+      {compact ? null : button}
     </div>
   );
 }
