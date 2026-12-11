@@ -131,8 +131,81 @@ class UnverifiedAddressRegistrationPostgresIT {
             if (address.equals(armed) && meet != null) {
                 meet.await(10, TimeUnit.SECONDS);
             }
+            if (address.contains("-once-")) {
+                // Like the Redis limiter: one slot per address per period, to whichever request asks first.
+                return slotsTaken.add(address);
+            }
             return !address.contains("-cooldown-");
         });
+    }
+
+    private final java.util.Set<String> slotsTaken = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * #994 review N1: two first registrations of a new address at once, with different passwords. The unique
+     * index refuses one insert; that registration runs again against the account the other created and ends as
+     * the second of two registrations in a row would: both answer 201 and the account is cleared (another
+     * password). One mail goes out per address (the slot goes to one of them), and the owner can finish.
+     */
+    @Test
+    void twoFirstRegistrationsOfANewAddressBothAnswer201AndEndAsInARow() throws Exception {
+        for (int round = 0; round < 4; round++) {
+            String email = email("new-once-" + round);
+
+            assertThat(raceRegistrations(email, STRANGER_PASSWORD, OWNER_PASSWORD)).containsExactly(201, 201);
+
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_users WHERE email = ?", Integer.class, email))
+                    .isEqualTo(1);
+            assertThat(storedPasswordHash(email)).isEqualTo(AuthUser.UNUSABLE_PASSWORD_HASH);
+            List<String> verificationLinks = mailed(email, false);
+            List<String> finishLinks = mailed(email, true);
+            assertThat(verificationLinks.size() + finishLinks.size()).as("mails to %s", email).isEqualTo(1);
+            String link;
+            if (finishLinks.isEmpty()) {
+                // The first registration had the slot and mailed a link the second cleared: "Forgot password".
+                auth.forgotPassword(new ForgotPasswordCommand(email));
+                ArgumentCaptor<String> reset = ArgumentCaptor.forClass(String.class);
+                verify(passwordResetEmailSender).sendResetLink(eq(email), reset.capture(), any());
+                link = reset.getValue();
+            } else {
+                link = finishLinks.get(0);
+            }
+            auth.resetPassword(new ResetPasswordCommand(link, CHOSEN_PASSWORD));
+            assertThat(auth.login(new LoginCommand(email, CHOSEN_PASSWORD, CLIENT)).user().email()).isEqualTo(email);
+            assertSignInRefused(email, STRANGER_PASSWORD);
+            assertSignInRefused(email, OWNER_PASSWORD);
+        }
+    }
+
+    /**
+     * #994 review N1: a double submit of a first registration (the same password twice at once). The second runs
+     * against the account the first created with the same password, so it keeps that password: one verification
+     * mail goes out, its link works, and no finish mail is sent.
+     */
+    @Test
+    void aDoubleSubmitOfAFirstRegistrationMailsOneWorkingLink() throws Exception {
+        for (int round = 0; round < 4; round++) {
+            String email = email("double-once-" + round);
+
+            assertThat(raceRegistrations(email, OWNER_PASSWORD, OWNER_PASSWORD)).containsExactly(201, 201);
+
+            assertThat(storedPasswordHash(email)).startsWith("$2");
+            assertThat(mailed(email, false)).as("verification mails to %s", email).hasSize(1);
+            assertThat(mailed(email, true)).as("finish mails to %s", email).isEmpty();
+            verifyWithTheLiveLink(email);
+            assertThat(auth.login(new LoginCommand(email, OWNER_PASSWORD, CLIENT)).user().email()).isEqualTo(email);
+        }
+    }
+
+    /** The links mailed to the address: finish links (reset mails) or verification links. */
+    private List<String> mailed(String email, boolean finish) {
+        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+        if (finish) {
+            verify(passwordResetEmailSender, atLeast(0)).sendFinishRegistrationLink(eq(email), token.capture(), any());
+        } else {
+            verify(emailVerificationSender, atLeast(0)).sendVerificationLink(eq(email), token.capture(), any());
+        }
+        return token.getAllValues();
     }
 
     private volatile String armed;

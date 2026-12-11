@@ -263,23 +263,26 @@ public class AuthApplicationService {
         Instant verificationExpiresAt = now.plus(emailVerificationTtl);
         PendingLink link = new PendingLink(
                 refreshTokenHasher.hash(rawVerificationToken), verificationExpiresAt, now);
+        MailSlot slot = new MailSlot(email);
         Registration registration;
         try {
             registration = transactions.execute(
-                    status -> registerInTransaction(email, command, passwordHash, samePasswordHash, link));
-            if (registration.path() == RegistrationPath.INVITE_USED) {
-                // S3: committed first, so the invite stays spent.
-                throw new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID);
-            }
+                    status -> registerInTransaction(email, command, passwordHash, samePasswordHash, link, slot));
         } catch (DataIntegrityViolationException ex) {
-            // Two registrations of one new address passed the check together; the unique index refused this one.
+            // Two first registrations of one new address passed the check together; the unique index refused this
+            // one. #994 review N1: it runs once more, now against the account the other created, under that row's
+            // lock, so it ends as the second of two registrations in a row would (the password is compared again,
+            // as that registration would have done). The mail slot taken by the first attempt goes with it.
             if (!Boolean.TRUE.equals(transactions.execute(status -> authUsers.existsByEmail(email)))) {
                 throw ex;
             }
-            if (!enumerationSafeRegistration) {
-                throw new AuthException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
-            }
-            registration = new Registration(RegistrationPath.NOTHING, null, userRole(), false);
+            String againSamePasswordHash = comparedPasswordHash(email, command.rawPassword());
+            registration = transactions.execute(
+                    status -> registerInTransaction(email, command, passwordHash, againSamePasswordHash, link, slot));
+        }
+        if (registration.path() == RegistrationPath.INVITE_USED) {
+            // S3: committed first, so the invite stays spent.
+            throw new AuthException(AuthErrorCode.REGISTRATION_INVITE_INVALID);
         }
         sendRegistrationMail(registration, email, rawVerificationToken);
         AuthUser answered = registration.path() == RegistrationPath.CREATED
@@ -317,6 +320,23 @@ public class AuthApplicationService {
     private record PendingLink(String tokenHash, Instant expiresAt, Instant sentAt) {
     }
 
+    /** The address's registration mail slot, taken at most once per request, also across the N1 retry. */
+    private final class MailSlot {
+        private final String email;
+        private Boolean taken;
+
+        private MailSlot(String email) {
+            this.email = email;
+        }
+
+        private boolean take() {
+            if (taken == null) {
+                taken = takeRegistrationMailSlot(email);
+            }
+            return taken;
+        }
+    }
+
     /** Best effort: a store failure lets the mail go, as a registration without its link is worse than a repeat. */
     private boolean takeRegistrationMailSlot(String email) {
         try {
@@ -328,13 +348,8 @@ public class AuthApplicationService {
         }
     }
 
-    private Role userRole() {
-        return transactions.execute(status -> roles.findByName(RoleName.USER)
-                .orElseThrow(() -> new IllegalStateException("USER role is not seeded")));
-    }
-
     private Registration registerInTransaction(String email, RegisterCommand command, String passwordHash,
-                                               String samePasswordHash, PendingLink link) {
+                                               String samePasswordHash, PendingLink link, MailSlot slot) {
         Instant now = link.sentAt();
         // INVITE mode: the invite is checked before the address (CL-F14.1) and taken from its earlier holder.
         Optional<RegistrationInviteRepository.HeldInvite> invite =
@@ -343,7 +358,7 @@ public class AuthApplicationService {
             return new Registration(RegistrationPath.INVITE_USED, null, null, false);
         }
         // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
-        boolean mayMail = takeRegistrationMailSlot(email);
+        boolean mayMail = slot.take();
         Role userRole = roles.findByName(RoleName.USER)
                 .orElseThrow(() -> new IllegalStateException("USER role is not seeded"));
         // B1 (#994): the row lock serialises concurrent registrations of one address, so the second sees the
