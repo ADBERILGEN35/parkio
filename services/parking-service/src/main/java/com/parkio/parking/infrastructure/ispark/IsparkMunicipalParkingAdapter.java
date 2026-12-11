@@ -3,22 +3,27 @@ package com.parkio.parking.infrastructure.ispark;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.externalsource.validation.MunicipalRecordValidation;
 import com.parkio.parking.infrastructure.client.IsparkParkingClient;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver;
 import com.parkio.parking.infrastructure.metrics.MunicipalRejectedRecordObserver.Rejection;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -77,7 +82,7 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, REQUIRED);
         if (!fingerprint.fields().containsAll(REQUIRED)) {
             throw new IllegalArgumentException("ISPARK contract missing required keys");
         }
@@ -108,18 +113,61 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
         return result;
     }
 
+    /**
+     * api.ibb.gov.tr refuses the production host's address 15:00-17:00 and 22:00-06:00 UTC (#523): the same
+     * windows as the {@code parkio:municipal_source:ispark_known_access_window} recording rule, which holds
+     * back the critical alerts meanwhile.
+     */
+    @Override
+    public Optional<Instant> knownRefusalWindowEnd(Instant now) {
+        return accessWindowEnd(now);
+    }
+
+    static Optional<Instant> accessWindowEnd(Instant now) {
+        ZonedDateTime utc = now.atZone(ZoneOffset.UTC);
+        LocalDate day = utc.toLocalDate();
+        int hour = utc.getHour();
+        if (hour >= 15 && hour < 17) {
+            return Optional.of(day.atTime(17, 0).toInstant(ZoneOffset.UTC));
+        }
+        if (hour >= 22) {
+            return Optional.of(day.plusDays(1).atTime(6, 0).toInstant(ZoneOffset.UTC));
+        }
+        if (hour < 6) {
+            return Optional.of(day.atTime(6, 0).toInstant(ZoneOffset.UTC));
+        }
+        return Optional.empty();
+    }
+
+    /** The records this payload rejects, by id and reasons, for the sync run's stable-rejected-set check. */
+    @Override
+    public List<RejectedMunicipalRecord> rejectedRecords(JsonNode payload) {
+        return accept(payload).rejections().stream()
+                .map(rejection -> new RejectedMunicipalRecord(rejection.id(), rejection.reasons()))
+                .toList();
+    }
+
     /** The valid records, the first one of each parkID, and why the others were left out. */
     private Accepted accept(JsonNode payload) {
         List<IsparkParkingRecordDto> records = new ArrayList<>();
         List<Rejection> rejections = new ArrayList<>();
-        Set<Integer> seenParkIds = new HashSet<>();
-        for (IsparkParkingRecordDto record : records(payload)) {
+        Set<String> seenParkIds = new HashSet<>();
+        for (FeedRecords.Element<IsparkParkingRecordDto> element : elements(payload)) {
+            IsparkParkingRecordDto record = element.record();
+            if (element.unreadable() && element.unreadableId() != null) {
+                // The record still names its car park: it is rejected under that parkID, so the car park stays.
+                String parkId = element.unreadableId();
+                rejections.add(new Rejection(parkId,
+                        List.of(seenParkIds.add(parkId) ? FeedRecords.RECORD_UNREADABLE : REPEATED_PARK_ID)));
+                continue;
+            }
             if (record == null || record.parkID() == null) {
-                rejections.add(new Rejection(null, validator.validate(record).errors()));
+                rejections.add(new Rejection(null, element.unreadable()
+                        ? List.of(FeedRecords.RECORD_UNREADABLE) : validator.validate(record).errors()));
                 continue;
             }
             String parkId = String.valueOf(record.parkID());
-            if (!seenParkIds.add(record.parkID())) {
+            if (!seenParkIds.add(parkId)) {
                 // The first record of a parkID is the one that counts, valid or not; a repeat is rejected.
                 rejections.add(new Rejection(parkId, List.of(REPEATED_PARK_ID)));
                 continue;
@@ -136,11 +184,8 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     private record Accepted(List<IsparkParkingRecordDto> records, List<Rejection> rejections) {}
 
-    private List<IsparkParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(IsparkParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid ISPARK payload", ex);
-        }
+    private List<FeedRecords.Element<IsparkParkingRecordDto>> elements(JsonNode payload) {
+        return FeedRecords.elements(objectMapper, payload, IsparkParkingRecordDto.class, "parkID",
+                record -> record.parkID() == null ? null : String.valueOf(record.parkID()));
     }
 }

@@ -204,6 +204,9 @@ public class IzelmanTariffMapper {
                 || h.equals("ILCE");
     }
 
+    private static final Pattern THOUSANDS_GROUPED =
+            Pattern.compile("[1-9]\\d{0,2}(\\.\\d{3})+");
+
     private static BigDecimal amount(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -211,8 +214,13 @@ public class IzelmanTariffMapper {
         String clean = value.replace("\u20BA", "")
                 .replace("TL", "")
                 .replace(" ", "")
-                .trim()
-                .replace(',', '.');
+                .trim();
+        // Turkish prices group thousands with a dot ("1.500" is one thousand five hundred lira); read that way
+        // only without a decimal comma, so "1.500,00" stays unreadable instead of becoming 1.5.
+        if (THOUSANDS_GROUPED.matcher(clean).matches()) {
+            clean = clean.replace(".", "");
+        }
+        clean = clean.replace(',', '.');
         try {
             return new BigDecimal(clean);
         } catch (NumberFormatException ex) {

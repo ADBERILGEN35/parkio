@@ -15,6 +15,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.manual-sync-enabled` | `PARKIO_MUNICIPAL_MANUAL_SYNC_ENABLED` | false |
 | `parkio.municipal.izum.enabled` | `PARKIO_MUNICIPAL_IZUM_ENABLED` | false |
 | `parkio.municipal.izum.scheduler-enabled` | `PARKIO_MUNICIPAL_IZUM_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.izum.operating-mode` | `PARKIO_MUNICIPAL_IZUM_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.izum.fixed-delay-ms` | `PARKIO_MUNICIPAL_IZUM_FIXED_DELAY_MS` | 120000 |
 | `parkio.municipal.izum.connect-timeout` | `PARKIO_MUNICIPAL_IZUM_CONNECT_TIMEOUT` | 2s |
 | `parkio.municipal.izum.read-timeout` | `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT` | 27s |
@@ -24,6 +25,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER` | 4h |
 | `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
 | `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.ispark.operating-mode` | `PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.ispark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ISPARK_FIXED_DELAY_MS` | 120000 |
 | `parkio.municipal.ispark.connect-timeout` | `PARKIO_MUNICIPAL_ISPARK_CONNECT_TIMEOUT` | 2s |
 | `parkio.municipal.ispark.read-timeout` | `PARKIO_MUNICIPAL_ISPARK_READ_TIMEOUT` | 10s |
@@ -35,6 +37,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.ispark.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER` | 4h |
 | `parkio.municipal.anpark.enabled` | `PARKIO_MUNICIPAL_ANPARK_ENABLED` | false |
 | `parkio.municipal.anpark.scheduler-enabled` | `PARKIO_MUNICIPAL_ANPARK_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.anpark.operating-mode` | `PARKIO_MUNICIPAL_ANPARK_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.anpark.fixed-delay-ms` | `PARKIO_MUNICIPAL_ANPARK_FIXED_DELAY_MS` | 21600000 |
 | `parkio.municipal.anpark.connect-timeout` | `PARKIO_MUNICIPAL_ANPARK_CONNECT_TIMEOUT` | 2s |
 | `parkio.municipal.anpark.read-timeout` | `PARKIO_MUNICIPAL_ANPARK_READ_TIMEOUT` | 10s |
@@ -43,6 +46,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.anpark.max-response-time` | `PARKIO_MUNICIPAL_ANPARK_MAX_RESPONSE_TIME` | 30s |
 | `parkio.municipal.konya.enabled` | `PARKIO_MUNICIPAL_KONYA_ENABLED` | false |
 | `parkio.municipal.konya.scheduler-enabled` | `PARKIO_MUNICIPAL_KONYA_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.konya.operating-mode` | `PARKIO_MUNICIPAL_KONYA_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.konya.fixed-delay-ms` | `PARKIO_MUNICIPAL_KONYA_FIXED_DELAY_MS` | 86400000 |
 | `parkio.municipal.konya.connect-timeout` | `PARKIO_MUNICIPAL_KONYA_CONNECT_TIMEOUT` | 5s |
 | `parkio.municipal.konya.read-timeout` | `PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT` | 20s |
@@ -51,18 +55,36 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.konya.max-response-time` | `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME` | 30s |
 | `parkio.municipal.kayseri.enabled` | `PARKIO_MUNICIPAL_KAYSERI_ENABLED` | false |
 | `parkio.municipal.kayseri.scheduler-enabled` | `PARKIO_MUNICIPAL_KAYSERI_SCHEDULER_ENABLED` | false |
+| `parkio.municipal.kayseri.operating-mode` | `PARKIO_MUNICIPAL_KAYSERI_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.kayseri.fixed-delay-ms` | `PARKIO_MUNICIPAL_KAYSERI_FIXED_DELAY_MS` | 86400000 |
 | `parkio.municipal.kayseri.connect-timeout` | `PARKIO_MUNICIPAL_KAYSERI_CONNECT_TIMEOUT` | 5s |
 | `parkio.municipal.kayseri.read-timeout` | `PARKIO_MUNICIPAL_KAYSERI_READ_TIMEOUT` | 20s |
 | `parkio.municipal.kayseri.max-retries` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RETRIES` | 1 |
 | `parkio.municipal.kayseri.max-response-size` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.kayseri.max-response-time` | `PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.osm.operating-mode` | `PARKIO_MUNICIPAL_OSM_OPERATING_MODE` | OPERATOR_IMPORTED |
+| `parkio.municipal.sync.stable-rejected-runs` | `PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_RUNS` | 3 |
+| `parkio.municipal.sync.stable-rejected-max-share` | `PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_MAX_SHARE` | 0.02 |
 | `parkio.municipal.registry.provenance-ingest-write-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED` | true |
 | `parkio.municipal.registry.provenance-publication-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` | true (on in the running deployment; the inactive `prod` profile: false) |
 | `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | true (on in the running deployment; the inactive `prod` profile: false) |
+| `parkio.municipal.discovery.duplicate-radius-meters` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_RADIUS_METERS` | 100 |
+| `parkio.municipal.discovery.overfetch-factor` | `PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_FACTOR` | 2 |
+| `parkio.municipal.discovery.overfetch-absolute-max` | `PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_ABSOLUTE_MAX` | 200 |
 | `parkio.municipal.ops.quality-report-enabled` | `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED` | false |
 | `parkio.municipal.ops.source-mode-sla-enabled` | `PARKIO_MUNICIPAL_OPS_SOURCE_MODE_SLA_ENABLED` | false |
 | `parkio.municipal.ops.district-coverage-enabled` | `PARKIO_MUNICIPAL_OPS_DISTRICT_COVERAGE_ENABLED` | false |
+| `parkio.geocoding.provider.base-url` | `PARKIO_GEOCODING_BASE_URL` | https://nominatim.openstreetmap.org |
+| `parkio.geocoding.provider.user-agent` | `PARKIO_GEOCODING_USER_AGENT` | Parkio/1.0 (+https://parkio.dev) |
+| `resilience4j.ratelimiter.instances.geocoding.limit-for-period` | `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` | 1 |
+| `resilience4j.ratelimiter.instances.geocoding.limit-refresh-period` | `PARKIO_GEOCODING_RL_REFRESH_PERIOD` | 1s |
+| `resilience4j.ratelimiter.instances.geocoding.timeout-duration` | `PARKIO_GEOCODING_RL_TIMEOUT` | 500ms |
+| `resilience4j.bulkhead.instances.geocoding.max-concurrent-calls` | `PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT` | 4 |
+
+The `parkio.geocoding` and `resilience4j` rows belong to the address search, not to a feed: the public
+OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Every row
+of this table is mapped by the overlay with the same default as application.yml
+(`ParkingComposeOverlayRunbookTableTest`), so a value set in the env file reaches the container.
 
 Every municipal source (izum, ispark, anpark, konya, kayseri) has the same two response bounds
 (CL-F23): `max-response-size` caps the body that is read and `max-response-time` caps the time until
@@ -323,6 +345,13 @@ parking-service finishes the run and records it. Judge a manual sync by its run 
 Do not resend after a 504: while the first run is still `RUNNING`, a second request returns
 `status=SKIPPED` with `errorCategory=concurrent_run`. Scheduled runs do not pass the gateway.
 
+**A paused source skips manual syncs too.** After a 429 a source pauses for its `Retry-After` (cut to
+1h; 10 min without one), and after a connect timeout inside a known İSPARK refusal window it tries
+again every 15 min, never past the window's end. Until then every run of that source, a manual one
+included, returns `status=SKIPPED` with `errorCategory` `rate_limited` or `connect_timeout`, writes no
+run record and logs `municipal_sync_skipped sourceKey=... reason=backoff`; `municipal_sync_backoff`
+names the end of the pause. The pause is kept in memory: restarting parking-service ends it.
+
 ## Scheduler
 
 Enable only after soak:
@@ -386,10 +415,8 @@ freshness and counts do not change; operators get a metric and an alert instead.
   - The default is deliberately conservative, because a legitimately static feed (for example at night)
     also repeats itself. Use the metric's history to tune it per source.
   - The production Compose set passes both variables to parking-service's container
-    (`docker/docker-compose.azure-hosted-beta.yml`, with the same `4h` default). Most other İZUM and
-    İSPARK tuning settings are passed there too; the `..._OPERATING_MODE` variables, the discovery
-    radius and overfetch variables and the `PARKIO_GEOCODING_*` variables other than
-    `PARKIO_GEOCODING_BASE_URL` are not, so setting them in the env file needs a Compose change first.
+    (`docker/docker-compose.azure-hosted-beta.yml`, with the same `4h` default), as it passes every
+    variable of the table at the top of this runbook.
 - **Alert.** `MunicipalFeedUnchangedTooLong` (warning). See the alert list below.
 - **Log.** When the age first reaches the threshold in a streak, the sync logs
   `municipal_sync_feed_unchanged_threshold sourceKey=… unchangedSince=… unchangedSeconds=… thresholdSeconds=…`
@@ -496,7 +523,29 @@ is published changes:
     code or `ufid_repeated`. A record the database refused is logged as
     `municipal_sync_record_refused sourceKey=… runId=… externalId="…" reason=…` (also capped at 10,
     then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
-    the runs at PARTIAL_SUCCESS and stops removals until it is fixed at the source.
+    the runs at PARTIAL_SUCCESS; once it is the same small set for three runs, removals resume (see
+    MunicipalIncompleteSnapshotsRepeated below), while a smaller İZUM list still removes nothing.
+- **MunicipalIncompleteSnapshotsRepeated** (decision D-P10) — warning, every authoritative list other
+  than İZUM (İSPARK, ANPARK).
+  - **Trigger:** three runs in a row received records but could not reconcile, so car parks that left
+    the list stayed active.
+  - **Stable rejected set:** a list whose rejected records are the same set for
+    `parkio.municipal.sync.stable-rejected-runs` runs in a row (default 3), and at most
+    `parkio.municipal.sync.stable-rejected-max-share` of the records received (default 0.02, 2%),
+    counts as complete. Car parks absent from the whole received list are removed; a rejected record
+    that still names a car park keeps it. Such a run logs
+    `municipal_sync_reconcile_stable_rejected_set sourceKey=… rejected=… received=… deactivated=…` and
+    resets the count, so the alert stays quiet. The set is kept in memory: after a restart the runs
+    count again.
+  - **Fires when** the rejected records change from run to run, exceed the share, or the list
+    shrinks suddenly (more than half of the active car parks missing, logged as
+    `municipal_sync_skip_reconcile_stable_rejected_shrink`); nothing is removed then.
+  - **Check:** `municipal_sync_skip_reconcile_untrusted_snapshot` and `municipal_sync_record_rejected`
+    lines for the source; fix at the source, or deactivate a closed car park by hand.
+- **MunicipalSlowSourceConsecutiveFailures / MunicipalSlowSourceStaleRunningOperation** — warning,
+  ANPARK (every 6h), Konya and Kayseri (daily) when enabled. Two failed runs in a row, or a RUNNING row
+  older than the stale-running threshold. These sources have no age alert: their schedules are too
+  far apart for the 600 s and 1800 s thresholds.
 - **MunicipalFeedUnchangedTooLong** (CL-F22, owner option C) — warning, operator only.
   - **Trigger:** an İZUM or İSPARK feed has returned exactly its previous run's records for at least
     the source's `unchanged-feed-alert-after` (default 4h), for 1 minute. A threshold of 0 or a

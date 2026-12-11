@@ -6,6 +6,7 @@ import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalSourcePublicationPolicy;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,27 @@ class PublicProvenancePublicationPolicyTest {
         assertThat(result.selectedFieldProvenanceSummary())
                 .containsOnlyKeys("ADDRESS")
                 .containsEntry("ADDRESS", MunicipalSourceIdentity.IZUM);
+        assertThat(result.contributingSourceKeys()).containsExactly(MunicipalSourceIdentity.IZUM);
+    }
+
+    /**
+     * Decision D-F1: provenance publication stays on in the running deployment because it names only which public
+     * source supplied a field that the facility answer already shows. This pins the allow-list field by field: a
+     * new registry field, or a widened list, stays unpublished until this test is changed with it.
+     */
+    @Test
+    void onlyTheFieldsTheFacilityAnswerShowsArePublishedEvenFromAPublishableSource() {
+        List<PublicProvenancePublicationPolicy.FieldSource> everyField = Arrays.stream(RegistryField.values())
+                .map(field -> new PublicProvenancePublicationPolicy.FieldSource(
+                        field.name(), MunicipalSourceIdentity.IZUM))
+                .toList();
+
+        var result = policy.project(everyField);
+
+        assertThat(result.selectedFieldProvenanceSummary()).containsOnlyKeys(
+                "NAME", "COORDINATES", "ADDRESS", "OPERATOR", "FACILITY_TYPE", "STATIC_CAPACITY", "ATTRIBUTION");
+        assertThat(PublicProvenancePublicationPolicy.PUBLIC_FIELD_ALLOWLIST)
+                .doesNotContain("DISTRICT", "ACCESS", "OPENING_STATUS", "TARIFF_ASSIGNMENT");
         assertThat(result.contributingSourceKeys()).containsExactly(MunicipalSourceIdentity.IZUM);
     }
 

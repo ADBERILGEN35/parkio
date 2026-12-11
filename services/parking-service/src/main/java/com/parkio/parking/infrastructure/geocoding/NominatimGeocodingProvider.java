@@ -187,13 +187,16 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
                 ? item.place_id()
                 : lat + "," + lng;
 
+        // The province is kept apart: the secondary label names only the town when there is one (Çeşme, not
+        // Çeşme, İzmir), so the clients can add the province to the suggestion line.
         return new GeocodeResult(
                 id,
                 displayName.isBlank() ? primary : displayName,
                 primary.isBlank() ? displayName : primary,
                 secondary,
                 lat,
-                lng);
+                lng,
+                trimToNull(address.province()));
     }
 
     private static double parseCoordinate(String raw) {

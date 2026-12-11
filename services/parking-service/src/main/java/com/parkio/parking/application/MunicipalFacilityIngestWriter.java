@@ -9,7 +9,6 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -82,10 +81,10 @@ public class MunicipalFacilityIngestWriter {
     }
 
     /**
-     * Per-facility OSM persist unit. REQUIRES_NEW isolates from the import-loop transaction so a
-     * swallowed mid-import failure cannot commit a facility without its provenance selections.
+     * Per-facility OSM persist unit: facility, link and provenance commit together. The OSM import calls it
+     * inside the feature's own transaction, so the feature's conflation decision and link move join it.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public FacilityPersistResult persistOsmFacility(
             UUID sourceId,
             NormalizedMunicipalFacility facility,

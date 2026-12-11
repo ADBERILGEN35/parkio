@@ -140,7 +140,7 @@ class GeocodingServiceTest {
         service().search("  Konak   Pier ", 5, null);
 
         // Entries cached before the near point existed stay valid.
-        verify(cache).get("geo:v1:5:konak pier");
+        verify(cache).get("geo:v2:5:konak pier");
     }
 
     @Test
@@ -150,9 +150,9 @@ class GeocodingServiceTest {
 
         service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-        verify(cache).get("geo:v1:near:38.4,27.1:5:konak pier");
+        verify(cache).get("geo:v2:near:38.4,27.1:5:konak pier");
         verify(provider).search("Konak Pier", 5, new GeocodeNear(38.4, 27.1));
-        verify(cache).put("geo:v1:near:38.4,27.1:5:konak pier", List.of(sample()));
+        verify(cache).put("geo:v2:near:38.4,27.1:5:konak pier", List.of(sample()));
     }
 
     @Test
@@ -182,7 +182,7 @@ class GeocodingServiceTest {
 
             service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-            verify(cache).get("geo:v1:near:38.4,27.1:5:konak pier");
+            verify(cache).get("geo:v2:near:38.4,27.1:5:konak pier");
         } finally {
             Locale.setDefault(previous);
         }
@@ -195,6 +195,6 @@ class GeocodingServiceTest {
         service().search("Null Island", 5, new GeocodeNear(-0.04, -0.04));
         service().search("Null Island", 5, new GeocodeNear(0.04, 0.04));
 
-        verify(cache, times(2)).get("geo:v1:near:0.0,0.0:5:null island");
+        verify(cache, times(2)).get("geo:v2:near:0.0,0.0:5:null island");
     }
 }

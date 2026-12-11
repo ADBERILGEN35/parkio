@@ -280,8 +280,9 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
     }
 
     @Test
-    void aSmallerUntrustedFeedOfAnotherSourceIsNotAnIncompleteSnapshot(CapturedOutput output) {
-        // The incomplete-snapshot streak and its alert are İZUM's (#246 delta review D1).
+    void aSmallerUntrustedFeedOfAnotherSourceCountsAsAnIncompleteSnapshot(CapturedOutput output) {
+        // Decision D-P10: the incomplete-snapshot streak and its alert cover every authoritative list, not only
+        // İZUM's (#246 delta review D1 had kept them to İZUM), so a list that keeps removed car parks is seen.
         MunicipalParkingSourceAdapter ispark = mock(MunicipalParkingSourceAdapter.class);
         when(ispark.sourceKey()).thenReturn(IsparkMunicipalParkingAdapter.SOURCE_KEY);
         lenient().when(ispark.reconciliationMode()).thenReturn(
@@ -307,7 +308,7 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
         var result = isparkService.sync(IsparkMunicipalParkingAdapter.SOURCE_KEY);
 
         assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.PARTIAL_SUCCESS);
-        assertThat(result.incompleteSnapshotSkipped()).isFalse();
+        assertThat(result.incompleteSnapshotSkipped()).isTrue();
         verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
         // The log still says that this run did not remove the facilities that left the feed.
         assertThat(output.getOut()).contains("municipal_sync_skip_reconcile_untrusted_snapshot sourceKey="

@@ -172,6 +172,27 @@ class RegistryPublicationServiceTest {
         assertThat(publications("hidden")).isEqualTo(1.0);
     }
 
+    /** Decision D-F1: the kill switch empties a list it enriched before, without reading the registry again. */
+    @Test
+    void killSwitchAfterEnrichmentHidesAListWithoutFurtherQueries() {
+        properties.setProvenancePublicationEnabled(true);
+        JdbcClient jdbc = mockJdbcReturning(List.of(
+                Map.entry(FACILITY, new PublicProvenancePublicationPolicy.FieldSource(
+                        "NAME", MunicipalSourceIdentity.IZUM))));
+        RegistryPublicationService service =
+                new RegistryPublicationService(properties, jdbc, municipal, izelman, metrics);
+        assertThat(service.forFacilities(List.of(FACILITY)).get(FACILITY).selectedFieldProvenanceSummary())
+                .isNotEmpty();
+
+        properties.setProvenancePublicationEnabled(false);
+
+        assertThat(service.forFacilities(List.of(FACILITY)))
+                .containsOnly(Map.entry(FACILITY, RegistryPublicationService.Enrichment.hidden()));
+        assertThat(RegistryPublicationService.Enrichment.hidden().contributingSourceKeys()).isNull();
+        assertThat(RegistryPublicationService.Enrichment.hidden().selectedFieldProvenanceSummary()).isNull();
+        verify(jdbc, times(1)).sql(anyString());
+    }
+
     private double publications(String outcome) {
         return meterRegistry.find("parkio.municipal.registry.provenance.publication")
                 .tag("outcome", outcome).counters().stream().mapToDouble(c -> c.count()).sum();

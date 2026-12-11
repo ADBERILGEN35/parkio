@@ -107,6 +107,31 @@ class NominatimGeocodingProviderTest {
     }
 
     @Test
+    void keepsTheProvinceOfAPlaceInATownApartFromTheSecondaryLabel() {
+        responseBody = """
+                [{"place_id":77,"name":"Çeşme Kalesi",
+                  "display_name":"Çeşme Kalesi, Çeşme, İzmir, Ege Bölgesi, Türkiye",
+                  "lat":"38.32","lon":"26.30",
+                  "address":{"town":"Çeşme","province":"İzmir","state":"Ege Bölgesi"}}]
+                """;
+
+        GeocodeResult result = provider().search("Cesme Kalesi", 5, null).get(0);
+
+        assertThat(result.secondary()).isEqualTo("Çeşme");
+        assertThat(result.province()).isEqualTo("İzmir");
+    }
+
+    @Test
+    void aPlaceWithoutAProvinceHasNone() {
+        responseBody = """
+                [{"place_id":78,"name":"Somewhere","display_name":"Somewhere",
+                  "lat":"38.32","lon":"26.30","address":{"town":"Çeşme"}}]
+                """;
+
+        assertThat(provider().search("Somewhere", 5, null).get(0).province()).isNull();
+    }
+
+    @Test
     void fallsBackToRoadAsPrimaryWhenNameIsAbsent() {
         responseBody = """
                 [{"place_id":5,"display_name":"Atatürk Caddesi, Bornova, İzmir",

@@ -31,7 +31,7 @@ public class GeocodingProperties {
         /** Base URL of the geocoding provider (no trailing slash needed). */
         private String baseUrl = "https://nominatim.openstreetmap.org";
         /** Descriptive User-Agent — Nominatim's usage policy requires identifying the app. */
-        private String userAgent = "Parkio/1.0 (+https://parkio.app)";
+        private String userAgent = "Parkio/1.0 (+https://parkio.dev)";
         /** ISO country bias (Nominatim {@code countrycodes}). */
         private String countryCodes = "tr";
         /** Preferred result language (Nominatim {@code accept-language}). */

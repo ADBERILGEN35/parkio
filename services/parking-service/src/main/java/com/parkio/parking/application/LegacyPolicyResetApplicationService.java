@@ -19,7 +19,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * One-time quiet migration that rejects legacy (pre-v3-recall) parking inventory with
@@ -40,16 +42,20 @@ public class LegacyPolicyResetApplicationService {
     private final ParkingSpotStatusHistoryRepository history;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final TransactionTemplate rowTransaction;
 
     public LegacyPolicyResetApplicationService(
             ParkingSpotRepository spots,
             ParkingSpotStatusHistoryRepository history,
             JdbcTemplate jdbc,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.spots = Objects.requireNonNull(spots);
         this.history = Objects.requireNonNull(history);
         this.jdbc = Objects.requireNonNull(jdbc);
         this.clock = Objects.requireNonNull(clock);
+        this.rowTransaction = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.rowTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     public LegacyPolicyResetReport dryRun(String targetPolicyVersion, int limit) {
@@ -75,7 +81,11 @@ public class LegacyPolicyResetApplicationService {
                 sample);
     }
 
-    @Transactional
+    /**
+     * Each spot is reset in its own transaction. A spot that fails (a concurrent update or a refused write)
+     * rolls back alone and is counted as failed; one batch-wide transaction would keep its half-done writes
+     * or roll the whole batch back at commit.
+     */
     public LegacyPolicyResetReport execute(String targetPolicyVersion, int batchSize) {
         String target = normalizeTarget(targetPolicyVersion);
         LegacyPolicyResetReport preview = dryRun(target, 0);
@@ -85,7 +95,7 @@ public class LegacyPolicyResetApplicationService {
         Instant now = clock.instant();
         for (UUID id : ids) {
             try {
-                if (resetOne(id, target, now)) {
+                if (Boolean.TRUE.equals(rowTransaction.execute(status -> resetOne(id, target, now)))) {
                     updated++;
                 }
             } catch (RuntimeException ex) {

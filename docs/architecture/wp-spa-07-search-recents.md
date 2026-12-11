@@ -129,8 +129,9 @@ exponent, hex, type suffix, `NaN` or `Infinity`), lat −90…90, lng −180…1
 400. The server rounds the point to 1 decimal (~10 km) and sends Nominatim a
 `viewbox` reaching ~50 km from it with `bounded=0`: places around it rank higher,
 places elsewhere are still returned. `countrycodes=tr` and `accept-language` are
-unchanged. Redis key: `geo:v1:<limit>:<query>` without a point (as before),
-`geo:v1:near:<lat>,<lng>:<limit>:<query>` with one. Response shape is unchanged.
+unchanged. Redis key: `geo:v2:<limit>:<query>` without a point (as before),
+`geo:v2:near:<lat>,<lng>:<limit>:<query>` with one (v2 since results carry an optional `province`).
+Response shape is unchanged apart from that optional field.
 
 Web sends the centre of the map as the user sees it from `/map` and `/explore`,
 rounded to 1 decimal: the search or "use my location" centre until the user pans,

@@ -138,6 +138,7 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
     @Override
     public void attachSourceLinksAndSupersede(
             Candidate candidate, UUID chosenFacilityId, String reviewer, Instant now) {
+        lockLinks(candidate);
         moveLink(candidate.sourceKeyA(), candidate.externalIdA(), chosenFacilityId, now);
         moveLink(candidate.sourceKeyB(), candidate.externalIdB(), chosenFacilityId, now);
         UUID superseded = chosenFacilityId.equals(candidate.facilityAId())
@@ -172,6 +173,8 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
 
     @Override
     public void reopenLink(Candidate candidate, String reviewer, Instant now) {
+        // The same order as an accept and a sync (links, then facilities), so a reopen cannot deadlock with them.
+        lockLinks(candidate);
         if (candidate.facilityAId() != null) {
             moveLink(candidate.sourceKeyA(), candidate.externalIdA(), candidate.facilityAId(), now);
         }
@@ -251,6 +254,28 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                 .param("source", sourceKey)
                 .update();
         return deleted > 0;
+    }
+
+    /**
+     * Locks both source links in id order before they move, the order every accept and reopen uses, so two of
+     * them that share a link cannot deadlock. A sync writing one of the records holds that link until it commits.
+     */
+    private void lockLinks(Candidate candidate) {
+        jdbc.sql("""
+                SELECT link.id
+                FROM municipal_facility_source_links link
+                JOIN municipal_data_sources source ON source.id=link.source_id
+                WHERE (source.source_key=:sourceKeyA AND link.external_id=:externalIdA)
+                   OR (source.source_key=:sourceKeyB AND link.external_id=:externalIdB)
+                ORDER BY link.id
+                FOR UPDATE OF link
+                """)
+                .param("sourceKeyA", candidate.sourceKeyA())
+                .param("externalIdA", candidate.externalIdA())
+                .param("sourceKeyB", candidate.sourceKeyB())
+                .param("externalIdB", candidate.externalIdB())
+                .query(UUID.class)
+                .list();
     }
 
     private void moveLink(String sourceKey, String externalId, UUID facilityId, Instant now) {

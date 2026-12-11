@@ -36,7 +36,7 @@ public class MunicipalSourceLinkRepositoryAdapter implements MunicipalSourceLink
                 VALUES (:id,:facilityId,:sourceId,:externalId,:name,:lat,:lng,
                         CAST(:metadata AS jsonb),:hash,:seen,:seen,:seen,true,:seen,:seen)
                 ON CONFLICT (source_id,external_id) DO UPDATE SET
-                    facility_id=EXCLUDED.facility_id,source_name=EXCLUDED.source_name,
+                    source_name=EXCLUDED.source_name,
                     source_latitude=EXCLUDED.source_latitude,source_longitude=EXCLUDED.source_longitude,
                     source_metadata_json=EXCLUDED.source_metadata_json,raw_record_hash=EXCLUDED.raw_record_hash,
                     last_seen_at=EXCLUDED.last_seen_at,last_successful_sync_at=EXCLUDED.last_successful_sync_at,

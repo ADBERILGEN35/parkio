@@ -202,6 +202,13 @@ public class MunicipalSourceProperties implements Validator {
         private Duration staleRunningThreshold = Duration.ofMinutes(20);
         private boolean staleRunWatchdogEnabled = true;
         private long staleRunWatchdogFixedDelayMs = 120_000L;
+        /**
+         * A run whose rejected records are the same set for this many runs in a row, and at most
+         * {@link #stableRejectedMaxShare} of the records received, removes car parks that left the feed: the
+         * provider's standing bad records are its data, not a cut feed.
+         */
+        private int stableRejectedRuns = 3;
+        private double stableRejectedMaxShare = 0.02d;
 
         public boolean isStaleRunRecoveryEnabled() { return staleRunRecoveryEnabled; }
         public void setStaleRunRecoveryEnabled(boolean staleRunRecoveryEnabled) {
@@ -225,6 +232,14 @@ public class MunicipalSourceProperties implements Validator {
         }
         public void setStaleRunWatchdogFixedDelayMs(long staleRunWatchdogFixedDelayMs) {
             this.staleRunWatchdogFixedDelayMs = staleRunWatchdogFixedDelayMs;
+        }
+        public int getStableRejectedRuns() { return Math.max(1, stableRejectedRuns); }
+        public void setStableRejectedRuns(int stableRejectedRuns) { this.stableRejectedRuns = stableRejectedRuns; }
+        public double getStableRejectedMaxShare() {
+            return Double.isNaN(stableRejectedMaxShare) ? 0.02d : Math.min(1d, Math.max(0d, stableRejectedMaxShare));
+        }
+        public void setStableRejectedMaxShare(double stableRejectedMaxShare) {
+            this.stableRejectedMaxShare = stableRejectedMaxShare;
         }
     }
 

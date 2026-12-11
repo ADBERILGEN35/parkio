@@ -351,6 +351,24 @@ YAML_PINNED = {
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_GEOCODING_BASE_URL",
+        # The settings the municipal runbook names for tuning: operating modes, nearby duplicates, the
+        # stable rejected-record set (decision D-P10), and the address search contact and limits.
+        "PARKIO_MUNICIPAL_IZUM_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_ANPARK_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_KONYA_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_KAYSERI_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_OSM_OPERATING_MODE",
+        "PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_RADIUS_METERS",
+        "PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_FACTOR",
+        "PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_ABSOLUTE_MAX",
+        "PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_RUNS",
+        "PARKIO_MUNICIPAL_SYNC_STABLE_REJECTED_MAX_SHARE",
+        "PARKIO_GEOCODING_USER_AGENT",
+        "PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD",
+        "PARKIO_GEOCODING_RL_REFRESH_PERIOD",
+        "PARKIO_GEOCODING_RL_TIMEOUT",
+        "PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
         # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the

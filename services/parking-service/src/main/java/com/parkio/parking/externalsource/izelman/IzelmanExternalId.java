@@ -13,6 +13,11 @@ public final class IzelmanExternalId {
                 normalized(district)).getBytes(StandardCharsets.UTF_8));
     }
 
+    /** The name as the id hashes it: trimmed, NFKC, single spaces, Turkish lower case. */
+    public static String normalizedName(String value) {
+        return normalized(value);
+    }
+
     private static String coordinate(Double value) {
         return value == null ? "" : String.format(Locale.ROOT, "%.6f", value);
     }

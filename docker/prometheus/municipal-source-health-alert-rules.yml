@@ -254,6 +254,58 @@ groups:
           operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
+      # --- Incomplete snapshots of every other authoritative list (İSPARK, ANPARK), decision D-P10: a
+      # run that could not reconcile keeps car parks that left the list. A small set of records rejected
+      # on three runs in a row reconciles on its own and resets the count, so three in a row here means
+      # the rejected records changed, grew past the configured share, or the list shrank suddenly.
+      - alert: MunicipalIncompleteSnapshotsRepeated
+        expr: |
+          parkio_municipal_sync_consecutive_incomplete_snapshots{source_key!="izmir-izum-otoparklar"} >= 3
+          and on(source_key)
+          parkio_municipal_source_operational_state{state="DISABLED"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          owner: parking
+        annotations:
+          summary: '{{ $labels.source_key }} art arda mutabakat yapılamayan liste döndürüyor'
+          description: '{{ $labels.source_key }} art arda {{ $value }} senkronda mutabakat yapılamayan bir liste döndürdü; listeden çıkan otoparklar aktif kaldı.'
+          operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_untrusted_snapshot, municipal_sync_skip_reconcile_stable_rejected_shrink ve municipal_sync_record_rejected satırlarını kontrol edin.
+          runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+      # --- Slow SCHEDULED sources (ANPARK every 6h, Konya and Kayseri daily): two failed runs in a row
+      # already mean half a day to two days without an update. Age alerts would need per-source
+      # thresholds, so failures and stale RUNNING rows only.
+      - alert: MunicipalSlowSourceConsecutiveFailures
+        expr: |
+          parkio_municipal_source_consecutive_failures{source_key=~"ankara-anpark-parks|konya-bb-otopark-bilgileri|kayseri-bb-otoparklar",source_mode="SCHEDULED"} >= 2
+          and on(source_key)
+          parkio_municipal_source_operational_state{state="DISABLED"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          owner: parking
+        annotations:
+          summary: '{{ $labels.source_key }} art arda başarısız senkron'
+          description: '{{ $labels.source_key }} art arda {{ $value }} senkronda başarısız oldu; listesi ve doluluğu güncellenmiyor.'
+          operator_action: Runbook’u açın; actuator health, kaynak SLA’sı ve senkron loglarındaki hata kategorisini kontrol edin.
+          runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+      - alert: MunicipalSlowSourceStaleRunningOperation
+        expr: |
+          parkio_municipal_source_stale_running_operations{source_key=~"ankara-anpark-parks|konya-bb-otopark-bilgileri|kayseri-bb-otoparklar",source_mode="SCHEDULED"} > 0
+          and on(source_key)
+          parkio_municipal_source_operational_state{state="DISABLED"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          owner: parking
+        annotations:
+          summary: '{{ $labels.source_key }} senkronu RUNNING durumunda takıldı'
+          description: '{{ $labels.source_key }} için eşikten eski bir RUNNING senkron kaydı var; sonraki senkronlar başlayamıyor olabilir.'
+          operator_action: Runbook’u açın; RUNNING kaydını ve stale-run watchdog loglarını kontrol edin.
+          runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
       # --- OPERATOR_IMPORTED source (OSM): failures + stale RUNNING only (no age-only alerts) ---
       - alert: MunicipalOsmConsecutiveFailuresWarning
         expr: |
