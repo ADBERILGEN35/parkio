@@ -64,6 +64,11 @@ export default defineConfig({
           if (id.includes('vite/preload-helper')) {
             return 'vite-preload';
           }
+          // The script of both HTML entries, with its stylesheet. Without a chunk of its own it
+          // took the name of a module folded into it: registerServiceWorker-*.js and *.css (WX-31).
+          if (/[\\/]src[\\/]main\.tsx$/.test(id)) {
+            return 'main';
+          }
           // The map's worker is a file of its own, and the code it shares with the map library is
           // a chunk both import. In the library's chunk that code would bring the whole library
           // into the worker (vite-plugins/mapWorker.ts).

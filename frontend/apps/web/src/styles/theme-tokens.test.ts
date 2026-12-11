@@ -92,6 +92,51 @@ describe('Tailwind theme tokens', () => {
   });
 });
 
+/** Every class a rule of the stylesheet names, outside at-rule preludes and comments. */
+function stylesheetClasses(css: string): string[] {
+  const classes = new Set<string>();
+  for (const [, prelude] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{/g)) {
+    if (prelude.trim().startsWith('@')) continue;
+    for (const [, name] of prelude.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) classes.add(name);
+  }
+  return [...classes];
+}
+
+describe('stylesheet rules', () => {
+  /**
+   * WX-19: Tailwind drops the utilities that no file names, but not every rule written here: the
+   * landing page's rules shipped to every visitor long after the page was gone. Every class the
+   * stylesheet styles must be named in the app or the shared UI package, or its rule goes.
+   */
+  it('styles no class that nothing in the app names (WX-19)', () => {
+    const sources = [
+      ...SOURCE_ROOTS.flatMap(sourceFiles),
+      resolve(__dirname, '../../index.html'),
+      resolve(__dirname, '../../explore/index.html'),
+    ]
+      .map((file) => readFileSync(file, 'utf8'))
+      .join('\n');
+    const unnamed = stylesheetClasses(CSS).filter(
+      (name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(sources),
+    );
+    expect(unnamed).toEqual([]);
+  });
+
+  /**
+   * WX-18: the icon font is a static subset of Material Symbols at weight 400 with no variation
+   * axes (src/assets/icon-font/README.md), so a FILL, weight or optical-size setting draws nothing
+   * different. A filled icon needs filled glyphs in the font, not a setting.
+   */
+  it('asks the static icon font for no variation axis (WX-18)', () => {
+    const iconRules = [...CSS.matchAll(/\.material-symbols-outlined[^{]*\{([^}]*)\}/g)];
+    expect(iconRules.length).toBeGreaterThan(0);
+    for (const [rule, body] of iconRules) {
+      expect(body, rule).not.toMatch(/font-variation-settings/);
+    }
+    expect(stylesheetClasses(CSS)).not.toContain('filled');
+  });
+});
+
 /** Tokens the app uses for text, on the surfaces that text sits on (WCAG 1.4.3, 4.5:1). */
 describe('text colour tokens', () => {
   it.each([

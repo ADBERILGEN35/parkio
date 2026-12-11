@@ -18,11 +18,15 @@ import org.junit.jupiter.api.Test;
 class MunicipalQualityReportPolicyTest {
 
     @Test
-    void supportsOnlyOsmAndIzum() {
+    void supportsOsmAndEveryLiveOccupancyFeed() {
         assertThat(MunicipalQualityReportPolicy.isSupported(MunicipalSourceIdentity.OSM)).isTrue();
         assertThat(MunicipalQualityReportPolicy.isSupported(MunicipalSourceIdentity.IZUM)).isTrue();
+        assertThat(MunicipalQualityReportPolicy.isSupported(MunicipalSourceIdentity.ISPARK)).isTrue();
         assertThat(MunicipalQualityReportPolicy.SUPPORTED_SOURCE_KEYS)
-                .containsExactlyInAnyOrder(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM);
+                .containsExactlyInAnyOrder(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM,
+                        MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.ANPARK,
+                        MunicipalSourceIdentity.KONYA, MunicipalSourceIdentity.KAYSERI);
+        assertThat(MunicipalQualityReportPolicy.isSupported(MunicipalSourceIdentity.FAKE_TEST)).isFalse();
     }
 
     @Test

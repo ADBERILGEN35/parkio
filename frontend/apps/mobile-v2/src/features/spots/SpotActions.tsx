@@ -2,8 +2,13 @@ import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
-import type { ModerationReason, ParkingSessionResponse, VerificationResult } from '@parkio/types';
-import { MODERATION_REASONS, VERIFICATION_RESULTS } from '@parkio/types';
+import type {
+  ModerationReason,
+  ParkingSessionResponse,
+  PublicSpot,
+  VerificationResult,
+} from '@parkio/types';
+import { MODERATION_REASONS, VERIFICATION_RESULTS, isCommunityWarning } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -26,10 +31,17 @@ export interface SpotActionsProps {
   variant: 'peek' | 'bar';
   /** Called after a state-changing action succeeds (close sheets, refresh). */
   onActionDone?: () => void;
-  /** Called after this user's claim of the spot succeeded. */
-  onClaimed?: () => void;
+  /**
+   * Called after this user's claim of the spot succeeded, with the claim answer when one arrived
+   * (a claim whose answer was lost and was recognised by its session has none).
+   */
+  onClaimed?: (claimed?: PublicSpot) => void;
   /** The spot's position; lets a claim whose answer was lost be recognised by its session. */
   position?: { latitude: number; longitude: number };
+  /** The spot answer's owner flag; `false` spares the reads that find the caller's own spots. */
+  viewerOwnsSpot?: boolean | null;
+  /** The spot's community warning: the verify sheet says what one more report does. */
+  communityWarning?: string | null;
 }
 
 const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconButton>['icon']> = {
@@ -89,12 +101,20 @@ function waitForOnline(timeoutMs: number): Promise<boolean> {
   });
 }
 
-export function SpotActions({ spotId, variant, onActionDone, onClaimed, position }: SpotActionsProps) {
+export function SpotActions({
+  spotId,
+  variant,
+  onActionDone,
+  onClaimed,
+  position,
+  viewerOwnsSpot,
+  communityWarning,
+}: SpotActionsProps) {
   const t = useT();
   const theme = useTheme();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { ownership } = useOwnSpot(spotId);
+  const { ownership } = useOwnSpot(spotId, viewerOwnsSpot);
   const isOwnSpot = ownership === 'own';
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
@@ -133,23 +153,23 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
   });
 
   const claimMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<PublicSpot | undefined> => {
       const beforeClaim = await sessionBeforeClaim();
       try {
-        await parkingApi.claimSpot(spotId, createIdempotencyKey());
+        return await parkingApi.claimSpot(spotId, createIdempotencyKey());
       } catch (error) {
         // A lost answer may hide a claim the server made: a new session at the spot is the proof.
         if (beforeClaim !== undefined && isLostAnswer(error) && (await claimLandedAfter(beforeClaim))) {
-          return;
+          return undefined;
         }
         throw error;
       }
     },
-    onSuccess: () => {
+    onSuccess: (claimed) => {
       toast.show(t('spot.claim.success'), 'success');
       invalidate();
       setClaimOpen(false);
-      onClaimed?.();
+      onClaimed?.(claimed);
       onActionDone?.();
     },
     onError: (error) => {
@@ -305,7 +325,11 @@ export function SpotActions({ spotId, variant, onActionDone, onClaimed, position
           if (!verifyInFlight.current) setVerifyOpen(false);
         }}
         title={t('spot.verifySheet.title')}
-        hint={t('spot.verifySheet.hint')}
+        hint={`${t('spot.verifySheet.hint')} ${t(
+          isCommunityWarning(communityWarning)
+            ? 'spot.verifySheet.reportEffectWarned'
+            : 'spot.verifySheet.reportEffect',
+        )}`}
         options={VERIFICATION_RESULTS.map((result) => ({
           value: result,
           label: t(`spot.verifyResult.${result}`),

@@ -67,12 +67,25 @@ function isConclusiveRejection(error: unknown): boolean {
   );
 }
 
+export interface TerminalParkingOptions {
+  /** The server's answer to a complete or cancel that ended the session. */
+  onEnded?: (op: TerminalParkingOp, result: ParkingSessionResponse) => void;
+}
+
 /**
  * Complete / cancel ParkingSession (S1-P0-04).
  * Mutual exclusion + separate caller-owned idempotency keys per operation.
  */
-export function useTerminalParkingSession(sessionId: string | null): TerminalParkingControls {
+export function useTerminalParkingSession(
+  sessionId: string | null,
+  options: TerminalParkingOptions = {},
+): TerminalParkingControls {
   const queryClient = useQueryClient();
+  const onEnded = options.onEnded;
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+  }, [onEnded]);
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const sessionEpoch = useAuthStore((s) => s.sessionEpoch);
 
@@ -137,6 +150,36 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
     queryClient.setQueryData(parkingKeys.activeSession(), null);
   }, [queryClient]);
 
+  /**
+   * The record ended but its answer was lost (review N2): refresh the spot it claimed and the map,
+   * and read the ended record from the history for what cancelling did to the spot.
+   */
+  const endedWithoutAnswer = useCallback(
+    async (
+      op: TerminalParkingOp,
+      targetSessionId: string,
+      spotId: string | null,
+      startedUserId: string | null,
+      startedEpoch: number,
+    ) => {
+      if (!spotId) return;
+      void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
+      void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
+      let record: ParkingSessionResponse | undefined;
+      try {
+        const page = await parkingApi.getParkingSessionHistory({ size: 5 });
+        record = page.items.find((item) => item.id === targetSessionId);
+      } catch {
+        // The refreshed spot still shows what happened to it.
+        return;
+      }
+      const state = useAuthStore.getState();
+      if ((state.user?.id ?? null) !== startedUserId || state.sessionEpoch !== startedEpoch) return;
+      if (record && record.status !== 'ACTIVE') onEndedRef.current?.(op, record);
+    },
+    [queryClient],
+  );
+
   const reconcileActive = useCallback(async (): Promise<ParkingSessionResponse | null> => {
     // A paused check would hold the card in "checking" for as long as the phone is offline.
     return queryClient.fetchQuery({ ...activeParkingSessionQueryOptions(), networkMode: 'always' });
@@ -161,6 +204,9 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
 
       const startedUserId = useAuthStore.getState().user?.id ?? null;
       const startedEpoch = useAuthStore.getState().sessionEpoch;
+      // Read now: a reconcile that finds no session clears the cached record.
+      const cached = queryClient.getQueryData<ParkingSessionResponse | null>(parkingKeys.activeSession());
+      const targetSpotId = cached?.id === targetSessionId ? (cached.spotId ?? null) : null;
 
       let key: string;
       if (op === 'complete') {
@@ -197,6 +243,12 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
           clearActiveCache();
           clearAttempt();
           trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
+          if (result.spotId) {
+            // Cancelling a claim inside its undo window reopens the spot: show it as it is now.
+            void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(result.spotId) });
+            void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
+          }
+          onEndedRef.current?.(op, result);
           return;
         }
 
@@ -211,6 +263,9 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
             clearActiveCache();
           }
           clearAttempt();
+          if (!active) {
+            void endedWithoutAnswer(op, targetSessionId, targetSpotId, startedUserId, startedEpoch);
+          }
           return;
         }
         setPhase(op === 'complete' ? 'ambiguousComplete' : 'ambiguousCancel');
@@ -231,6 +286,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
             if (!active) {
               clearActiveCache();
               clearAttempt();
+              void endedWithoutAnswer(op, targetSessionId, targetSpotId, startedUserId, startedEpoch);
               return;
             }
             if (active.id === targetSessionId) {
@@ -261,6 +317,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
             if (!active) {
               clearActiveCache();
               clearAttempt();
+              void endedWithoutAnswer(op, targetSessionId, targetSpotId, startedUserId, startedEpoch);
               return;
             }
             if (active.id === targetSessionId) {
@@ -290,6 +347,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
             if (!active) {
               clearActiveCache();
               clearAttempt();
+              void endedWithoutAnswer(op, targetSessionId, targetSpotId, startedUserId, startedEpoch);
               return;
             }
             if (active.id === targetSessionId) {
@@ -330,7 +388,7 @@ export function useTerminalParkingSession(sessionId: string | null): TerminalPar
         inFlightRef.current = false;
       }
     },
-    [clearActiveCache, clearAttempt, reconcileActive, stillSameContext],
+    [clearActiveCache, clearAttempt, endedWithoutAnswer, queryClient, reconcileActive, stillSameContext],
   );
 
   const complete = useCallback(

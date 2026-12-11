@@ -58,6 +58,28 @@ const FAILURE_COPY: Record<SavedPlaceFailure, TranslationKey> = {
   failed: 'savedPlaces.failed',
 };
 
+/** A list read that failed: says so and offers to read it again, instead of showing nothing. */
+function LoadFailed({
+  message,
+  onRetry,
+  testID,
+}: {
+  message: string;
+  onRetry: () => void;
+  testID: string;
+}) {
+  const t = useT();
+  const { colors } = useTheme();
+  return (
+    <View style={styles.loadFailed} testID={testID}>
+      <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.rowText}>
+        {message}
+      </AppText>
+      <Button label={t('savedPlaces.retry')} size="sm" variant="tonal" onPress={onRetry} />
+    </View>
+  );
+}
+
 function Row({ title, subtitle, children }: { title: string; subtitle?: string | null; children: ReactNode }) {
   const { colors } = useTheme();
   return (
@@ -248,6 +270,13 @@ export function SavedPlacesScreen({
               {t('savedPlaces.favouritesEmpty')}
             </AppText>
           ) : null}
+          {favourites.isError ? (
+            <LoadFailed
+              message={t('savedPlaces.favouritesLoadFailed')}
+              onRetry={() => void favourites.refetch()}
+              testID="saved-places-favourites-failed"
+            />
+          ) : null}
           <Button
             label={t('savedPlaces.addFavourite')}
             size="sm"
@@ -278,6 +307,13 @@ export function SavedPlacesScreen({
               </Row>
             );
           })}
+          {favouriteParking.isError ? (
+            <LoadFailed
+              message={t('savedPlaces.favouriteParkingLoadFailed')}
+              onRetry={() => void favouriteParking.refetch()}
+              testID="saved-places-favourite-parking-failed"
+            />
+          ) : null}
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {t('savedPlaces.favouriteParkingHint')}
           </AppText>
@@ -287,6 +323,16 @@ export function SavedPlacesScreen({
           <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
             {t('savedPlaces.recents')}
           </AppText>
+          {recentDestinations.isError || recentParking.isError ? (
+            <LoadFailed
+              message={t('savedPlaces.recentsLoadFailed')}
+              onRetry={() => {
+                if (recentDestinations.isError) void recentDestinations.refetch();
+                if (recentParking.isError) void recentParking.refetch();
+              }}
+              testID="saved-places-recents-failed"
+            />
+          ) : null}
           <Button
             label={t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data?.length ?? 0 })}
             size="sm"
@@ -344,6 +390,7 @@ const styles = StyleSheet.create({
   notice: { paddingHorizontal: 16, paddingTop: 8 },
   scroll: { padding: 16, gap: 16 },
   card: { gap: 8 },
+  loadFailed: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
   rowText: { flex: 1, gap: 2 },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },

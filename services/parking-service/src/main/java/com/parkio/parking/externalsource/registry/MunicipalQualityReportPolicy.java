@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * DATA-WP-15: bounds the operator quality/coverage report to allow-listed fields,
@@ -58,9 +59,28 @@ public final class MunicipalQualityReportPolicy {
             .map(OsmDisplayLabelOutcome::metricOutcome)
             .collect(Collectors.toUnmodifiableSet());
 
+    /**
+     * Live occupancy feeds the service can be configured with, in report order. Each one gets a
+     * summary and an occupancy freshness section, so a stale feed shows whichever source it is.
+     */
+    public static final List<String> OCCUPANCY_SOURCE_KEYS = List.of(
+            MunicipalSourceIdentity.IZUM,
+            MunicipalSourceIdentity.ISPARK,
+            MunicipalSourceIdentity.ANPARK,
+            MunicipalSourceIdentity.KONYA,
+            MunicipalSourceIdentity.KAYSERI);
+
+    /** Every source with a summary in the overall report, in report order: OSM, then the occupancy feeds. */
+    public static final List<String> REPORTED_SOURCE_KEYS = Stream.concat(
+                    Stream.of(MunicipalSourceIdentity.OSM), OCCUPANCY_SOURCE_KEYS.stream())
+            .toList();
+
     /** Sources with a modelled quality section. Anything else is reported as not found. */
-    public static final Set<String> SUPPORTED_SOURCE_KEYS = Set.of(
-            MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM);
+    public static final Set<String> SUPPORTED_SOURCE_KEYS = Set.copyOf(REPORTED_SOURCE_KEYS);
+
+    /** Freshness thresholds used when a source has no registry row (the registry seeds every known source). */
+    public static final long DEFAULT_AGING_AFTER_SECONDS = 300L;
+    public static final long DEFAULT_STALE_AFTER_SECONDS = 900L;
 
     /** Upper bound on reject-reason cardinality copied into a response. */
     public static final int MAX_REJECT_REASON_KEYS = 50;

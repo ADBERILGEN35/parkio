@@ -165,6 +165,31 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
             ) s
             """;
 
+    /**
+     * The single read of {@link #latestForFacilityAndSourceKey} once per listed facility: a probe on the
+     * {@code (source_id, facility_id, fetched_at DESC)} index, newest first, that stops at the first
+     * snapshot whose link is still active.
+     */
+    static final String LATEST_RECORDED_FOR_FACILITIES_AND_SOURCE_KEY_SQL = """
+            SELECT f.facility_id, s.capacity_total, s.occupied_spaces, s.available_spaces, s.fetched_at,
+                   s.source_age_seconds, s.valid, s.available
+            FROM unnest(ARRAY[ :facilityIds ]::uuid[]) AS f(facility_id)
+            CROSS JOIN LATERAL (
+                SELECT o.capacity_total, o.occupied_spaces, o.available_spaces, o.fetched_at,
+                       CASE WHEN o.source_observed_at IS NULL THEN NULL
+                            ELSE GREATEST(0,EXTRACT(EPOCH FROM (o.fetched_at-o.source_observed_at)))::bigint END source_age_seconds,
+                       o.occupancy_status <> 'INVALID' AS valid,
+                       o.occupancy_status <> 'UNAVAILABLE' AS available
+                FROM municipal_occupancy_snapshots o
+                JOIN municipal_facility_source_links l ON l.id = o.source_link_id AND l.active = true
+                WHERE o.facility_id = f.facility_id
+                  AND o.source_id = (SELECT id FROM municipal_data_sources
+                                     WHERE source_key = :sourceKey AND active = true)
+                ORDER BY o.fetched_at DESC
+                LIMIT 1
+            ) s
+            """;
+
     @Override
     public Map<UUID, Snapshot> latestForFacilities(Collection<UUID> facilityIds) {
         if (facilityIds == null || facilityIds.isEmpty()) {
@@ -184,6 +209,20 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
             return Map.of();
         }
         return jdbc.sql(LATEST_FOR_FACILITIES_AND_SOURCE_KEY_SQL)
+                .param("facilityIds", facilityIds).param("sourceKey", sourceKey)
+                .query((rs, row) -> Map.entry(
+                        (UUID) rs.getObject("facility_id"),
+                        mapSnapshot(rs, row)))
+                .list().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, HashMap::new));
+    }
+
+    @Override
+    public Map<UUID, Snapshot> latestRecordedForFacilitiesAndSourceKey(Collection<UUID> facilityIds, String sourceKey) {
+        if (facilityIds == null || facilityIds.isEmpty() || sourceKey == null || sourceKey.isBlank()) {
+            return Map.of();
+        }
+        return jdbc.sql(LATEST_RECORDED_FOR_FACILITIES_AND_SOURCE_KEY_SQL)
                 .param("facilityIds", facilityIds).param("sourceKey", sourceKey)
                 .query((rs, row) -> Map.entry(
                         (UUID) rs.getObject("facility_id"),

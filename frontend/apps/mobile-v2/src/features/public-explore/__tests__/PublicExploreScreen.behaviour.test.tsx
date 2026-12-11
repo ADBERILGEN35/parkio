@@ -285,6 +285,23 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.queryByText('Konum kapalı — İzmir civarı gösteriliyor')).toBeNull();
   });
 
+  // MMAP-13: an open Explore never read the counts again; they only aged until hidden.
+  it('reads the counts again every minute while Explore is on top, and not behind a pushed screen', () => {
+    const lastInterval = () =>
+      (mockUseQuery.mock.calls.at(-1)?.[0] as { refetchInterval?: number | false }).refetchInterval;
+    renderWithProviders(<PublicExploreScreen />);
+    const cleanups = focusScreen();
+    expect(lastInterval()).toBe(60_000);
+
+    act(() => {
+      for (const cleanup of cleanups) cleanup();
+    });
+    expect(lastInterval()).toBe(false);
+
+    focusScreen();
+    expect(lastInterval()).toBe(60_000);
+  });
+
   it('leaves Android Back to the screen on top while Explore is not focused', async () => {
     const active = new Set<() => boolean | null | undefined>();
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
