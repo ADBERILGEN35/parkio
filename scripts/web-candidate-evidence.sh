@@ -214,7 +214,19 @@ rm -rf "${WEB:?}/test-results/a11y"
 A11Y_WEB_URL="$URL" suite a11y-web --project a11y-web --min 48 -- \
   -c playwright.a11y.config.ts --project a11y-web
 cp -r "$WEB/test-results/a11y" "$OUT/a11y-pages" 2>/dev/null || true
-CXF11_WEB_URL="$URL" suite cxf11-acceptance --project cxf11-acceptance --min 25 -- \
+# The floor is the one of `e2e:cxf11 --min` in the tested source's own package.json, read from it:
+# the image runs the same tests, and a source from before a new test keeps its own number when a newer
+# copy of this script tests it (candidate-images.yml runs the script from its own revision).
+cxf11_min="$(node -e '
+  const script = require(process.argv[1]).scripts["e2e:cxf11"] ?? "";
+  const floor = / --min (\d+)(?:\s|$)/.exec(script);
+  if (!floor) {
+    console.error(`no --min in the e2e:cxf11 script of ${process.argv[1]}`);
+    process.exit(1);
+  }
+  console.log(floor[1]);
+' "$WEB/package.json")"
+CXF11_WEB_URL="$URL" suite cxf11-acceptance --project cxf11-acceptance --min "$cxf11_min" -- \
   -c playwright.candidate.config.ts --project cxf11-acceptance
 
 python3 - "$OUT" "$ROOT" "$SHA" "$TAG" "$BAKE" "$DOCKERFILE" "$SYNTHETIC_MAP_KEY" "$STARTED" \
