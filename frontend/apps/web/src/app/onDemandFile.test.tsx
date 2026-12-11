@@ -22,7 +22,24 @@ const goneFile = new TypeError(
 let reload: ReturnType<typeof vi.fn>;
 let fileCheck: MockInstance<typeof fetch>;
 
+/**
+ * jsdom has no pointer capture, and sonner's toast captures the pointer on every pointerdown, a press
+ * on one of its own buttons included. Without these a press on "Reload" throws inside the page.
+ */
+const POINTER_CAPTURE = {
+  setPointerCapture: () => undefined,
+  releasePointerCapture: () => undefined,
+  hasPointerCapture: () => false,
+} as const;
+let addedPointerCapture: (keyof typeof POINTER_CAPTURE)[] = [];
+
 beforeEach(() => {
+  addedPointerCapture = [];
+  for (const [name, method] of Object.entries(POINTER_CAPTURE) as [keyof typeof POINTER_CAPTURE, () => unknown][]) {
+    if (name in Element.prototype) continue;
+    Object.defineProperty(Element.prototype, name, { configurable: true, writable: true, value: method });
+    addedPointerCapture.push(name);
+  }
   reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload });
   fileCheck = vi.spyOn(globalThis, 'fetch');
@@ -36,7 +53,28 @@ afterEach(() => {
   vi.mocked(reportFrontendError).mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  for (const name of addedPointerCapture) {
+    delete (Element.prototype as Partial<Record<keyof typeof POINTER_CAPTURE, unknown>>)[name];
+  }
 });
+
+/**
+ * Presses `button` and returns the errors the page raised meanwhile. Vitest reports such an error only
+ * while no other listener for it is on the window, so a test that left it to Vitest failed now and then.
+ */
+async function pressAndCollectPageErrors(button: HTMLElement): Promise<unknown[]> {
+  const errors: unknown[] = [];
+  const collect = (event: ErrorEvent) => {
+    errors.push(event.error);
+  };
+  window.addEventListener('error', collect);
+  try {
+    await userEvent.click(button);
+  } finally {
+    window.removeEventListener('error', collect);
+  }
+  return errors;
+}
 
 /** Lets the file check answer, then sonner add a toast: it does so in a timer of its own. */
 async function settled() {
@@ -63,7 +101,7 @@ describe('offerReloadWhenGone (WX-28)', () => {
 
     expect(await screen.findByText(NEW_VERSION)).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await pressAndCollectPageErrors(screen.getByRole('button', { name: 'Reload' }))).toEqual([]);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
