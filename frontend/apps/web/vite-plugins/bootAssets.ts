@@ -137,6 +137,31 @@ export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
 ];
 
 /**
+ * Code that no start-up file may hold, however it gets there (WX-28): the API clients that
+ * `src/app/sdk.ts` loads on their first call, for staff pages (moderation, admin, analytics) and for
+ * the suspended account's appeal. Unlike {@link PROTECTED_ON_DEMAND}, which looks only at on-demand
+ * modules folded into a start-up chunk, this also refuses them when a start-up module imports them
+ * statically again. One rule per file, so that a renamed file fails the build (PATH_RULES).
+ */
+export const NEVER_AT_START_UP: readonly RegExp[] = [
+  /\/packages\/api-client\/src\/moderation\.ts$/,
+  /\/packages\/api-client\/src\/admin\.ts$/,
+  /\/packages\/api-client\/src\/analytics\.ts$/,
+  /\/packages\/api-client\/src\/appeal\.ts$/,
+];
+
+/** The modules of the start-up files ({@link bootChunks}) that {@link NEVER_AT_START_UP} refuses. */
+export function neverAtStartUpModulesInBoot(
+  bundle: OutputBundle,
+  entry: OutputChunk,
+  rules: readonly RegExp[] = NEVER_AT_START_UP,
+): string[] {
+  return bootChunks(bundle, entry)
+    .flatMap((chunk) => chunk.moduleIds)
+    .filter((id) => rules.some((rule) => rule.test(modulePath(id))));
+}
+
+/**
  * Code that may reach a chunk through a static import only from a chunk of its own kind: staff
  * code from staff code, the English catalogue from itself. Anything else imports it with
  * `import()`, so it loads on the routes (or with the language) that need it. A static import from
@@ -245,7 +270,7 @@ export function protectedModulesInBoot(
  * Every path rule a build check relies on: the protected on-demand code and the page pattern of the
  * page-chunk check. A rule that matches nothing (a file or folder renamed) would turn its check off.
  */
-export const PATH_RULES: readonly RegExp[] = [...PROTECTED_ON_DEMAND, PAGE_MODULE];
+export const PATH_RULES: readonly RegExp[] = [...PROTECTED_ON_DEMAND, ...NEVER_AT_START_UP, PAGE_MODULE];
 
 export function unmatchedRules(
   moduleIds: Iterable<string>,
@@ -380,6 +405,15 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
               'when needed (PROTECTED_ON_DEMAND in vite-plugins/bootAssets.ts). Usually a start-up ' +
               'module imports one of them statically, or names it in manualChunks; import it with ' +
               'import() from the page that needs it.',
+          );
+        }
+        const neverAtStartUp = neverAtStartUpModulesInBoot(bundle, entry);
+        if (neverAtStartUp.length > 0) {
+          this.error(
+            `modules that load on first use are in the start-up files: ${neverAtStartUp.join(', ')}. ` +
+              'src/app/sdk.ts loads these API clients on their first call (NEVER_AT_START_UP in ' +
+              'vite-plugins/bootAssets.ts). Usually a start-up module imports one of their creators ' +
+              'from @parkio/api-client again; take the client from the SDK instead.',
           );
         }
         const crossings = staticImportsOutOfGroup(bundle);

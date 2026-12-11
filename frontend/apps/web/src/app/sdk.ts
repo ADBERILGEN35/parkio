@@ -16,15 +16,11 @@ import {
   type PublicGeocodingApi,
   type UsersApi,
   type WaitlistApi,
-  createAdminApi,
-  createAnalyticsApi,
   createApiClient,
-  createAppealApi,
   createAuthApi,
   createGamificationApi,
   createGeocodingApi,
   createMediaApi,
-  createModerationApi,
   createNotificationsApi,
   createParkingApi,
   createPasswordResetApi,
@@ -34,6 +30,65 @@ import {
   createUsersApi,
   createWaitlistApi,
 } from '@parkio/api-client';
+import { loadedOnFirstCall } from './loadedOnFirstCall';
+
+/**
+ * The clients that load on their first call (WX-28): the staff clients (moderation, admin and
+ * analytics) and the suspended account's appeal client. Most people never use them, so their code
+ * stays out of the start-up files; the build refuses a start-up file with any of it
+ * (NEVER_AT_START_UP in vite-plugins/bootAssets.ts). Moderation also carries a member's own report
+ * and appeal calls; those load it on their first use too.
+ *
+ * Each such client is an object with the client's methods that loads the client on the first call
+ * and then hands every call on ({@link loadedOnFirstCall}). Every method of these clients answers
+ * with a promise, so callers do not change. The method names are listed here; the compiler refuses
+ * a list that misses a method of the client or names one it does not have.
+ */
+export const ON_DEMAND_METHODS = {
+  moderationApi: [
+    'createReport',
+    'getMyReports',
+    'getCasesAboutMe',
+    'createAppeal',
+    'getModerationCases',
+    'getModerationCase',
+    'assignModerationCase',
+    'resolveModerationCase',
+    'decideSpotReview',
+    'getCaseReports',
+    'getReportsWithoutCase',
+    'getModerationAppeals',
+    'resolveModerationAppeal',
+  ],
+  adminApi: [
+    'getDashboard',
+    'listUsers',
+    'getUser',
+    'suspendUser',
+    'reactivateUser',
+    'revokeAllSessions',
+    'resendVerification',
+    'listSessions',
+    'revokeSession',
+    'changeRole',
+    'listAuditEvents',
+    'getSecuritySummary',
+  ],
+  analyticsApi: [
+    'getAnalyticsOverview',
+    'getDailyAnalytics',
+    'getDailyPointsRefunds',
+    'getUserAnalytics',
+    'getParkingAnalytics',
+    'getAnalyticsMetrics',
+  ],
+  appealApi: ['startAppealSession', 'getCasesAboutMe', 'createAppeal'],
+} as const satisfies {
+  moderationApi: readonly (keyof ModerationApi)[];
+  adminApi: readonly (keyof AdminApi)[];
+  analyticsApi: readonly (keyof AnalyticsApi)[];
+  appealApi: readonly (keyof AppealApi)[];
+};
 
 /** Domain-only SDK surface exposed to Web features. The raw transport stays private here. */
 export interface ParkioSdk {
@@ -59,19 +114,33 @@ export interface ParkioSdk {
 
 export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
   const transport = createApiClient(options);
+  // A chunk of its own, loaded on the first call of any of these clients (see ON_DEMAND_METHODS).
+  const onDemand = () => import('./sdkOnDemand');
 
   return Object.freeze({
     authApi: createAuthApi(transport),
     passwordResetApi: createPasswordResetApi(transport),
-    appealApi: createAppealApi(transport),
+    appealApi: loadedOnFirstCall(
+      () => onDemand().then(({ createAppealApi }) => createAppealApi(transport)),
+      ON_DEMAND_METHODS.appealApi,
+    ),
     usersApi: createUsersApi(transport),
     parkingApi: createParkingApi(transport),
     mediaApi: createMediaApi(transport),
     notificationsApi: createNotificationsApi(transport),
     gamificationApi: createGamificationApi(transport),
-    moderationApi: createModerationApi(transport),
-    analyticsApi: createAnalyticsApi(transport),
-    adminApi: createAdminApi(transport),
+    moderationApi: loadedOnFirstCall(
+      () => onDemand().then(({ createModerationApi }) => createModerationApi(transport)),
+      ON_DEMAND_METHODS.moderationApi,
+    ),
+    analyticsApi: loadedOnFirstCall(
+      () => onDemand().then(({ createAnalyticsApi }) => createAnalyticsApi(transport)),
+      ON_DEMAND_METHODS.analyticsApi,
+    ),
+    adminApi: loadedOnFirstCall(
+      () => onDemand().then(({ createAdminApi }) => createAdminApi(transport)),
+      ON_DEMAND_METHODS.adminApi,
+    ),
     waitlistApi: createWaitlistApi(transport),
     geocodingApi: createGeocodingApi(transport),
     placesApi: createPlacesApi(transport),

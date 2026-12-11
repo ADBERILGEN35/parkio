@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { createTestAppRuntime, signInAs } from '@/test/utils';
 import type { WebAppRuntime } from './runtime';
+import { ON_DEMAND_METHODS } from './sdk';
 
 const runtimes: WebAppRuntime[] = [];
 
@@ -18,6 +19,38 @@ afterEach(() => {
 });
 
 describe('Web SDK', () => {
+  it('gives the clients that load on first use every listed method, and sends their calls with the session', async () => {
+    const seen: { path: string; authorization: string | null }[] = [];
+    server.use(
+      http.get(`${API_BASE}/moderation/reports/me`, ({ request }) => {
+        seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
+        return HttpResponse.json([]);
+      }),
+      http.get(`${API_BASE}/analytics/overview`, ({ request }) => {
+        seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
+        return HttpResponse.json({ totalUsers: 1 });
+      }),
+    );
+    const runtime = signedInRuntime();
+    const { moderationApi, adminApi, analyticsApi, appealApi } = runtime.sdk;
+
+    expect({
+      moderationApi: Object.keys(moderationApi),
+      adminApi: Object.keys(adminApi),
+      analyticsApi: Object.keys(analyticsApi),
+      appealApi: Object.keys(appealApi),
+    }).toEqual(ON_DEMAND_METHODS);
+    // React Query calls a query function unbound.
+    const { getAnalyticsOverview } = analyticsApi;
+    await expect(moderationApi.getMyReports()).resolves.toEqual([]);
+    await expect(getAnalyticsOverview()).resolves.toEqual({ totalUsers: 1 });
+
+    expect(seen).toEqual([
+      { path: '/api/v1/moderation/reports/me', authorization: 'Bearer test-access-token' },
+      { path: '/api/v1/analytics/overview', authorization: 'Bearer test-access-token' },
+    ]);
+  });
+
   it('checks a reset link through the app gateway without the signed-in session', async () => {
     const seen: { path: string; authorization: string | null; body: unknown }[] = [];
     server.use(
