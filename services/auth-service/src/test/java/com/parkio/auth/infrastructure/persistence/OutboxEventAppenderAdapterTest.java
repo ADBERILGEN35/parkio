@@ -91,4 +91,43 @@ class OutboxEventAppenderAdapterTest {
         assertThat(stored.get("userId").asText()).isEqualTo(userId.toString());
         assertThat(payload.getValue()).doesNotContain("rider@parkio.example").doesNotContain("Rider One");
     }
+
+    /**
+     * #994 review N4, AUTHINF-11: erasure also rewrites the account's stored UserRegistrationRestarted rows: the
+     * name becomes null; a row that already has none is left as it is and not counted.
+     */
+    @Test
+    void erasureRewritesTheStoredRestartedRegistrationEvents() throws Exception {
+        UUID userId = UUID.randomUUID();
+        com.parkio.auth.domain.event.UserRegistrationRestartedEvent named =
+                com.parkio.auth.domain.event.UserRegistrationRestartedEvent.of(
+                        userId, "Rider Two", EmailLocale.EN, Instant.parse("2026-06-08T12:00:00Z"));
+        com.parkio.auth.domain.event.UserRegistrationRestartedEvent unnamed =
+                com.parkio.auth.domain.event.UserRegistrationRestartedEvent.of(
+                        userId, null, EmailLocale.TR, Instant.parse("2026-06-08T13:00:00Z"));
+        String type = com.parkio.auth.domain.event.UserRegistrationRestartedEvent.TYPE;
+        OutboxEventEntity namedRow = new OutboxEventEntity(UUID.randomUUID(), named.eventId(), "AuthUser", userId,
+                type, objectMapper.writeValueAsString(named), named.occurredAt(), true);
+        OutboxEventEntity unnamedRow = new OutboxEventEntity(UUID.randomUUID(), unnamed.eventId(), "AuthUser",
+                userId, type, objectMapper.writeValueAsString(unnamed), unnamed.occurredAt(), false);
+        org.mockito.Mockito.when(jpa.findByAggregateIdAndEventType(userId, UserRegisteredEvent.TYPE))
+                .thenReturn(java.util.List.of());
+        org.mockito.Mockito.when(jpa.findByAggregateIdAndEventType(userId, type))
+                .thenReturn(java.util.List.of(namedRow, unnamedRow));
+        org.mockito.Mockito.when(jpa.replacePayload(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(1);
+
+        int rewritten = adapter.forgetRegistrationDetails(userId, "erased-" + userId + "@invalid.localhost");
+
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(jpa).replacePayload(org.mockito.ArgumentMatchers.eq(namedRow.getId()), payload.capture());
+        verify(jpa, org.mockito.Mockito.never()).replacePayload(
+                org.mockito.ArgumentMatchers.eq(unnamedRow.getId()), org.mockito.ArgumentMatchers.anyString());
+        JsonNode stored = objectMapper.readTree(payload.getValue());
+        assertThat(rewritten).isEqualTo(1);
+        assertThat(stored.get("displayName").isNull()).isTrue();
+        assertThat(stored.get("locale").asText()).isEqualTo("en");
+        assertThat(stored.get("eventId").asText()).isEqualTo(named.eventId().toString());
+        assertThat(payload.getValue()).doesNotContain("Rider Two");
+    }
 }

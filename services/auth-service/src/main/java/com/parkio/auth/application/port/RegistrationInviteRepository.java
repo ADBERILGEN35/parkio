@@ -13,6 +13,12 @@ public interface RegistrationInviteRepository {
 
     RegistrationInvite save(RegistrationInvite invite);
 
+    /**
+     * Locks the invite's row until the transaction ends, whatever its state (#994 review N5: a reset locks the
+     * account's invite before the account, in the order registration and verification take them).
+     */
+    void lockById(UUID inviteId);
+
     /** Locks the invite (until the transaction ends) when it is neither spent nor expired. */
     Optional<HeldInvite> lockUsable(String tokenHash, Instant now);
 

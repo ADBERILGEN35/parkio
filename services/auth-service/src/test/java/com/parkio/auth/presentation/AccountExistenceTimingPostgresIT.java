@@ -67,7 +67,8 @@ import org.testcontainers.utility.DockerImageName;
  * sample is comparable.
  *
  * <p>D-D1 / S5: registration is measured the same way for each path an existing address can take (verified,
- * unverified with a live link, inside the registration mail cooldown, being erased) against a new address.
+ * unverified with a live link and the same password, unverified with another password (D-D3 amendment (b)),
+ * inside the registration mail cooldown, being erased) against a new address.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -82,6 +83,8 @@ class AccountExistenceTimingPostgresIT {
     private static final long PROVIDER_LATENCY_MS = 25;
     private static final String CORRECT_PASSWORD = "CorrectHorse-123";
     private static final String WRONG_PASSWORD = "WrongHorse-456";
+    /** A policy-valid password other than the seeded one (D-D3 amendment (b) path). */
+    private static final String OTHER_PASSWORD = "Testtest-testtest-1A";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -128,6 +131,7 @@ class AccountExistenceTimingPostgresIT {
 
     private final AtomicInteger verificationsDelivered = new AtomicInteger();
     private final AtomicInteger resetsDelivered = new AtomicInteger();
+    private final AtomicInteger finishLinksDelivered = new AtomicInteger();
     private final Random order = new Random(20261003L);
 
     @BeforeEach
@@ -152,6 +156,11 @@ class AccountExistenceTimingPostgresIT {
         }).when(passwordResetEmailSender).sendResetLink(anyString(), anyString(), any(EmailLocale.class));
         doAnswer(invocation -> {
             Thread.sleep(PROVIDER_LATENCY_MS);
+            finishLinksDelivered.incrementAndGet();
+            return null;
+        }).when(passwordResetEmailSender).sendFinishRegistrationLink(anyString(), anyString(), any(EmailLocale.class));
+        doAnswer(invocation -> {
+            Thread.sleep(PROVIDER_LATENCY_MS);
             noticesDelivered.incrementAndGet();
             return null;
         }).when(accountExistsNoticeSender).sendAccountExistsNotice(anyString(), any(EmailLocale.class));
@@ -169,6 +178,8 @@ class AccountExistenceTimingPostgresIT {
         Map<String, List<String>> existing = new LinkedHashMap<>();
         existing.put("verified", seed("timing-reg-verified", true));
         existing.put("pending", seed("timing-reg-pending", false));
+        // D-D3 amendment (b): another password clears the account and mails a choose-a-password link.
+        existing.put("pending-other", seed("timing-reg-other", false));
         existing.put("cooldown", seed("timing-reg-cooldown-", true));
         List<String> erased = seed("timing-reg-erased", true);
         erased.forEach(email -> jdbc.update("UPDATE auth_users SET status = 'ERASURE_IN_PROGRESS' WHERE email = ?",
@@ -176,8 +187,10 @@ class AccountExistenceTimingPostgresIT {
         existing.put("erasure", erased);
         verificationsDelivered.set(0);
         noticesDelivered.set(0);
+        finishLinksDelivered.set(0);
         RequestFor register = email -> post("/api/v1/auth/register",
-                "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}".formatted(email, CORRECT_PASSWORD));
+                "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}".formatted(email,
+                        email.contains("timing-reg-other-") ? OTHER_PASSWORD : CORRECT_PASSWORD));
 
         Map<String, Timings> timings = new LinkedHashMap<>();
         existing.keySet().forEach(kind -> timings.put(kind, new Timings()));
@@ -205,6 +218,32 @@ class AccountExistenceTimingPostgresIT {
         // response; the cooldown and the erasure paths mailed nothing.
         awaitDeliveries(verificationsDelivered, 2 * (WARMUP + SAMPLES));
         awaitDeliveries(noticesDelivered, WARMUP + SAMPLES);
+        awaitDeliveries(finishLinksDelivered, WARMUP + SAMPLES);
+    }
+
+    /**
+     * Review of #994: a repeated probe of one address. An unverified account already left without a password
+     * (registered again with another password before) answers in the time a verified account does, inside the
+     * mail cooldown (nothing mailed on either side) and outside it (a notice against a fresh finish link).
+     */
+    @Test
+    void anAddressAlreadyWithoutAPasswordTakesTheTimeOfAVerifiedOne() throws Exception {
+        List<String> verifiedCooling = seed("timing-ver-cooldown", true);
+        List<String> clearedCooling = seedWithoutPassword("timing-clr-cooldown");
+        List<String> verified = seed("timing-ver", true);
+        List<String> cleared = seedWithoutPassword("timing-clr");
+        noticesDelivered.set(0);
+        finishLinksDelivered.set(0);
+        RequestFor register = email -> post("/api/v1/auth/register",
+                "{\"email\":\"%s\",\"password\":\"%s\",\"locale\":\"en\"}".formatted(email, OTHER_PASSWORD));
+
+        Timings inCooldown = pair(clearedCooling, verifiedCooling, register);
+        Timings outside = pair(cleared, verified, register);
+
+        inCooldown.assertMediansWithinThreshold("register-cleared-vs-verified-in-cooldown");
+        outside.assertMediansWithinThreshold("register-cleared-vs-verified");
+        awaitDeliveries(noticesDelivered, WARMUP + SAMPLES);
+        awaitDeliveries(finishLinksDelivered, WARMUP + SAMPLES);
     }
 
     @Test
@@ -258,6 +297,30 @@ class AccountExistenceTimingPostgresIT {
             emails.add(email);
         }
         return emails;
+    }
+
+    /** Unverified accounts as a registration with another password leaves them: no usable password, no link. */
+    private List<String> seedWithoutPassword(String prefix) {
+        List<String> emails = seed(prefix, false);
+        emails.forEach(email -> jdbc.update("UPDATE auth_users SET password_hash = ?, "
+                + "email_verification_token_hash = NULL, email_verification_expires_at = NULL WHERE email = ?",
+                AuthUser.UNUSABLE_PASSWORD_HASH, email));
+        return emails;
+    }
+
+    /** Pairs in a random order; the first list is reported as "existing", the second as "unknown". */
+    private Timings pair(List<String> measured, List<String> baseline, RequestFor request) throws Exception {
+        Timings timings = new Timings();
+        for (int i = 0; i < measured.size(); i++) {
+            boolean measuredFirst = order.nextBoolean();
+            long first = time(request, measuredFirst ? measured.get(i) : baseline.get(i));
+            long second = time(request, measuredFirst ? baseline.get(i) : measured.get(i));
+            if (i >= WARMUP) {
+                timings.existing.add(measuredFirst ? first : second);
+                timings.unknown.add(measuredFirst ? second : first);
+            }
+        }
+        return timings;
     }
 
     private Timings interleave(List<String> existing, RequestFor request) throws Exception {

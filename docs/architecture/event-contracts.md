@@ -134,11 +134,39 @@ configured so the contracts above hold and evolve safely:
 
 - **Version:** 1.
 - **Compatibility:** append-only; `userId` is the stable join key — never repurpose.
-- **Emitted once per account:** when a registration creates it. A registration that takes over an unverified
-  account whose link expired (D-D3) emits nothing, so the name given then does not reach the profile.
+- **Emitted once per account:** when a registration creates it. A later registration of the same unverified
+  address emits `UserRegistrationRestarted` instead (below).
 - **Erasure (AUTHINF-11):** when an account's erasure completes, auth-service rewrites the payload of the
   account's stored `UserRegistered` rows: `email` becomes the account's tombstone address and `displayName`
   null. A row not yet published is published in that form.
+
+## UserRegistrationRestartedEvent
+
+- **Producer:** `auth-service` (D-D3 amendment (e)), when a registration of an address whose account is still
+  unverified starts that account's registration again: the same password again (taken over or a fresh link), or
+  another password (the account is cleared and keeps no password until the mailbox owner chooses one).
+- **Consumers:** `user-service` (`UserRegisteredKafkaConsumer`, same topic `parkio.auth.user` and group
+  `parkio.user`): sets the profile's display name and preferred locale; creates the profile, without an
+  address, when its `UserRegistered` never arrived. Idempotent by `eventId` (inbox). No event goes back. An
+  event older than the user's own last change of the name or the language (`user_profiles.user_edited_at`) or
+  than the last restart applied to the profile (`user_profiles.registration_restarted_at`, both user V28)
+  changes nothing, so restarts that arrive out of order end as they happened. `notification-service`
+  (`AuthUserKafkaConsumer`) reads the same topic and skips the type.
+- **Envelope:** `aggregateType=AuthUser`, `aggregateId=userId` (the record key, so it follows the account's
+  `UserRegistered` in its partition), `eventType=UserRegistrationRestarted`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Unique event id; consumer dedup key. |
+| `userId` | UUID (string) | yes | The account's authUserId. |
+| `displayName` | string or null | no | The name typed at this registration when the same password was given; null when the account was cleared for another password (a stranger's text never reaches the owner's profile). Null, or a name the profile rule refuses, means the default name. |
+| `locale` | string | yes | Language of this registration, `tr` or `en`. Another value keeps the product default. |
+| `occurredAt` | timestamp (UTC) | yes | When auth-service applied the registration, read under the account's row lock, so the restarts of one account carry times in the order they were applied. user-service skips a restart older than the last one it applied. |
+
+- **Version:** 1. Carries no address.
+- **Deploy order:** user-service first. A user-service image from before this event logs it at debug level and
+  acknowledges it, so the name and language it carries would be lost if auth-service published it first.
+- **Erasure (AUTHINF-11):** when an account's erasure completes, its stored rows' `displayName` becomes null.
 
 ## UserSessionsRevokedEvent
 

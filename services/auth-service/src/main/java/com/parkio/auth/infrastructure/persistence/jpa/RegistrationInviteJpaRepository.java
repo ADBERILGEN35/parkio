@@ -14,6 +14,10 @@ import org.springframework.data.repository.query.Param;
 public interface RegistrationInviteJpaRepository extends JpaRepository<RegistrationInviteEntity, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select invite from RegistrationInviteEntity invite where invite.id = :id")
+    Optional<RegistrationInviteEntity> lockById(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select invite from RegistrationInviteEntity invite
              where invite.tokenHash = :tokenHash

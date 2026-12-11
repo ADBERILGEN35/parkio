@@ -829,6 +829,10 @@ class AdminApplicationServiceTest {
         }
 
         @Override
+        public void append(com.parkio.auth.domain.event.UserRegistrationRestartedEvent event) {
+        }
+
+        @Override
         public int forgetRegistrationDetails(java.util.UUID userId, String tombstoneEmail) {
             return 0;
         }
@@ -844,6 +848,10 @@ class AdminApplicationServiceTest {
     }
 
     private static final class NoopRegistrationInviteRepository implements RegistrationInviteRepository {
+        @Override
+        public void lockById(java.util.UUID inviteId) {
+        }
+
         @Override
         public RegistrationInvite save(RegistrationInvite invite) {
             return invite;
