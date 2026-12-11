@@ -16,7 +16,7 @@ import {
   PHONE_NUMBER_PATTERN,
   PLATE_PATTERN,
   preferencesUpdateSchema,
-  profileUpdateSchema,
+  createProfileUpdateSchema,
   smartReturnSettingsOnDay,
   smartReturnSettingsSchema,
   smartReturnTodaySchema,
@@ -25,26 +25,98 @@ import {
   vehicleUpsertSchema,
   type SmartReturnFormMessages,
 } from './user';
+import { registerProfileSchema } from './auth';
 
-describe('profileUpdateSchema', () => {
+describe('createProfileUpdateSchema (C22, profile edit)', () => {
   const valid = { displayName: 'Ada', phoneNumber: '', city: '' };
 
-  it('accepts a valid profile', () => {
-    expect(profileUpdateSchema.safeParse(valid).success).toBe(true);
+  /** The display name issue of `displayName` against a profile that stores `stored`. */
+  function nameIssue(stored: string | null | undefined, displayName: string) {
+    const result = createProfileUpdateSchema(stored).safeParse({ ...valid, displayName });
+    if (result.success) return null;
+    const issue = result.error.issues.find((candidate) => candidate.path[0] === 'displayName');
+    return issue ? { code: issue.code, message: issue.message } : null;
+  }
+
+  it('accepts a valid profile, with or without a stored name', () => {
+    for (const stored of ['Ada', null, undefined, '']) {
+      expect(createProfileUpdateSchema(stored).safeParse(valid).success).toBe(true);
+    }
   });
 
-  it('allows an empty displayName (means "not provided")', () => {
-    expect(profileUpdateSchema.safeParse({ ...valid, displayName: '' }).success).toBe(true);
+  it('refuses a name with a tab inside, with the control-character message of registration', () => {
+    const registration = registerProfileSchema.safeParse({
+      displayName: 'Ada\tLovelace',
+      email: 'driver@parkio.test',
+      password: 'Testtest-testtest-1A',
+      confirmPassword: 'Testtest-testtest-1A',
+      termsAccepted: true,
+    });
+    const registrationIssue = registration.success
+      ? undefined
+      : registration.error.issues.find((candidate) => candidate.path[0] === 'displayName');
+
+    expect(nameIssue('Ada', 'Ada\tLovelace')).toEqual({
+      code: 'custom',
+      message: 'Name must not contain control characters',
+    });
+    expect(registrationIssue?.message).toBe('Name must not contain control characters');
+    expect(nameIssue(null, 'Ada\n')).toMatchObject({ code: 'custom' });
   });
 
-  it('rejects a 1-character displayName', () => {
-    expect(profileUpdateSchema.safeParse({ ...valid, displayName: 'A' }).success).toBe(false);
+  it('lets an unchanged stored name through as it is stored, even one saved before the rule', () => {
+    // Saved under the old rule (Java trim, 2 to 50): one character once stripped, or a control character.
+    for (const legacy of ['\u3000A', 'Ada\u0001', 'Ada\u0085Lovelace']) {
+      const parsed = createProfileUpdateSchema(legacy).safeParse({ ...valid, displayName: legacy, city: 'Izmir' });
+      expect(parsed.success && parsed.data).toEqual({ displayName: legacy, phoneNumber: '', city: 'Izmir' });
+    }
+    // Compared as user-service does: stripped at both ends.
+    const spaced = createProfileUpdateSchema('\u3000A').safeParse({ ...valid, displayName: ' A ' });
+    expect(spaced.success && spaced.data.displayName).toBe('\u3000A');
   });
 
-  it('rejects a displayName over 50 characters', () => {
-    expect(
-      profileUpdateSchema.safeParse({ ...valid, displayName: 'a'.repeat(51) }).success,
-    ).toBe(false);
+  it('checks a new name with the server rule and gives it as the server stores it', () => {
+    const renamed = createProfileUpdateSchema('\u3000A').safeParse({ ...valid, displayName: '\u3000Ada Lovelace ' });
+    expect(renamed.success && renamed.data.displayName).toBe('Ada Lovelace');
+    expect(nameIssue('\u3000A', 'B')).toEqual({ code: 'too_small', message: 'Display name must be at least 2 characters' });
+    expect(nameIssue('Ada', 'a'.repeat(51))).toEqual({
+      code: 'too_big',
+      message: 'Display name must be at most 50 characters',
+    });
+  });
+
+  it('reads an empty name as not provided', () => {
+    for (const displayName of ['', '   ']) {
+      const parsed = createProfileUpdateSchema('Ada').safeParse({ ...valid, displayName });
+      expect(parsed.success && parsed.data.displayName).toBe('');
+    }
+  });
+
+  // Review of #996: JavaScript trim() removes these, Java strip() keeps them (U+3000: the old trim() rule kept it).
+  it('keeps an untouched stored name made only of spaces that JavaScript trims', () => {
+    for (const stored of ['\u00A0\u00A0', '\u2007\u2007', '\u202F\u202F', '\uFEFF\uFEFF', '\u3000\u3000']) {
+      const schema = createProfileUpdateSchema(stored);
+      const untouched = schema.safeParse({ ...valid, displayName: stored, city: 'Izmir' });
+      expect(untouched.success && untouched.data).toEqual({ displayName: stored, phoneNumber: '', city: 'Izmir' });
+      // A field the user cleared is still empty, so the forms can say a name cannot be removed.
+      const cleared = schema.safeParse({ ...valid, displayName: '' });
+      expect(cleared.success && cleared.data.displayName).toBe('');
+    }
+  });
+
+  it('keeps the phone and city limits', () => {
+    const schema = createProfileUpdateSchema('Ada');
+    expect(schema.safeParse({ ...valid, phoneNumber: '1'.repeat(33) }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, city: 'c'.repeat(101) }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, phoneNumber: ' 0532 ', city: ' Izmir ' })).toMatchObject({
+      success: true,
+      data: { phoneNumber: '0532', city: 'Izmir' },
+    });
+  });
+
+  it('leaves no schema with the old name rule', async () => {
+    const validation = await import('./index');
+    expect('profileUpdateSchema' in validation).toBe(false);
   });
 });
 
