@@ -1091,8 +1091,10 @@ describe('UploadPage', () => {
         'role',
         'status',
       );
-      // The Cancel button that had the focus is gone; the button that starts it again has it.
+      // The Cancel button that had the focus is gone; the button that starts it again has it, and
+      // carries the message, which the focus move could cut short.
       await waitFor(() => expect(submit()).toHaveFocus());
+      expect(submit()).toHaveAccessibleDescription('Upload cancelled. Your photo and details are kept.');
       expect(screen.queryByRole('progressbar', { name: 'Uploading photo…' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('upload-submit-error')).not.toBeInTheDocument();
       expect(showError).not.toHaveBeenCalled();
@@ -1133,6 +1135,8 @@ describe('UploadPage', () => {
       // The same button, which keeps the focus it had, and does nothing when pressed.
       const processing = screen.getByRole('button', { name: 'Processing…' });
       expect(processing).toHaveAttribute('aria-disabled', 'true');
+      // Not `disabled`: a disabled button would drop the focus in a browser.
+      expect(processing).toBeEnabled();
       expect(processing).toHaveFocus();
       expect(screen.queryByRole('button', { name: 'Cancel upload' })).not.toBeInTheDocument();
       fireEvent.click(processing);

@@ -35,6 +35,7 @@ import {
 } from '@parkio/validation';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -275,6 +276,7 @@ export function UploadPage() {
   // A new photo (new bytes) gets a new key.
   const uploadKeyRef = useRef<string | null>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
+  const uploadStatusId = useId();
   const [submitError, setSubmitError] = useState<unknown>(null);
   // Counts the tries. Each refusal is a box of its own (keyed by the try), scrolled into view and
   // announced again, also when it repeats the last one: a quick second answer can reach the page in
@@ -616,7 +618,7 @@ export function UploadPage() {
   /**
    * Stops the photo upload while its bytes are still being sent (D-X3). Once they are all sent the
    * server may already have stored the photo, so there is nothing left to cancel: the button says
-   * so and is disabled.
+   * so and does nothing.
    */
   const cancelUpload = () => {
     if (uploadAbortRef.current === null || (uploadPercent ?? 0) >= 100) return;
@@ -1044,6 +1046,9 @@ export function UploadPage() {
               <Button
                 key="submit"
                 ref={submitButtonRef}
+                // After a cancel the focus comes here a moment after the status line has changed,
+                // which can cut that announcement short: the button carries it as its description.
+                aria-describedby={uploadCancelled ? uploadStatusId : undefined}
                 type="button"
                 // The second click of a double click on "Continue" must not share unseen.
                 onClick={(event) => {
@@ -1076,6 +1081,7 @@ export function UploadPage() {
             so a screen reader announces its text when it changes: the start of the upload, which
             the bar does not announce, and the user's cancel. */}
         <p
+          id={uploadStatusId}
           role="status"
           className={phase === 'uploading' ? 'sr-only' : 'm-0 mt-sm text-body-md text-on-surface-variant empty:sr-only'}
         >
