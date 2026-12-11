@@ -9,7 +9,7 @@ import type {
 import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -129,12 +129,26 @@ const enabledSmartReturn: SmartReturnSettings = {
   homeLabel: 'Konak',
 };
 
+/** The address the page shows, so a test can read what a tab wrote to it. */
+function AddressProbe() {
+  const location = useLocation();
+  return <output data-testid="address">{`${location.pathname}${location.search}`}</output>;
+}
+
 function renderProfile(
   props: { smartReturnEnabled?: boolean; savedPlacesEnabled?: boolean; initialEntries?: string[] } = {},
 ) {
   return renderWithProviders(
     <Routes>
-      <Route path="/profile" element={<ProfilePage {...props} />} />
+      <Route
+        path="/profile"
+        element={
+          <>
+            <ProfilePage {...props} />
+            <AddressProbe />
+          </>
+        }
+      />
       <Route path="/login" element={<div>Login page</div>} />
     </Routes>,
     { initialEntries: props.initialEntries ?? ['/profile'] },
@@ -311,6 +325,59 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('tab', { name: 'Trust & progress' })).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('tab', { name: 'Profile & Account' })).toHaveFocus();
+  });
+
+  it('writes the chosen section to the address, so a reload or a shared link opens it', async () => {
+    useProfileHandlers(emptyVehicle, enabledSmartReturn);
+    renderProfile({ smartReturnEnabled: true });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    expect(screen.getByTestId('address')).toHaveTextContent('/profile?section=vehicle');
+
+    // Chosen from the tabs, the section keeps focus on its tab; only a link to it moves focus.
+    const smartReturnTab = screen.getByRole('tab', { name: 'Smart Return' });
+    await user.click(smartReturnTab);
+    expect(screen.getByTestId('address')).toHaveTextContent('/profile?section=smart-return');
+    expect(await screen.findByRole('region', { name: "Today's Smart Return" })).toBeInTheDocument();
+    // A link moves focus after 350 ms; give it the time it would take.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(smartReturnTab).toHaveFocus();
+
+    smartReturnTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('address')).toHaveTextContent('/profile?section=parking-history');
+  });
+
+  it('moves between the languages with the arrow keys, with one Tab stop', async () => {
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        bodies.push(body);
+        stored = { ...stored, ...body };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const english = await screen.findByRole('radio', { name: 'English' });
+    expect(english).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('radio', { name: 'Türkçe' })).toHaveAttribute('tabindex', '-1');
+
+    english.focus();
+    await user.keyboard('{ArrowLeft}');
+
+    const turkish = screen.getByRole('radio', { name: 'Türkçe' });
+    expect(turkish).toHaveFocus();
+    await waitFor(() => expect(turkish).toHaveAttribute('aria-checked', 'true'));
+    expect(turkish).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('tabindex', '-1');
+    await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
   });
 
   it('wraps the section tabs on a narrow screen instead of hiding or cutting them', async () => {
