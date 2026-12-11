@@ -113,11 +113,22 @@ Privilege boundaries / enforcement notes:
   explicitly guarded dev/test configuration.
 - Registration is enumeration-safe (D-D1): a registered address gets the answer of a
   new one (`201`, same shape, a random user id), and every path does one password
-  hash and sends one mail or none. The mail depends on the account: a verification
-  link for a new account, a fresh link for an unverified account whose link still
-  works, a takeover with new password and link for an unverified account whose link
-  has expired (D-D3, same id), and an "you already have an account" notice (no link)
-  for any other account; nothing for an account being erased. One registration mail
+  hash, one password comparison (the account's hash or a fixed dummy) and sends one
+  mail or none. The mail depends on the account: a verification link for a new
+  account; for an unverified account registered again with its own password, a fresh
+  link (live link) or a takeover with a new link (expired link, D-D3, same id); for an
+  unverified account registered again with another password, no password is kept: the
+  account is left without a usable password and the address gets a "choose a
+  password" reset link (D-D3 amendment), so neither registrant's password ever lands
+  on the mailbox owner's account. That first clear cancels the account's open links;
+  "another password" again, for an account already without one, cancels nothing (the
+  links already mailed stay valid until they expire, so repeating it locks nobody
+  out) and only adds a fresh choose-a-password link when the cooldown allows; a
+  completed reset spends every open link. Concurrent registrations of one address
+  lock its row and both answer 201; an "you already have an account" notice (no link)
+  for any other account; nothing for an account being erased. A verification resend
+  for an account without a password sends the choose-a-password link instead, and
+  sign-in refuses it like a wrong password, at the same pace. One registration mail
   per address per `parkio.auth.registration.notice-cooldown` (default `PT1H`), keyed
   by a keyed digest. `parkio.auth.registration.enumeration-safe=false` restores
   `409 EMAIL_ALREADY_EXISTS`.
@@ -127,7 +138,13 @@ Privilege boundaries / enforcement notes:
   an existing address leaves the invite unspent and not reserved for that account,
   and every registration with an invite takes it from the unverified account that
   held it, so the caller cannot tell which path ran. Accounts registered before
-  reservations (no invite recorded) verify freely.
+  reservations (no invite recorded) verify freely. An unverified account that another
+  password registers again (D-D3 (b)) keeps its own live reservation; only an account
+  whose invite was moved away takes the caller's invite, and one that never had an
+  invite takes none, so an invite holder cannot take away the owner's way to finish.
+  Residual: when the invite holder registered the address first, their invite is the
+  account's own; spending it elsewhere stops the owner's finish once, and one
+  registration with the owner's own invite restores it for good.
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
   accounts. An unverified account gets a reset link too, and completing the reset

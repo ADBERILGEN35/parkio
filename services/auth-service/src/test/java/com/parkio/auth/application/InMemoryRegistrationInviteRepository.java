@@ -20,8 +20,17 @@ public final class InMemoryRegistrationInviteRepository implements RegistrationI
         return invite;
     }
 
+    /** Row locks in the order a database would take them: "invite" here, "user" where a test adds them. */
+    public final java.util.List<String> lockLog = new java.util.ArrayList<>();
+
+    @Override
+    public void lockById(UUID inviteId) {
+        lockLog.add("invite");
+    }
+
     @Override
     public Optional<HeldInvite> lockUsable(String tokenHash, Instant now) {
+        lockLog.add("invite");
         return Optional.ofNullable(byHash.get(tokenHash))
                 .filter(invite -> invite.isActive(now))
                 .map(invite -> new HeldInvite(invite.id(), reservedBy.get(invite.id())));
@@ -51,6 +60,7 @@ public final class InMemoryRegistrationInviteRepository implements RegistrationI
 
     @Override
     public boolean spendReservedFor(UUID inviteId, UUID userId, Instant now) {
+        lockLog.add("invite");
         RegistrationInvite invite = byId(inviteId);
         if (invite == null || invite.consumedAt() != null || !userId.equals(reservedBy.get(inviteId))) {
             return false;

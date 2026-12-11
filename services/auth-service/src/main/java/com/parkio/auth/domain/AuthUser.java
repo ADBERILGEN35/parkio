@@ -18,6 +18,13 @@ import java.util.UUID;
  */
 public final class AuthUser {
 
+    /**
+     * D-D3 amendment (b): the stored hash of an account that has no usable password. It is not a BCrypt hash, so
+     * no password matches it, in this image or an older one (which answers "wrong password" for it), and it fits
+     * the existing column, so no migration is needed. Only a password reset gives the account a password again.
+     */
+    public static final String UNUSABLE_PASSWORD_HASH = "!no-password";
+
     private final UUID id;
     private String email;
     private String passwordHash;
@@ -204,6 +211,39 @@ public final class AuthUser {
         this.emailVerificationExpiresAt = Objects.requireNonNull(emailVerificationExpiresAt, "expiresAt");
         this.emailVerificationSentAt = Objects.requireNonNull(emailVerificationSentAt, "sentAt");
         if (preferredLocale != null) {
+            this.preferredLocale = preferredLocale;
+        }
+    }
+
+    /**
+     * D-D3 amendment (b): a registration of this unverified address with another password. The account keeps no
+     * usable password and no verification link; its language becomes the registration's. Only the mailbox owner
+     * can finish it, through a password reset (which also verifies the address). The id stays.
+     */
+    public void clearForUnprovenRegistration(EmailLocale preferredLocale) {
+        if (emailVerified || status != AuthUserStatus.PENDING_VERIFICATION) {
+            throw new IllegalStateException("Only an unverified registration can be cleared");
+        }
+        this.passwordHash = UNUSABLE_PASSWORD_HASH;
+        this.emailVerificationTokenHash = null;
+        this.emailVerificationExpiresAt = null;
+        if (preferredLocale != null) {
+            this.preferredLocale = preferredLocale;
+        }
+    }
+
+    /** False after {@link #clearForUnprovenRegistration}: no password signs in until a reset sets one. */
+    public boolean hasUsablePassword() {
+        return hasUsablePassword(passwordHash);
+    }
+
+    public static boolean hasUsablePassword(String passwordHash) {
+        return passwordHash != null && !passwordHash.isEmpty() && !UNUSABLE_PASSWORD_HASH.equals(passwordHash);
+    }
+
+    /** D-D3 amendment (a): the same registrant again; the account takes this registration's language. */
+    public void useRegistrationLocale(EmailLocale preferredLocale) {
+        if (preferredLocale != null && !emailVerified) {
             this.preferredLocale = preferredLocale;
         }
     }

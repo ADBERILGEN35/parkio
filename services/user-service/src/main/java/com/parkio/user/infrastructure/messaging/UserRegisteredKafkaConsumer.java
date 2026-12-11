@@ -5,6 +5,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.event.UserRegisteredEvent;
+import com.parkio.user.application.event.UserRegistrationRestartedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +16,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Consumes {@code parkio.auth.user} (group {@code parkio.user}) and provisions a user
- * profile from auth-service's {@code UserRegistered} event. Idempotency is enforced by
+ * profile from auth-service's {@code UserRegistered} event; {@code UserRegistrationRestarted} (D-D3 amendment)
+ * sets the profile's name and language again. Idempotency is enforced by
  * the inbox inside {@link UserApplicationService#handleUserRegistered} (dedupe by
  * {@code eventId}); the offset is acknowledged only after the handler's transaction
  * commits. Unknown event types are ignored and acked. On failure the record is retried
@@ -48,6 +50,12 @@ public class UserRegisteredKafkaConsumer {
         EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
         String eventType = eventTypeHeader != null ? eventTypeHeader : envelope.eventType();
 
+        if (UserRegistrationRestartedEvent.TYPE.equals(eventType)) {
+            userService.handleUserRegistrationRestarted(
+                    objectMapper.treeToValue(envelope.payload(), UserRegistrationRestartedEvent.class));
+            ack.acknowledge();
+            return;
+        }
         if (!UserRegisteredEvent.TYPE.equals(eventType)) {
             // Not a type this consumer handles — safe to skip and ack.
             log.debug("Ignoring event type {} on {}", eventType, AUTH_USER_TOPIC);

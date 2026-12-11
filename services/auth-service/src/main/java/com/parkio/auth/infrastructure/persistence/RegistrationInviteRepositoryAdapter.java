@@ -27,6 +27,11 @@ public class RegistrationInviteRepositoryAdapter implements RegistrationInviteRe
     }
 
     @Override
+    public void lockById(UUID inviteId) {
+        jpa.lockById(inviteId);
+    }
+
+    @Override
     public Optional<HeldInvite> lockUsable(String tokenHash, Instant now) {
         return jpa.lockUsable(tokenHash, now)
                 .map(invite -> new HeldInvite(invite.getId(), invite.getReservedByUserId()));
