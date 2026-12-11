@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up pinned Node runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
 
@@ -414,7 +414,7 @@ jobs:
             --ref-name '${{ github.ref }}'
 
       - name: Set up pinned Node runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.PARKIO_SOURCE_PATH }}/.node-version
 
@@ -653,7 +653,7 @@ jobs:
           ./scripts/attest-invite-production-dark-gateway-input.sh
 
       - name: Set up pinned Node runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.PARKIO_SOURCE_PATH }}/.node-version
 
@@ -797,7 +797,7 @@ jobs:
           echo "PARKIO_GATEWAY_URL=$resolved" >> "$GITHUB_ENV"
 
       - name: Set up pinned Node runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.PARKIO_SOURCE_PATH }}/.node-version
 

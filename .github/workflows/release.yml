@@ -515,7 +515,7 @@ jobs:
 
       - name: Set up supported web build Node
         if: ${{ matrix.service == 'web' }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
