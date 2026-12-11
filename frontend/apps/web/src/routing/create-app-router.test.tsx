@@ -9,7 +9,13 @@ import {
   type ReactElement,
   type SuspenseProps,
 } from 'react';
-import { Navigate, Outlet, type NavigateProps, type RouteObject } from 'react-router-dom';
+import {
+  Navigate,
+  Outlet,
+  matchRoutes,
+  type NavigateProps,
+  type RouteObject,
+} from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
@@ -32,6 +38,7 @@ import {
   ROUTE_COMPONENT_KEYS,
   ROUTE_IDS,
   ROUTE_MANIFEST,
+  findRouteManifestEntryByPath,
   getRoutePath,
   type RouteComponentKey,
   type RouteId,
@@ -549,6 +556,32 @@ describe('canonical route compiler', () => {
     expect(semanticProjection(compileAppRoutes())).toEqual(
       ROUTE_MANIFEST.map(manifestSemanticProjection),
     );
+  });
+});
+
+describe('manifest lookup and router agree (WEBX-06)', () => {
+  // The lookup behind the session restore, the page title and the sign-in return target must find
+  // the route the router renders, whatever the case of the letters and however they are escaped.
+  it.each([
+    '/admin/users',
+    '/Admin/users',
+    '/ADMIN/USERS',
+    '/admin/%75sers',
+    '/%41dmin/%55SERS',
+    '/admin%2Fusers',
+    '/admin/users%2F',
+    '/%6Cogin',
+    '/%6Dap%',
+    // A bad escape anywhere leaves every segment undecoded: not the user's page with id '%'.
+    '/admin/%75sers/%',
+    '/spots/%36f9619ff-8b86-4d01-b42d-00cf4fc964ff',
+    '/profile/',
+    '/explore',
+    '/',
+  ])('%s', (path) => {
+    const rendered = matchRoutes(compileAppRoutes(), path)?.at(-1)?.route.id;
+    expect(rendered).toBeDefined();
+    expect(findRouteManifestEntryByPath(path)?.id).toBe(rendered);
   });
 });
 

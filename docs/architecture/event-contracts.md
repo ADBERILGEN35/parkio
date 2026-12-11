@@ -1342,7 +1342,7 @@ moderator actions to `parkio.moderation.action` (relay: `ModerationOutboxRelay`)
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `parkingSpotId` | UUID (string) | yes | The rejected spot (partition key). |
-| `ownerUserId` | UUID (string) | no | Spot owner (authUserId), whom the rejection penalises. For a decision on a case (`fromReviewQueue` false) moderation-service names the owner the case records or else the one `spot_owners` knows, whatever opened the case (report, community signal, AI), and stores it on the case (owner decision D-B2, 2026-12-10). **Null** for a review-queue decision and when moderation knows no owner. Consumers apply owner-targeted side effects only when present. |
+| `ownerUserId` | UUID (string) | no | Spot owner (authUserId), whom the rejection penalises. For a decision on a case (`fromReviewQueue` false) moderation-service names the owner the case records or else the one `spot_owners` knows, whatever opened the case (report, community signal, AI), and stores it on the case (owner decision D-B2, 2026-12-10). **Null** for a review-queue decision, when moderation knows no owner, and when the owner was erased (or the case names the erasure sentinel, D-P7). Consumers apply owner-targeted side effects only when present. |
 | `moderatorUserId` | UUID (string) | yes | The moderator who resolved the case. parking-service ignores (and acknowledges) a decision whose moderator submitted the spot: moderation-service refuses one before it is recorded, so this is a backstop (#808). |
 | `moderationCaseId` | UUID (string) | yes | The resolved moderation case. |
 | `reason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `ILLEGAL_OR_RISKY`). A decision from the spot review queue on a spot with no other open case has `AI_UNCERTAIN` (#808). |
@@ -1444,6 +1444,12 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 > appeal that lifts nothing and for a rejected one. notification-service tells the outcome
 > from it; an absent field (an older moderation image) keeps its earlier rule, a reversed
 > suspension restores, and an older notification image ignores the field.
+> Erased users (D-P7): where a case or an appeal still names an erased user, moderation-service sends the
+> erasure sentinel (`00000000-0000-4000-8000-000000000001`) in their place, never their id:
+> `ModerationCaseResolved.targetId` of a USER case and `AppealResolved.userId`. A spot decision names no
+> owner when the owner was erased (`ownerUserId` absent, as for a review-queue decision, here and in
+> `ParkingSpotRejectedByModerator`), and no `UserRestored` is sent for an erased account.
+> notification-service creates no notice for the sentinel.
 
 ## ModerationDecisionReversedEvent
 
@@ -1464,9 +1470,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `appealId` | UUID (string) | yes | The accepted appeal. |
 | `caseId` | UUID (string) | yes | The case whose decision is reversed. |
-| `userId` | UUID (string) | yes | The appellant: the person the decision cost (the account for a USER case, the recorded owner for a spot case). |
+| `userId` | UUID (string) | yes | The appellant: the person the decision cost (the account for a USER case, the recorded owner for a spot case). The erasure sentinel when the appellant was erased (D-P7); gamification-service gives nothing back to it. |
 | `targetType` | string (enum) | yes | `USER` or `PARKING_SPOT`. |
-| `targetId` | UUID (string) | yes | The account, or the spot id for a spot case. |
+| `targetId` | UUID (string) | yes | The account (the erasure sentinel for an erased account, D-P7), or the spot id for a spot case. |
 | `resolutionAction` | string (enum) | yes | The reversed decision: `SUSPEND_USER`, `DEDUCT_POINTS`, `REDUCE_TRUST`, `REJECT` or a stored `MARK_RISKY`. |
 | `occurredAt` | timestamp (UTC) | yes | When the appeal was accepted. |
 | `caseReason` | string (enum) | yes | The case's `ModerationReason` name (e.g. `SPAM_BEHAVIOR`, `ILLEGAL_OR_RISKY`). |
@@ -1534,7 +1540,7 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
 | `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
 | `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |

@@ -179,6 +179,27 @@ describe('RoutePolicyBoundary lifecycle policy', () => {
     ).not.toBeInTheDocument();
   });
 
+  // WEBX-06: the router renders a page whatever the case of its letters and however they are
+  // escaped, so the sign-in that it sends the visitor to returns to the address they asked for.
+  it.each([
+    '/Admin/Analytics?tab=security',
+    '/admin/%61nalytics?tab=security',
+    '/%41DMIN/%41nalytics?tab=security',
+  ])('keeps %s as the return path when it sends an anonymous visitor to sign in', async (requested) => {
+    const runtime = createPolicyRuntime(requested);
+    settleAnonymous(runtime);
+
+    renderRuntimeRouter(runtime);
+
+    await waitFor(() =>
+      expect(runtime.router.state.location.pathname).toBe(
+        getRoutePath(AUTH_LIFECYCLE_DESTINATIONS.anonymous),
+      ),
+    );
+    const loginParams = new URLSearchParams(runtime.router.state.location.search);
+    expect(loginParams.get(AUTH_RETURN_QUERY_PARAM)).toBe(requested);
+  });
+
   it('sends anonymous app-root visitors to public Explore instead of login', async () => {
     const runtime = createPolicyRuntime('/');
     settleAnonymous(runtime);
