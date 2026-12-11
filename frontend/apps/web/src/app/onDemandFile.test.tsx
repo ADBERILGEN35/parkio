@@ -59,8 +59,9 @@ afterEach(() => {
 });
 
 /**
- * Presses `button` and returns the errors the page raised meanwhile. Vitest reports such an error only
- * while no other listener for it is on the window, so a test that left it to Vitest failed now and then.
+ * Presses `button` and returns the errors the page raised meanwhile. Left to Vitest, such an error
+ * fails the whole run as an unhandled error after the tests, named by none of them; collected here,
+ * it fails this test.
  */
 async function pressAndCollectPageErrors(button: HTMLElement): Promise<unknown[]> {
   const errors: unknown[] = [];
