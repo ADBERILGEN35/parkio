@@ -39,6 +39,7 @@
     "close": "Bildirimi kapat"
   },
   "appUpdate": {
+    "notLoaded": "Parkio'nun bir bölümü yüklenemedi. Bağlantınızı kontrol edin; sorun sürerse sayfayı yenileyin. Bu sayfada yazdıklarınız silinir.",
     "newVersion": "Parkio'nun yeni bir sürümü var. Devam etmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",
     "reload": "Yenile"
   },

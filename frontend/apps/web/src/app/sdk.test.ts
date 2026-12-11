@@ -37,6 +37,10 @@ describe('Web SDK', () => {
         seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
         return HttpResponse.json({ totalUsers: 1 });
       }),
+      http.get(`${API_BASE}/admin/dashboard`, ({ request }) => {
+        seen.push({ path: new URL(request.url).pathname, authorization: request.headers.get('authorization') });
+        return HttpResponse.json({ totalUsers: 1 });
+      }),
     );
     const runtime = signedInRuntime();
     const { moderationApi, adminApi, analyticsApi, appealApi } = runtime.sdk;
@@ -52,14 +56,16 @@ describe('Web SDK', () => {
     await expect(moderationApi.getMyReports()).resolves.toEqual([]);
     await expect(getAnalyticsOverview()).resolves.toEqual({ totalUsers: 1 });
     await expect(moderationApi.getMyReports()).resolves.toEqual([]);
+    await expect(adminApi.getDashboard()).resolves.toEqual({ totalUsers: 1 });
 
     expect(seen).toEqual([
       { path: '/api/v1/moderation/reports/me', authorization: 'Bearer test-access-token' },
       { path: '/api/v1/analytics/overview', authorization: 'Bearer test-access-token' },
       { path: '/api/v1/moderation/reports/me', authorization: 'Bearer test-access-token' },
+      { path: '/api/v1/admin/dashboard', authorization: 'Bearer test-access-token' },
     ]);
     // One load per client, each told to the user when its file is gone after a release.
-    expect(offerReloadWhenGone).toHaveBeenCalledTimes(2);
+    expect(offerReloadWhenGone).toHaveBeenCalledTimes(3);
   });
 
   it('checks a reset link through the app gateway without the signed-in session', async () => {
@@ -116,5 +122,7 @@ describe('Web SDK', () => {
       { path: '/api/v1/moderation/cases/me', authorization: 'Bearer appeal-token-1' },
     ]);
     expect(runtime.authStore.getState().accessToken).toBe('test-access-token');
+    // The appeal client's load goes through the reload offer as well.
+    expect(offerReloadWhenGone).toHaveBeenCalledTimes(1);
   });
 });

@@ -397,12 +397,21 @@ test('Web runtime ownership keeps the on-demand SDK chunk a named re-export that
   );
   assert.deepEqual(
     findWebRuntimeOwnershipViolations(
-      "import { setRefreshHandler } from '@/app/sdkOnDemand';\nconst later = () => import('../app/sdkOnDemand');",
+      [
+        "import { setRefreshHandler } from '@/app/sdkOnDemand';",
+        "const later = () => import('../app/sdkOnDemand');",
+        "export { createModerationApi as again } from './sdkOnDemand.js';",
+        "import './sdkOnDemand.ts?inline';",
+      ].join('\n'),
       'apps/web/src/features/profile/data.ts',
-    ).map(({ rule, line }) => [rule, line]),
+    )
+      .filter(({ detail }) => detail.includes('sdkOnDemand.ts is loaded by'))
+      .map(({ rule, line }) => [rule, line]),
     [
       ['single-sdk-composition-owner', 1],
       ['single-sdk-composition-owner', 2],
+      ['single-sdk-composition-owner', 3],
+      ['single-sdk-composition-owner', 4],
     ],
   );
 });

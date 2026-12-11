@@ -1899,7 +1899,7 @@ const SDK_COMPOSITION_OWNER = 'apps/web/src/app/sdk.ts';
  * SDK name is imported from.
  */
 const SDK_ON_DEMAND_MODULE = 'apps/web/src/app/sdkOnDemand.ts';
-const SDK_ON_DEMAND_SPECIFIER = /(?:^|\/)sdkOnDemand(?:\.ts)?$/;
+const SDK_ON_DEMAND_SPECIFIER = /(?:^|\/)sdkOnDemand(?:\.[cm]?[jt]sx?)?(?:\?.*)?$/;
 
 /** Whether the module is only `export { createX, createY } from '@parkio/api-client';`. */
 function onlyPassesSdkFactoriesOn(tokens) {

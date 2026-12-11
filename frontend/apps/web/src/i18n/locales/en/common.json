@@ -39,6 +39,7 @@
     "close": "Close notification"
   },
   "appUpdate": {
+    "notLoaded": "Part of Parkio could not be loaded. Check your connection; if it keeps failing, reload the page. Anything typed on this page will be lost.",
     "newVersion": "A new version of Parkio is available. Reload the page to continue; anything typed on this page will be lost.",
     "reload": "Reload"
   },
