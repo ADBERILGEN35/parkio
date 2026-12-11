@@ -111,7 +111,14 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
         List<IzumParkingRecordDto> records = new ArrayList<>();
         List<IzumRejectedRecordObserver.Rejection> rejections = new ArrayList<>();
         Set<String> seenUfids = new HashSet<>();
-        for (IzumParkingRecordDto record : records(payload)) {
+        for (FeedRecords.Element<IzumParkingRecordDto> element : elements(payload)) {
+            IzumParkingRecordDto record = element.record();
+            if (element.unreadable()) {
+                // Rejected under the ufid it still names, so a reconcile keeps that car park.
+                rejections.add(new IzumRejectedRecordObserver.Rejection(
+                        element.unreadableId(), List.of(FeedRecords.RECORD_UNREADABLE)));
+                continue;
+            }
             MunicipalRecordValidation validation = validator.validate(record);
             if (!validation.valid()) {
                 rejections.add(new IzumRejectedRecordObserver.Rejection(
@@ -130,7 +137,8 @@ public class IzumMunicipalParkingAdapter implements MunicipalParkingSourceAdapte
     private record Accepted(
             List<IzumParkingRecordDto> records, List<IzumRejectedRecordObserver.Rejection> rejections) {}
 
-    private List<IzumParkingRecordDto> records(JsonNode payload) {
-        return FeedRecords.bindEach(objectMapper, payload, IzumParkingRecordDto.class);
+    private List<FeedRecords.Element<IzumParkingRecordDto>> elements(JsonNode payload) {
+        return FeedRecords.elements(objectMapper, payload, IzumParkingRecordDto.class, "ufid",
+                IzumParkingRecordDto::ufid);
     }
 }

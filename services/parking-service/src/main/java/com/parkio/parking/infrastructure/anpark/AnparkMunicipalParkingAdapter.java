@@ -116,9 +116,18 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
         List<AnparkParkingRecordDto> records = new ArrayList<>();
         List<Rejection> rejections = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
-        for (AnparkParkingRecordDto record : records(payload)) {
+        for (FeedRecords.Element<AnparkParkingRecordDto> element : elements(payload)) {
+            AnparkParkingRecordDto record = element.record();
+            if (element.unreadable() && element.unreadableId() != null) {
+                // The record still names its car park: it is rejected under that id, so the car park stays.
+                String externalId = element.unreadableId();
+                rejections.add(new Rejection(externalId,
+                        List.of(seenIds.add(externalId) ? FeedRecords.RECORD_UNREADABLE : REPEATED_ID)));
+                continue;
+            }
             if (record == null || record.id() == null || record.id().isBlank()) {
-                rejections.add(new Rejection(null, validator.validate(record).errors()));
+                rejections.add(new Rejection(null, element.unreadable()
+                        ? List.of(FeedRecords.RECORD_UNREADABLE) : validator.validate(record).errors()));
                 continue;
             }
             if (Boolean.FALSE.equals(record.active())) {
@@ -194,5 +203,10 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     private List<AnparkParkingRecordDto> records(JsonNode payload) {
         return FeedRecords.bindEach(objectMapper, payload, AnparkParkingRecordDto.class);
+    }
+
+    private List<FeedRecords.Element<AnparkParkingRecordDto>> elements(JsonNode payload) {
+        return FeedRecords.elements(objectMapper, payload, AnparkParkingRecordDto.class, "id",
+                AnparkParkingRecordDto::id);
     }
 }

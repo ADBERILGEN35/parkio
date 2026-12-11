@@ -112,9 +112,17 @@ public class KayseriMunicipalParkingAdapter implements MunicipalParkingSourceAda
         List<KayseriParkingRecordDto> records = new ArrayList<>();
         List<Rejection> rejections = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
-        for (KayseriParkingRecordDto record : records(payload)) {
+        for (FeedRecords.Element<KayseriParkingRecordDto> element : elements(payload)) {
+            KayseriParkingRecordDto record = element.record();
+            if (element.unreadable() && element.unreadableId() != null) {
+                String externalId = element.unreadableId();
+                rejections.add(new Rejection(externalId,
+                        List.of(seenIds.add(externalId) ? FeedRecords.RECORD_UNREADABLE : REPEATED_ID)));
+                continue;
+            }
             if (record == null || record.cbno() == null || record.cbno().isBlank()) {
-                rejections.add(new Rejection(null, validator.validate(record).errors()));
+                rejections.add(new Rejection(null, element.unreadable()
+                        ? List.of(FeedRecords.RECORD_UNREADABLE) : validator.validate(record).errors()));
                 continue;
             }
             String externalId = record.cbno().trim();
@@ -134,7 +142,8 @@ public class KayseriMunicipalParkingAdapter implements MunicipalParkingSourceAda
 
     private record Accepted(List<KayseriParkingRecordDto> records, List<Rejection> rejections) {}
 
-    private List<KayseriParkingRecordDto> records(JsonNode payload) {
-        return FeedRecords.bindEach(objectMapper, payload, KayseriParkingRecordDto.class);
+    private List<FeedRecords.Element<KayseriParkingRecordDto>> elements(JsonNode payload) {
+        return FeedRecords.elements(objectMapper, payload, KayseriParkingRecordDto.class, "CBNO",
+                KayseriParkingRecordDto::cbno);
     }
 }

@@ -151,14 +151,23 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
     private Accepted accept(JsonNode payload) {
         List<IsparkParkingRecordDto> records = new ArrayList<>();
         List<Rejection> rejections = new ArrayList<>();
-        Set<Integer> seenParkIds = new HashSet<>();
-        for (IsparkParkingRecordDto record : records(payload)) {
+        Set<String> seenParkIds = new HashSet<>();
+        for (FeedRecords.Element<IsparkParkingRecordDto> element : elements(payload)) {
+            IsparkParkingRecordDto record = element.record();
+            if (element.unreadable() && element.unreadableId() != null) {
+                // The record still names its car park: it is rejected under that parkID, so the car park stays.
+                String parkId = element.unreadableId();
+                rejections.add(new Rejection(parkId,
+                        List.of(seenParkIds.add(parkId) ? FeedRecords.RECORD_UNREADABLE : REPEATED_PARK_ID)));
+                continue;
+            }
             if (record == null || record.parkID() == null) {
-                rejections.add(new Rejection(null, validator.validate(record).errors()));
+                rejections.add(new Rejection(null, element.unreadable()
+                        ? List.of(FeedRecords.RECORD_UNREADABLE) : validator.validate(record).errors()));
                 continue;
             }
             String parkId = String.valueOf(record.parkID());
-            if (!seenParkIds.add(record.parkID())) {
+            if (!seenParkIds.add(parkId)) {
                 // The first record of a parkID is the one that counts, valid or not; a repeat is rejected.
                 rejections.add(new Rejection(parkId, List.of(REPEATED_PARK_ID)));
                 continue;
@@ -175,7 +184,8 @@ public class IsparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
 
     private record Accepted(List<IsparkParkingRecordDto> records, List<Rejection> rejections) {}
 
-    private List<IsparkParkingRecordDto> records(JsonNode payload) {
-        return FeedRecords.bindEach(objectMapper, payload, IsparkParkingRecordDto.class);
+    private List<FeedRecords.Element<IsparkParkingRecordDto>> elements(JsonNode payload) {
+        return FeedRecords.elements(objectMapper, payload, IsparkParkingRecordDto.class, "parkID",
+                record -> record.parkID() == null ? null : String.valueOf(record.parkID()));
     }
 }
