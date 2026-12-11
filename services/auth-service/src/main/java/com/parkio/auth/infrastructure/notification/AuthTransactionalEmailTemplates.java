@@ -99,7 +99,7 @@ final class AuthTransactionalEmailTemplates {
                 "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
                 "Şifre belirle",
                 "Ya da bu sayfayı açın:",
-                "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre seçilmeden kimse bu hesaba giriş yapamaz.",
+                "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre belirlenmeden kimse bu hesaba giriş yapamaz.",
                 "Parkio · parkio.dev · Yanıt: info@parkio.dev",
                 resetUrl);
     }

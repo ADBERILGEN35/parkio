@@ -74,6 +74,7 @@ class AuthTransactionalEmailTemplatesTest {
         assertThat(tr.body()).contains("bir Parkio uygulama hesabı oluşturdu")
                 .contains("bir şifre belirleyene kadar hesapta şifre yok").doesNotContain("kaydı yaptı");
         assertThat(tr.cta()).isEqualTo("Şifre belirle");
+        assertThat(tr.ignoreNote()).contains("bir şifre belirlenmeden").doesNotContain("seçil");
         assertThat(tr.instruction()).contains("1 saat");
         assertThat(AuthTransactionalEmailTemplates.renderText(tr)).contains(link);
     }
