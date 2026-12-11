@@ -12,6 +12,9 @@
  *   2. empty VITE_MAPTILER_KEY in the served bundle
  *   3. wrong build-arg wiring (VITE_APP_ENV not the expected environment)
  *   4. SPA white-screen: #root never receives children, or a module-evaluation pageerror
+ *   5. the service worker in another mode than expected (D-F2; `on` unless --service-worker-mode
+ *      says otherwise): the served VITE_SERVICE_WORKER_MODE, which /sw.js the image serves, and
+ *      whether the page registers a worker
  *
  * Browser mount checks use locators (not page.evaluate / waitForFunction) so nginx
  * `script-src 'self'` stays enforced. bypassCSP is not used for acceptance.
@@ -25,6 +28,7 @@
  *                               [--docker docker] [--csp-api-domain api.parkio.dev]
  *                               [--csp-media-domain media.parkio.dev]
  *                               [--csp-map-connect-src https://api.maptiler.com]
+ *                               [--service-worker-mode on|off|unregister]
  *
  * Exit code 0 = smoke passed.
  */
@@ -45,6 +49,8 @@ function parseArgs(argv) {
     cspApiDomain: 'api.parkio.dev',
     cspMediaDomain: 'media.parkio.dev',
     cspMapConnectSrc: 'https://api.maptiler.com',
+    // D-F2: the release image registers the service worker (frontend/apps/web/Dockerfile).
+    serviceWorkerMode: 'on',
   };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--image') out.image = argv[++i];
@@ -54,19 +60,25 @@ function parseArgs(argv) {
     else if (argv[i] === '--csp-api-domain') out.cspApiDomain = argv[++i];
     else if (argv[i] === '--csp-media-domain') out.cspMediaDomain = argv[++i];
     else if (argv[i] === '--csp-map-connect-src') out.cspMapConnectSrc = argv[++i];
+    else if (argv[i] === '--service-worker-mode') out.serviceWorkerMode = argv[++i];
     else throw new Error(`unknown argument: ${argv[i]}`);
   }
   if (!out.image) throw new Error('--image is required');
+  if (!['on', 'off', 'unregister'].includes(out.serviceWorkerMode)) {
+    throw new Error('--service-worker-mode must be on, off or unregister');
+  }
   return out;
 }
 
-const { image, appEnv, port, docker, cspApiDomain, cspMediaDomain, cspMapConnectSrc } = parseArgs(
-  process.argv.slice(2),
-);
+const { image, appEnv, port, docker, cspApiDomain, cspMediaDomain, cspMapConnectSrc, serviceWorkerMode } =
+  parseArgs(process.argv.slice(2));
 const containerName = `parkio-web-smoke-${process.pid}`;
 const baseUrl = `http://127.0.0.1:${port}`;
 const failures = [];
 const rootMountTimeoutMs = Number.parseInt(process.env.SMOKE_ROOT_MOUNT_TIMEOUT_MS ?? '20000', 10);
+// How long a mounted page has to start its worker (`on`), or to show that it starts none.
+const serviceWorkerTimeoutMs = Number.parseInt(process.env.SMOKE_SERVICE_WORKER_TIMEOUT_MS ?? '15000', 10);
+const serviceWorkerQuietMs = 2000;
 
 /**
  * A page's own element, which only the app renders. Explore ships its heading and loading state in
@@ -237,6 +249,22 @@ async function checkPublicStaticSurface() {
 // they open send it again as the referrer of their asset requests. The container log is collected
 // and kept, so neither may be written to it: not by the access log, and not by an error log line,
 // which prints the request line and the referrer of the request it is about.
+/** D-F2: an `unregister` image serves the worker that removes itself; every other one the stamped worker. */
+async function checkServiceWorkerScript() {
+  const source = await (await fetch(`${baseUrl}/sw.js`)).text();
+  const removesItself = source.includes('self.registration.unregister()');
+  console.log(`smoke-image: /sw.js = ${removesItself ? 'the self-removing worker' : 'the worker'}`);
+  if (serviceWorkerMode === 'unregister' && !removesItself) {
+    failures.push('/sw.js is not the self-removing worker of an unregister build');
+  }
+  if (serviceWorkerMode !== 'unregister' && removesItself) {
+    failures.push(`/sw.js is the self-removing worker, but the service worker mode should be ${serviceWorkerMode}`);
+  }
+  if (source.includes('__PARKIO_SW_VERSION__')) {
+    failures.push('/sw.js still has its version placeholder: the build did not stamp it');
+  }
+}
+
 async function checkLogPrivacy() {
   const canary = 'smoke-log-canary';
   const referer = `${baseUrl}/verify-email?token=${canary}`;
@@ -336,6 +364,16 @@ async function checkMount() {
     const rootChildren = loginMount.rootChildren;
     const textLength = (await page.locator('body').innerText()).trim().length;
     const inputCount = await page.locator('input').count();
+    // D-F2: an `on` page registers /sw.js once it has loaded; any other registers nothing. The
+    // context lists the workers its pages started, without running script in the page.
+    if (serviceWorkerMode === 'on') {
+      if (context.serviceWorkers().length === 0) {
+        await context.waitForEvent('serviceworker', { timeout: serviceWorkerTimeoutMs }).catch(() => undefined);
+      }
+    } else {
+      await page.waitForTimeout(serviceWorkerQuietMs);
+    }
+    const serviceWorkers = context.serviceWorkers().map((worker) => new URL(worker.url()).pathname);
     const routes = [];
     if (process.env.SMOKE_MOCK_EXTERNAL === '1') {
       for (const path of ['/explore', '/map', '/admin/waitlist', '/register?lang=tr', '/register?lang=en']) {
@@ -363,7 +401,7 @@ async function checkMount() {
     }
     await context.close();
     await browser.close();
-    return { rootChildren, textLength, inputCount, pageErrors, routes, cspPresent: Boolean(csp) };
+    return { rootChildren, textLength, inputCount, pageErrors, routes, serviceWorkers, cspPresent: Boolean(csp) };
   } catch (error) {
     await browser.close();
     throw error;
@@ -406,6 +444,17 @@ async function main() {
       if (status !== 'PRESENT') failures.push(`${key} is ${status} in the served bundle`);
     }
 
+    // ---- D-F2: the service worker mode the bundle was built with, and the worker it serves ----
+    const servedServiceWorkerMode = env.VITE_SERVICE_WORKER_MODE ?? '';
+    console.log(`smoke-image: VITE_SERVICE_WORKER_MODE=${servedServiceWorkerMode || '(unset)'}`);
+    if (servedServiceWorkerMode !== serviceWorkerMode) {
+      failures.push(
+        `VITE_SERVICE_WORKER_MODE is "${servedServiceWorkerMode || '(unset)'}" but "${serviceWorkerMode}" ` +
+          'was expected (build-arg wiring is wrong)',
+      );
+    }
+    await checkServiceWorkerScript();
+
     // ---- 4: crawler/static files and legal redirects must be readable in the image ----
     await checkPublicStaticSurface();
 
@@ -426,6 +475,13 @@ async function main() {
       }
       if (mount.textLength === 0) failures.push('SPA rendered no visible text');
       if (mount.inputCount === 0) failures.push('login page rendered no input fields');
+      console.log(`smoke-image: service workers=${mount.serviceWorkers.join(',') || '(none)'}`);
+      if (serviceWorkerMode === 'on' && !mount.serviceWorkers.includes('/sw.js')) {
+        failures.push('the page registered no service worker at /sw.js after it loaded (mode on)');
+      }
+      if (serviceWorkerMode !== 'on' && mount.serviceWorkers.length > 0) {
+        failures.push(`the page registered a service worker although the mode is ${serviceWorkerMode}`);
+      }
       for (const error of mount.pageErrors) {
         failures.push(`uncaught page error: ${redact(error).slice(0, 300)}`);
       }

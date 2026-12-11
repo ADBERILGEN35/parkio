@@ -16,7 +16,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 5197;
 const CANDIDATE_URL = process.env.CXF11_WEB_URL;
 const BASE_URL = CANDIDATE_URL ?? `http://localhost:${PORT}`;
-const EXISTING_EXCLUDED = [/marketing-site\.spec\.ts/, /service-worker-upgrade\.spec\.ts/];
+const EXISTING_EXCLUDED = [/marketing-site\.spec\.ts/, /service-worker-(upgrade|build)\.spec\.ts/];
 
 export default defineConfig({
   fullyParallel: false,

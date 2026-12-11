@@ -20,7 +20,9 @@ function fixtureSource(scenario) {
   const bootstrap = scenario === 'white-screen'
     ? `throw new Error("fixture module-evaluation failure ${placeholder}")`
     : `document.getElementById("root").innerHTML="<main>Login<label>Email<input></label></main>"`;
-  return `import { injected } from "./env.js";globalThis.__fixture=injected;${bootstrap};`;
+  // Like the real page in an `on` build: the worker is registered once the app has started.
+  const registration = scenario === 'service-worker-not-registered' ? '' : 'navigator.serviceWorker.register("/sw.js");';
+  return `import { injected } from "./env.js";globalThis.__fixture=injected;${bootstrap};${registration}`;
 }
 
 /** The Explore page's app: it starts, never starts, or replaces the page with an error screen. */
@@ -37,6 +39,7 @@ function fixtureEnvSource(scenario) {
   const env = {
     VITE_APP_ENV: appEnv,
     VITE_API_BASE_URL: 'https://api.fixture.invalid/api/v1',
+    VITE_SERVICE_WORKER_MODE: scenario === 'service-worker-off' ? 'off' : 'on',
   };
   if (scenario !== 'missing-key') {
     env.VITE_MAPTILER_KEY = scenario === 'empty-key' ? '' : placeholder;
@@ -136,6 +139,13 @@ function buildFixtureImage(scenario) {
   ]) {
     writeFileSync(join(publicDir, path), 'fixture');
   }
+  // A stamped worker, or the one an unregister build ships in its place (D-F2).
+  writeFileSync(
+    join(publicDir, 'sw.js'),
+    scenario === 'self-removing-worker'
+      ? "self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()));\n"
+      : "const CACHE_VERSION = '0123456789abcdef';\nself.addEventListener('fetch', () => undefined);\n",
+  );
   const result = command(docker, ['build', '--quiet', '--tag', image, context]);
   rmSync(context, { recursive: true, force: true });
   assert.equal(result.status, 0, `fixture build failed: ${result.stderr}`);
@@ -144,7 +154,7 @@ function buildFixtureImage(scenario) {
 }
 
 function runSmoke(image, port, { mockExternal = false } = {}) {
-  const env = { ...process.env, SMOKE_ROOT_MOUNT_TIMEOUT_MS: '3000' };
+  const env = { ...process.env, SMOKE_ROOT_MOUNT_TIMEOUT_MS: '3000', SMOKE_SERVICE_WORKER_TIMEOUT_MS: '5000' };
   if (mockExternal) env.SMOKE_MOCK_EXTERNAL = '1';
   else delete env.SMOKE_MOCK_EXTERNAL;
   return command(process.execPath, [
@@ -173,6 +183,9 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['request-in-error-log', false, /must not end in an nginx error log line/],
     ['access-log-off', false, /access log did not record the probe requests/],
     ['app-links-spa-fallback', false, /\/\.well-known\/assetlinks\.json must be 404 \(no identity values\) or 200 application\/json/],
+    ['service-worker-off', false, /VITE_SERVICE_WORKER_MODE is "off" but "on" was expected/],
+    ['service-worker-not-registered', false, /the page registered no service worker at \/sw\.js after it loaded \(mode on\)/],
+    ['self-removing-worker', false, /\/sw\.js is the self-removing worker, but the service worker mode should be on/],
   ];
 
   try {
@@ -186,6 +199,8 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
         assert.match(output, expected);
         if (scenario === 'valid') {
           assert.match(output, /csp=enforced/);
+          assert.match(output, /VITE_SERVICE_WORKER_MODE=on/);
+          assert.match(output, /service workers=\/sw\.js/);
         }
         assert.doesNotMatch(output, new RegExp(placeholder));
       });

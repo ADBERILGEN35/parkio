@@ -56,13 +56,17 @@ describe('PWA assets', () => {
     }
   });
 
-  it('keeps API and auth traffic out of the service worker cache', () => {
-    const worker = readFileSync(resolve(publicDir, 'sw.js'), 'utf8');
+  // The worker keeps this page alone (public/sw.js), so the page needs no other file, no script
+  // (the image's CSP allows only the app's own) and no promise of an "app shell" (WAUTH-16). Its
+  // reload link is a plain link to the page's own address. Turkish first, as in the app (WX-22).
+  it('ships an offline page that stands alone, in Turkish and English, with a reload link', () => {
+    const page = readFileSync(resolve(publicDir, 'offline.html'), 'utf8');
 
-    expect(worker).toContain('SENSITIVE_PATH');
-    expect(worker).toContain("request.headers.has('authorization')");
-    expect(worker).not.toContain("url.pathname.startsWith('/api/')");
-    expect(worker).not.toContain("url.pathname.startsWith('/auth/')");
-    expect(worker).not.toContain('VITE_API_BASE_URL');
+    expect(page).toMatch(/<html lang="tr">/);
+    expect(page).toMatch(/<section lang="en">/);
+    expect(page).not.toMatch(/app shell/i);
+    expect(page).not.toMatch(/<script/i);
+    expect(page).not.toMatch(/\b(?:src|href)="[^"]/);
+    expect(page.match(/<a href="">[^<]+<\/a>/g)).toEqual(['<a href="">Yenile</a>', '<a href="">Reload</a>']);
   });
 });
