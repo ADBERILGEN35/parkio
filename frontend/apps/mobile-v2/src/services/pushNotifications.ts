@@ -428,10 +428,12 @@ async function deactivateThisSessionsToken(
  * next sign-in gets a token again and registers it for that account.
  *
  * iOS gives the token up on the device at once. Android asks Firebase, which needs the network: a
- * release that fails (or whose automatic re-registration could not be turned off) stays pending, also across a restart ({@link resumePushTokenRelease}), and is
- * tried again when the connection comes back while nobody is signed in, until it works or a
- * session begins (whose registration takes the token over). The caller waits at most
- * {@link PUSH_UNREGISTER_LIMIT_MS}; fails soft.
+ * release that fails, or whose automatic re-registration could not be turned off, stays pending,
+ * also across a restart ({@link resumePushTokenRelease}). It is tried again when the connection
+ * comes back while nobody is signed in, until it works or a session begins (whose registration
+ * takes the token over). While the automatic registration is still on, a start may register the
+ * device again before the retry runs. The caller waits at most {@link PUSH_UNREGISTER_LIMIT_MS};
+ * fails soft.
  */
 export async function releasePushTokenOnDevice(): Promise<void> {
   if (!Notifications) return;
