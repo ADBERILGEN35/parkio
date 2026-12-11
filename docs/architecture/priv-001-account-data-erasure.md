@@ -108,8 +108,9 @@ parkio-civo-prod on 2026-10-12 and passed the PRIV-001A production acceptance
 (see the contract's rollout status).
 
 Each erase targets every copy of the user id in the participant's product tables:
-- JSON copies are rewritten (parking shadow ledgers).
-- User-derived ids are rewritten (parking trust snapshot ids).
+- Parking shadow ledger rows (trust, fraud, pending reward), the trust snapshot and
+  their calibration copies are deleted, not rewritten to the sentinel (owner
+  decision D-C1); parking V50 deletes the rows earlier erasures had rewritten.
 - Sentinel rewrites never skip rows: moderation V14 exempts the sentinel from
   reporter and appellant uniqueness.
 
@@ -125,7 +126,7 @@ them.
 | Service | Group | Local action |
 |---------|-------|----------------|
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |
-| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward subject ids anonymized |
+| parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward shadow rows, trust snapshot and calibration copies deleted (D-C1), and outcomes of the sentinel's spots never claimed by those jobs again |
 | media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object, confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
 | moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Before that, the owner's spots (from `spot_owners` and the owner's own cases) are all locked, recorded in `spot_review_failures` (`OWNER_ERASED`) and their open cases closed as `EXPIRED`, no event, no erasure time written; then the owner's `spot_owners` rows are deleted (#841). A spot created before moderation V20 whose case carries no owner id is closed afterwards, the same way, by parking-service's one-off `OWNER_ERASED` re-emission for the sentinel's spots (operator-run, spot moderation lifecycle runbook; it carries no user id and no erasure time). The user's report and appeal text is deleted first; where the user decided as staff, `moderation_decisions.moderator_id`, `appeals.resolver_moderator_id` and `moderation_cases.assigned_moderator_id` become the sentinel, and the decisions stay (D-P7) |
 | gamification | `parkio.gamification.erasure` | Delete progress/trust/contribution snapshots; anonymize `point_transactions` |

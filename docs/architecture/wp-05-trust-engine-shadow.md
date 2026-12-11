@@ -73,6 +73,8 @@ No global cross-domain trust score is created.
 - `CONFIRMED_INCORRECT` is only eligible when the reason is `NEGATIVE_VERIFICATION` or `MODERATOR_REJECTION`.
 - `TIME_EXPIRED`, `TIME_EXPIRED_NO_EVIDENCE`, and `COMMUNITY_FILLED_REPORTS` stay ambiguous and do not penalize the reporter.
 
+`trust-policy-v2` (owner decision D-C2, PKTRUST-07) keeps this mapping and the v1 weights but counts each spot once: the spot is the evidence group, the spot's latest evidence replaces what its earlier evidence contributed, and a moderator's rejection (`CONFIRMED_INCORRECT` with `MODERATOR_REJECTION`) is the last word of its spot, so later evidence of that spot changes nothing. Under v1 every outcome row counts on its own, so each verification of one popular spot added a full confirmed weight. Outcomes that are not evidence never enter the ledger under either version. The engine takes what the group contributed before (`TrustGroupPrior`, stored in the evaluation JSON of v2 rows only) out of the snapshot before it adds the new evidence; replay uses the stored prior.
+
 ## 8. Attribution model
 
 Reporter attribution quality is explicit in `TrustEvidence.AttributionQuality` and chosen by `ValidatedTrustEvidenceFactory.attributionQuality()`.
@@ -156,7 +158,7 @@ No active temporal decay is implemented in v1. `TrustEvaluationContext.evaluated
 - domain
 - policy version
 
-`TrustEvidence.evidenceGroupId` is the source outcome record id.
+`TrustEvidence.evidenceGroupId` is the source outcome record id under `trust-policy-v1` and the parking spot id under `trust-policy-v2` (attribution mapping `trust-attribution-v2`). The policy version is part of the evidence id, so a v2 evaluation of an outcome is a new ledger row next to its v1 row.
 
 ## 17. Ledger model
 
@@ -199,6 +201,8 @@ Ordering is canonical by durable outcome evaluation time and id:
 
 Projection updates use optimistic locking in `TrustSnapshotEntity.version`, surfaced as `TrustShadowProjectionConflictException`.
 
+An update locks the subject's snapshot row (`TrustSnapshotWritePort.lock`) before it reads anything (PKDB-07, PKTRUST-08). When the locked snapshot is of the running policy version, ends at the subject's latest ledger row of that version, and the new evidence comes after that row (the normal case, as the claim hands outcomes out in evaluation order), the update starts from the locked snapshot and does not read the subject's ledger; under v2 it reads only the rows of the evidence's spot. Otherwise (no snapshot yet, a snapshot of the other version, or out-of-order evidence) it reads the subject's rows of the running version once and folds them in canonical order around the new evidence (`TrustLedgerFold`). Two first updates of a subject without a snapshot row have nothing to lock: the second insert fails with `SNAPSHOT_CONFLICT` and the outcome runs again.
+
 ## 22. Trigger/delivery model
 
 Shadow trust drains from durable outcome history, not request payloads:
@@ -232,6 +236,15 @@ Separated version dimensions:
 - trust attribution mapping: `ValidatedTrustEvidenceFactory.ATTRIBUTION_MAPPING_VERSION`
 
 Unknown policy and schema versions fail explicitly.
+
+The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims nothing new (every outcome has its v1 row); the next v1 update of a subject refolds its v1 rows.
+
+Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`, set aside after five runs). Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows and the snapshots (they are derived and rebuilt by the next update):
+
+```sql
+DELETE FROM trust_ledger WHERE trust_policy_version = 'trust-policy-v2';
+DELETE FROM trust_snapshot;
+```
 
 ## 26. Metrics catalogue
 
@@ -285,7 +298,7 @@ Duplicates are intentionally separate from failures.
 
 ## 30. Retention/account-deletion review
 
-Current design keeps trust rows as internal historical audit keyed by internal UUIDs without foreign keys to user-service tables. This avoids cross-service cascading deletes but leaves final erasure/pseudonymization policy as a product/legal follow-up.
+Current design keeps trust rows as internal historical audit keyed by internal UUIDs without foreign keys to user-service tables. At account erasure the user's trust ledger rows, trust snapshot and their calibration copies are deleted, not moved to the erased-user id (owner decision D-C1, PKTRUST-12), and outcomes of spots whose owner was erased are never claimed again (PKTRUST-11). Migration `V50__delete_shadow_rows_of_erased_users.sql` deletes the rows earlier erasures had moved to the erased-user id.
 
 ## 31. Backward-compatibility proof
 

@@ -271,7 +271,8 @@ Bounded tags only: `policy_version`, `snapshot_schema_version`, `subject_type`,
 `trust_domain`, `evidence_type`, `contribution_role`, `attribution_quality`,
 `eligibility_result`, `update_direction`, `trust_level`, `score_band`,
 `confidence_band`, `failure_stage`. Never subject ids, outcome ids, spot ids, or
-exact scores.
+exact scores. `policy_version` is the evidence's trust policy (`trust-policy-v1` or
+`trust-policy-v2`, from `parkio.lifecycle.trust-shadow.policy-version`).
 
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
@@ -321,6 +322,8 @@ Bounded tags only: `policy_version`, `snapshot_schema_version`, `attribution_ver
 | `parkio_parking_reward_replay_success_total` | counter | none | Replay matched stored evaluation |
 | `parkio_parking_reward_replay_mismatch_total` | counter | none | Replay mismatch detected |
 | `parkio_parking_reward_replay_failure_total` | counter | none | Replay failed before comparison |
+| `parkio_parking_reward_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
+| `parkio_parking_reward_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row and each daily retry that fails again. `reward_shadow_outcome_attempts` holds the outcomes and their last failure |
 
 Recording rules: `docker/prometheus/reward-shadow-recording-rules.yml`
 
@@ -386,6 +389,8 @@ subject ids, outcome ids, spot ids, exact scores, or exact evidence counts.
 | `parkio_parking_fraud_scheduler_candidates_total` | counter | none | Candidates claimed per scheduler tick |
 | `parkio_parking_fraud_scheduler_completed_total` | counter | none | Non-failed rows processed per tick |
 | `parkio_parking_fraud_scheduler_failed_total` | counter | none | Scheduler tick failures |
+| `parkio_parking_fraud_outcome_unreadable_total` | counter | none | Claimed outcomes this build could not read; each is claimed and counted again on the next runs, until it is set aside |
+| `parkio_parking_fraud_outcome_set_aside_total` | counter | none | Runs that set an outcome aside for a day: its fifth failed run in a row and each daily retry that fails again. `fraud_shadow_outcome_attempts` holds the outcomes and their last failure |
 
 Recording rules: `docker/prometheus/fraud-shadow-recording-rules.yml`
 
