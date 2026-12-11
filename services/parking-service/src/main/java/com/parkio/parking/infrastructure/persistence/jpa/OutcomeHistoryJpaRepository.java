@@ -30,6 +30,10 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      *  - OF oh: the parking_spots rows, which users update while a batch runs.
      * A second instance still skips claimed rows.
      *
+     * An outcome whose runs keep failing writes no ledger row, so each job counts its failed runs
+     * per outcome ({@code *_shadow_outcome_attempts}) and leaves it out until its next attempt
+     * (PKDB-12); otherwise a few of them would take every place of every batch.
+     *
      * No claim hands out an outcome of a spot whose owner was erased: erasure moves the spot to the
      * shared erased-user id ({@code erasedOwner}) and deletes the owner's shadow rows (owner
      * decision D-C1), so one synthetic reporter must not collect everyone's outcomes again.
@@ -89,6 +93,12 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND prl.contribution_role = 'REPORTER'
                           AND prl.reward_policy_version = 'reward-policy-v1'
                       )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM reward_shadow_outcome_attempts ra
+                        WHERE ra.outcome_history_id = oh.id
+                          AND ra.next_attempt_at > now()
+                    )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit
                     FOR NO KEY UPDATE OF oh SKIP LOCKED
@@ -111,6 +121,12 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND fel.subject_id = ps.owner_user_id
                           AND fel.fraud_domain = 'CONTRIBUTION_INTEGRITY'
                           AND fel.policy_version = 'fraud-policy-v1'
+                    )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM fraud_shadow_outcome_attempts fa
+                        WHERE fa.outcome_history_id = oh.id
+                          AND fa.next_attempt_at > now()
                     )
                     ORDER BY oh.evaluated_at ASC, oh.id ASC
                     LIMIT :limit

@@ -17,7 +17,7 @@ public final class FraudReplayer {
             throw new UnsupportedFraudSchemaVersionException(
                     "Unsupported fraud snapshot schema: " + snapshot.snapshotSchemaVersion());
         }
-        if (!FraudAggregationVersion.V1.equals(snapshot.aggregationVersion())) {
+        if (!FraudAggregationVersion.isSupported(snapshot.aggregationVersion())) {
             throw new UnsupportedFraudSchemaVersionException(
                     "Unsupported fraud aggregation version: " + snapshot.aggregationVersion());
         }

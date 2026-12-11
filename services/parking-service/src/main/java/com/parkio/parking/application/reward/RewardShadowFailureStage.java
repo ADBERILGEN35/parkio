@@ -6,5 +6,7 @@ public enum RewardShadowFailureStage {
     LEDGER_APPEND_FAILURE,
     OBSERVABILITY_FAILURE,
     POLICY_VERSION_UNSUPPORTED,
-    UNKNOWN
+    UNKNOWN,
+    /** The claimed outcome could not be read by this build (PKDB-12). */
+    OUTCOME_READ_FAILURE
 }
