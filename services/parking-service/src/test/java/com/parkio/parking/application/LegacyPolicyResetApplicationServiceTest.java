@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.jdbc.core.RowMapper;
 
 /**
@@ -59,7 +60,7 @@ class LegacyPolicyResetApplicationServiceTest {
         history = mock(ParkingSpotStatusHistoryRepository.class);
         jdbc = mock(JdbcTemplate.class);
         service = new LegacyPolicyResetApplicationService(
-                spots, history, jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+                spots, history, jdbc, Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
 
         when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(0L);
         when(jdbc.queryForObject(anyString(), eq(Long.class), any())).thenReturn(0L);

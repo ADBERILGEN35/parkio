@@ -23,13 +23,16 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class IzelmanImportApplicationService {
@@ -47,6 +50,7 @@ public class IzelmanImportApplicationService {
     private final ObjectMapper json;
     private final JdbcClient jdbc;
     private final Clock clock;
+    private final TransactionTemplate transactions;
 
     public IzelmanImportApplicationService(
             IzelmanProperties properties, MunicipalDataSourceRepository sources,
@@ -54,7 +58,8 @@ public class IzelmanImportApplicationService {
             MunicipalSourceSyncRunRepository runs, OsmImportSupportRepository support,
             IzelmanImportRepositoryAdapter repository, IzelmanCsvReader reader,
             IzelmanFacilityMapper facilityMapper, IzelmanRoadsideMapper roadsideMapper,
-            IzelmanTariffMapper tariffMapper, ObjectMapper json, JdbcClient jdbc, Clock clock) {
+            IzelmanTariffMapper tariffMapper, ObjectMapper json, JdbcClient jdbc, Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.properties = properties;
         this.sources = sources;
         this.facilities = facilities;
@@ -69,6 +74,8 @@ public class IzelmanImportApplicationService {
         this.json = json;
         this.jdbc = jdbc;
         this.clock = clock;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     public IzelmanImportResult importConfigured(String sourceKey, boolean dryRun) {
@@ -79,7 +86,12 @@ public class IzelmanImportApplicationService {
                 Path.of(properties.getAllowedInputDir()).resolve(fileName(sourceKey)), dryRun);
     }
 
-    @Transactional
+    /**
+     * Runs without a transaction of its own: the run row commits when it starts, each row is written in its own
+     * transaction, and the reconcile and the run's end follow in short transactions. A row the database refuses
+     * rolls back alone and is counted as rejected; in one import-wide transaction it would abort every later
+     * statement and take the run row with it.
+     */
     public IzelmanImportResult importPath(String sourceKey, Path input, boolean dryRun) {
         validateEnabled(sourceKey);
         Path path = input.toAbsolutePath().normalize();
@@ -103,35 +115,49 @@ public class IzelmanImportApplicationService {
             Set<String> seen = new HashSet<>();
             Map<String, String> seenTariffHashes = new LinkedHashMap<>();
             Map<String, Integer> rejectReasons = new LinkedHashMap<>();
+            IzelmanIdentityCarryOver carryOver = "FACILITY".equals(type)
+                    ? identityCarryOver(source.id(), sourceKey, csv.rows()) : null;
             for (Map<String, String> row : csv.rows()) {
+                boolean writing = false;
                 try {
-                    IzelmanImportRepositoryAdapter.UpsertOutcome outcome;
-                    String externalId;
+                    IzelmanImportRepositoryAdapter.UpsertOutcome outcome = null;
                     if ("FACILITY".equals(type)) {
-                        var mapped = facilityMapper.map(sourceKey, row);
-                        externalId = mapped.externalId();
-                        if (!seen.add(externalId)) { rejected++; rejectReasons.merge("duplicate", 1, Integer::sum); continue; }
+                        var mapped = carryOver.carryOver(facilityMapper.map(sourceKey, row));
+                        if (!seen.add(mapped.externalId())) { rejected++; rejectReasons.merge("duplicate", 1, Integer::sum); continue; }
+                        if (!dryRun) {
+                            writing = true;
+                            outcome = transactions.execute(status -> {
+                                var upsert = facilities.upsert(source.id(), mapped, now);
+                                links.upsert(upsert.id(), source.id(), mapped, now);
+                                jdbc.sql("UPDATE municipal_parking_facilities SET primary_source_key=:key WHERE id=:id")
+                                        .param("key", sourceKey).param("id", upsert.id()).update();
+                                return upsert.inserted() ? IzelmanImportRepositoryAdapter.UpsertOutcome.INSERTED
+                                        : upsert.changed() ? IzelmanImportRepositoryAdapter.UpsertOutcome.UPDATED
+                                        : IzelmanImportRepositoryAdapter.UpsertOutcome.UNCHANGED;
+                            });
+                        }
                         accepted++;
-                        if (dryRun) continue;
-                        var upsert = facilities.upsert(source.id(), mapped, now);
-                        links.upsert(upsert.id(), source.id(), mapped, now);
-                        jdbc.sql("UPDATE municipal_parking_facilities SET primary_source_key=:key WHERE id=:id")
-                                .param("key", sourceKey).param("id", upsert.id()).update();
-                        outcome = upsert.inserted() ? IzelmanImportRepositoryAdapter.UpsertOutcome.INSERTED
-                                : upsert.changed() ? IzelmanImportRepositoryAdapter.UpsertOutcome.UPDATED
-                                : IzelmanImportRepositoryAdapter.UpsertOutcome.UNCHANGED;
                     } else if ("ROADSIDE".equals(type)) {
                         var mapped = roadsideMapper.map(row);
-                        externalId = mapped.externalId();
-                        if (!seen.add(externalId)) { rejected++; rejectReasons.merge("duplicate", 1, Integer::sum); continue; }
+                        if (!seen.add(mapped.externalId())) { rejected++; rejectReasons.merge("duplicate", 1, Integer::sum); continue; }
+                        if (!dryRun) {
+                            writing = true;
+                            outcome = transactions.execute(status -> {
+                                try {
+                                    return repository.upsertRoadside(
+                                            source.id(), mapped, contentAt, age, now,
+                                            properties.isRoadsidePublicationEnabled());
+                                } catch (RuntimeException ex) {
+                                    throw ex;
+                                } catch (Exception ex) {
+                                    throw new IllegalStateException(ex.getMessage(), ex);
+                                }
+                            });
+                        }
                         accepted++;
-                        if (dryRun) continue;
-                        outcome = repository.upsertRoadside(
-                                source.id(), mapped, contentAt, age, now,
-                                properties.isRoadsidePublicationEnabled());
                     } else {
                         var mapped = tariffMapper.map(row, contentAt, now);
-                        externalId = mapped.externalId();
+                        String externalId = mapped.externalId();
                         textualFallbacks += tariffMapper.countTextualFallbackCells(row);
                         String priorHash = seenTariffHashes.get(externalId);
                         if (priorHash != null) {
@@ -152,29 +178,37 @@ public class IzelmanImportApplicationService {
                             rejectReasons.merge("invalid_row", 1, Integer::sum);
                             continue;
                         }
+                        if (!dryRun) {
+                            writing = true;
+                            outcome = transactions.execute(status ->
+                                    repository.upsertTariff(source.id(), mapped, contentAt, age, now));
+                        }
                         accepted++;
                         plansAccepted++;
                         bandsAccepted += mapped.bands().size();
-                        if (dryRun) continue;
-                        outcome = repository.upsertTariff(source.id(), mapped, contentAt, age, now);
                     }
                     if (outcome == IzelmanImportRepositoryAdapter.UpsertOutcome.INSERTED) inserted++;
                     else if (outcome == IzelmanImportRepositoryAdapter.UpsertOutcome.UPDATED) updated++;
-                    else unchanged++;
+                    else if (outcome != null) unchanged++;
                 } catch (RuntimeException ex) {
                     rejected++;
-                    rejectReasons.merge("invalid_record", 1, Integer::sum);
+                    rejectReasons.merge(writing ? "write_failed" : "invalid_record", 1, Integer::sum);
                 }
             }
             int deactivated = 0;
             if (!dryRun && source.completeSnapshot() && accepted > 0) {
-                if (!runs.isRunning(runId.get())) {
+                Integer removed = transactions.execute(status -> {
+                    if (!runs.isRunning(runId.get())) return null;
+                    if ("FACILITY".equals(type)) return support.deactivateMissing(source.id(), seen, now);
+                    if ("ROADSIDE".equals(type)) return repository.deactivateMissingRoadside(source.id(), seen, now);
+                    return 0;
+                });
+                if (removed == null) {
                     return result(MunicipalSyncRunStatus.FAILED, sourceKey, type, dryRun,
                             csv.rows().size(), accepted, rejected, inserted, updated, unchanged, 0,
                             age, "ownership_lost");
                 }
-                if ("FACILITY".equals(type)) deactivated = support.deactivateMissing(source.id(), seen, now);
-                else if ("ROADSIDE".equals(type)) deactivated = repository.deactivateMissingRoadside(source.id(), seen, now);
+                deactivated = removed;
             }
             Map<String, Object> reportMap = new LinkedHashMap<>();
             reportMap.put("rejectReasons", rejectReasons);
@@ -190,14 +224,19 @@ public class IzelmanImportApplicationService {
             String sha = IzelmanCsvReader.sha256(bytes);
             MunicipalSyncResult sync = new MunicipalSyncResult(MunicipalSyncRunStatus.SUCCESS,
                     csv.rows().size(), accepted, rejected, inserted, updated, unchanged, 0, null, null);
-            if (!runs.complete(runId.get(), clock.instant(), sync, null, sha)) {
+            Boolean completed = transactions.execute(status -> {
+                if (!runs.complete(runId.get(), clock.instant(), sync, null, sha)) return false;
+                if (!dryRun) sources.markSuccessful(source.id(), clock.instant());
+                repository.saveRun(runId.get(), source.id(), type, path.getFileName().toString(), sha,
+                        csv.encoding(), csv.delimiter(), csv.schemaFingerprint(), contentAt, age, dryRun, report,
+                        clock.instant());
+                return true;
+            });
+            if (!Boolean.TRUE.equals(completed)) {
                 return result(MunicipalSyncRunStatus.FAILED, sourceKey, type, dryRun,
                         csv.rows().size(), accepted, rejected, inserted, updated, unchanged, deactivated,
                         age, "ownership_lost");
             }
-            if (!dryRun) sources.markSuccessful(source.id(), clock.instant());
-            repository.saveRun(runId.get(), source.id(), type, path.getFileName().toString(), sha,
-                    csv.encoding(), csv.delimiter(), csv.schemaFingerprint(), contentAt, age, dryRun, report, clock.instant());
             return new IzelmanImportResult(MunicipalSyncRunStatus.SUCCESS, sourceKey, type, dryRun, csv.rows().size(),
                     accepted, rejected, inserted, updated, unchanged, deactivated, age, null,
                     plansAccepted, bandsAccepted, assignmentsAccepted, trueDuplicates, textualFallbacks);
@@ -226,6 +265,33 @@ public class IzelmanImportApplicationService {
             throw new IllegalArgumentException("İZELMAN CSV input file not found");
         Path allowed = Path.of(properties.getAllowedInputDir()).toAbsolutePath().normalize();
         if (!path.startsWith(allowed)) throw new IllegalArgumentException("İZELMAN input path outside allowed directory");
+    }
+
+    /**
+     * The dataset's active facilities and the ids this file's rows hash to, so that a row whose name or
+     * coordinate was corrected keeps its facility (see {@link IzelmanIdentityCarryOver}).
+     */
+    private IzelmanIdentityCarryOver identityCarryOver(UUID sourceId, String sourceKey, List<Map<String, String>> rows) {
+        Set<String> incoming = new HashSet<>();
+        for (Map<String, String> row : rows) {
+            try {
+                incoming.add(facilityMapper.map(sourceKey, row).externalId());
+            } catch (RuntimeException invalid) {
+                // Counted as rejected in the import loop.
+            }
+        }
+        List<IzelmanIdentityCarryOver.Listed> active = jdbc.sql("""
+                        SELECT l.external_id, f.display_name, f.latitude, f.longitude
+                        FROM municipal_facility_source_links l
+                        JOIN municipal_parking_facilities f ON f.id = l.facility_id
+                        WHERE l.source_id = :sourceId AND l.active
+                          AND f.latitude IS NOT NULL AND f.longitude IS NOT NULL
+                        """)
+                .param("sourceId", sourceId)
+                .query((rs, n) -> new IzelmanIdentityCarryOver.Listed(rs.getString("external_id"),
+                        rs.getString("display_name"), rs.getDouble("latitude"), rs.getDouble("longitude")))
+                .list();
+        return new IzelmanIdentityCarryOver(active, incoming);
     }
 
     private static String dataType(String key) {
