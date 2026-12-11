@@ -157,30 +157,29 @@ let intentRoutes: RouteObject[] = [];
  * click navigates, and the page's queries (E2E-WE-04). The queries are left out for a press that
  * opens another tab or window (another button, a modifier key, `target="_blank"`), whose app has a
  * cache of its own, and for the focus that such a press gives the link (Chromium and Firefox focus a
- * pressed link); also for a link to the page already open (the skip link). One pair of listeners
- * per document, reading the newest router's routes.
+ * pressed link), also when the link gets it again as the visitor comes back to this tab; also for a
+ * link to the page already open (the skip link). One pair of listeners per document, reading the
+ * newest router's routes.
  */
 function preloadOnLinkIntent(routes: RouteObject[]): void {
   const listening = intentRoutes.length > 0;
   intentRoutes = routes;
   if (listening) return;
-  // The link of the last press that opens another tab, until the task of that press ends.
+  // The link of the last press that opens another tab or window, until the next press or a focus on
+  // another element: the focus that link gets meanwhile is still that press's.
   let pressedElsewhere: Element | null = null;
   const onIntent = (event: Event) => {
-    const link =
-      event.target instanceof Element ? event.target.closest('a[href]') : null;
-    if (link instanceof HTMLAnchorElement && link.origin === window.location.origin) {
-      const elsewhere =
-        link.target === '_blank' ||
+    const found = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const link = found instanceof HTMLAnchorElement && found.origin === window.location.origin ? found : null;
+    const elsewhere =
+      link !== null &&
+      (link.target === '_blank' ||
         (event instanceof MouseEvent &&
-          (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey));
-      if (event.type === 'pointerdown' && elsewhere) {
-        pressedElsewhere = link;
-        setTimeout(() => {
-          if (pressedElsewhere === link) pressedElsewhere = null;
-        }, 0);
-      }
-      const focusOfThatPress = event.type === 'focusin' && link === pressedElsewhere;
+          (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)));
+    const focusOfThatPress = event.type === 'focusin' && link !== null && link === pressedElsewhere;
+    if (event.type === 'pointerdown') pressedElsewhere = elsewhere ? link : null;
+    else if (!focusOfThatPress) pressedElsewhere = null;
+    if (link) {
       const pageData = !elsewhere && !focusOfThatPress && link.pathname !== window.location.pathname;
       preloadRouteModules(intentRoutes, link.pathname, { pageData });
     }

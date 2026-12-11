@@ -146,22 +146,45 @@ describe('page data on the visitor’s intent (E2E-WE-04)', () => {
     }
   });
 
-  it('asks for no data on the focus that such a press gives the link, and for a later focus again', async () => {
+  it('asks for no data on the focus that such a press gives the link, while the link keeps it', async () => {
+    const { sdk } = signedIn(true);
+    const router = createAppRouter();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/profile';
+    const other = document.body.appendChild(document.createElement('button'));
+    try {
+      // Chromium and Firefox focus a pressed link: the focus belongs to the Ctrl press, and so does
+      // the focus the link gets again when the visitor comes back to this tab.
+      link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ctrlKey: true }));
+      await new Promise((done) => setTimeout(done, 0));
+      link.focus();
+      link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      await vi.dynamicImportSettled();
+      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
+
+      // Once the focus has been elsewhere, focusing the link is a new intent.
+      other.focus();
+      link.focus();
+      await vi.dynamicImportSettled();
+      expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+    } finally {
+      link.remove();
+      other.remove();
+      router.dispose();
+    }
+  });
+
+  it('asks for data again on a focus after a later press elsewhere', async () => {
     const { sdk } = signedIn(true);
     const router = createAppRouter();
     const link = document.body.appendChild(document.createElement('a'));
     link.href = '/profile';
     try {
-      // Chromium and Firefox focus a pressed link: the focus belongs to the Ctrl press.
       link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ctrlKey: true }));
-      link.focus();
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+      link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
       await vi.dynamicImportSettled();
-      expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
 
-      link.blur();
-      await new Promise((done) => setTimeout(done, 0));
-      link.focus();
-      await vi.dynamicImportSettled();
       expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
     } finally {
       link.remove();

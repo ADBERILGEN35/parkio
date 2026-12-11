@@ -529,7 +529,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
             `modules that load on first use are in the start-up files: ${neverAtStartUp.join(', ')}. ` +
               'src/app/sdk.ts loads these API clients on their first call (NEVER_AT_START_UP in ' +
               'vite-plugins/bootAssets.ts). Usually a start-up module imports one of their creators ' +
-              'from @parkio/api-client again; take the client from the SDK instead.',
+              'from @parkio/api-client again; take the client from the SDK instead. If none does, ' +
+              'Rollup folded their small chunk into a start-up chunk: keep it out of the small-chunk merging.',
           );
         }
         // After the protected and the first-use checks, whose advice differs: that code must never
