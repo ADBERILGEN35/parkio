@@ -330,6 +330,56 @@ describe('NearbySpotsMap', () => {
     expect(onSelectMunicipal).toHaveBeenCalledWith('fac-a');
   });
 
+  it('shows the community warning of a reported spot on its marker, in its name too (E2E-WB-16, C4)', async () => {
+    const reported = [
+      makeSpot({ id: 'taken', latitude: 41.11, longitude: 29.11, addressText: 'First Spot', communityWarning: 'MAYBE_TAKEN' }),
+      makeSpot({ id: 'risky', latitude: 41.22, longitude: 29.22, addressText: null, communityWarning: 'REPORTED_RISKY' }),
+      makeSpot({ id: 'newer', latitude: 41.33, longitude: 29.33, addressText: 'Third Spot', communityWarning: 'SOMETHING_NEWER' }),
+      makeSpot({ id: 'clean', latitude: 41.44, longitude: 29.44, addressText: 'Fourth Spot', communityWarning: null }),
+    ];
+    const { container } = renderWithProviders(
+      <NearbySpotsMap center={{ lat: 41, lng: 29 }} spots={reported} onPickCenter={() => undefined} />,
+    );
+
+    const markers = screen.getAllByTestId('community-spot-marker');
+    expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
+      'Community parking spot near First Spot, Active. May be taken',
+      'Community parking spot, Active. Problem reported',
+      'Community parking spot near Third Spot, Active',
+      'Community parking spot near Fourth Spot, Active',
+    ]);
+    expect(markers.map((marker) => marker.dataset.communityWarning ?? null)).toEqual([
+      'MAYBE_TAKEN',
+      'REPORTED_RISKY',
+      null,
+      null,
+    ]);
+    const badges = screen.getAllByTestId('community-spot-marker-warning');
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(markers[0]).toContainElement(badges[0]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('names the warning of a reported spot in Turkish', async () => {
+    await withLocale('tr');
+    try {
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 41, lng: 29 }}
+          spots={[makeSpot({ id: 'taken', latitude: 41.11, longitude: 29.11, addressText: 'Kordon', communityWarning: 'MAYBE_TAKEN' })]}
+          onPickCenter={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('community-spot-marker')).toHaveAttribute(
+        'aria-label',
+        'Kordon yakınında topluluk park yeri, Aktif. Dolu olabilir',
+      );
+    } finally {
+      await withLocale('en');
+    }
+  });
+
   describe('style failure (CL-F20 / N-11)', () => {
     type Handlers = {
       onError: (event: Record<string, unknown>) => void;

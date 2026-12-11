@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from '
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import Map, { Marker, useMap } from 'react-map-gl/maplibre';
+import { communityWarningText, spotCommunityWarning } from '@/lib/communityWarning';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { DetachedAttribution } from './DetachedAttribution';
 import { MapFloatingControls } from './MapFloatingControls';
@@ -223,9 +224,14 @@ const SpotMarker = memo(function SpotMarker({
   const { freshness } = getTrustFreshnessVisual(spot.updatedAt);
   const dimmed = freshness === 'aging' || freshness === 'stale';
   const statusText = spotStatusLabel(spot.status, t);
-  const label = spot.addressText
+  const baseLabel = spot.addressText
     ? t('marker.parkingSpotNear', { status: statusText, address: spot.addressText })
     : t('marker.parkingSpot', { status: statusText });
+  // E2E-WB-16 (C4 / D-B1): a spot one driver reported stays on the map, with the warning on its marker.
+  const warning = spotCommunityWarning(spot);
+  const label = warning
+    ? t('marker.warned', { label: baseLabel, warning: communityWarningText(warning, t) })
+    : baseLabel;
   const freshnessText =
     freshness === 'fresh'
       ? t('marker.recentlyUpdated')
@@ -239,6 +245,7 @@ const SpotMarker = memo(function SpotMarker({
       aria-pressed={selected}
       data-testid="community-spot-marker"
       data-recommended={recommended ? 'true' : undefined}
+      data-community-warning={warning ?? undefined}
       onClick={(event) => {
         event.stopPropagation();
         onSelect(spot.id);
@@ -261,6 +268,15 @@ const SpotMarker = memo(function SpotMarker({
       >
         P
       </span>
+      {warning ? (
+        <span
+          aria-hidden="true"
+          data-testid="community-spot-marker-warning"
+          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-warning text-[10px] font-black leading-none text-white"
+        >
+          !
+        </span>
+      ) : null}
       <span className="sr-only">{freshnessText}</span>
     </button>
   );

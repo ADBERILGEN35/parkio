@@ -148,6 +148,7 @@
   "marker": {
     "parkingSpot": "Topluluk park yeri, {{status}}",
     "parkingSpotNear": "{{address}} yakınında topluluk park yeri, {{status}}",
+    "warned": "{{label}}. {{warning}}",
     "recentlyUpdated": "Yakın zamanda güncellendi",
     "freshness": "Tazelik {{freshness}}"
   },

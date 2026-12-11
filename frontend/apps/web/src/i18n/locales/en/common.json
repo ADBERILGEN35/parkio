@@ -231,5 +231,15 @@
     "PENALTY_SPAM": "Penalty: spam",
     "PENALTY_ILLEGAL_RISK": "Penalty: risky share"
   },
-  "unknownEnum": "Unknown"
+  "unknownEnum": "Unknown",
+  "communityWarning": {
+    "short": {
+      "MAYBE_TAKEN": "May be taken",
+      "REPORTED_RISKY": "Problem reported"
+    },
+    "sentence": {
+      "MAYBE_TAKEN": "A driver reported that this spot may be taken.",
+      "REPORTED_RISKY": "A driver reported a problem with this spot. Check before you park."
+    }
+  }
 }
