@@ -57,4 +57,37 @@ class NotificationPreferencesHttpTest {
                 .andExpect(jsonPath("$.pushEnabled").value(true))
                 .andExpect(jsonPath("$.emailEnabled").value(false));
     }
+
+    /**
+     * NOTIF-12 / D-H6: Parkio sends no e-mail and the in-app list is never off, so the answer says so whatever a
+     * client sends. Installed clients keep both fields and may still send them; a request that does changes nothing.
+     */
+    @Test
+    void theEmailAndInAppFieldsSayWhatIsTrueWhateverIsSent() throws Exception {
+        String user = UUID.randomUUID().toString();
+
+        mockMvc.perform(get("/api/v1/notifications/me/preferences")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailEnabled").value(false))
+                .andExpect(jsonPath("$.inAppEnabled").value(true));
+
+        mockMvc.perform(patch("/api/v1/notifications/me/preferences")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", user)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailEnabled\":true,\"inAppEnabled\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailEnabled").value(false))
+                .andExpect(jsonPath("$.inAppEnabled").value(true))
+                .andExpect(jsonPath("$.pushEnabled").value(true));
+
+        mockMvc.perform(get("/api/v1/notifications/me/preferences")
+                        .header("X-Gateway-Auth", gatewaySecret)
+                        .header("X-User-Id", user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailEnabled").value(false))
+                .andExpect(jsonPath("$.inAppEnabled").value(true));
+    }
 }

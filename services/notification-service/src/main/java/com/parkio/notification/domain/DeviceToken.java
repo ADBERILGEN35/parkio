@@ -18,9 +18,16 @@ public final class DeviceToken {
     private final Instant createdAt;
     private Instant updatedAt;
     private final Long version;
+    private UUID sessionId;
 
     public DeviceToken(UUID id, UUID userId, String token, DevicePlatform platform, boolean active,
                        Instant createdAt, Instant updatedAt, Long version) {
+        this(id, userId, token, platform, active, createdAt, updatedAt, version, null);
+    }
+
+    public DeviceToken(UUID id, UUID userId, String token, DevicePlatform platform, boolean active,
+                       Instant createdAt, Instant updatedAt, Long version, UUID sessionId) {
+        this.sessionId = sessionId;
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
         this.token = Objects.requireNonNull(token, "token");
@@ -50,6 +57,16 @@ public final class DeviceToken {
     public void reactivate(Instant now) {
         this.active = true;
         this.updatedAt = now;
+    }
+
+    /**
+     * Records the sign-in session a registration came from (C23). A registration that names none keeps the session
+     * stored, so a client the gateway sends no session for does not erase what an earlier registration recorded.
+     */
+    public void recordSession(UUID registeringSessionId) {
+        if (registeringSessionId != null) {
+            this.sessionId = registeringSessionId;
+        }
     }
 
     /**
@@ -94,5 +111,13 @@ public final class DeviceToken {
 
     public Long version() {
         return version;
+    }
+
+    /**
+     * The sign-in session the token was last registered from (C23), or null when no registration named one. Ending
+     * that session ends the token's pushes.
+     */
+    public UUID sessionId() {
+        return sessionId;
     }
 }

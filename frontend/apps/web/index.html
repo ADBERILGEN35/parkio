@@ -122,6 +122,15 @@
         }
       }
     </style>
+    <!-- Without JavaScript the app cannot start, so the start-up notice, which asks to wait or to reload,
+    stays away, and the page says what is missing instead (WEBX-04). -->
+    <noscript>
+      <style>
+        #root:empty + .startup-notice {
+          display: none;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="root"></div>
@@ -137,6 +146,18 @@
       so its label is one box: the slash keeps its spaces and the words wrap as text. -->
       <a href=""><span><span lang="tr">Yeniden yükle</span> / <span lang="en">Reload</span></span></a>
     </div>
+    <!-- Both languages: without a script the page cannot tell which one the visitor reads. Only class
+    names this page and the Explore page already use, so the stylesheet stays as it is. -->
+    <noscript>
+      <div class="mx-auto max-w-xl px-md py-lg">
+        <p lang="tr" class="m-0 text-body-md text-on-surface">
+          Parkio'nun çalışması için JavaScript gerekir. Tarayıcınızın ayarlarından açın, ardından sayfayı yeniden yükleyin.
+        </p>
+        <p lang="en" class="m-0 mt-md text-body-md text-on-surface">
+          Parkio needs JavaScript. Turn it on in your browser's settings, then reload the page.
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

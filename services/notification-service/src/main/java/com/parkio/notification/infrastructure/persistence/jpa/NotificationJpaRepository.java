@@ -2,11 +2,14 @@ package com.parkio.notification.infrastructure.persistence.jpa;
 
 import com.parkio.notification.domain.NotificationType;
 import com.parkio.notification.infrastructure.persistence.entity.NotificationEntity;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,6 +17,11 @@ import org.springframework.data.repository.query.Param;
 public interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UUID> {
 
     List<NotificationEntity> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
+
+    /** The notification, with its row locked until the transaction ends ({@code SELECT ... FOR UPDATE}). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from NotificationEntity n where n.id = :id")
+    Optional<NotificationEntity> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * The user's notifications with any status but READ, the rule of the apps' {@code isUnreadNotification}.
@@ -36,6 +44,18 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
             + " n.readAt = :readAt, n.version = n.version + 1"
             + " where n.userId = :userId and n.status <> com.parkio.notification.domain.NotificationStatus.READ")
     int markAllReadByUserId(@Param("userId") UUID userId, @Param("readAt") Instant readAt);
+
+    /**
+     * The user's notifications about the account's status, newest first: a suspension or a restoration, or an
+     * appeal's notice that restored the account. The metadata is the JSON text {@code NotificationPersistenceMapper}
+     * writes (no spaces), as the retention job reads it too.
+     */
+    @Query("select n from NotificationEntity n where n.userId = :userId"
+            + " and (n.metadata like '%\"messageKey\":\"accountSuspended\"%'"
+            + " or n.metadata like '%\"messageKey\":\"accountRestored\"%'"
+            + " or n.metadata like '%\"accountRestored\":\"true\"%')"
+            + " order by n.createdAt desc, n.id desc")
+    List<NotificationEntity> findAccountStatusNotices(@Param("userId") UUID userId, Pageable pageable);
 
     /** Rewrites what a notification says; status, read time and creation time stay. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

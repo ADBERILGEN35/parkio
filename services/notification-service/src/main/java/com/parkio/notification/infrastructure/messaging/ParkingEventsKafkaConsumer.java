@@ -5,6 +5,7 @@ import com.parkio.platform.messaging.EventEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.notification.application.NotificationApplicationService;
 import com.parkio.notification.application.event.ParkingSpotActivatedEvent;
+import com.parkio.notification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.notification.application.event.ParkingSpotCreatedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectedEvent;
 import com.parkio.notification.application.event.ParkingSpotRejectionAppliedEvent;
@@ -24,8 +25,8 @@ import org.springframework.stereotype.Component;
  * offset is acknowledged only after the handler's transaction commits.
  *
  * <p>Only {@code ParkingSpotCreated}, {@code ParkingSpotActivated}, {@code ParkingSpotRejected},
- * {@code ParkingSpotReviewFailed} and {@code ParkingSpotRejectionApplied} are handled; all
- * other parking-spot lifecycle events and unknown future types are ignored and acked. On
+ * {@code ParkingSpotReviewFailed}, {@code ParkingSpotRejectionApplied} and {@code ParkingSpotClaimUndone}
+ * are handled; all other parking-spot lifecycle events and unknown future types are ignored and acked. On
  * failure the record is retried and ultimately dead-lettered by the container's error
  * handler (reuses the service's {@code gamificationScoreKafkaListenerContainerFactory},
  * which dead-letters to {@code parkio.dlt.notification}).
@@ -71,6 +72,8 @@ public class ParkingEventsKafkaConsumer {
                     payload(envelope, ParkingSpotReviewFailedEvent.class));
             case ParkingSpotRejectionAppliedEvent.TYPE -> notificationService.handleParkingSpotRejectionApplied(
                     payload(envelope, ParkingSpotRejectionAppliedEvent.class));
+            case ParkingSpotClaimUndoneEvent.TYPE -> notificationService.handleParkingSpotClaimUndone(
+                    payload(envelope, ParkingSpotClaimUndoneEvent.class));
             default -> log.debug("Ignoring unsupported event type {} on {}", eventType, PARKING_SPOT_TOPIC);
         }
         ack.acknowledge();

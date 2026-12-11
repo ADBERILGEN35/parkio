@@ -34,6 +34,11 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     }
 
     @Override
+    public Optional<Notification> findByIdForUpdate(UUID id) {
+        return jpa.findByIdForUpdate(id).map(NotificationPersistenceMapper::toDomain);
+    }
+
+    @Override
     public List<Notification> findRecentByUserId(UUID userId, int limit) {
         return jpa.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream()
                 .map(NotificationPersistenceMapper::toDomain)
@@ -48,6 +53,13 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     @Override
     public int markAllReadByUserId(UUID userId, Instant readAt) {
         return jpa.markAllReadByUserId(userId, readAt);
+    }
+
+    @Override
+    public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+        return jpa.findAccountStatusNotices(userId, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(NotificationPersistenceMapper::toDomain);
     }
 
     @Override

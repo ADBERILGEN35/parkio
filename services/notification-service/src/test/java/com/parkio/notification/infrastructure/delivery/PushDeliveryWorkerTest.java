@@ -192,7 +192,7 @@ class PushDeliveryWorkerTest {
                         "{\"data\":{\"status\":\"ok\",\"id\":\"provider-ticket-123\"}}",
                         org.springframework.http.MediaType.APPLICATION_JSON));
         var sender = new ExpoPushNotificationSender(builder.build(),
-                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
         var attempt = persistPendingAttempt();
         var worker = worker(sender, 5);
         assertThat(worker.processPendingBatch()).isEqualTo(1);
@@ -214,7 +214,7 @@ class PushDeliveryWorkerTest {
         factory.setConnectTimeout(Duration.ofSeconds(5));
         var sender = new ExpoPushNotificationSender(org.springframework.web.client.RestClient.builder()
                 .baseUrl("http://127.0.0.1:" + closedPort).requestFactory(factory).build(),
-                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
         var attempt = persistPendingAttempt();
         var worker = worker(sender, 3);
 
@@ -240,7 +240,7 @@ class PushDeliveryWorkerTest {
                             org.springframework.boot.http.client.HttpClientSettings.defaults(),
                             Duration.ofMillis(300), readTimeout))
                     .build(),
-                    new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default");
+                    new com.parkio.notification.infrastructure.metrics.PushSenderMetrics(meterRegistry), "default", "quiet");
             var attempt = persistPendingAttempt();
             var worker = worker(sender, 5);
 
@@ -332,6 +332,30 @@ class PushDeliveryWorkerTest {
         assertThat(saved.failureReason()).doesNotContain(SECRET_TOKEN);
         assertThat(saved.providerMessageId()).isNull();
         assertThat(saved.nextAttemptAt()).isNull();
+    }
+
+    /**
+     * NOTIF-12: a message Expo refused as too big is as big at every retry, so it fails at once; a rate limit
+     * ({@code PROVIDER_REJECTED}, for example MessageRateExceeded) is still retried with backoff, as Expo asks.
+     */
+    @Test
+    void aTooBigMessageFailsAtOnceWhileARejectionIsStillRetried() {
+        var tooBig = persistPendingAttempt();
+        worker(message -> PushSendResult.failed(ExpoPushNotificationSender.FAILURE_MESSAGE_TOO_BIG), 5)
+                .processPendingBatch();
+        var savedTooBig = attempts.byId.get(tooBig.id());
+        assertThat(savedTooBig.status()).isEqualTo(DeliveryStatus.FAILED);
+        assertThat(savedTooBig.attemptCount()).isEqualTo(1);
+        assertThat(savedTooBig.nextAttemptAt()).isNull();
+        assertThat(deviceTokens.findById(savedTooBig.deviceTokenId()).orElseThrow().active()).isTrue();
+
+        var rateLimited = persistPendingAttempt();
+        worker(message -> PushSendResult.failed(ExpoPushNotificationSender.FAILURE_PROVIDER_REJECTED), 5)
+                .processPendingBatch();
+        var savedRateLimited = attempts.byId.get(rateLimited.id());
+        assertThat(savedRateLimited.status()).isEqualTo(DeliveryStatus.PENDING);
+        assertThat(savedRateLimited.attemptCount()).isEqualTo(1);
+        assertThat(savedRateLimited.nextAttemptAt()).isEqualTo(NOW.plusMillis(BASE_BACKOFF_MS));
     }
 
     @Test
@@ -446,6 +470,11 @@ class PushDeliveryWorkerTest {
             }
 
             @Override
+            public Optional<Notification> findByIdForUpdate(UUID id) {
+                return notifications.findByIdForUpdate(id);
+            }
+
+            @Override
             public List<Notification> findRecentByUserId(UUID userId, int limit) {
                 return notifications.findRecentByUserId(userId, limit);
             }
@@ -464,6 +493,11 @@ class PushDeliveryWorkerTest {
             public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
                                           Map<String, String> metadata) {
                 return notifications.rewriteContent(id, userId, type, title, body, metadata);
+            }
+
+            @Override
+            public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+                return notifications.findLatestAccountStatusNotice(userId);
             }
         };
         AtomicInteger sends = new AtomicInteger();
@@ -770,6 +804,11 @@ class PushDeliveryWorkerTest {
         }
 
         @Override
+        public Optional<Notification> findByIdForUpdate(UUID id) {
+            return findById(id);
+        }
+
+        @Override
         public List<Notification> findRecentByUserId(UUID userId, int limit) {
             return byId.values().stream()
                     .filter(n -> n.userId().equals(userId))
@@ -803,6 +842,12 @@ class PushDeliveryWorkerTest {
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
                     existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
             return true;
+        }
+
+        /** The worker never asks; nothing here is about an account's status. */
+        @Override
+        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+            return Optional.empty();
         }
     }
 

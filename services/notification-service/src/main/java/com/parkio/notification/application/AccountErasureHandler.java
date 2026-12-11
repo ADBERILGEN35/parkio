@@ -101,5 +101,6 @@ public class AccountErasureHandler {
         jdbc.update("DELETE FROM notifications WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM device_tokens WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM notification_preferences WHERE user_id = ?", authUserId);
+        jdbc.update("DELETE FROM held_decision_facts WHERE user_id = ?", authUserId);
     }
 }

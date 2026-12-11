@@ -47,6 +47,13 @@ class ModerationActionsKafkaConsumerTest {
     }
 
     @Test
+    void dispatchesModerationDecisionReversed() throws Exception {
+        consumer.onMessage(record("ModerationDecisionReversed"), "ModerationDecisionReversed", ack);
+        verify(service).handleModerationDecisionReversed(any());
+        verify(ack).acknowledge();
+    }
+
+    @Test
     void ignoresUnknownEventTypeButStillAcks() throws Exception {
         consumer.onMessage(record("SomethingElse"), "SomethingElse", ack);
         verify(service, never()).handleUserSuspended(any());
