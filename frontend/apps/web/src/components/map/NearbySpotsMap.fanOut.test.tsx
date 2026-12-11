@@ -1,3 +1,4 @@
+import type { PublicSpot } from '@parkio/types';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
@@ -204,5 +205,121 @@ describe('NearbySpotsMap fan-out (Public Explore)', () => {
       expect(markerShell(facility.id).dataset.class).toBe('');
     }
     expect(screen.queryByTestId('municipal-facility-fan-connector')).not.toBeInTheDocument();
+  });
+});
+
+// E2E-WB-08: community spots at one point (S3 + S4 in the audit) and 4 m apart (S1 + S5) on /map.
+function makeSpot(id: string, addressText: string, latitude: number, longitude: number): PublicSpot {
+  return {
+    id,
+    mediaId: `media-${id}`,
+    latitude,
+    longitude,
+    addressText,
+    description: null,
+    manualLocationEdited: false,
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'LEGAL',
+    violationReasons: [],
+    status: 'ACTIVE',
+    expiresAt: '2999-01-01T00:00:00Z',
+    createdAt: '2026-06-11T09:00:00Z',
+    updatedAt: '2026-06-11T09:00:00Z',
+  };
+}
+
+const spotA = makeSpot('spot-a', 'Same Point A', 38.43, 27.14);
+const spotB = makeSpot('spot-b', 'Same Point B', 38.43, 27.14);
+const spotNear = makeSpot('spot-near', 'Four Metres On', 38.43, 27.14005);
+const spotFar = makeSpot('spot-far', 'Far Away', 38.5, 27.3);
+const communitySpots = [spotA, spotB, spotNear, spotFar];
+
+function spotMarker(address: string) {
+  return screen.getByRole('button', { name: new RegExp(`near ${address},`) });
+}
+
+function spotShell(address: string) {
+  return spotMarker(address).closest<HTMLElement>('[data-testid="marker"]')!;
+}
+
+function renderSpots(props: Partial<React.ComponentProps<typeof NearbySpotsMap>> = {}) {
+  return renderWithProviders(
+    <NearbySpotsMap
+      center={{ lat: 38.43, lng: 27.14 }}
+      spots={communitySpots}
+      municipalFacilities={facilities}
+      onPickCenter={() => undefined}
+      fanOutCommunityMarkers
+      {...props}
+    />,
+  );
+}
+
+describe('NearbySpotsMap fan-out of community spots (/map, E2E-WB-08)', () => {
+  beforeEach(() => {
+    fakeMap.view.pxPerDegree = 1000;
+  });
+
+  it('fans out spots that would cover one another, each tied to its true location, and leaves the car parks', () => {
+    renderSpots();
+
+    const offsets = ['Same Point A', 'Same Point B', 'Four Metres On'].map((address) => spotShell(address).dataset.offset);
+    expect(new Set(offsets).size).toBe(3);
+    expect(offsets).not.toContain('0,0');
+    expect(spotShell('Far Away').dataset.offset).toBe('0,0');
+
+    const connectors = screen.getAllByTestId('community-spot-fan-connector');
+    expect(connectors.map((connector) => connector.getAttribute('data-fan-for'))).toEqual(['spot-a', 'spot-b', 'spot-near']);
+    for (const connector of connectors) {
+      expect(connector).toHaveAttribute('aria-hidden', 'true');
+      expect(connector.closest('[data-testid="marker"]')).toHaveAttribute('data-class', 'pointer-events-none');
+    }
+    const line = connectors[0].querySelector('line')!;
+    expect(`${line.getAttribute('x2')},${line.getAttribute('y2')}`).toBe(spotShell('Same Point A').dataset.offset);
+
+    // The car parks at the same point do not move for the spots: their own fan-out is Public Explore's.
+    for (const facility of facilities) expect(markerShell(facility.id).dataset.offset).toBe('none');
+    expect(screen.queryByTestId('municipal-facility-fan-connector')).not.toBeInTheDocument();
+  });
+
+  it('keeps every coordinate and name, and selects the fanned spot that was activated', () => {
+    const onSelectSpot = vi.fn();
+    renderSpots({ onSelectSpot });
+
+    for (const spot of communitySpots) {
+      const shell = spotShell(spot.addressText!);
+      expect([Number(shell.dataset.lat), Number(shell.dataset.lng)]).toEqual([spot.latitude, spot.longitude]);
+    }
+    fireEvent.click(spotMarker('Same Point B'));
+    expect(onSelectSpot).toHaveBeenCalledWith('spot-b');
+  });
+
+  it('draws the selected spot above the others, its halo letting the pointer through', () => {
+    renderSpots({ selectedId: 'spot-b' });
+
+    expect(within(spotMarker('Same Point B')).getByTestId('community-spot-marker-halo')).toHaveClass('pointer-events-none');
+    expect(spotShell('Same Point B').dataset.class).toBe('z-[2]');
+    expect(spotShell('Same Point A').dataset.class).toBe('z-[1] focus-within:z-[2]');
+  });
+
+  it('puts spots that separate on zooming in back in their places', () => {
+    renderSpots();
+    // 4 m is 500 px at this scale, clear of the twins' ring.
+    act(() => {
+      fakeMap.view.pxPerDegree = 10_000_000;
+      fakeMap.fire('moveend');
+    });
+    expect(spotShell('Four Metres On').dataset.offset).toBe('0,0');
+    expect(screen.getAllByTestId('community-spot-fan-connector').map((c) => c.getAttribute('data-fan-for'))).toEqual([
+      'spot-a',
+      'spot-b',
+    ]);
+  });
+
+  it('moves no spot without the prop', () => {
+    renderSpots({ fanOutCommunityMarkers: false });
+    for (const spot of communitySpots) expect(spotShell(spot.addressText!).dataset.offset).toBe('none');
+    expect(screen.queryByTestId('community-spot-fan-connector')).not.toBeInTheDocument();
   });
 });

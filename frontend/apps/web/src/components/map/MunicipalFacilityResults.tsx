@@ -49,6 +49,10 @@ export interface MunicipalFacilityResultsProps {
    * Drives the continuation control that changes {@code radiusMeters}.
    */
   resultsCapped?: boolean;
+  /** The limit the roadside rows merged into the list hit; unset while they were not cut. */
+  roadsideCappedAt?: number;
+  /** Set when roadside rows come from a smaller radius than the facilities (their API maximum). */
+  roadsideRadiusMeters?: number;
   filters: MunicipalFacilityFilters;
   onFiltersChange: (filters: MunicipalFacilityFilters) => void;
   /** Exact sourceLabel values present in the unfiltered set. */
@@ -91,6 +95,8 @@ export function MunicipalFacilityResults({
   facilities,
   totalCount,
   resultsCapped = false,
+  roadsideCappedAt,
+  roadsideRadiusMeters,
   filters,
   onFiltersChange,
   availableSourceLabels,
@@ -103,9 +109,11 @@ export function MunicipalFacilityResults({
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
+  // Shown without filters only, when `facilities` is every listed row, merged roadside rows
+  // included, so the summary counts what the count line counts.
   const occupancySummary = useMemo(
-    () => summarizeMunicipalOccupancy(search.data ?? [], freshnessClock),
-    [search.data, freshnessClock],
+    () => summarizeMunicipalOccupancy(facilities, freshnessClock),
+    [facilities, freshnessClock],
   );
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
   // list them, and say the occupancy could not be refreshed, instead of hiding them.
@@ -121,9 +129,8 @@ export function MunicipalFacilityResults({
   )
     ? String(activeRadius)
     : String(DEFAULT_MUNICIPAL_RADIUS_METERS);
-  const showCapped =
-    resultsCapped
-    || (!filtersActive && params?.limit != null && totalCount >= params.limit);
+  // Each list is cut at its own limit: the merged total says nothing about either.
+  const showCapped = resultsCapped;
 
   if (params === null) {
     return null;
@@ -241,15 +248,26 @@ export function MunicipalFacilityResults({
               ? t('municipal.resultsOf', { visible: facilities.length, total: totalCount })
               : t('municipal.resultsCount', { count: totalCount })}
           </p>
-          {!filtersActive && showCapped ? (
+          {!filtersActive && (showCapped || roadsideCappedAt != null) ? (
             <div className="flex flex-col gap-xs">
-              <p
-                className="m-0 text-label-sm text-on-surface-variant"
-                data-testid="municipal-results-capped"
-                role="status"
-              >
-                {t('municipal.resultsCapped', { limit: params?.limit ?? 100 })}
-              </p>
+              {showCapped ? (
+                <p
+                  className="m-0 text-label-sm text-on-surface-variant"
+                  data-testid="municipal-results-capped"
+                  role="status"
+                >
+                  {t('municipal.resultsCapped', { limit: params?.limit ?? 100 })}
+                </p>
+              ) : null}
+              {roadsideCappedAt != null ? (
+                <p
+                  className="m-0 text-label-sm text-on-surface-variant"
+                  data-testid="municipal-roadside-capped"
+                  role="status"
+                >
+                  {t('municipal.roadsideCapped', { limit: roadsideCappedAt })}
+                </p>
+              ) : null}
               {reduceTo != null && onRadiusMetersChange ? (
                 <button
                   type="button"
@@ -264,6 +282,16 @@ export function MunicipalFacilityResults({
                 </button>
               ) : null}
             </div>
+          ) : null}
+          {roadsideRadiusMeters != null ? (
+            <p
+              className="m-0 text-label-sm text-on-surface-variant"
+              data-testid="municipal-roadside-radius"
+            >
+              {t('municipal.roadsideRadius', {
+                radius: formatMunicipalRadiusLabel(roadsideRadiusMeters),
+              })}
+            </p>
           ) : null}
           {!filtersActive && occupancySummary.total > 0 ? (
             <p

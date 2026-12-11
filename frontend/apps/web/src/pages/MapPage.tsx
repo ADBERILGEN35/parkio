@@ -1,5 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
+  MunicipalFacility,
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
   Destination,
@@ -53,6 +55,7 @@ import {
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
 import { frontendConfig } from '@/config/env';
 import { useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
+import { parkingKeys } from '@/data/keys';
 import {
   useNearbyMunicipalFacilitiesQuery,
   useNearbyRoadsideSegmentsQuery,
@@ -112,8 +115,11 @@ import {
   isValidMunicipalRadiusMeters,
 } from '@/lib/municipalDiscoveryRadius';
 import {
+  ROADSIDE_MAX_RADIUS_METERS,
   isIzelmanRoadsideFacility,
+  roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
+  useRoadsidePublication,
 } from '@/lib/roadsideInventory';
 import {
   AssistantEntryControl,
@@ -139,25 +145,42 @@ type DiscoverySelectionOrigin = 'map' | 'list' | 'control' | 'system';
  */
 type CenterSource =
   | { kind: 'place' | 'destination'; label: string }
-  | { kind: 'point' | 'location' | 'home' };
+  | { kind: 'point' | 'location' | 'home' | 'default' };
 
 const CENTER_LABEL_KEYS = {
   point: 'selectedMapPoint',
   location: 'currentLocation',
   home: 'savedHome',
+  default: 'defaultCenter',
 } as const;
+
+/** Why there is no device position, once something has been searched. */
+const GEO_ERROR_KEYS = {
+  denied: 'geoDenied',
+  failed: 'geoFailed',
+  unavailable: 'geoUnavailable',
+} as const;
+
+/** The same, when the page searched around the default centre instead. */
+const GEO_DEFAULT_CENTER_KEYS = {
+  denied: 'geoDeniedDefaultCenter',
+  failed: 'geoFailedDefaultCenter',
+  unavailable: 'geoUnavailableDefaultCenter',
+  pending: 'geoPendingDefaultCenter',
+} as const;
+
+/**
+ * How long the map waits from mount for the first position before it searches around the default
+ * centre (E2E-WB-36). It also ends a permission prompt left unanswered, which the request's own
+ * timeout does not count.
+ */
+const FIRST_POSITION_WAIT_MS = 3_000;
 
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
 function parseCoord(value: unknown): number {
   if (value === '' || value === null || value === undefined) return Number.NaN;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : Number.NaN;
-}
-
-function optionalNumber(value: unknown): number | undefined {
-  if (value === '' || value === null || value === undefined) return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
@@ -266,6 +289,8 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0): string {
 const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., \u00a0\u202f]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+/** The form's rules for the fields a search away from the typed coordinates still takes. */
+const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
 export function MapPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
@@ -277,6 +302,7 @@ export function MapPage({
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
   const { t, i18n } = useTranslation('map');
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const persistedMapUiState = useMemo(
     () => parseMapDiscoveryUrlState(searchParams, { municipalDiscoveryEnabled }),
@@ -342,6 +368,14 @@ export function MapPage({
   );
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [geoError, setGeoError] = useState<string | null>(null);
+  // The on-mount position request has not answered yet.
+  const [firstPositionPending, setFirstPositionPending] = useState(false);
+  // Whether the search on screen is the page's own one around the default centre, made for want of a
+  // position, and whether the user moved the map since: by hand, with the zoom buttons, or with a
+  // control that takes the map to a result or the parked car. A position that comes after that
+  // search may replace it while the user has done neither, and nothing is selected (E2E-WB-36).
+  const defaultCenterSearchRef = useRef(false);
+  const mapMovedSinceDefaultSearchRef = useRef(false);
   const [mapZoom, setMapZoom] = useState(initialSearch.center ? LOCATED_ZOOM : DEFAULT_MAP_ZOOM);
   // Bumped when the user asks to be taken somewhere (locate, a chosen place): the map goes there
   // even when the centre and zoom it is given are the ones it already had.
@@ -412,6 +446,11 @@ export function MapPage({
   const sheetTopInset = phoneTopEdge.inset;
   /** Visual emphasis for the parked-car marker (card stays non-dismissible). */
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
+  // Whether a spot, a car park or the parked car is selected, for the position answers that come late.
+  const selectionSetRef = useRef(false);
+  useLayoutEffect(() => {
+    selectionSetRef.current = selectedId !== null || selectedMunicipalId !== null || parkedCarSelected;
+  });
   const [parkedCarFocusRequest, setParkedCarFocusRequest] =
     useState<ParkedCarFocusRequest | null>(null);
   const [resultFocusRequest, setResultFocusRequest] = useState<ParkedCarFocusRequest | null>(null);
@@ -466,13 +505,19 @@ export function MapPage({
     return {
       lat: params.lat,
       lng: params.lng,
-      radiusMeters: Math.min(municipalRadiusMeters, 5_000),
+      radiusMeters: Math.min(municipalRadiusMeters, ROADSIDE_MAX_RADIUS_METERS),
       limit: 50,
     };
   }, [municipalRadiusMeters, params]);
+  // Roadside rows are asked for only after a facilities answer of this tab said they are published
+  // (or came from an older server that does not say), so a tab whose server does not publish them
+  // sends no roadside request.
+  const roadsidePublished = roadsideRequestAllowed(useRoadsidePublication());
   // Roadside rows are shown in the municipal layer: no request while it is hidden.
+  const roadsideRequested =
+    municipalDiscoveryEnabled && municipalLayerVisible && roadsidePublished;
   const roadsideSearch = useNearbyRoadsideSegmentsQuery(roadsideParams, {
-    enabled: municipalDiscoveryEnabled && municipalLayerVisible,
+    enabled: roadsideRequested,
   });
 
   const handleMunicipalRadiusMetersChange = useCallback((next: number) => {
@@ -502,6 +547,7 @@ export function MapPage({
   const focusParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
     if (confirmAfterMs == null || needsActiveConfirmation(activeSession, confirmAfterMs)) return;
+    mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setParkedCarSelected(true);
     setParkedCarFocusRequest({
@@ -575,10 +621,14 @@ export function MapPage({
     [spotsWithDistance, selectedId],
   );
 
+  // Roadside rows join the facility list and never stand in for it: while the facility list
+  // failed, the map shows no more than the list does.
+  const roadsideRows =
+    roadsidePublished && municipalSearch.data !== undefined ? roadsideSearch.data : undefined;
   const municipalFacilities = useMemo(() => {
     if (!municipalDiscoveryEnabled) return [];
     const facilities = municipalSearch.data ?? [];
-    const roadside = (roadsideSearch.data ?? [])
+    const roadside = (roadsideRows ?? [])
       .map(toMunicipalFacilityFromRoadside)
       .filter((facility) => isValidLatLng(facility.latitude, facility.longitude));
     if (roadside.length === 0) return facilities;
@@ -589,13 +639,28 @@ export function MapPage({
       seen.add(segment.id);
       merged.push(segment);
     }
-    return merged;
-  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsideSearch.data]);
+    if (!searchCenter) return merged;
+    // One list in distance order: roadside rows are not all farther away than the facilities.
+    const distance = new Map(
+      merged.map((row) => [
+        row.id,
+        haversineMeters(searchCenter, { lat: row.latitude, lng: row.longitude }),
+      ]),
+    );
+    return merged.sort((a, b) => distance.get(a.id)! - distance.get(b.id)!);
+  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsideRows, searchCenter]);
   /** Facility API hit the limit — radius continuation must change radiusMeters. */
   const municipalFacilityResultsCapped = Boolean(
     municipalParams?.limit != null
       && (municipalSearch.data?.length ?? 0) >= municipalParams.limit,
   );
+  /** The roadside answer hit its own limit, whatever the facility count. */
+  const roadsideResultsCapped = Boolean(
+    roadsideParams?.limit != null && (roadsideRows?.length ?? 0) >= roadsideParams.limit,
+  );
+  /** Roadside rows come from 5 km at most, also when facilities come from a wider radius. */
+  const roadsideRadiusLimited =
+    roadsideRows !== undefined && municipalRadiusMeters > ROADSIDE_MAX_RADIUS_METERS;
   const municipalSourceLabels = useMemo(
     () => availableMunicipalSourceLabels(municipalFacilities),
     [municipalFacilities],
@@ -604,16 +669,20 @@ export function MapPage({
     () => availableMunicipalFacilityTypes(municipalFacilities),
     [municipalFacilities],
   );
+  // Source and type filters from the URL are checked against the rows once both inventories have
+  // answered: a roadside-only filter must survive a facilities answer that comes first.
+  const municipalRowsSettled =
+    municipalSearch.isSuccess && (!roadsideRequested || !roadsideSearch.isPending);
   const urlStateOptions = useMemo(
     () => ({
       municipalDiscoveryEnabled,
-      availableSourceLabels: municipalSearch.isSuccess ? municipalSourceLabels : undefined,
-      availableFacilityTypes: municipalSearch.isSuccess ? municipalFacilityTypes : undefined,
+      availableSourceLabels: municipalRowsSettled ? municipalSourceLabels : undefined,
+      availableFacilityTypes: municipalRowsSettled ? municipalFacilityTypes : undefined,
     }),
     [
       municipalDiscoveryEnabled,
       municipalFacilityTypes,
-      municipalSearch.isSuccess,
+      municipalRowsSettled,
       municipalSourceLabels,
     ],
   );
@@ -732,6 +801,7 @@ export function MapPage({
   /** The list's "show on map": the marker comes into view on every press, selected already or not. */
   const showResultOnMap = useCallback((result: { latitude: number; longitude: number } | undefined) => {
     if (!result) return;
+    mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setResultFocusRequest({
       latitude: result.latitude,
@@ -763,13 +833,6 @@ export function MapPage({
     [assistant],
   );
 
-  const handleQuickFavouriteParking = useCallback(
-    (facilityId: string) => {
-      selectMunicipalFacility(facilityId, 'list');
-    },
-    [selectMunicipalFacility],
-  );
-
   const handleQuickParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
     trackReturnToCarStarted();
@@ -777,18 +840,6 @@ export function MapPage({
     focusParkedCar();
     if (!isDesktop) setSheetState('half');
   }, [activeSession, focusParkedCar, isDesktop, parkedCarCoords]);
-
-  const handleAssistantSelectCandidate = useCallback(
-    (candidate: ParkingCandidate) => {
-      assistant.selectCandidate(candidate);
-      if (candidate.channel === 'MUNICIPAL_FACILITY') {
-        selectMunicipalFacility(candidate.refId, 'list');
-      } else {
-        selectSpot(candidate.refId, 'list');
-      }
-    },
-    [assistant, selectMunicipalFacility, selectSpot],
-  );
 
   const handleSelectSpotWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
@@ -906,13 +957,15 @@ export function MapPage({
     urlStateOptions,
   ]);
 
+  /** The car park last picked from the favourites or the recommendations (WMAP-18). */
+  const pickedFacilityRef = useRef<string | null>(null);
   // A selection goes once the answers for the current search do not hold it. Not before they are
   // there: a selection restored from the URL is still waiting for them, and the answer kept on
   // screen from the previous search says nothing about this one.
   const municipalAnswersSettled =
     municipalSearch.isSuccess &&
     !municipalSearch.isPlaceholderData &&
-    !roadsideSearch.isLoading &&
+    !(roadsideRequested && roadsideSearch.isPending) &&
     !roadsideSearch.isPlaceholderData;
   useEffect(() => {
     if (selectedMunicipalId === null) {
@@ -921,17 +974,32 @@ export function MapPage({
     if (!municipalAnswersSettled) return;
     const namedByUrl = awaitedSelectionRef.current === selectedMunicipalId;
     if (namedByUrl) awaitedSelectionRef.current = null;
-    const stillVisible = visibleMunicipalFacilities.some((facility) => facility.id === selectedMunicipalId);
+    // A car park picked from the favourites or the recommendations stays while the answer holds it,
+    // even where the facility filters leave it out of the list: the user asked for that one (WMAP-18).
+    const candidates =
+      pickedFacilityRef.current === selectedMunicipalId ? municipalFacilities : visibleMunicipalFacilities;
+    const stillVisible = candidates.some((facility) => facility.id === selectedMunicipalId);
     if (!stillVisible) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
       // The phone sheet stayed down for a preview that will not come: open it, as a search does.
       if (namedByUrl && !isDesktop) setSheetState('half');
     }
-  }, [isDesktop, municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
+  }, [isDesktop, municipalAnswersSettled, municipalFacilities, selectedMunicipalId, visibleMunicipalFacilities]);
   // A spot that is only filtered out of the list stays selected; one the search no longer
-  // returns, or one that expired, does not.
-  const spotAnswerSettled = search.isSuccess && !search.isPlaceholderData;
+  // returns, or one that expired, does not. The answer kept after a failed refresh counts: the
+  // page clock still takes expired spots out of it.
+  const spotAnswerSettled = search.data !== undefined && !search.isPlaceholderData;
+  // The search a selected spot was last seen in. When it leaves that search's answers, it expired
+  // or was taken, and the page says so; after a new search it just is not there.
+  const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
+  useEffect(() => {
+    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = params;
+  }, [params, selectedSpot, spotAnswerSettled]);
+  const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedId !== null) setSelectedSpotGoneNotice(null);
+  }, [selectedId]);
   useEffect(() => {
     if (selectedId === null) return;
     if (!spotAnswerSettled) return;
@@ -941,8 +1009,12 @@ export function MapPage({
       setSelectedId(null);
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
+      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === params) {
+        setSelectedSpotGoneNotice(t('selectedSpotGone'));
+      }
+      selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, selectedId, spotAnswerSettled, spotsWithDistance]);
+  }, [isDesktop, params, selectedId, spotAnswerSettled, spotsWithDistance, t]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -953,6 +1025,7 @@ export function MapPage({
     setValue,
     watch,
     getValues,
+    trigger,
     formState: { errors },
   } = useForm<NearbySearchFormValues>({
     resolver: zodResolver(nearbySearchSchema),
@@ -971,8 +1044,13 @@ export function MapPage({
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
   const runSearch = useCallback(
-    (values: NearbySearchParams, { reveal = true }: { reveal?: boolean } = {}) => {
+    (
+      values: NearbySearchParams,
+      { reveal = true, defaultCenter = false }: { reveal?: boolean; defaultCenter?: boolean } = {},
+    ) => {
       searchCommittedRef.current = true;
+      defaultCenterSearchRef.current = defaultCenter;
+      mapMovedSinceDefaultSearchRef.current = false;
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1042,6 +1120,7 @@ export function MapPage({
     (next: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(next);
       settledViewRef.current = next;
+      if (byUser) mapMovedSinceDefaultSearchRef.current = true;
       const threshold = Math.max(
         SEARCH_AREA_MIN_DISTANCE_METERS,
         SEARCH_AREA_VIEW_WIDTH_SHARE * viewWidthMeters,
@@ -1067,22 +1146,111 @@ export function MapPage({
     setValue('lng', Number(lng.toFixed(6)), { shouldValidate: true });
   }, [setValue]);
 
+  /**
+   * Radius and limit from the form, for a search that does not submit it (a chosen place, a
+   * picked point, "search this area", the device position). `null` while one of them cannot be
+   * read: such a search then waits and the form opens on the field's message, instead of
+   * searching with the default radius.
+   */
   const currentOptionalSearchFields = useCallback(() => {
     const values = getValues();
-    return {
-      radius: optionalNumber(values.radius),
-      limit: optionalNumber(values.limit),
-    };
-  }, [getValues]);
+    const optional = OPTIONAL_SEARCH_FIELDS.safeParse({ radius: values.radius, limit: values.limit });
+    if (optional.success) return { radius: optional.data.radius, limit: optional.data.limit };
+    setAdvancedOpen(true);
+    void trigger(['radius', 'limit']);
+    return null;
+  }, [getValues, trigger]);
 
   /** Center on a geocoded place and run the existing nearby search there. */
   const selectPlace = (result: GeocodeResult) => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     applyCoords(result.lat, result.lng);
     setMapZoom(LOCATED_ZOOM);
     setRecenterRequest((request) => request + 1);
     setCenterSource({ kind: 'place', label: result.primary || result.secondary });
-    runSearch({ lat: result.lat, lng: result.lng, ...currentOptionalSearchFields() });
+    runSearch({ lat: result.lat, lng: result.lng, ...optional });
   };
+
+  /**
+   * WMAP-18: a favourite car park or a recommended place that the current results do not hold.
+   * The map moves there and searches around it, and the place is selected at once: a selection
+   * waits for the answers of the current search, so it stays once that search returns it. False
+   * when the search cannot run (an unreadable radius, which the form then shows).
+   */
+  const searchAroundPlace = useCallback(
+    (place: { latitude: number; longitude: number; label: string }) => {
+      const optional = currentOptionalSearchFields();
+      if (!optional) return false;
+      applyCoords(place.latitude, place.longitude);
+      setMapZoom(LOCATED_ZOOM);
+      setRecenterRequest((request) => request + 1);
+      setCenterSource({ kind: 'place', label: place.label });
+      runSearch({ lat: place.latitude, lng: place.longitude, ...optional });
+      return true;
+    },
+    [applyCoords, currentOptionalSearchFields, runSearch],
+  );
+
+  const handleQuickFavouriteParking = useCallback(
+    (facilityId: string) => {
+      if (!visibleMunicipalFacilities.some((facility) => facility.id === facilityId)) {
+        // The picker offers a car park once its details have loaded: they say where it is.
+        const facility = queryClient.getQueryData<MunicipalFacility>(parkingKeys.municipalFacility(facilityId));
+        if (facility) {
+          const label =
+            facility.displayName?.trim() || facility.addressText?.trim() || t('municipal.unnamedFacility');
+          if (!searchAroundPlace({ latitude: facility.latitude, longitude: facility.longitude, label })) return;
+          if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
+        }
+      }
+      pickedFacilityRef.current = facilityId;
+      selectMunicipalFacility(facilityId, 'list');
+    },
+    [
+      handleMunicipalLayerVisibleChange,
+      municipalLayerVisible,
+      queryClient,
+      searchAroundPlace,
+      selectMunicipalFacility,
+      t,
+      visibleMunicipalFacilities,
+    ],
+  );
+
+  const handleAssistantSelectCandidate = useCallback(
+    (candidate: ParkingCandidate) => {
+      assistant.selectCandidate(candidate);
+      const municipal = candidate.channel === 'MUNICIPAL_FACILITY';
+      const inResults = municipal
+        ? visibleMunicipalFacilities.some((facility) => facility.id === candidate.refId)
+        : spotsWithDistance.some((spot) => spot.id === candidate.refId);
+      if (!inResults) {
+        const place = { latitude: candidate.latitude, longitude: candidate.longitude, label: candidate.title };
+        if (!searchAroundPlace(place)) return;
+        if (municipal && !municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
+        if (!municipal && !communityLayerVisible) handleCommunityLayerVisibleChange(true);
+      }
+      if (municipal) {
+        pickedFacilityRef.current = candidate.refId;
+        selectMunicipalFacility(candidate.refId, 'list');
+      } else {
+        selectSpot(candidate.refId, 'list');
+      }
+    },
+    [
+      assistant,
+      communityLayerVisible,
+      handleCommunityLayerVisibleChange,
+      handleMunicipalLayerVisibleChange,
+      municipalLayerVisible,
+      searchAroundPlace,
+      selectMunicipalFacility,
+      selectSpot,
+      spotsWithDistance,
+      visibleMunicipalFacilities,
+    ],
+  );
 
   // When a destination is confirmed (or restored from URL), center discovery nearby.
   const lastAssistantDestKeyRef = useRef<string | null>(null);
@@ -1110,16 +1278,52 @@ export function MapPage({
    * sheet and an open coordinate form stay as they are, since the user is working on the map.
    */
   const handlePickCenter = (lat: number, lng: number) => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     const point = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
     applyCoords(point.lat, point.lng);
     setCenterSource({ kind: 'point' });
-    runSearch({ ...point, ...currentOptionalSearchFields() }, { reveal: false });
+    runSearch({ ...point, ...optional }, { reveal: false });
   };
 
   const searchThisArea = () => {
     const view = settledViewRef.current;
     if (view) handlePickCenter(view.lat, view.lng);
   };
+
+  /**
+   * No position. While nothing has been searched yet, search around the default centre (as
+   * Explore does for signed-out visitors) and say so; a search already made stays as it is.
+   */
+  const searchWithoutPosition = useCallback(
+    (reason: keyof typeof GEO_DEFAULT_CENTER_KEYS, { initial }: { initial: boolean }) => {
+      // `pending`: the first position is late. The request still runs, and its answer decides later.
+      const pending = reason === 'pending';
+      if (!pending) setGeoStatus('error');
+      if (defaultCenterSearchRef.current) {
+        // The map shows the default centre already: only the reason changes.
+        setGeoError(t(GEO_DEFAULT_CENTER_KEYS[reason]));
+        return;
+      }
+      const optional = searchCommittedRef.current ? null : currentOptionalSearchFields();
+      if (!optional) {
+        if (pending) return;
+        setGeoError(t(GEO_ERROR_KEYS[reason]));
+        dropUnsearchableSelection();
+        return;
+      }
+      setGeoError(t(GEO_DEFAULT_CENTER_KEYS[reason]));
+      applyCoords(DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng);
+      setCenterSource({ kind: 'default' });
+      // The page's own search on mount stays quiet: the phone sheet stays down over the map, and the
+      // notice says why. One the user started (`Use my location`) opens the results as usual.
+      runSearch(
+        { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng, ...optional },
+        { reveal: !initial, defaultCenter: true },
+      );
+    },
+    [applyCoords, currentOptionalSearchFields, dropUnsearchableSelection, runSearch, t],
+  );
 
   /**
    * Resolve the browser location, take the map there and search around it. `initial` marks
@@ -1131,17 +1335,26 @@ export function MapPage({
       const geolocation =
         typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
       if (!geolocation) {
-        setGeoStatus('error');
-        setGeoError(t('geoUnavailable'));
-        dropUnsearchableSelection();
+        searchWithoutPosition('unavailable', { initial });
         return;
       }
       setGeoStatus('locating');
       setGeoError(null);
+      if (initial) setFirstPositionPending(true);
       geolocation.getCurrentPosition(
         (position) => {
+          if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
-          if (initial && searchCommittedRef.current) return;
+          // A late position replaces the page's default-centre search, not a search the user made,
+          // nor a map the user moved since, nor one with something selected: the new answer may not
+          // hold it, and the fallback never clears a selection (B2 of #1012).
+          const replaceable =
+            defaultCenterSearchRef.current &&
+            !mapMovedSinceDefaultSearchRef.current &&
+            !selectionSetRef.current;
+          if (initial && searchCommittedRef.current && !replaceable) return;
+          const optional = currentOptionalSearchFields();
+          if (!optional) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
           setValue('lat', lat, { shouldValidate: true });
@@ -1149,31 +1362,44 @@ export function MapPage({
           setMapZoom(LOCATED_ZOOM);
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
-          // A selection restored from the URL keeps the phone sheet down for its preview.
+          // A selection restored from the URL keeps the phone sheet down for its preview, and a late
+          // position that replaces the quiet default-centre search stays quiet too.
           runSearch(
-            { lat, lng, ...currentOptionalSearchFields() },
-            { reveal: !(initial && restoredSelection) },
+            { lat, lng, ...optional },
+            { reveal: !(initial && (restoredSelection || searchCommittedRef.current)) },
           );
         },
         (error) => {
-          setGeoStatus('error');
-          setGeoError(
-            error.code === error.PERMISSION_DENIED ? t('geoDenied') : t('geoFailed'),
-          );
-          dropUnsearchableSelection();
+          if (initial) setFirstPositionPending(false);
+          // A fix slower than the timeout ends here too, with TIMEOUT.
+          searchWithoutPosition(error.code === error.PERMISSION_DENIED ? 'denied' : 'failed', {
+            initial,
+          });
         },
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [
-      currentOptionalSearchFields,
-      dropUnsearchableSelection,
-      restoredSelection,
-      runSearch,
-      setValue,
-      t,
-    ],
+    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue],
   );
+
+  // One bounded wait for the first position (E2E-WB-36): when it ends with no answer, the map searches
+  // around the default centre quietly and says so. One timer per wait, cleared by the answer or on
+  // unmount; it does not repeat.
+  // Not while the URL names a selection or something is selected: the default centre would not hold
+  // it, and the fallback never clears a selection. The page then waits for the answer, as before
+  // (B2 of #1012).
+  const firstPositionWaitEndedRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    firstPositionWaitEndedRef.current = () => {
+      if (awaitedSelectionRef.current !== null || selectionSetRef.current) return;
+      searchWithoutPosition('pending', { initial: true });
+    };
+  });
+  useEffect(() => {
+    if (!firstPositionPending) return;
+    const timer = setTimeout(() => firstPositionWaitEndedRef.current(), FIRST_POSITION_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [firstPositionPending]);
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
   // URL names the place to search: that needs no device position, and no permission prompt.
@@ -1340,6 +1566,8 @@ export function MapPage({
           facilities={visibleMunicipalFacilities}
           totalCount={municipalFacilities.length}
           resultsCapped={municipalFacilityResultsCapped}
+          roadsideCappedAt={roadsideResultsCapped ? roadsideParams?.limit : undefined}
+          roadsideRadiusMeters={roadsideRadiusLimited ? ROADSIDE_MAX_RADIUS_METERS : undefined}
           filters={municipalFilters}
           onFiltersChange={setMunicipalFilters}
           availableSourceLabels={municipalSourceLabels}
@@ -1487,6 +1715,10 @@ export function MapPage({
     <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
       {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
       {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
+      {/* Says when the selected spot leaves the results by itself: its preview just disappears. */}
+      <p className="sr-only" role="status" aria-live="polite" data-testid="map-selection-gone">
+        {selectedSpotGoneNotice}
+      </p>
       {/* Full-bleed map canvas */}
       <div className="absolute inset-0 z-0">
         <Suspense fallback={<MapSearchSkeleton />}>
@@ -1559,6 +1791,8 @@ export function MapPage({
               assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
             }
             onStyleUnavailable={() => setMapUnavailable(true)}
+            onStyleRecovered={() => setMapUnavailable(false)}
+            fanOutCommunityMarkers
           />
         </Suspense>
       </div>
@@ -1601,7 +1835,7 @@ export function MapPage({
               </div>
             ) : null}
 
-            {geoStatus === 'error' && geoError ? (
+            {geoStatus !== 'idle' && geoError ? (
               <div className="mt-sm">
                 <ErrorMessage message={geoError} />
               </div>
@@ -1786,7 +2020,7 @@ export function MapPage({
             </div>
           ) : null}
 
-          {geoStatus === 'error' && geoError ? (
+          {geoStatus !== 'idle' && geoError ? (
             <div className="pointer-events-auto mx-auto mt-xs max-w-[430px]">
               <ErrorMessage message={geoError} />
             </div>

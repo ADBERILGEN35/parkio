@@ -1,11 +1,12 @@
 import { mapUnsupportedReason } from './maplibreSetup';
 import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
-import { cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Icon, cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import Map, { Marker, useMap } from 'react-map-gl/maplibre';
+import { communityWarningText, spotCommunityWarning } from '@/lib/communityWarning';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { DetachedAttribution } from './DetachedAttribution';
 import { MapFloatingControls } from './MapFloatingControls';
@@ -97,12 +98,23 @@ export interface NearbySpotsMapProps {
    */
   onStyleUnavailable?: () => void;
   /**
+   * A page that can take the map back after a style failure passes this: the map then offers to
+   * load again, and calls it once a style loads after that retry.
+   */
+  onStyleRecovered?: () => void;
+  /**
    * Public Explore only (Asana 1219147334320125, owner decision 2026-10-05): municipal markers that would
    * cover one another, or share a point, fan out on a small ring, each tied to its true location by a dot
    * and a line. Only the drawn marker moves, by a pixel offset; coordinates, names, selection and the Tab
    * order stay as they are. The focused or selected marker is drawn on top. /map does not pass it.
    */
   fanOutMunicipalMarkers?: boolean;
+  /**
+   * E2E-WB-08: community spot markers that would cover one another, or share a point, fan out the same
+   * way, among themselves (municipal markers neither move for them nor count). /map passes it, so every
+   * listed spot can be reached on the map.
+   */
+  fanOutCommunityMarkers?: boolean;
   /** Controls drawn over the top of the map: framing and fanned markers stay below them. */
   topOverlayRef?: MapTopOverlayRef;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
@@ -137,14 +149,14 @@ function sameOffsets(a: ReadonlyMap<string, PixelOffset>, b: ReadonlyMap<string,
 
 /**
  * Lays out the municipal markers with {@link fanOutMarkers} whenever the view settles (load, moveend,
- * resize) or the facilities change, and reports each marker's pixel offset.
+ * resize) or the markers change, and reports each marker's pixel offset.
  */
-function MunicipalMarkerFanOut({
+function MarkerFanOut({
   facilities,
   topOverlayRef,
   onOffsets,
 }: {
-  facilities: readonly MunicipalFacility[];
+  facilities: readonly { id: string; latitude: number; longitude: number }[];
   topOverlayRef?: MapTopOverlayRef;
   onOffsets: (offsets: ReadonlyMap<string, PixelOffset>) => void;
 }) {
@@ -182,12 +194,20 @@ function MunicipalMarkerFanOut({
  * hidden from assistive technology and from the pointer, and drawn under the markers (they have a
  * z-index; connectors created later in the DOM would otherwise paint over them).
  */
-function FanConnector({ facilityId, offset }: { facilityId: string; offset: PixelOffset }) {
+function FanConnector({
+  facilityId,
+  offset,
+  testId = 'municipal-facility-fan-connector',
+}: {
+  facilityId: string;
+  offset: PixelOffset;
+  testId?: string;
+}) {
   return (
     <svg
       aria-hidden="true"
       focusable="false"
-      data-testid="municipal-facility-fan-connector"
+      data-testid={testId}
       data-fan-for={facilityId}
       width="1"
       height="1"
@@ -206,21 +226,29 @@ const SpotMarker = memo(function SpotMarker({
   selected,
   recommended,
   onSelect,
+  inertHalo = false,
 }: {
   spot: PublicSpot;
   selected: boolean;
   recommended?: boolean;
   /** Stable across renders so `memo` skips unaffected markers on selection. */
   onSelect: (id: string) => void;
+  /** A fanned marker's pulsing halo reaches its neighbours: it then lets the pointer through. */
+  inertHalo?: boolean;
 }) {
   const { t } = useTranslation(['map', 'common']);
   const status = getSpotStatusVisual(spot.status);
   const { freshness } = getTrustFreshnessVisual(spot.updatedAt);
   const dimmed = freshness === 'aging' || freshness === 'stale';
   const statusText = spotStatusLabel(spot.status, t);
-  const label = spot.addressText
+  const baseLabel = spot.addressText
     ? t('marker.parkingSpotNear', { status: statusText, address: spot.addressText })
     : t('marker.parkingSpot', { status: statusText });
+  // E2E-WB-16 (C4 / D-B1): a spot one driver reported stays on the map, with the warning on its marker.
+  const warning = spotCommunityWarning(spot);
+  const label = warning
+    ? t('marker.warned', { label: baseLabel, warning: communityWarningText(warning, t) })
+    : baseLabel;
   const freshnessText =
     freshness === 'fresh'
       ? t('marker.recentlyUpdated')
@@ -234,6 +262,7 @@ const SpotMarker = memo(function SpotMarker({
       aria-pressed={selected}
       data-testid="community-spot-marker"
       data-recommended={recommended ? 'true' : undefined}
+      data-community-warning={warning ?? undefined}
       onClick={(event) => {
         event.stopPropagation();
         onSelect(spot.id);
@@ -246,7 +275,14 @@ const SpotMarker = memo(function SpotMarker({
       )}
     >
       {selected ? (
-        <span className={cn('absolute inset-0 rounded-full opacity-30 motion-safe:animate-ping', status.dotClassName)} />
+        <span
+          data-testid="community-spot-marker-halo"
+          className={cn(
+            'absolute inset-0 rounded-full opacity-30 motion-safe:animate-ping',
+            status.dotClassName,
+            inertHalo && 'pointer-events-none',
+          )}
+        />
       ) : null}
       <span
         className={cn(
@@ -256,6 +292,15 @@ const SpotMarker = memo(function SpotMarker({
       >
         P
       </span>
+      {warning ? (
+        <span
+          aria-hidden="true"
+          data-testid="community-spot-marker-warning"
+          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-warning text-[10px] font-black leading-none text-white"
+        >
+          !
+        </span>
+      ) : null}
       <span className="sr-only">{freshnessText}</span>
     </button>
   );
@@ -292,7 +337,9 @@ export function NearbySpotsMap({
   attributionTarget,
   tileNoticeTarget,
   onStyleUnavailable,
+  onStyleRecovered,
   fanOutMunicipalMarkers = false,
+  fanOutCommunityMarkers = false,
   topOverlayRef,
   municipalFreshnessClock,
   onViewCenterChange,
@@ -304,6 +351,8 @@ export function NearbySpotsMap({
   const mapInitFailedReportedRef = useRef(false);
   const tileErrorTimestampsRef = useRef<number[]>([]);
   const [tileDegraded, setTileDegraded] = useState(false);
+  const [styleFailed, setStyleFailed] = useState(false);
+  const styleRetryPendingRef = useRef(false);
   const [mapReloadKey, setMapReloadKey] = useState(0);
   const descriptionId = useId();
   const selectionId = useId();
@@ -324,11 +373,14 @@ export function NearbySpotsMap({
   // Stable selection handler: passed by reference to every marker so the memoized
   // `SpotMarker` only re-renders when *its own* `selected` flag flips. Selecting a
   // spot therefore re-renders two markers (the old + new selection), not all N.
-  const handleSelect = useCallback((id: string) => onSelectSpot?.(id), [onSelectSpot]);
-  const handleSelectMunicipal = useCallback(
-    (id: string) => onSelectMunicipalFacility?.(id),
-    [onSelectMunicipalFacility],
-  );
+  // WMAP-16: the markers are memoised, so their select callbacks must outlive a render of the page,
+  // which passes new functions each time. They call the latest handlers, kept here.
+  const latestSelectRef = useRef({ spot: onSelectSpot, municipal: onSelectMunicipalFacility });
+  useLayoutEffect(() => {
+    latestSelectRef.current = { spot: onSelectSpot, municipal: onSelectMunicipalFacility };
+  });
+  const handleSelect = useCallback((id: string) => latestSelectRef.current.spot?.(id), []);
+  const handleSelectMunicipal = useCallback((id: string) => latestSelectRef.current.municipal?.(id), []);
   const handleSelectParkedCar = useCallback(() => onSelectParkedCar?.(), [onSelectParkedCar]);
   const clearTileDegradation = useCallback(() => {
     tileErrorTimestampsRef.current = [];
@@ -339,9 +391,29 @@ export function NearbySpotsMap({
     styleReadyRef.current = false;
     setMapReloadKey((key) => key + 1);
   }, [clearTileDegradation]);
+  // A new map from scratch: a style that failed once (a timeout, a moment offline) is asked for
+  // again, and its failure, if it comes, is reported again.
+  const handleRetryStyle = useCallback(() => {
+    styleFailureReportedRef.current = false;
+    styleRetryPendingRef.current = true;
+    setStyleFailed(false);
+    handleRetryTiles();
+  }, [handleRetryTiles]);
+  const markStyleReady = useCallback(() => {
+    styleReadyRef.current = true;
+    if (!styleRetryPendingRef.current) return;
+    styleRetryPendingRef.current = false;
+    onStyleRecovered?.();
+  }, [onStyleRecovered]);
   const [fanOffsets, setFanOffsets] = useState<ReadonlyMap<string, PixelOffset>>(NO_OFFSETS);
   const handleFanOffsets = useCallback(
     (next: ReadonlyMap<string, PixelOffset>) => setFanOffsets((previous) => (sameOffsets(previous, next) ? previous : next)),
+    [],
+  );
+  const [spotFanOffsets, setSpotFanOffsets] = useState<ReadonlyMap<string, PixelOffset>>(NO_OFFSETS);
+  const handleSpotFanOffsets = useCallback(
+    (next: ReadonlyMap<string, PixelOffset>) =>
+      setSpotFanOffsets((previous) => (sameOffsets(previous, next) ? previous : next)),
     [],
   );
 
@@ -349,17 +421,55 @@ export function NearbySpotsMap({
   // cheap per-marker prop. Panning/dragging never rebuilds this list.
   const markers = useMemo(
     () =>
-      spots.map((spot) => (
-        <Marker key={`spot-${spot.id}`} longitude={spot.longitude} latitude={spot.latitude} anchor="center">
-          <SpotMarker
-            spot={spot}
-            selected={selectedId === spot.id}
-            recommended={recommendedRefIds?.has(spot.id) ?? false}
-            onSelect={handleSelect}
-          />
-        </Marker>
-      )),
-    [spots, selectedId, handleSelect, recommendedRefIds],
+      spots.map((spot) => {
+        const selected = selectedId === spot.id;
+        return (
+          <Marker
+            key={`spot-${spot.id}`}
+            longitude={spot.longitude}
+            latitude={spot.latitude}
+            anchor="center"
+            {...(fanOutCommunityMarkers
+              ? {
+                  offset: spotFanOffsets.get(spot.id) ?? NO_OFFSET,
+                  // As the fanned car parks: above the connectors, the focused or selected one on top.
+                  className: selected ? 'z-[2]' : 'z-[1] focus-within:z-[2]',
+                }
+              : {})}
+          >
+            <SpotMarker
+              spot={spot}
+              selected={selected}
+              recommended={recommendedRefIds?.has(spot.id) ?? false}
+              onSelect={handleSelect}
+              inertHalo={fanOutCommunityMarkers}
+            />
+          </Marker>
+        );
+      }),
+    [spots, selectedId, handleSelect, recommendedRefIds, fanOutCommunityMarkers, spotFanOffsets],
+  );
+
+  const spotFanConnectors = useMemo(
+    () =>
+      fanOutCommunityMarkers
+        ? spots.flatMap((spot) => {
+            const offset = spotFanOffsets.get(spot.id) ?? NO_OFFSET;
+            if (offset[0] === 0 && offset[1] === 0) return [];
+            return [
+              <Marker
+                key={`spot-fan-${spot.id}`}
+                longitude={spot.longitude}
+                latitude={spot.latitude}
+                anchor="center"
+                className="pointer-events-none"
+              >
+                <FanConnector facilityId={spot.id} offset={offset} testId="community-spot-fan-connector" />
+              </Marker>,
+            ];
+          })
+        : [],
+    [fanOutCommunityMarkers, spots, spotFanOffsets],
   );
 
   const municipalMarkers = useMemo(
@@ -445,6 +555,28 @@ export function NearbySpotsMap({
     </div>
   );
 
+  // The page's own notice says that the map could not load; the retry is the map's, where the tile
+  // notice would be.
+  const styleRetry =
+    styleFailed && onStyleRecovered ? (
+      <div
+        data-testid="map-style-retry"
+        className={cn(
+          'pointer-events-auto flex justify-center',
+          tileNoticeTarget === undefined && 'absolute inset-x-0 top-0 z-30 m-sm',
+        )}
+      >
+        <button
+          type="button"
+          className="inline-flex items-center gap-xs rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary shadow-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          onClick={handleRetryStyle}
+        >
+          <Icon name="refresh" className="text-[16px] leading-none" />
+          {t('mapStyleRetry')}
+        </button>
+      </div>
+    ) : null;
+
   // The map's place stays, empty: the page's own notice says why (see `unsupported`). Locate stays
   // too, without zoom: on Explore it is the only way to move the lists to the user, as it is when a
   // style failed and the controls stay over the empty map.
@@ -501,6 +633,9 @@ export function NearbySpotsMap({
         : tileDegraded
           ? tileNotice
           : null}
+      {styleRetry && tileNoticeTarget !== undefined
+        ? tileNoticeTarget && createPortal(styleRetry, tileNoticeTarget)
+        : styleRetry}
       <Map
         key={mapReloadKey}
         initialViewState={{ longitude: center.lng, latitude: center.lat, zoom }}
@@ -512,13 +647,13 @@ export function NearbySpotsMap({
         dragRotate={false}
         pitchWithRotate={false}
         onLoad={() => {
-          styleReadyRef.current = true;
+          markStyleReady();
           // Not recovery: MapLibre counts a source whose tiles failed as loaded, so `load` follows
           // the very errors that raised the notice. Only source data that arrives clears it.
           trackProductEvent('map_ready');
         }}
         onStyleData={() => {
-          styleReadyRef.current = true;
+          markStyleReady();
           // Style readiness alone is not recovery; successful sourcedata clears the notice.
         }}
         onSourceData={() => {
@@ -536,6 +671,8 @@ export function NearbySpotsMap({
           }
           if (!styleReadyRef.current && !fromTileOrSource) {
             styleFailureReportedRef.current = true;
+            styleRetryPendingRef.current = false;
+            setStyleFailed(true);
             onStyleUnavailable?.();
             return;
           }
@@ -580,11 +717,14 @@ export function NearbySpotsMap({
           />
         ) : null}
         {fanOutMunicipalMarkers ? (
-          <MunicipalMarkerFanOut
+          <MarkerFanOut
             facilities={municipalFacilities}
             topOverlayRef={topOverlayRef}
             onOffsets={handleFanOffsets}
           />
+        ) : null}
+        {fanOutCommunityMarkers ? (
+          <MarkerFanOut facilities={spots} topOverlayRef={topOverlayRef} onOffsets={handleSpotFanOffsets} />
         ) : null}
         <ParkedCarFocus request={parkedCarFocusRequest} />
         <ParkedCarFocus request={resultFocusRequest} />
@@ -627,6 +767,7 @@ export function NearbySpotsMap({
         ) : null}
 
         {fanConnectors}
+        {spotFanConnectors}
         {municipalMarkers}
         {markers}
 

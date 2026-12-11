@@ -231,5 +231,15 @@
     "PENALTY_SPAM": "Ceza: spam",
     "PENALTY_ILLEGAL_RISK": "Ceza: riskli paylaşım"
   },
-  "unknownEnum": "Bilinmiyor"
+  "unknownEnum": "Bilinmiyor",
+  "communityWarning": {
+    "short": {
+      "MAYBE_TAKEN": "Dolu olabilir",
+      "REPORTED_RISKY": "Sorun bildirildi"
+    },
+    "sentence": {
+      "MAYBE_TAKEN": "Bir sürücü bu yerin dolu olabileceğini bildirdi.",
+      "REPORTED_RISKY": "Bir sürücü bu yerle ilgili bir sorun bildirdi. Park etmeden önce kontrol edin."
+    }
+  }
 }

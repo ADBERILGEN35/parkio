@@ -181,6 +181,47 @@ describe('NearbySpotsMap', () => {
     expect(onViewCenterChange).toHaveBeenLastCalledWith({ lat: 38.4237, lng: 27.1428 }, expect.any(Number), false);
   });
 
+  it('counts a zoom with the + and − buttons as the user moving the map (S4 of #1012)', () => {
+    mapProps.length = 0;
+    const onViewCenterChange = vi.fn();
+    // As MapLibre does, the zoom ends with a moveend that carries the event data it was given.
+    const settle = (_options: unknown, eventData?: { originalEvent?: Event }) => {
+      const { onMoveEnd } = mapProps.at(-1) as {
+        onMoveEnd: (event: Record<string, unknown>) => void;
+      };
+      onMoveEnd({
+        viewState: { latitude: 38.4237, longitude: 27.1428, zoom: 14 },
+        target: { getBounds: () => ({ getWest: () => 27.1178, getEast: () => 27.1678 }) },
+        ...eventData,
+      });
+    };
+    mapInstance.current = { zoomIn: vi.fn(settle), zoomOut: vi.fn(settle), getZoom: () => 13, easeTo: vi.fn() };
+    try {
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 38.4237, lng: 27.1428 }}
+          spots={spots}
+          onPickCenter={() => undefined}
+          onViewCenterChange={onViewCenterChange}
+          showFloatingControls
+          onLocate={() => undefined}
+        />,
+      );
+
+      for (const control of ['Zoom in', 'Zoom out']) {
+        onViewCenterChange.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: control }));
+        expect(onViewCenterChange).toHaveBeenCalledWith(
+          { lat: 38.4237, lng: 27.1428 },
+          expect.any(Number),
+          true,
+        );
+      }
+    } finally {
+      mapInstance.current = null;
+    }
+  });
+
   it('moves the map for a repeated recentre request and for a result chosen in the list', () => {
     const easeTo = vi.fn();
     const flyTo = vi.fn();
@@ -330,6 +371,56 @@ describe('NearbySpotsMap', () => {
     expect(onSelectMunicipal).toHaveBeenCalledWith('fac-a');
   });
 
+  it('shows the community warning of a reported spot on its marker, in its name too (E2E-WB-16, C4)', async () => {
+    const reported = [
+      makeSpot({ id: 'taken', latitude: 41.11, longitude: 29.11, addressText: 'First Spot', communityWarning: 'MAYBE_TAKEN' }),
+      makeSpot({ id: 'risky', latitude: 41.22, longitude: 29.22, addressText: null, communityWarning: 'REPORTED_RISKY' }),
+      makeSpot({ id: 'newer', latitude: 41.33, longitude: 29.33, addressText: 'Third Spot', communityWarning: 'SOMETHING_NEWER' }),
+      makeSpot({ id: 'clean', latitude: 41.44, longitude: 29.44, addressText: 'Fourth Spot', communityWarning: null }),
+    ];
+    const { container } = renderWithProviders(
+      <NearbySpotsMap center={{ lat: 41, lng: 29 }} spots={reported} onPickCenter={() => undefined} />,
+    );
+
+    const markers = screen.getAllByTestId('community-spot-marker');
+    expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
+      'Community parking spot near First Spot, Active. May be taken',
+      'Community parking spot, Active. Problem reported',
+      'Community parking spot near Third Spot, Active',
+      'Community parking spot near Fourth Spot, Active',
+    ]);
+    expect(markers.map((marker) => marker.dataset.communityWarning ?? null)).toEqual([
+      'MAYBE_TAKEN',
+      'REPORTED_RISKY',
+      null,
+      null,
+    ]);
+    const badges = screen.getAllByTestId('community-spot-marker-warning');
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(markers[0]).toContainElement(badges[0]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('names the warning of a reported spot in Turkish', async () => {
+    await withLocale('tr');
+    try {
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 41, lng: 29 }}
+          spots={[makeSpot({ id: 'taken', latitude: 41.11, longitude: 29.11, addressText: 'Kordon', communityWarning: 'MAYBE_TAKEN' })]}
+          onPickCenter={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('community-spot-marker')).toHaveAttribute(
+        'aria-label',
+        'Kordon yakınında topluluk park yeri, Aktif. Dolu olabilir',
+      );
+    } finally {
+      await withLocale('en');
+    }
+  });
+
   describe('style failure (CL-F20 / N-11)', () => {
     type Handlers = {
       onError: (event: Record<string, unknown>) => void;
@@ -448,6 +539,44 @@ describe('NearbySpotsMap', () => {
 
       expect(onStyleUnavailable).not.toHaveBeenCalled();
       expect(screen.queryByTestId('map-tile-degraded-notice')).not.toBeInTheDocument();
+    });
+
+    it('loads the map again on request after a style failure, and says when it is back', () => {
+      const onStyleUnavailable = vi.fn();
+      const onStyleRecovered = vi.fn();
+      mapProps.length = 0;
+      renderWithProviders(
+        <NearbySpotsMap
+          center={{ lat: 41, lng: 29 }}
+          spots={spots}
+          onPickCenter={() => undefined}
+          onStyleUnavailable={onStyleUnavailable}
+          onStyleRecovered={onStyleRecovered}
+        />,
+      );
+      const styleError = { type: 'error', error: new Error('Failed to fetch') };
+      act(() => (mapProps.at(-1) as unknown as Handlers).onError(styleError));
+      expect(onStyleUnavailable).toHaveBeenCalledOnce();
+
+      // The style fails again on the first retry: reported again, and the button comes back.
+      fireEvent.click(screen.getByRole('button', { name: 'Load the map again' }));
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
+      act(() => (mapProps.at(-1) as unknown as Handlers).onError(styleError));
+      expect(onStyleUnavailable).toHaveBeenCalledTimes(2);
+      expect(onStyleRecovered).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load the map again' }));
+      act(() => (mapProps.at(-1) as unknown as Handlers).onStyleData());
+      expect(onStyleRecovered).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
+    });
+
+    it('offers no retry to a page that cannot take the map back', () => {
+      const map = renderMap(vi.fn());
+
+      act(() => map.onError({ type: 'error', error: new Error('Failed to fetch') }));
+
+      expect(screen.queryByRole('button', { name: 'Load the map again' })).not.toBeInTheDocument();
     });
 
     it('emits map_init_failed at most once per page view', () => {

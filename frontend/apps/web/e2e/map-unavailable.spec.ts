@@ -148,6 +148,31 @@ test.describe('map unavailable alerts (N-11)', () => {
       await expect(alert).toContainText(/couldn't load/i);
     });
 
+    test(`/map takes the map back when the style loads on the map's retry at ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await blockExternal(page);
+      await mockApi(page, { signedIn: true });
+      let styleRequests = 0;
+      await page.route(/^https:\/\/api\.maptiler\.com\/maps\/[^/]+\/style\.json/, (route) => {
+        styleRequests += 1;
+        return styleRequests === 1
+          ? route.fulfill({ status: 403, contentType: 'application/json', body: 'forbidden' })
+          : route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify(STYLE_NO_TILES),
+            });
+      });
+      await page.goto('/map');
+      await expect(page.getByTestId('map-page-map-unavailable')).toBeVisible({ timeout: 10_000 });
+
+      await page.getByRole('button', { name: 'Load the map again' }).click();
+
+      await expect(page.getByTestId('map-page-map-unavailable')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Load the map again' })).toHaveCount(0);
+      expect(styleRequests).toBe(2);
+    });
+
     test(`/explore tile 403 shows a recoverable notice and keeps markers at ${size}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await blockExternal(page);

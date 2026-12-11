@@ -7,6 +7,7 @@ import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
+import { resetRoadsidePublicationForTests } from '@/lib/roadsideInventory';
 import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -32,6 +33,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // Each test starts in a tab that has not heard yet whether roadside rows are published.
+  resetRoadsidePublicationForTests();
 });
 
 function renderWithProviders(
@@ -43,6 +46,7 @@ function renderWithProviders(
 
 // Whether each render asked for fanned-out municipal markers: only Public Explore does (Asana 1219147334320125).
 const fanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
+const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 
@@ -65,10 +69,15 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription,
     selectionSummary,
     fanOutMunicipalMarkers,
+    fanOutCommunityMarkers,
     onViewCenterChange,
+    onStyleUnavailable,
+    onStyleRecovered,
     recenterRequest = 0,
     resultFocusRequest,
   }: {
+    onStyleUnavailable?: () => void;
+    onStyleRecovered?: () => void;
     recenterRequest?: number;
     resultFocusRequest?: { latitude: number; longitude: number; token: number } | null;
     center: { lat: number; lng: number };
@@ -85,9 +94,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
+    fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
+    communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
     <div role="region" aria-label={ariaLabel} aria-describedby="stub-map-description stub-map-selection">
       <span id="stub-map-description">{ariaDescription}</span>
@@ -103,6 +114,15 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       </span>
       <span data-testid="stub-spot-count">{spots.length}</span>
       <span data-testid="stub-municipal-count">{municipalFacilities.length}</span>
+      {/* The style failing, and loading after the map's own retry. */}
+      <button type="button" onClick={() => onStyleUnavailable?.()}>
+        stub-style-failed
+      </button>
+      {onStyleRecovered ? (
+        <button type="button" onClick={() => onStyleRecovered()}>
+          stub-style-recovered
+        </button>
+      ) : null}
       <button type="button" onClick={() => onPickCenter(41.5, 29.5)}>
         stub-pick-center
       </button>
@@ -178,12 +198,45 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
   },
 }));
 
+// WMAP-18: the quick actions and the recommendations as buttons that pick a favourite car park or a
+// recommended place. Only rendered with the assistant on, which no other test here turns on.
+const assistantPicks = vi.hoisted(() => ({
+  favouriteFacilityId: '',
+  candidate: null as import('@parkio/types').ParkingCandidate | null,
+}));
+vi.mock('@/features/smart-parking-assistant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/smart-parking-assistant')>();
+  return {
+    ...actual,
+    QuickActionsBar: ({ onSelectFavouriteParking }: { onSelectFavouriteParking: (facilityId: string) => void }) => (
+      <button type="button" onClick={() => onSelectFavouriteParking(assistantPicks.favouriteFacilityId)}>
+        stub-favourite-parking
+      </button>
+    ),
+    RecommendationsPanel: ({
+      onSelectCandidate,
+    }: {
+      onSelectCandidate: (candidate: import('@parkio/types').ParkingCandidate) => void;
+    }) => (
+      <button type="button" onClick={() => onSelectCandidate(assistantPicks.candidate!)}>
+        stub-recommended-place
+      </button>
+    ),
+  };
+});
+
 /** Replace the browser Geolocation API for a single test. */
 function stubGeolocation(value: Partial<Geolocation> | undefined) {
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value });
 }
 
 const originalGeolocation = navigator.geolocation;
+
+/**
+ * A browser that has not answered the position request yet: the page neither moves nor searches on
+ * its own. The default here; a test of a fix, a refusal or a failure stubs its own answer.
+ */
+const UNANSWERED_GEOLOCATION: Partial<Geolocation> = { getCurrentPosition: () => undefined };
 
 /** A `window.matchMedia` whose desktop query can be flipped, as when a tablet rotates. */
 function stubDesktopQuery(initial: boolean) {
@@ -351,12 +404,12 @@ describe('MapPage', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    // Default: geolocation unavailable so the map uses the İzmir fallback and
-    // does not auto-search. Individual tests override this as needed.
-    stubGeolocation(undefined);
+    // Default: no position yet, so the map shows the İzmir fallback and does not search on its
+    // own. Individual tests override this as needed.
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
-  it('initializes to the İzmir fallback center when geolocation is unavailable', async () => {
+  it('initializes to the İzmir fallback center while no position has come', async () => {
     renderWithProviders(<MapPage />);
 
     expect(await screen.findByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
@@ -387,6 +440,15 @@ describe('MapPage', () => {
     await screen.findByTestId('map-center');
     expect(fanOutRequests.length).toBeGreaterThan(0);
     expect(fanOutRequests.every((requested) => requested === undefined)).toBe(true);
+  });
+
+  it('fans out its community spot markers that would cover one another (E2E-WB-08)', async () => {
+    communityFanOutRequests.length = 0;
+    renderWithProviders(<MapPage />);
+
+    await screen.findByTestId('map-center');
+    expect(communityFanOutRequests.length).toBeGreaterThan(0);
+    expect(communityFanOutRequests.every((requested) => requested === true)).toBe(true);
   });
 
   it('auto-fills coordinates and searches when geolocation succeeds on mount', async () => {
@@ -540,22 +602,104 @@ describe('MapPage', () => {
     });
   });
 
-  it('shows a friendly message and keeps manual search when geolocation is denied', async () => {
+  const aroundTheCentre = 'parking around the Izmir city centre is shown. You can search elsewhere.';
+  it.each([
+    ['refused', { code: 1 }, `Location permission was not granted, so ${aroundTheCentre}`],
+    ['not found', { code: 2 }, `We could not determine your location, so ${aroundTheCentre}`],
+    ['too slow', { code: 3 }, `We could not determine your location, so ${aroundTheCentre}`],
+  ])('searches around the default centre, and says so, when the position is %s', async (_, failure, message) => {
+    const searched: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json([spot]);
+      }),
+    );
     stubGeolocation({
       getCurrentPosition: (_success, error) =>
-        error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+        error?.({
+          ...failure,
+          PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
+          TIMEOUT: 3,
+        } as GeolocationPositionError),
     });
 
     renderWithProviders(<MapPage />);
 
-    expect(
-      await screen.findByText('Location permission was not granted. You can search manually.'),
-    ).toBeInTheDocument();
-    // Fallback viewport remains and manual search is still available.
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // The page's own search stays quiet: the results wait in the collapsed sheet (B1 of #1012).
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+    expect(searched).toEqual(['38.4237,27.1428']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    expect(screen.getByText('Near the Izmir city centre')).toBeInTheDocument();
+    // Manual search is still available.
     const user = userEvent.setup();
     await openSearchOptions(user);
     expect(screen.getByRole('button', { name: 'Search nearby' })).toBeInTheDocument();
+  });
+
+  it('says so in Turkish', async () => {
+    await withLocale('tr');
+    try {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+      stubGeolocation(undefined);
+      renderWithProviders(<MapPage />);
+
+      expect(
+        await screen.findByText(
+          'Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.',
+        ),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('İzmir şehir merkezi yakını')).toBeInTheDocument();
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  it('leaves a search the user already made where it is when the position fails afterwards', async () => {
+    const searched: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        searched.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json([]);
+      }),
+    );
+    let fail: () => void = () => undefined;
+    stubGeolocation({
+      getCurrentPosition: (_success, error) => {
+        fail = () => error?.({ code: 2, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+      },
+    });
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+    await waitFor(() => expect(searched).toEqual(['41.5']));
+
+    act(() => fail());
+
+    expect(
+      await screen.findByText('We could not determine your location. You can search manually.'),
+    ).toBeInTheDocument();
+    expect(searched).toEqual(['41.5']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+  });
+
+  it('takes the map and its markers back once a style that failed loads after a retry', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+    await user.click(screen.getByRole('button', { name: 'stub-style-failed' }));
+    expect(await screen.findByTestId('map-page-map-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
+
+    await user.click(screen.getByRole('button', { name: 'stub-style-recovered' }));
+    expect(screen.queryByTestId('map-page-map-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1');
   });
 
   it('fills the coordinate fields when a location is picked on the map', async () => {
@@ -1187,7 +1331,7 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   it('does not fetch or render an active session for unauthenticated users', async () => {
@@ -1381,9 +1525,9 @@ describe('MapPage Parking Session (Park Here)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    // Unavailable mount geolocation keeps the mobile sheet collapsed so the
+    // No position on mount keeps the mobile sheet collapsed so the
     // bottom Parking Session stack (Park Here / Active card) stays visible.
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showInfo').mockImplementation(() => undefined);
@@ -1569,7 +1713,7 @@ describe('MapPage Parking Session (terminal actions)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => HttpResponse.json(activeParkingSession)),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showInfo').mockImplementation(() => undefined);
@@ -1653,7 +1797,7 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -1995,7 +2139,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -2437,7 +2581,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -2958,11 +3102,17 @@ describe('MapPage keeps discovery results current (#669)', () => {
         HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
       ),
     );
+    // No position yet: the page searches only where the test does.
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     // Frozen clock that the test advances; real time still flows so msw and user-event settle.
     // The file-level beforeEach mocked Date only, so reset it before installing fake timers.
     vi.useRealTimers();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(TEST_NOW);
+  });
+
+  afterEach(() => {
+    restoreGeolocation();
   });
 
   async function searchAt(user: ReturnType<typeof userEvent.setup>) {
@@ -3015,6 +3165,76 @@ describe('MapPage keeps discovery results current (#669)', () => {
     await advance(4 * 60_000);
     await waitFor(() => expect(screen.queryByText('Expiring Lane')).not.toBeInTheDocument());
     expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
+  });
+
+  describe('a selected spot that leaves the results', () => {
+    const goneMessage = 'The spot you selected is no longer listed. It may have expired or been taken.';
+
+    it('is announced when it expires', async () => {
+      const expiring: PublicSpot = {
+        ...spot,
+        addressText: 'Expiring Lane',
+        expiresAt: new Date(TEST_NOW.getTime() + 2 * 60_000).toISOString(),
+      };
+      let spotRequests = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          spotRequests += 1;
+          return spotRequests === 1
+            ? HttpResponse.json([expiring])
+            : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+
+      await advance(3 * 60_000);
+
+      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
+      expect(screen.getByTestId('map-selection-gone')).toHaveAttribute('role', 'status');
+    });
+
+    it('is announced when a refresh no longer returns it', async () => {
+      let spotRequests = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          spotRequests += 1;
+          return HttpResponse.json(spotRequests === 1 ? [spot] : []);
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+      await advance(30_000);
+
+      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
+    });
+
+    it('is not announced when the user searches somewhere that does not hold it', async () => {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+          HttpResponse.json(new URL(request.url).searchParams.get('lat') === '41.5' ? [spot] : []),
+        ),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+      await openSearchOptions(user);
+      const latitude = screen.getByLabelText('Latitude');
+      await user.clear(latitude);
+      await user.type(latitude, '41.6');
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0'));
+      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+    });
   });
 
   it('keeps cached municipal results when a refetch fails, says so, and stops calling them live', async () => {
@@ -3150,7 +3370,7 @@ describe('MapPage searches where the user points the map', () => {
       ),
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   /** One nearby spot around the centre with latitude `lat`; any other centre has none. */
@@ -3234,6 +3454,82 @@ describe('MapPage searches where the user points the map', () => {
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
     expect(screen.getByTestId('map-center')).toHaveTextContent('39.9208,32.8541');
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+  });
+
+  describe('with a radius typed that cannot be read', () => {
+    const separatorsMessage =
+      'Radius (m, default 1000): type the radius in metres without separators, for example 50000.';
+
+    /** Counts the searches the page sends, with the radius each one asked for. */
+    function countSearches() {
+      const radii: (string | null)[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          radii.push(new URL(request.url).searchParams.get('radius'));
+          return HttpResponse.json([]);
+        }),
+      );
+      return radii;
+    }
+
+    async function typeRadius(user: ReturnType<typeof userEvent.setup>, typed: string) {
+      await openSearchOptions(user);
+      await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+    }
+
+    it('does not search a chosen place with the default radius instead', async () => {
+      const radii = countSearches();
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await typeRadius(user, '50.000');
+
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+
+      // The form opens on the field's message, and nothing is searched until it is fixed.
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([]);
+
+      // The field's name now holds its message too.
+      const radius = screen.getByLabelText(/^Radius \(m, default 1000\)/);
+      await user.clear(radius);
+      await user.type(radius, '50000');
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await user.clear(screen.getByLabelText('Search location'));
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      await waitFor(() => expect(radii).toEqual(['50000']));
+    });
+
+    it('does not search this area with the default radius instead', async () => {
+      const radii = countSearches();
+      locateAt(38.5, 27.2);
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await waitFor(() => expect(radii).toEqual([null]));
+      await typeRadius(user, '1,000');
+
+      await user.click(screen.getByRole('button', { name: 'stub-pan-to-ankara' }));
+      await user.click(await screen.findByRole('button', { name: 'Search this area' }));
+
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([null]);
+    });
+
+    it('does not search a point picked on the map with the default radius instead', async () => {
+      const radii = countSearches();
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await typeRadius(user, '60000');
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      expect(
+        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+      ).toBeInTheDocument();
+      expect(radii).toEqual([]);
+    });
   });
 
   it('measures "Search this area" against the visible map: a small drag at city zoom does not offer it', async () => {
@@ -3537,18 +3833,25 @@ describe('MapPage searches where the user points the map', () => {
       error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
   };
   it.each([
-    ['a spot', 'spot', refused, /Location permission was not granted/],
-    ['a facility', 'facility', refused, /Location permission was not granted/],
-    ['a spot, in a browser without a location service,', 'spot', undefined, /Geolocation is not available/],
+    ['a spot', 'spot', refused, /Location permission was not granted, so parking around/],
+    ['a facility', 'facility', refused, /Location permission was not granted, so parking around/],
+    [
+      'a spot, in a browser without a location service,',
+      'spot',
+      undefined,
+      /Geolocation is not available in this browser, so parking around/,
+    ],
   ])(
-    'gives up %s the URL named when no position can be had',
+    'gives up %s the URL named when the default centre searched without a position does not hold it',
     async (_what, key, geolocation, message) => {
-      let searches = 0;
+      const searchedLatitudes: string[] = [];
       server.use(
-        http.get(`${API_BASE}/parking/spots/nearby`, () => {
-          searches += 1;
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searchedLatitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
           return HttpResponse.json([spot]);
         }),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
       );
       stubGeolocation(geolocation);
       const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
@@ -3556,14 +3859,664 @@ describe('MapPage searches where the user points the map', () => {
       });
 
       expect(await screen.findByText(message)).toBeInTheDocument();
-      // Nothing is searched without a position, so the answer that could hold it never comes.
       await waitFor(() => expect(router.state.location.search).toBe(''));
-      expect(searches).toBe(0);
-      expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+      expect(searchedLatitudes).toEqual(['38.4237']);
+      // The search on mount is quiet itself. The sheet stayed down for the named selection's preview,
+      // which will not come, so it opens: the rule for a selection the URL named and its answer does
+      // not hold, as on `api`.
+      expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
     },
   );
 
   async function user_expandSheet() {
     await userEvent.setup().click(screen.getByRole('button', { name: /Search results, collapsed/ }));
   }
+});
+
+describe('MapPage asks for roadside rows only where the server publishes them', () => {
+  const kerb = {
+    id: 'seg-kerb',
+    displayName: 'Kerb Row',
+    district: null,
+    neighborhood: null,
+    address: null,
+    latitude: 38.4201,
+    longitude: 27.1401,
+    capacityTotal: 12,
+    availableSpaces: null,
+    sourceAgeClassification: null,
+    attribution: null,
+    legalStatusUnknown: true,
+    updatedAt: null,
+  };
+  const lot = makeMunicipalFacility({
+    id: 'fac-lot',
+    displayName: 'Lot Row',
+    latitude: 38.42,
+    longitude: 27.14,
+  });
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+    );
+    stubGeolocation(UNANSWERED_GEOLOCATION);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  /** The facilities answer, with the publication header when `published` is a value. */
+  function serveFacilities(published: 'true' | 'false' | null, facilities = [lot]) {
+    const latitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        latitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json(
+          facilities,
+          published === null ? undefined : { headers: { 'X-Parkio-Roadside-Published': published } },
+        );
+      }),
+    );
+    return latitudes;
+  }
+
+  function serveRoadside(answerDelayMs = 0) {
+    const latitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/roadside/nearby`, async ({ request }) => {
+        latitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        if (answerDelayMs > 0) await delay(answerDelayMs);
+        return HttpResponse.json([kerb]);
+      }),
+    );
+    return latitudes;
+  }
+
+  it('sends no roadside request in a tab whose server says roadside rows are not published', async () => {
+    const facilityLatitudes = serveFacilities('false');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    await expectMunicipalFacilityLoaded('Lot Row', '1');
+
+    // A second search in the same tab asks for facilities again, and still not for roadside rows.
+    await openSearchOptions(user);
+    const latitude = screen.getByLabelText('Latitude');
+    await user.clear(latitude);
+    await user.type(latitude, '38.43');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await waitFor(() => expect(facilityLatitudes).toContain('38.43'));
+    await expectMunicipalFacilityLoaded('Lot Row', '1');
+
+    expect(roadsideLatitudes).toEqual([]);
+    expect(screen.queryByText('Kerb Row')).not.toBeInTheDocument();
+  });
+
+  it('asks for roadside rows once the facilities answer says they are published', async () => {
+    serveFacilities('true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(roadsideLatitudes).toEqual(['38.42']);
+  });
+
+  it('asks for roadside rows as before when the facilities answer carries no flag (an older server)', async () => {
+    serveFacilities(null);
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(roadsideLatitudes).toEqual(['38.42']);
+  });
+
+  it('keeps a roadside-only source filter from the URL when the facilities answer comes first', async () => {
+    serveFacilities('true');
+    // Slower than the facilities answer, which holds no roadside row.
+    serveRoadside(150);
+    const linked = new URLSearchParams({
+      lat: '38.42',
+      lng: '27.14',
+      municipalSources: 'İZELMAN roadside',
+    });
+    const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: [`/map?${linked.toString()}`],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '1');
+    expect(screen.queryByText('Lot Row')).not.toBeInTheDocument();
+    expect(new URLSearchParams(router.state.location.search).getAll('municipalSources')).toEqual([
+      'İZELMAN roadside',
+    ]);
+  });
+
+  function kerbs(count: number) {
+    return Array.from({ length: count }, (_, index) => ({
+      ...kerb,
+      id: `seg-${index}`,
+      displayName: `Kerb ${index}`,
+      latitude: 38.4202 + index * 0.0001,
+    }));
+  }
+
+  it('counts and sums up every listed row, and names each list that was cut at its own limit', async () => {
+    // 50 facilities, under their limit of 100, and 50 roadside rows, at theirs.
+    serveFacilities(
+      'true',
+      Array.from({ length: 50 }, (_, index) =>
+        makeMunicipalFacility({
+          id: `fac-${index}`,
+          displayName: `Lot ${index}`,
+          latitude: 38.43 + index * 0.0001,
+          longitude: 27.14,
+        }),
+      ),
+    );
+    server.use(http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json(kerbs(50))));
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb 0', '100');
+    expect(screen.getByTestId('municipal-facility-count')).toHaveTextContent('100 facilities');
+    expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(/^100 facilities ·/);
+    // The facilities were not cut, so the list does not say they were.
+    expect(screen.queryByTestId('municipal-results-capped')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-roadside-capped')).toHaveTextContent(
+      'Showing the nearest 50 roadside parking areas.',
+    );
+  });
+
+  it('lists facilities and roadside rows together by distance from the search centre', async () => {
+    serveFacilities('true', [
+      makeMunicipalFacility({ id: 'fac-far', displayName: 'Far Lot', latitude: 38.43, longitude: 27.14 }),
+    ]);
+    server.use(
+      http.get(`${API_BASE}/parking/roadside/nearby`, () =>
+        HttpResponse.json([{ ...kerb, displayName: 'Near Kerb', latitude: 38.4201 }]),
+      ),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Near Kerb', '2');
+    const rows = within(screen.getByTestId('municipal-facility-list')).getAllByTestId(
+      'municipal-facility-result',
+    );
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Near Kerb'),
+      expect.stringContaining('Far Lot'),
+    ]);
+  });
+
+  it('says that roadside rows come only from 5 km when the facility radius is wider', async () => {
+    serveFacilities('true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(screen.queryByTestId('municipal-roadside-radius')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId('municipal-radius-select'), '10000');
+    expect(await screen.findByTestId('municipal-roadside-radius')).toHaveTextContent(
+      'Roadside parking areas are shown within 5 km only.',
+    );
+    expect(roadsideLatitudes.length).toBeGreaterThan(0);
+  });
+
+  it('shows no roadside marker on the map while the facility list itself failed', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      ),
+    );
+    // A tab that already knows roadside rows are published asks for them at once.
+    sessionStorage.setItem('parkio.roadsidePublished', 'true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    expect(await screen.findByTestId('municipal-facility-error')).toBeInTheDocument();
+    expect(roadsideLatitudes).toEqual(['38.42']);
+    await waitFor(() =>
+      expect(
+        runtime.queryClient
+          .getQueriesData({ queryKey: parkingKeys.roadsideNearbyRoot() })
+          .some(([, rows]) => Array.isArray(rows) && rows.length === 1),
+      ).toBe(true),
+    );
+    expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('0');
+  });
+});
+
+describe('MapPage takes a favourite or recommended place outside the results to the map (WMAP-18)', () => {
+  const favourite = makeMunicipalFacility({
+    id: '0b8f6c3a-0000-4000-8000-0000000000f1',
+    displayName: 'Favourite Lot',
+    latitude: 38.46,
+    longitude: 27.2,
+  });
+  const nearbyLot = makeMunicipalFacility({
+    id: '0b8f6c3a-0000-4000-8000-0000000000f2',
+    displayName: 'Nearby Lot',
+    latitude: 38.42,
+    longitude: 27.14,
+  });
+  const farSpot: PublicSpot = { ...spot, id: '0b8f6c3a-0000-4000-8000-0000000000f3', latitude: 38.47, longitude: 27.21, addressText: 'Far Street 9' };
+  const facilityLatitudes: string[] = [];
+  const spotLatitudes: string[] = [];
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    facilityLatitudes.length = 0;
+    spotLatitudes.length = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      // Each answer holds what lies around its centre: the favourite and the far spot only far out.
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        facilityLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [favourite] : [nearbyLot], {
+          headers: { 'X-Parkio-Roadside-Published': 'false' },
+        });
+      }),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        spotLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [farSpot] : [spot]);
+      }),
+    );
+    stubGeolocation(UNANSWERED_GEOLOCATION);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  it('moves the map to a favourite car park the results do not hold, searches there and selects it', async () => {
+    assistantPicks.favouriteFacilityId = favourite.id;
+    // The picker offers a car park once its details have loaded.
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(favourite.id), favourite);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.2');
+    expect(facilityLatitudes.at(-1)).toBe('38.46');
+    // It stays selected once that search has answered.
+    await waitFor(() => expect(screen.getAllByText('Favourite Lot').length).toBeGreaterThan(1));
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
+  });
+
+  it('keeps a favourite car park selected that the facility filters leave out of the list', async () => {
+    // Live numbers with free spaces pass the "available" filter; the favourite, without numbers, does not.
+    const liveLot = makeMunicipalFacility({
+      ...nearbyLot,
+      displayName: 'Live Lot',
+      availableSpaces: 12,
+      availabilityFreshness: 'LIVE',
+      availabilityObservationTimestamp: new Date().toISOString(),
+    });
+    const fullFavourite = favourite;
+    assistantPicks.favouriteFacilityId = fullFavourite.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(fullFavourite.id), fullFavourite);
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        facilityLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [fullFavourite] : [liveLot], {
+          headers: { 'X-Parkio-Roadside-Published': 'false' },
+        });
+      }),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14&municipalAvailability=available'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Live Lot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    await waitFor(() => expect(facilityLatitudes.at(-1)).toBe('38.46'));
+    // The answer is in, with the favourite left out of the filtered list: its card stays open.
+    await waitFor(() => expect(screen.queryByText('Live Lot')).not.toBeInTheDocument());
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+  });
+
+  it('selects a favourite car park the results hold where it is, without a new search', async () => {
+    assistantPicks.favouriteFacilityId = nearbyLot.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nearbyLot.id), nearbyLot);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+    const searches = facilityLatitudes.length;
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent('Nearby Lot');
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.42,27.14');
+    expect(facilityLatitudes).toHaveLength(searches);
+  });
+
+  it('moves the map to a recommended spot outside the nearby list, searches there and selects it', async () => {
+    assistantPicks.candidate = {
+      id: 'cand-far',
+      channel: 'COMMUNITY_SPOT',
+      refId: farSpot.id,
+      title: 'Far Street 9',
+      latitude: farSpot.latitude,
+      longitude: farSpot.longitude,
+      distanceMeters: 900,
+      baselineOrder: 0,
+      reasons: [],
+    };
+    server.use(
+      http.get(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+      http.post(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?destLat=38.42&destLng=27.14&destLabel=Konak&destSource=GEOCODING'],
+    });
+    const user = userEvent.setup();
+    await waitFor(() => expect(spotLatitudes).toContain('38.42'));
+
+    await user.click(await screen.findByRole('button', { name: 'stub-recommended-place' }));
+
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.47,27.21');
+    await waitFor(() => expect(spotLatitudes.at(-1)).toBe('38.47'));
+    expect(await screen.findByTestId('selected-spot-preview')).toHaveTextContent('Far Street 9');
+  });
+});
+
+describe('MapPage without a position on mount (E2E-WB-36)', () => {
+  const searched: string[] = [];
+  const aroundTheCentre = 'parking around the Izmir city centre is shown';
+  const pendingNotice = `Your location is taking a while, so ${aroundTheCentre} for now. You can search elsewhere.`;
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    searched.length = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json([spot]);
+      }),
+    );
+    // Real time still flows, so msw and user-event settle; the test moves the page's own timers on.
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(TEST_NOW);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  /** A browser whose position request answers only when the test says so (a prompt left open, a slow fix). */
+  function stubLateGeolocation() {
+    const answer: { fix: (lat: number, lng: number) => void; deny: () => void } = {
+      fix: () => undefined,
+      deny: () => undefined,
+    };
+    stubGeolocation({
+      getCurrentPosition: (success, error) => {
+        answer.fix = (latitude, longitude) =>
+          success({ coords: { latitude, longitude, accuracy: 10 } } as GeolocationPosition);
+        answer.deny = () =>
+          error?.({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError);
+      },
+    });
+    return answer;
+  }
+
+  /** Spots only around the user's position (41.51,29.51), as when a shared spot is far from the centre. */
+  function serveSpotOnlyNearTheUser() {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json(query.get('lat') === '41.51' ? [spot] : []);
+      }),
+    );
+  }
+
+  it('keeps the phone sheet down when it searches around the default centre on its own', async () => {
+    stubGeolocation({
+      getCurrentPosition: (_success, error) =>
+        error?.({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+    });
+    renderWithProviders(<MapPage />);
+
+    expect(await screen.findByText(`Location permission was not granted, so ${aroundTheCentre}. You can search elsewhere.`)).toBeInTheDocument();
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+    // The map stays in view under the notice; the results wait in the collapsed sheet.
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('searches around the default centre after a bounded wait while the position prompt stays unanswered', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+
+    await advance(2_900);
+    expect(searched).toEqual([]);
+
+    await advance(200);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    expect(await screen.findByText(pendingNotice)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    // One wait only: nothing repeats (the list's own refresh comes at 30 s).
+    await advance(20_000);
+    expect(searched).toEqual(['38.4237,27.1428']);
+  });
+
+  it('moves to a position that comes after that search while the user has not moved the map or searched', async () => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+    act(() => answer.fix(41.1, 29.1));
+
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428', '41.1,29.1']));
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.1,29.1');
+    expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('waits for a late position, and keeps the spot the URL names, instead of searching the default centre (B2 of #1012)', async () => {
+    serveSpotOnlyNearTheUser();
+    const answer = stubLateGeolocation();
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: [`/map?spot=${spot.id}`] });
+    await screen.findByTestId('map-center');
+
+    await advance(3_500);
+    expect(searched).toEqual([]);
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    act(() => answer.fix(41.51, 29.51));
+
+    await waitFor(() => expect(searched).toEqual(['41.51,29.51']));
+    expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+  });
+
+  it('keeps the spot the URL names through the wait when the position is refused after it (B2 of #1012)', async () => {
+    serveSpotOnlyNearTheUser();
+    const answer = stubLateGeolocation();
+    const { router } = renderWithProviders(<MapPage />, { initialEntries: [`/map?spot=${spot.id}`] });
+    await screen.findByTestId('map-center');
+
+    await advance(3_500);
+    expect(searched).toEqual([]);
+    expect(router.state.location.search).toBe(`?spot=${spot.id}`);
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+
+    // The refusal then ends it as one on mount does (see "gives up %s the URL named ..."): the default
+    // centre is searched quietly, its answer does not hold the spot, and the sheet that waited for the
+    // spot's preview opens.
+    act(() => answer.deny());
+
+    expect(await screen.findByText(`Location permission was not granted, so ${aroundTheCentre}. You can search elsewhere.`)).toBeInTheDocument();
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+  });
+
+  it('leaves the map and the selection where they are when a late position comes after the user selected a spot', async () => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(['38.4237,27.1428']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+  });
+
+  it('leaves the map where it is when a late position comes after the user took it to the parked car', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () => HttpResponse.json(activeParkingSession)),
+    );
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('active-parking-session-card');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
+    expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(['38.4237,27.1428']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+  });
+
+  it('keeps the locate controls off while the first position is still on its way after the wait', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+    // The page's own request is still running: locating again cannot start a second one, or move the map.
+    const locateControls = screen.getAllByRole('button', { name: /Use my location|Locating/ });
+    expect(locateControls.length).toBeGreaterThan(0);
+    for (const control of locateControls) expect(control).toBeDisabled();
+  });
+
+  it.each([
+    ['searched elsewhere', 'stub-pick-center', ['38.4237,27.1428', '41.5,29.5']],
+    ['moved the map', 'stub-pan-to-ankara', ['38.4237,27.1428']],
+  ])('leaves the map where it is when a late position comes after the user %s', async (_what, control, expected) => {
+    const answer = stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+    await user.click(screen.getByRole('button', { name: control }));
+    await waitFor(() => expect(searched).toEqual(expected));
+    const centre = screen.getByTestId('map-center').textContent;
+
+    act(() => answer.fix(41.1, 29.1));
+    await advance(500);
+
+    expect(searched).toEqual(expected);
+    expect(screen.getByTestId('map-center')).toHaveTextContent(centre ?? '');
+  });
+
+  it('clears its one wait when the page is gone before it ends, and searches nothing', async () => {
+    stubLateGeolocation();
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    const { unmount } = renderWithProviders(<MapPage />);
+    await screen.findByTestId('map-center');
+    const waits = setTimer.mock.calls.flatMap(([, delay], index) =>
+      delay === 3_000 ? [setTimer.mock.results[index].value] : [],
+    );
+    expect(waits).toHaveLength(1);
+
+    unmount();
+    expect(clearTimer).toHaveBeenCalledWith(waits[0]);
+    await advance(10_000);
+
+    expect(searched).toEqual([]);
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
+  });
 });
