@@ -631,7 +631,8 @@ public class ModerationApplicationService {
      * {@code parkio.moderation.appeal.reversal-enabled=false}), and a suspension that is the one in
      * force on this service's record is lifted through {@code UserRestored} with the case id (D-A5).
      * An older suspension's appeal accepted while a newer one is in force, or after the account was
-     * restored, lifts nothing: the account stays as it is. Reserved to
+     * restored, lifts nothing: the account stays as it is. {@code AppealResolved} says which
+     * ({@code accountRestored}, C3 amendment "Appeal outcome"), from the same check. Reserved to
      * ADMIN: resolving an appeal is the binding reversal of a moderation sanction and
      * can restore a suspended account, so it is an account-level (ADMIN) action, not a
      * moderator content decision. {@code callerIsAdmin} is re-checked here (defense in
@@ -660,22 +661,26 @@ public class ModerationApplicationService {
         Instant now = clock.instant();
         appeal.resolve(accepted, adminId, note, now);
         appeals.save(appeal);
-        outbox.append(AppealResolvedEvent.of(appeal, now));
-
-        if (appeal.isAccepted()) {
-            cases.findById(appeal.caseId()).ifPresent(reversed -> {
-                // An appeal is stored only against a decision that cost its appellant something.
-                if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
-                    outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
-                }
-                if (reversed.targetType() == ModerationTargetType.USER
+        Optional<ModerationCase> appealed = appeal.isAccepted() ? cases.findById(appeal.caseId()) : Optional.empty();
+        // D-A5: only the suspension in force is lifted. AppealResolved says whether it was, from this one check,
+        // exactly when UserRestored with the case id goes out below (C3 amendment "Appeal outcome").
+        boolean restoresAccount = appealed
+                .filter(reversed -> reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER
-                        && isSuspensionInForce(reversed)) {
-                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
-                            reversed.reason().name()));
-                }
-            });
-        }
+                        && isSuspensionInForce(reversed))
+                .isPresent();
+        outbox.append(AppealResolvedEvent.of(appeal, restoresAccount, now));
+
+        appealed.ifPresent(reversed -> {
+            // An appeal is stored only against a decision that cost its appellant something.
+            if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
+                outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
+            }
+            if (restoresAccount) {
+                outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
+                        reversed.reason().name()));
+            }
+        });
         return appeal;
     }
 

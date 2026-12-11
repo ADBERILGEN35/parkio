@@ -108,7 +108,7 @@ class ExpoPushClientTimeoutTest {
             // The production transport, aimed at a listener whose accept queue is full.
             ExpoPushNotificationSender sender = new ExpoPushNotificationSender(
                     expoPushRestClient.mutate().baseUrl(unanswered.baseUrl()).build(),
-                    new PushSenderMetrics(registry), "default");
+                    new PushSenderMetrics(registry), "default", "quiet");
 
             long started = System.nanoTime();
             PushSendResult result = assertTimeoutPreemptively(READ_TIMEOUT.plus(SLACK), () -> sender.send(message()),

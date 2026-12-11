@@ -518,6 +518,24 @@ services:
       # Bounds of one Expo send (#595); the defaults match application.yml. Connect must stay shorter than read.
       PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:-2s}
       PARKIO_EXPO_PUSH_READ_TIMEOUT: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:-5s}
+      # NOTIF-05: Expo push receipts run wherever push goes through Expo; false stops them alone (a receipt can
+      # deactivate a device token). The default matches application.yml.
+      PARKIO_EXPO_PUSH_RECEIPTS_ENABLED: ${PARKIO_EXPO_PUSH_RECEIPTS_ENABLED:-true}
+      # D-P23 (NOTIF-11): the Android channel of pushes that are not urgent; the app creates it without sound.
+      # `default` puts every push back on one channel. The default matches application.yml.
+      PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID: ${PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID:-quiet}
+      # NOTIF-07 / D-P1: notification and delivery-attempt retention, dry run by default; the defaults match
+      # application.yml. The appeal window comes from moderation-service's variable under a name of this
+      # service's own: one switch moves both.
+      PARKIO_NOTIFICATION_RETENTION_ENABLED: ${PARKIO_NOTIFICATION_RETENTION_ENABLED:-true}
+      PARKIO_NOTIFICATION_RETENTION_DRY_RUN: ${PARKIO_NOTIFICATION_RETENTION_DRY_RUN:-true}
+      PARKIO_NOTIFICATION_RETENTION: ${PARKIO_NOTIFICATION_RETENTION:-P90D}
+      PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE: ${PARKIO_NOTIFICATION_RETENTION_BATCH_SIZE:-500}
+      PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_ENABLED:-true}
+      PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_DRY_RUN:-true}
+      PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION:-P30D}
+      PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE: ${PARKIO_NOTIFICATION_DELIVERY_ATTEMPT_RETENTION_BATCH_SIZE:-500}
+      PARKIO_NOTIFICATION_APPEAL_WINDOW: ${PARKIO_MODERATION_APPEAL_WINDOW:-P30D}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8086/actuator/health/readiness"]

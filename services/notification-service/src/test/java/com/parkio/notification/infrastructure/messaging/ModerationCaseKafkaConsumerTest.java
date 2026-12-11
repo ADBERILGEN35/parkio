@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.event.AppealResolvedEvent;
 import com.parkio.notification.application.event.ModerationCaseResolvedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -43,6 +44,32 @@ class ModerationCaseKafkaConsumerTest {
 
         verify(service).handleAppealResolved(any());
         verify(ack).acknowledge();
+    }
+
+    /** C3 amendment ("Appeal outcome"): moderation-service's {@code accountRestored} reaches the handler. */
+    @Test
+    void readsWhetherTheAppealRestoredTheAccount() throws Exception {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("appealId", UUID.randomUUID().toString());
+        payload.put("caseId", UUID.randomUUID().toString());
+        payload.put("userId", UUID.randomUUID().toString());
+        payload.put("accepted", true);
+        payload.put("occurredAt", "2026-12-11T00:10:00Z");
+        ArgumentCaptor<AppealResolvedEvent> events = ArgumentCaptor.forClass(AppealResolvedEvent.class);
+
+        for (Boolean restored : new Boolean[] {true, false, null}) {
+            payload.put("eventId", UUID.randomUUID().toString());
+            if (restored == null) {
+                payload.remove("accountRestored");
+            } else {
+                payload.put("accountRestored", restored);
+            }
+            consumer.onMessage(record("AppealResolved", payload), "AppealResolved", ack);
+        }
+
+        verify(service, times(3)).handleAppealResolved(events.capture());
+        assertThat(events.getAllValues()).extracting(AppealResolvedEvent::accountRestored)
+                .containsExactly(true, false, null);
     }
 
     @Test

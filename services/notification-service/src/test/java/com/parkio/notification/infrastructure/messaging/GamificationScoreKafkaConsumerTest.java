@@ -11,7 +11,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.event.PointsDeductedEvent;
 import com.parkio.notification.application.event.PointsEarnedEvent;
+import com.parkio.notification.application.event.TrustScoreUpdatedEvent;
 import com.parkio.notification.application.event.UserLevelChangedEvent;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -52,6 +54,42 @@ class GamificationScoreKafkaConsumerTest {
         assertThat(captor.getValue().userId()).isEqualTo(userId);
         assertThat(captor.getValue().sourceType()).isEqualTo("PARKING_VERIFIED");
         verify(ack).acknowledge();
+    }
+
+    /** C16: gamification-service marks what it gives or takes back; an older producer sends no marker. */
+    @Test
+    void readsTheRefundMarkerOfPointsAndTrust() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID relatedEventId = UUID.randomUUID();
+        ObjectNode deducted = objectMapper.createObjectNode();
+        deducted.put("eventId", UUID.randomUUID().toString());
+        deducted.put("userId", userId.toString());
+        deducted.put("points", 10);
+        deducted.put("sourceType", "PARKING_CLAIMED");
+        deducted.put("totalPoints", 90);
+        deducted.put("relatedEventId", relatedEventId.toString());
+        deducted.put("occurredAt", "2026-12-09T10:00:00Z");
+        deducted.put("refund", true);
+        ObjectNode trust = objectMapper.createObjectNode();
+        trust.put("eventId", UUID.randomUUID().toString());
+        trust.put("userId", userId.toString());
+        trust.put("previousScore", 61);
+        trust.put("newScore", 60);
+        trust.put("reason", "TRUST_SPOT_CLAIMED_OWNER");
+        trust.put("relatedEventId", relatedEventId.toString());
+        trust.put("occurredAt", "2026-12-09T10:00:00Z");
+
+        consumer.onMessage(record(UUID.randomUUID(), userId, "PointsDeducted", deducted), "PointsDeducted", ack);
+        consumer.onMessage(record(UUID.randomUUID(), userId, "TrustScoreUpdated", trust), "TrustScoreUpdated", ack);
+
+        ArgumentCaptor<PointsDeductedEvent> points = ArgumentCaptor.forClass(PointsDeductedEvent.class);
+        verify(service).handlePointsDeducted(points.capture());
+        assertThat(points.getValue().isRefund()).isTrue();
+        assertThat(points.getValue().relatedEventId()).isEqualTo(relatedEventId);
+        ArgumentCaptor<TrustScoreUpdatedEvent> score = ArgumentCaptor.forClass(TrustScoreUpdatedEvent.class);
+        verify(service).handleTrustScoreUpdated(score.capture());
+        assertThat(score.getValue().isRefund()).isFalse();
+        assertThat(score.getValue().refund()).isNull();
     }
 
     @Test

@@ -52,7 +52,7 @@ class ErasedUserLateWritePostgresIT {
 
         UUID lateEventId = UUID.randomUUID();
         service.handlePointsEarned(new PointsEarnedEvent(
-                lateEventId, erased, 10L, "UPLOAD", 10L, null, now));
+                lateEventId, erased, 10L, "UPLOAD", 10L, null, now, null));
 
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM inbox_events WHERE id = ?", Long.class, lateEventId))
@@ -63,7 +63,7 @@ class ErasedUserLateWritePostgresIT {
 
         UUID bystanderEvent = UUID.randomUUID();
         service.handlePointsEarned(new PointsEarnedEvent(
-                bystanderEvent, bystander, 5L, "UPLOAD", 5L, null, now));
+                bystanderEvent, bystander, 5L, "UPLOAD", 5L, null, now, null));
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM notifications WHERE user_id = ?", Long.class, bystander))
                 .isEqualTo(1L);
