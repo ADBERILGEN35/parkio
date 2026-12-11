@@ -19,6 +19,7 @@ import type {
 } from '@parkio/types';
 import { composeDestinationSearch } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import {
@@ -26,9 +27,11 @@ import {
   recentDestinationsQueryOptions,
   savedPlacesQueryOptions,
 } from '@/data/query-options/places';
+import { discoveryFailureCopyKey, discoveryFailureKind } from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
+import { placeRows } from '@/lib/placeText';
 import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -121,12 +124,13 @@ function DestinationSearchBody({
 
   const geocodingResults = useMemo(
     () =>
-      (places.data ?? []).map((r) => ({
-        label: r.primary,
-        latitude: r.lat,
-        longitude: r.lng,
+      // Repeated provider hits are one row (VM-N3).
+      placeRows(places.data ?? []).map(({ place, line }) => ({
+        label: place.primary,
+        latitude: place.lat,
+        longitude: place.lng,
         placeIdentity: null,
-        subtitle: r.secondary ?? null,
+        subtitle: line || null,
       })),
     [places.data],
   );
@@ -145,9 +149,13 @@ function DestinationSearchBody({
   );
 
   const showGeocodeLoading = query.trim().length >= GEOCODE_MIN && places.isFetching;
+  // A place search that failed is not "nothing found" (MMAP-20, E2E-M1-10): say so, offer a retry.
+  const geocodeFailed =
+    query.trim().length >= GEOCODE_MIN && !showGeocodeLoading && places.isError && !places.data;
   const emptyActive =
     query.trim().length >= GEOCODE_MIN &&
     !showGeocodeLoading &&
+    !geocodeFailed &&
     composed.items.length === 0;
 
   return (
@@ -201,6 +209,21 @@ function DestinationSearchBody({
         <View style={styles.loadingBlock}>
           <Skeleton height={48} radius={12} />
           <Skeleton height={48} radius={12} />
+        </View>
+      ) : null}
+
+      {geocodeFailed ? (
+        <View style={styles.failure} accessibilityLiveRegion="polite">
+          <AppText variant="bodyMd" color={colors.onSurface}>
+            {t(discoveryFailureCopyKey(discoveryFailureKind(places.error), 'map.search.error'))}
+          </AppText>
+          <Button
+            label={t('map.state.retry')}
+            size="sm"
+            variant="tonal"
+            testID="assistant-destination-search-retry"
+            onPress={() => void places.refetch()}
+          />
         </View>
       ) : null}
 
@@ -297,4 +320,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, gap: 2 },
   loadingBlock: { gap: 8, paddingHorizontal: 16, marginBottom: 8 },
   empty: { paddingHorizontal: 20, paddingVertical: 16 },
+  failure: { gap: 8, paddingHorizontal: 20, paddingVertical: 12, alignItems: 'flex-start' },
 });

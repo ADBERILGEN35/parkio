@@ -6,11 +6,19 @@ import type { GeocodeResult } from '@parkio/types';
 const mockPrivateSearch = jest.fn();
 const mockPublicSearch = jest.fn();
 
+// The search answer's envelope; a test's mock gives its places, or the whole answer.
+const mockAnswer = async (value: unknown) => (Array.isArray(value) ? { results: value } : value);
+
 jest.mock('@/services/api', () => ({
-  geocodingApi: { searchPlaces: (...args: unknown[]) => mockPrivateSearch(...args) },
-  publicGeocodingApi: { searchPlaces: (...args: unknown[]) => mockPublicSearch(...args) },
+  geocodingApi: {
+    searchPlacesResponse: async (...args: unknown[]) => mockAnswer(await mockPrivateSearch(...args)),
+  },
+  publicGeocodingApi: {
+    searchPlacesResponse: async (...args: unknown[]) => mockAnswer(await mockPublicSearch(...args)),
+  },
 }));
 
+import { PlaceSearchBusyError } from '@/features/places/placeSearchAnswer';
 import { usePlaceSearch } from '../hooks';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
 
@@ -59,5 +67,22 @@ describe.each([
     api.mockResolvedValue([place]);
     await searchTwice(hook);
     expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  // E2E-M1-10: a provider that did not answer is a failure the screen offers to retry.
+  it('reads an answer the provider did not give as a failure, and asks again', async () => {
+    api.mockResolvedValue({ results: [], degraded: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = renderHook(() => hook('alsancak'), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(first.result.current.isError).toBe(true));
+    expect(first.result.current.data).toBeUndefined();
+    expect(first.result.current.error).toBeInstanceOf(PlaceSearchBusyError);
+    first.unmount();
+    api.mockResolvedValue({ results: [place], degraded: false });
+    const second = renderHook(() => hook('alsancak'), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(second.result.current.data).toEqual([place]));
+    second.unmount();
+    client.clear();
+    expect(api).toHaveBeenCalledTimes(2);
   });
 });
