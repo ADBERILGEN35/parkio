@@ -973,8 +973,19 @@ export function MapPage({
     }
   }, [isDesktop, municipalAnswersSettled, selectedMunicipalId, visibleMunicipalFacilities]);
   // A spot that is only filtered out of the list stays selected; one the search no longer
-  // returns, or one that expired, does not.
-  const spotAnswerSettled = search.isSuccess && !search.isPlaceholderData;
+  // returns, or one that expired, does not. The answer kept after a failed refresh counts: the
+  // page clock still takes expired spots out of it.
+  const spotAnswerSettled = search.data !== undefined && !search.isPlaceholderData;
+  // The search a selected spot was last seen in. When it leaves that search's answers, it expired
+  // or was taken, and the page says so; after a new search it just is not there.
+  const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
+  useEffect(() => {
+    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = params;
+  }, [params, selectedSpot, spotAnswerSettled]);
+  const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedId !== null) setSelectedSpotGoneNotice(null);
+  }, [selectedId]);
   useEffect(() => {
     if (selectedId === null) return;
     if (!spotAnswerSettled) return;
@@ -984,8 +995,12 @@ export function MapPage({
       setSelectedId(null);
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
+      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === params) {
+        setSelectedSpotGoneNotice(t('selectedSpotGone'));
+      }
+      selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, selectedId, spotAnswerSettled, spotsWithDistance]);
+  }, [isDesktop, params, selectedId, spotAnswerSettled, spotsWithDistance, t]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -1564,6 +1579,10 @@ export function MapPage({
     <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
       {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
       {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
+      {/* Says when the selected spot leaves the results by itself: its preview just disappears. */}
+      <p className="sr-only" role="status" aria-live="polite" data-testid="map-selection-gone">
+        {selectedSpotGoneNotice}
+      </p>
       {/* Full-bleed map canvas */}
       <div className="absolute inset-0 z-0">
         <Suspense fallback={<MapSearchSkeleton />}>

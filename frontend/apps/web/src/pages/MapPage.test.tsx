@@ -3097,6 +3097,76 @@ describe('MapPage keeps discovery results current (#669)', () => {
     expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0');
   });
 
+  describe('a selected spot that leaves the results', () => {
+    const goneMessage = 'The spot you selected is no longer listed. It may have expired or been taken.';
+
+    it('is announced when it expires', async () => {
+      const expiring: PublicSpot = {
+        ...spot,
+        addressText: 'Expiring Lane',
+        expiresAt: new Date(TEST_NOW.getTime() + 2 * 60_000).toISOString(),
+      };
+      let spotRequests = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          spotRequests += 1;
+          return spotRequests === 1
+            ? HttpResponse.json([expiring])
+            : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+
+      await advance(3 * 60_000);
+
+      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
+      expect(screen.getByTestId('map-selection-gone')).toHaveAttribute('role', 'status');
+    });
+
+    it('is announced when a refresh no longer returns it', async () => {
+      let spotRequests = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          spotRequests += 1;
+          return HttpResponse.json(spotRequests === 1 ? [spot] : []);
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+      await advance(30_000);
+
+      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
+    });
+
+    it('is not announced when the user searches somewhere that does not hold it', async () => {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+          HttpResponse.json(new URL(request.url).searchParams.get('lat') === '41.5' ? [spot] : []),
+        ),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+      await openSearchOptions(user);
+      const latitude = screen.getByLabelText('Latitude');
+      await user.clear(latitude);
+      await user.type(latitude, '41.6');
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0'));
+      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+    });
+  });
+
   it('keeps cached municipal results when a refetch fails, says so, and stops calling them live', async () => {
     const observedAt = new Date(TEST_NOW.getTime() - 60_000).toISOString();
     const facility = makeMunicipalFacility({

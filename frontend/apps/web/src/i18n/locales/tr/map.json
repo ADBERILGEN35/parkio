@@ -57,6 +57,7 @@
   "geoDeniedDefaultCenter": "Konum izni verilmedi; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "geoFailedDefaultCenter": "Konumunuz belirlenemedi; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "geoUnavailableDefaultCenter": "Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
+  "selectedSpotGone": "Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.",
   "geoDenied": "Konum izni verilmedi. Elle arama yapabilirsiniz.",
   "geoFailed": "Konumunuz belirlenemedi. Elle arama yapabilirsiniz.",
   "mapUnavailableTitle": "Harita yüklenemedi.",

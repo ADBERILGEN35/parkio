@@ -57,6 +57,7 @@
   "geoDeniedDefaultCenter": "Location permission was not granted, so parking around the İzmir city centre is shown. You can search elsewhere.",
   "geoFailedDefaultCenter": "We could not determine your location, so parking around the İzmir city centre is shown. You can search elsewhere.",
   "geoUnavailableDefaultCenter": "Geolocation is not available in this browser, so parking around the İzmir city centre is shown. You can search elsewhere.",
+  "selectedSpotGone": "The spot you selected is no longer listed. It may have expired or been taken.",
   "geoDenied": "Location permission was not granted. You can search manually.",
   "geoFailed": "We could not determine your location. You can search manually.",
   "mapUnavailableTitle": "The map couldn't load.",
