@@ -181,11 +181,17 @@ test('Cancel during the photo upload keeps the draft on a phone, and the next tr
   await expect(bar).toHaveCount(0);
   await expect(page.getByTestId('upload-submit-error')).toHaveCount(0);
   await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+  // The button that starts it again has the focus that Cancel had.
+  await expect(page.getByRole('button', { name: 'Upload & create spot' })).toBeFocused();
   await snap(page, testInfo, '2-cancelled');
 
   api.delays.delete('POST /media/upload');
+  const created = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/parking/spots'),
+  );
   await page.getByRole('button', { name: 'Upload & create spot' }).click();
   await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  expect((await created).postDataJSON()).toMatchObject({ description: 'Near the gate' });
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
   expect(api.count('POST /parking/spots')).toBe(1);

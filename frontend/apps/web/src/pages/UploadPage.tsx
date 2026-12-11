@@ -274,6 +274,7 @@ export function UploadPage() {
   // answer, sends it again, so media-service answers with the photo it stored instead of a new one.
   // A new photo (new bytes) gets a new key.
   const uploadKeyRef = useRef<string | null>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
   // Counts the tries. Each refusal is a box of its own (keyed by the try), scrolled into view and
   // announced again, also when it repeats the last one: a quick second answer can reach the page in
@@ -605,6 +606,12 @@ export function UploadPage() {
       setPhase('idle');
     }
   });
+
+  // After the user's own cancel the Cancel button, which had the focus, is gone: the focus goes to
+  // the button that starts the upload again.
+  useEffect(() => {
+    if (uploadCancelled && phase === 'idle') submitButtonRef.current?.focus();
+  }, [uploadCancelled, phase]);
 
   /**
    * Stops the photo upload while its bytes are still being sent (D-X3). Once they are all sent the
@@ -1036,6 +1043,7 @@ export function UploadPage() {
             ) : (
               <Button
                 key="submit"
+                ref={submitButtonRef}
                 type="button"
                 // The second click of a double click on "Continue" must not share unseen.
                 onClick={(event) => {
@@ -1064,8 +1072,14 @@ export function UploadPage() {
         {phase === 'uploading' && uploadPercent !== null ? (
           <UploadProgress percent={uploadPercent} onCancel={cancelUpload} />
         ) : null}
-        <p role="status" className="m-0 mt-sm text-body-md text-on-surface-variant empty:hidden">
-          {uploadCancelled ? t('upload.uploadCancelled') : ''}
+        {/* The upload's live region. It stays in the page while empty (`empty:sr-only`, not hidden),
+            so a screen reader announces its text when it changes: the start of the upload, which
+            the bar does not announce, and the user's cancel. */}
+        <p
+          role="status"
+          className={phase === 'uploading' ? 'sr-only' : 'm-0 mt-sm text-body-md text-on-surface-variant empty:sr-only'}
+        >
+          {phase === 'uploading' ? t('upload.uploadingPhoto') : uploadCancelled ? t('upload.uploadCancelled') : ''}
         </p>
       </div>
     </WizardContainer>
@@ -1173,7 +1187,19 @@ function UploadProgress({ percent, onCancel }: { percent: number; onCancel: () =
       >
         <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
-      <Button type="button" variant="secondary" onClick={onCancel} disabled={sent}>
+      {/* At 100 % it says so and does nothing, but keeps the focus it may have: `aria-disabled`, not
+          `disabled`. The block scrolls in under the finger that tapped "Upload & create spot", so
+          the second tap of a double tap is not a cancel. */}
+      <Button
+        type="button"
+        variant="secondary"
+        className="aria-disabled:opacity-60"
+        aria-disabled={sent}
+        onClick={(event) => {
+          if (event.detail > 1) return;
+          onCancel();
+        }}
+      >
         {sent ? t('upload.processingPhoto') : t('upload.cancelUpload')}
       </Button>
     </div>

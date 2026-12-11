@@ -1061,7 +1061,14 @@ describe('UploadPage', () => {
       sent(uploads[0]!, 512, 1024);
       expect(bar).toHaveAttribute('aria-valuenow', '50');
       expect(screen.getByText('50%')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cancel upload' })).toBeEnabled();
+      // The bar is not a live region: the status line says that the upload has started.
+      expect(screen.getByText('Uploading photo…', { selector: '[role="status"]' })).toBeInTheDocument();
+      const cancel = screen.getByRole('button', { name: 'Cancel upload' });
+      expect(cancel).toBeEnabled();
+      expect(cancel).not.toHaveAttribute('aria-disabled', 'true');
+      // The second tap of a double tap on "Upload & create spot" can land on it: not a cancel.
+      fireEvent.click(cancel, { detail: 2 });
+      expect(uploads[0]!.options?.signal?.aborted).toBe(false);
     });
 
     it('Cancel stops the upload, keeps the photo and every detail, and shows no error', async () => {
@@ -1084,6 +1091,8 @@ describe('UploadPage', () => {
         'role',
         'status',
       );
+      // The Cancel button that had the focus is gone; the button that starts it again has it.
+      await waitFor(() => expect(submit()).toHaveFocus());
       expect(screen.queryByRole('progressbar', { name: 'Uploading photo…' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('upload-submit-error')).not.toBeInTheDocument();
       expect(showError).not.toHaveBeenCalled();
@@ -1117,10 +1126,14 @@ describe('UploadPage', () => {
 
       await user.click(submit());
       await waitFor(() => expect(uploads).toHaveLength(1));
+      sent(uploads[0]!, 900, 1024);
+      act(() => screen.getByRole('button', { name: 'Cancel upload' }).focus());
       sent(uploads[0]!, 1024, 1024);
 
+      // The same button, which keeps the focus it had, and does nothing when pressed.
       const processing = screen.getByRole('button', { name: 'Processing…' });
-      expect(processing).toBeDisabled();
+      expect(processing).toHaveAttribute('aria-disabled', 'true');
+      expect(processing).toHaveFocus();
       expect(screen.queryByRole('button', { name: 'Cancel upload' })).not.toBeInTheDocument();
       fireEvent.click(processing);
       expect(uploads[0]!.options?.signal?.aborted).toBe(false);
