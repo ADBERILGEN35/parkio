@@ -67,6 +67,10 @@ public class RetentionCleanupJob {
         if (maxBatchesPerRun < 1) {
             throw new IllegalArgumentException("parkio.lifecycle.retention.max-batches-per-run must be >= 1");
         }
+        if (batchSize < 1) {
+            // A batch of zero would delete nothing on every run while the tables keep growing.
+            throw new IllegalArgumentException("parkio.lifecycle.retention.batch-size must be >= 1");
+        }
         this.jdbc = jdbc;
         this.clock = clock;
         this.outboxEnabled = outboxEnabled;

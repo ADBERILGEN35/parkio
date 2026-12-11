@@ -308,6 +308,15 @@ class RetentionCleanupJobTest {
     }
 
     @Test
+    void aNonPositiveBatchSizeIsRefusedAtConstruction() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RetentionCleanupJob(
+                        jdbc, fixedClock(), true, true, false, Duration.ofDays(7), Duration.ofDays(30),
+                        Duration.ofDays(30), 0, 20, 20))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("retention.batch-size");
+    }
+
+    @Test
     void locationLogDisabledBoundedCleanupRemainsNoOp() {
         UUID oldSearch = insertSearchLog(NOW.minus(Duration.ofDays(40)));
         UUID oldView = insertViewLog(NOW.minus(Duration.ofDays(40)));
