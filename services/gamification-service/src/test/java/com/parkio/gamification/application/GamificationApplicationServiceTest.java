@@ -890,6 +890,33 @@ class GamificationApplicationServiceTest {
         assertThat(refund.points()).isEqualTo(25);
     }
 
+    /**
+     * moderation-service names the erasure sentinel where a decision's or an appeal's user was erased (D-P7): nobody
+     * is behind it, so nothing is taken from it, given back to it or recorded for it.
+     */
+    @Test
+    void moderationEventsNamingTheErasureSentinelTakeAndGiveBackNothing() {
+        UUID sentinel = AccountErasureHandler.ERASED_USER_SENTINEL;
+        UUID caseId = UUID.randomUUID();
+
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(
+                UUID.randomUUID(), caseId, "USER", sentinel, "DEDUCT_POINTS", "FAKE_PHOTO", UUID.randomUUID(), NOW));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                "USER", sentinel, "REDUCE_TRUST", "FAKE_PHOTO", UUID.randomUUID(), NOW));
+        // Decided before the ledger: a reversal for a live user gives the rule's amount back.
+        service.handleModerationDecisionReversed(reversal(caseId, sentinel, "USER", sentinel, "DEDUCT_POINTS",
+                "FAKE_PHOTO", LEDGER_START.minusSeconds(60)));
+        service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), sentinel, "PARKING_SPOT",
+                UUID.randomUUID(), "REJECT"));
+
+        assertThat(transactions.all).isEmpty();
+        assertThat(trustAdjustments.all).isEmpty();
+        assertThat(progress.byUser).doesNotContainKey(sentinel);
+        assertThat(trustScores.byUser).doesNotContainKey(sentinel);
+        assertThat(reversalMarks.appeals).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
     @Test
     void appealOfADeductionDecidedBeforeTheLedgerGivesBackTheRuleAmountOfTheReasonOnce() {
         UUID target = ownerWithPoints(15);

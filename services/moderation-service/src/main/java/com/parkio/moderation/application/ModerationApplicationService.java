@@ -431,7 +431,9 @@ public class ModerationApplicationService {
      * Resolves a case, records the decision/violation, and emits the resulting events. A moderator
      * may not resolve a case about a spot they submitted (#808): {@code OWN_SPOT_DECISION}. A case
      * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
-     * whatever the action, before parking-service is asked anything.
+     * whatever the action, before parking-service is asked anything. An erased moderator's decision is
+     * refused: {@code FORBIDDEN}. An account action on a case about an erased account is refused:
+     * {@code INVALID_CASE_STATE}.
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
@@ -445,6 +447,11 @@ public class ModerationApplicationService {
         if (action.requiresAdmin() && !command.callerIsAdmin()) {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Admin role required to suspend, restore, or apply trust/score penalties.");
+        }
+        // An erased staff member is not recorded as the decider again (D-P7), as their take is refused. The fence
+        // comes before every lock this decision takes.
+        if (!ownerFence.admitWrite(command.moderatorId())) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "Moderator is erased; decision refused.");
         }
         ModerationCase moderationCase = requireCase(command.caseId());
         moderationCase.ensureNotExpired();
@@ -464,10 +471,20 @@ public class ModerationApplicationService {
             spotLock.lock(moderationCase.targetId());
             refuseIfSpotReviewEnded(moderationCase.targetId());
         }
-        if (moderationCase.targetType() == ModerationTargetType.USER
-                && (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER)) {
-            // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
-            lockTarget(ModerationTargetType.USER, moderationCase.targetId());
+        if (moderationCase.targetType() == ModerationTargetType.USER && action.requiresAdmin()) {
+            // An erased account is not suspended, restored or penalised (D-P7): a case erasure left open names the
+            // sentinel, and one whose id was written back before erasure raised the case version still names the
+            // erased id. Staff can still dismiss either. The owner fence comes before the account's lock, as in
+            // every use case that takes both: an erasure waiting for the fence can then never sit between them.
+            if (AccountErasureHandler.ERASED_USER_SENTINEL.equals(moderationCase.targetId())
+                    || !ownerFence.admitWrite(moderationCase.targetId())) {
+                throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                        "The account was erased; it can no longer be suspended, restored or penalised.");
+            }
+            if (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER) {
+                // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
+                lockTarget(ModerationTargetType.USER, moderationCase.targetId());
+            }
         }
         return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
                 false);
@@ -564,15 +581,20 @@ public class ModerationApplicationService {
         }
         cases.save(moderationCase);
         decisions.save(ModerationDecision.record(moderationCase.id(), moderatorId, action, note, now));
-        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, moderatorId, now,
+        UUID publishedTarget = moderationCase.targetType() == ModerationTargetType.USER
+                ? publishedUserId(moderationCase.targetId()) : moderationCase.targetId();
+        outbox.append(ModerationCaseResolvedEvent.of(moderationCase, publishedTarget, moderatorId, now,
                 moderationCase.isAppealableBy(moderationCase.appellant(), now, appealSettings.window())));
 
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
+            // An erased owner is named by nobody (D-P7): the decision then names no owner, as one from the review
+            // queue does, so nobody is charged or told.
+            UUID owner = isErasedUser(moderationCase.ownerUserId()) ? null : moderationCase.ownerUserId();
             if (spotRejection) {
                 // A rejection in the review queue is a quality gate on an unpublished spot: it names
                 // no owner, so it costs nobody anything.
                 outbox.append(ParkingSpotRejectedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), fromReviewQueue ? null : moderationCase.ownerUserId(),
+                        moderationCase.targetId(), fromReviewQueue ? null : owner,
                         moderatorId, moderationCase.reason().name(), now, fromReviewQueue));
             } else if (action == ModerationAction.APPROVE) {
                 // Approving a spot case is not merely "dismiss the case": the spot may be held
@@ -580,7 +602,7 @@ public class ModerationApplicationService {
                 // per spot. Emitting the approval is what lets parking-service publish it (and
                 // start its advertised lifetime from now, so the delay costs the owner nothing).
                 outbox.append(ParkingSpotApprovedByModeratorEvent.of(moderationCase.id(),
-                        moderationCase.targetId(), moderationCase.ownerUserId(), moderatorId,
+                        moderationCase.targetId(), owner, moderatorId,
                         moderationCase.reason().name(), now, fromReviewQueue));
             }
         }
@@ -652,6 +674,10 @@ public class ModerationApplicationService {
             throw new ModerationException(ModerationErrorCode.FORBIDDEN,
                     "Admin role required to resolve appeals.");
         }
+        // An erased admin is not recorded as the appeal's resolver again (D-P7).
+        if (!ownerFence.admitWrite(adminId)) {
+            throw new ModerationException(ModerationErrorCode.FORBIDDEN, "Admin is erased; decision refused.");
+        }
         Appeal appeal = appeals.findById(appealId)
                 .orElseThrow(() -> new ModerationException(ModerationErrorCode.APPEAL_NOT_FOUND));
         if (appeal.appealUserId().equals(adminId) && !callerIsSuperAdmin) {
@@ -662,19 +688,25 @@ public class ModerationApplicationService {
         appeal.resolve(accepted, adminId, note, now);
         appeals.save(appeal);
         Optional<ModerationCase> appealed = appeal.isAccepted() ? cases.findById(appeal.caseId()) : Optional.empty();
+        // The ids the events name for the appellant and an account case's target: the sentinel once erased (D-P7).
+        UUID appellant = publishedUserId(appeal.appealUserId());
+        UUID reversedTarget = appealed.map(reversed -> reversed.targetType() == ModerationTargetType.USER
+                ? publishedUserId(reversed.targetId()) : reversed.targetId()).orElse(null);
         // D-A5: only the suspension in force is lifted. AppealResolved says whether it was, from this one check,
-        // exactly when UserRestored with the case id goes out below (C3 amendment "Appeal outcome").
+        // exactly when UserRestored with the case id goes out below (C3 amendment "Appeal outcome"). An erased
+        // account has no suspension left to lift (D-P7).
         boolean restoresAccount = appealed
                 .filter(reversed -> reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER
+                        && !AccountErasureHandler.ERASED_USER_SENTINEL.equals(reversedTarget)
                         && isSuspensionInForce(reversed))
                 .isPresent();
-        outbox.append(AppealResolvedEvent.of(appeal, restoresAccount, now));
+        outbox.append(AppealResolvedEvent.of(appeal, appellant, restoresAccount, now));
 
         appealed.ifPresent(reversed -> {
             // An appeal is stored only against a decision that cost its appellant something.
             if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
-                outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, now));
+                outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, appellant, reversedTarget, now));
             }
             if (restoresAccount) {
                 outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
@@ -682,6 +714,23 @@ public class ModerationApplicationService {
             }
         });
         return appeal;
+    }
+
+    /**
+     * The id an event names for a user (D-P7): the sentinel when the user was erased, never their id. A row an
+     * earlier erasure left behind can still name an erased user (an id written back before erasure raised the
+     * version, which the erasure backfill moves), and nothing this service sends names them again. The tombstones
+     * are read without the fence's lock: an erasure that commits after this read raised the version of the case or
+     * appeal the id came from, so the decision fails its version check and sends nothing.
+     */
+    private UUID publishedUserId(UUID userId) {
+        return isErasedUser(userId) ? AccountErasureHandler.ERASED_USER_SENTINEL : userId;
+    }
+
+    /** Whether {@code userId} is the sentinel or the id of an erased user; null is neither. */
+    private boolean isErasedUser(UUID userId) {
+        return userId != null && (AccountErasureHandler.ERASED_USER_SENTINEL.equals(userId)
+                || !ownerFence.erasedAmong(List.of(userId)).isEmpty());
     }
 
     /**

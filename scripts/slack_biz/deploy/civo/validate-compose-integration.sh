@@ -340,6 +340,11 @@ YAML_PINNED = {
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN",
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE",
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES",
+        # D-P7: the backfill of what erasures before it left stored, in dry run by default.
+        "PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (

@@ -1414,6 +1414,40 @@ describe('MapPage Parking Session (Park Here)', () => {
     expect(screen.getByRole('button', { name: /start a parking session/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['phone', false],
+    ['desktop', true],
+  ])('keeps "I parked" on one row only on a phone with a place selected: %s (WEBX-07)', async (_, isDesktop) => {
+    // WMAP-27: on a phone the selected place's card and "I parked" share the room above the sheet,
+    // which a toast makes smaller, so "I parked" keeps one row while a place is selected.
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+
+      expect(await screen.findByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+      await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      // The desktop sidebar shows the search options without a toggle.
+      if (!isDesktop) await openSearchOptions(user);
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      if (isDesktop) {
+        expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+      } else {
+        expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
+      }
+
+      await user.click(screen.getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+      expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
+    } finally {
+      desktop.restore();
+    }
+  });
+
   it('does not flash Park Here while the active query is pending', async () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, async () => {
@@ -3294,6 +3328,47 @@ describe('MapPage searches where the user points the map', () => {
     );
 
     // A result far off that the list shows on the map: the page moves the map away from there.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
+  it('takes the map for standing at a new search centre only by the stricter of two settles\' measures', async () => {
+    // WEBX-07 (WMAP-26): a settle before a search counts as the map standing at the new centre when
+    // it lay within the smaller of the two settles' distance thresholds. Here it lay 2 km off: near
+    // for the wide view it was measured in (3 km), far for the street view that follows (250 m).
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+
+    await openSearchOptions(user);
+    await user.clear(screen.getByLabelText('Latitude'));
+    await user.type(screen.getByLabelText('Latitude'), '38.6');
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.6,27.2'));
+    stubView.widthMeters = 20_000;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument(),
+    );
+
+    // The page settles the map there again, now at street zoom: the map on its way, not a move away.
+    stubView.widthMeters = 1_300;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // The other way round: a settle in a wide view, 11 km off, follows that street-zoom settle. By the
+    // wide view's measure (3 km) the street-zoom settle stood at the centre; by the stricter one
+    // (250 m) it did not, so this is still the map on its way.
+    stubView.widthMeters = 20_000;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-located-point' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+    stubView.widthMeters = 1_300;
+
+    // Once it has stood at the centre, the same move away counts.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
     await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
     expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
   });

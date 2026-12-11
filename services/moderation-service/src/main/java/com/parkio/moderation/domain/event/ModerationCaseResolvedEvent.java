@@ -30,8 +30,17 @@ public record ModerationCaseResolvedEvent(
 
     public static ModerationCaseResolvedEvent of(ModerationCase moderationCase, UUID moderatorId, Instant occurredAt,
                                                  boolean appealable) {
+        return of(moderationCase, moderationCase.targetId(), moderatorId, occurredAt, appealable);
+    }
+
+    /**
+     * As {@link #of(ModerationCase, UUID, Instant, boolean)}, naming {@code targetId}: the sentinel for an erased
+     * user.
+     */
+    public static ModerationCaseResolvedEvent of(ModerationCase moderationCase, UUID targetId, UUID moderatorId,
+                                                 Instant occurredAt, boolean appealable) {
         return new ModerationCaseResolvedEvent(UUID.randomUUID(), moderationCase.id(),
-                moderationCase.targetType().name(), moderationCase.targetId(),
+                moderationCase.targetType().name(), targetId,
                 moderationCase.resolutionAction().name(), moderationCase.reason().name(),
                 moderatorId, occurredAt, appealable);
     }

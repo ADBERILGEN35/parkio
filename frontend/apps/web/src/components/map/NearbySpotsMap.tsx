@@ -111,9 +111,9 @@ export interface NearbySpotsMapProps {
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
    * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
    * argument is the width of the visible map in metres, which says how far a pan is at this zoom.
-   * The third says whether a browser event moved the map: a drag, a wheel, a key or a pinch, and
-   * the glide after a drag. Moves the page asks for (a new `center`, a selected place) come without
-   * one, and so do the zoom buttons and a box zoom.
+   * The third says whether a browser event moved the map: a drag, a wheel, a key, a pinch, a double
+   * click or a double tap, and the glide after a drag. Moves the page asks for (a new `center`, a
+   * selected place) come without one, and so do the zoom buttons and a box zoom.
    */
   onViewCenterChange?: (center: LatLng, viewWidthMeters: number, byUser: boolean) => void;
 }
@@ -561,7 +561,8 @@ export function NearbySpotsMap({
           onViewCenterChange?.(
             { lat, lng },
             haversineMeters({ lat, lng: bounds.getWest() }, { lat, lng: bounds.getEast() }),
-            // A drag, a wheel, a key or a pinch comes with the browser event that moved the map.
+            // A drag, a wheel, a key, a pinch, a double click or a double tap comes with the browser
+            // event that moved the map.
             Boolean(event.originalEvent),
           );
         }}

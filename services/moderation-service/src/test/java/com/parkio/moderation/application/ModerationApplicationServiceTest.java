@@ -90,6 +90,8 @@ class ModerationApplicationServiceTest {
     private FakeSpotReviewFailures spotReviewFailures;
     private FakeSpotLocks spotLocks;
     private List<UUID> lockedTargets;
+    /** The owner fence's admissions ("fence id") and the target locks ("lock id"), in the order they were taken. */
+    private List<String> locksInOrder;
     private SpotOwners spotOwners;
     private FakeMediaSpotLinks mediaSpots;
     private FakeSpotEndings spotEndings;
@@ -114,6 +116,7 @@ class ModerationApplicationServiceTest {
         spotReviewFailures = new FakeSpotReviewFailures(cases);
         spotLocks = new FakeSpotLocks();
         lockedTargets = new ArrayList<>();
+        locksInOrder = new ArrayList<>();
         spotOwners = Mockito.mock(SpotOwners.class);
         mediaSpots = new FakeMediaSpotLinks();
         spotEndings = new FakeSpotEndings();
@@ -135,7 +138,10 @@ class ModerationApplicationServiceTest {
         };
         service = new ModerationApplicationService(cases, reports, appeals, violations, decisions,
                 outbox, inbox, new ModerationOwnerFence() {
-                    @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
+                    @Override public boolean admitWrite(java.util.UUID userId) {
+                        locksInOrder.add("fence " + userId);
+                        return !erasedUsers.contains(userId);
+                    }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                     @Override public Set<UUID> erasedAmong(java.util.Collection<UUID> userIds) {
                         Set<UUID> erased = new HashSet<>(userIds);
@@ -143,7 +149,10 @@ class ModerationApplicationServiceTest {
                         return erased;
                     }
                 }, spotSubmitters, mediaSpots, spotReviewFailures, spotLocks,
-                (targetType, targetId) -> lockedTargets.add(targetId), spotOwners, spotEndings,
+                (targetType, targetId) -> {
+                    lockedTargets.add(targetId);
+                    locksInOrder.add("lock " + targetId);
+                }, spotOwners, spotEndings,
                 new AppealSettings(appealWindow, reversalEnabled), reportSettings, clock);
     }
 
@@ -2761,6 +2770,234 @@ class ModerationApplicationServiceTest {
         service.resolveCase(new ResolveCaseCommand(restore, UUID.randomUUID(), ModerationAction.RESTORE_USER,
                 "x", true));
         assertThat(lockedTargets).containsExactly(user);
+    }
+
+    /**
+     * Every use case that takes both the owner fence and an account's lock takes the fence first: a serious report
+     * about the account, suspending and restoring it through a case, and recording an admin-panel suspension. Account
+     * erasure waits for the fence alone, exclusively, so no two of them wait on each other in reverse order.
+     */
+    @Test
+    void theOwnerFenceIsTakenBeforeTheAccountsLock() {
+        UUID user = UUID.randomUUID();
+
+        locksInOrder.clear();
+        UUID suspension = openSeriousCase(ModerationTargetType.USER, user);
+        assertFenceBeforeLock(user);
+
+        locksInOrder.clear();
+        service.resolveCase(new ResolveCaseCommand(suspension, UUID.randomUUID(), ModerationAction.SUSPEND_USER,
+                "x", true));
+        assertFenceBeforeLock(user);
+
+        UUID restore = openSeriousCase(ModerationTargetType.USER, user);
+        locksInOrder.clear();
+        service.resolveCase(new ResolveCaseCommand(restore, UUID.randomUUID(), ModerationAction.RESTORE_USER,
+                "x", true));
+        assertFenceBeforeLock(user);
+
+        locksInOrder.clear();
+        service.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                UUID.randomUUID(), NOW.minusSeconds(60), "ADMIN_PANEL"));
+        assertFenceBeforeLock(user);
+    }
+
+    private void assertFenceBeforeLock(UUID user) {
+        assertThat(locksInOrder).contains("lock " + user);
+        assertThat(locksInOrder.indexOf("fence " + user)).as("owner fence taken before the account's lock: %s",
+                locksInOrder).isNotNegative().isLessThan(locksInOrder.indexOf("lock " + user));
+    }
+
+    // --- Erased staff and erased accounts (D-P7) ---
+
+    /** An erased staff member is not recorded as a decider again: their case decision is refused, as their take is. */
+    @Test
+    void anErasedModeratorCannotResolveACase() {
+        UUID moderator = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, UUID.randomUUID());
+        erasedUsers.add(moderator);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, moderator,
+                ModerationAction.APPROVE, "x", false)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+    }
+
+    /** An erased admin is not recorded as an appeal's resolver: their decision on the appeal is refused. */
+    @Test
+    void anErasedAdminCannotResolveAnAppeal() {
+        UUID user = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        Appeal appeal = service.createAppeal(user, decideAccountCase(user, ModerationAction.SUSPEND_USER,
+                NOW.minusSeconds(600)), "please");
+        erasedUsers.add(admin);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveAppeal(appeal.id(), admin, true, "ok", true))
+                .isInstanceOf(ModerationException.class)
+                .extracting(ex -> ((ModerationException) ex).errorCode())
+                .isEqualTo(ModerationErrorCode.FORBIDDEN);
+
+        Appeal stored = appeals.findById(appeal.id()).orElseThrow();
+        assertThat(stored.status()).isEqualTo(AppealStatus.OPEN);
+        assertThat(stored.resolverModeratorId()).isNull();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A case row that still names an erased account (left by a write-back before erasure raised the case version)
+     * cannot suspend, restore or penalise it: the owner fence says the account is erased, and the decision is
+     * refused before anything is recorded or sent.
+     */
+    @Test
+    void anAccountDecisionAboutAnErasedAccountIsRefused() {
+        for (ModerationAction action : List.of(ModerationAction.SUSPEND_USER, ModerationAction.RESTORE_USER,
+                ModerationAction.DEDUCT_POINTS)) {
+            UUID user = UUID.randomUUID();
+            UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+            erasedUsers.add(user);
+            outbox.events.clear();
+
+            assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action,
+                    "x", true)))
+                    .as(action.name())
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+            assertThat(cases.byId.get(caseId).status()).as(action.name()).isEqualTo(ModerationStatus.OPEN);
+        }
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A case about an account erased while it was open names the sentinel, as the retry after the erasure's 409
+     * reloads it: suspending, restoring or penalising the sentinel is refused, with no decision, violation or event,
+     * and staff can still dismiss the case.
+     */
+    @Test
+    void anAccountDecisionAboutTheSentinelIsRefusedAndTheCaseCanStillBeDismissed() {
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, AccountErasureHandler.ERASED_USER_SENTINEL);
+        outbox.events.clear();
+
+        for (ModerationAction action : List.of(ModerationAction.SUSPEND_USER, ModerationAction.RESTORE_USER,
+                ModerationAction.REDUCE_TRUST)) {
+            assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action,
+                    "x", true)))
+                    .as(action.name())
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        }
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                true));
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.REJECTED);
+    }
+
+    /**
+     * A case row that still names an erased account can still be dismissed, and the event names the sentinel, never
+     * the erased id (D-P7): an erased id does not reach Kafka again.
+     */
+    @Test
+    void dismissingACaseAboutAnErasedAccountNamesTheSentinel() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+        erasedUsers.add(user);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                false));
+
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ModerationCaseResolvedEvent.class,
+                resolved -> assertThat(resolved.targetId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL));
+    }
+
+    /** A case erasure left open names the sentinel: its dismissal names the sentinel too. */
+    @Test
+    void dismissingACaseAboutTheSentinelNamesTheSentinel() {
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, AccountErasureHandler.ERASED_USER_SENTINEL);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                false));
+
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ModerationCaseResolvedEvent.class,
+                resolved -> assertThat(resolved.targetId()).isEqualTo(AccountErasureHandler.ERASED_USER_SENTINEL));
+    }
+
+    /**
+     * An appeal row that still names its erased appellant can still be decided: its events name the sentinel, and
+     * nothing restores the erased account (D-P7).
+     */
+    @Test
+    void decidingTheAppealOfAnErasedAppellantNamesTheSentinelAndRestoresNothing() {
+        UUID accepted = UUID.randomUUID();
+        UUID rejected = UUID.randomUUID();
+        Appeal acceptedAppeal = service.createAppeal(accepted, decideAccountCase(accepted,
+                ModerationAction.SUSPEND_USER, NOW.minusSeconds(600)), "please");
+        Appeal rejectedAppeal = service.createAppeal(rejected, decideAccountCase(rejected,
+                ModerationAction.SUSPEND_USER, NOW.minusSeconds(600)), "please");
+        erasedUsers.add(accepted);
+        erasedUsers.add(rejected);
+        outbox.events.clear();
+
+        service.resolveAppeal(acceptedAppeal.id(), UUID.randomUUID(), true, "ok", true);
+        service.resolveAppeal(rejectedAppeal.id(), UUID.randomUUID(), false, "no", true);
+
+        UUID sentinel = AccountErasureHandler.ERASED_USER_SENTINEL;
+        assertThat(outbox.events).filteredOn(AppealResolvedEvent.class::isInstance).hasSize(2)
+                .allSatisfy(e -> assertThat(((AppealResolvedEvent) e).userId()).isEqualTo(sentinel));
+        assertThat(outbox.events).filteredOn(ModerationDecisionReversedEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ModerationDecisionReversedEvent.class, reversed -> {
+                    assertThat(reversed.userId()).isEqualTo(sentinel);
+                    assertThat(reversed.targetId()).isEqualTo(sentinel);
+                });
+        assertThat(outbox.events).noneMatch(UserRestoredEvent.class::isInstance);
+        assertThat(outbox.events).hasSize(3);
+    }
+
+    /**
+     * A spot case that still names its erased owner, or names the sentinel, can still be decided: the decision
+     * names no owner, as one from the review queue does, so nobody is charged or told and no erased id is sent.
+     */
+    @Test
+    void decidingASpotCaseOfAnErasedOwnerNamesNoOwner() {
+        UUID erasedOwner = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
+        UUID approvedSpot = UUID.randomUUID();
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(
+                UUID.randomUUID(), rejectedSpot, erasedOwner, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        service.handleParkingSpotRejected(new ParkingSpotRejectedEvent(UUID.randomUUID(), approvedSpot,
+                AccountErasureHandler.ERASED_USER_SENTINEL, UUID.randomUUID(), "ILLEGAL_OR_RISKY", NOW));
+        UUID rejectedCase = cases.byId.values().stream().filter(c -> c.targetId().equals(rejectedSpot))
+                .findFirst().orElseThrow().id();
+        UUID approvedCase = cases.byId.values().stream().filter(c -> c.targetId().equals(approvedSpot))
+                .findFirst().orElseThrow().id();
+        erasedUsers.add(erasedOwner);
+        outbox.events.clear();
+
+        service.resolveCase(new ResolveCaseCommand(rejectedCase, UUID.randomUUID(), ModerationAction.REJECT,
+                "confirmed", false));
+        service.resolveCase(new ResolveCaseCommand(approvedCase, UUID.randomUUID(), ModerationAction.APPROVE,
+                "fine", false));
+
+        assertThat(outbox.events).filteredOn(ParkingSpotRejectedByModeratorEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotRejectedByModeratorEvent.class,
+                        emitted -> assertThat(emitted.ownerUserId()).isNull());
+        assertThat(outbox.events).filteredOn(ParkingSpotApprovedByModeratorEvent.class::isInstance).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotApprovedByModeratorEvent.class,
+                        emitted -> assertThat(emitted.ownerUserId()).isNull());
     }
 
     @Test

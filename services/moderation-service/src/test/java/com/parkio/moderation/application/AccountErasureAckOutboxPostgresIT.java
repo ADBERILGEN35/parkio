@@ -6,10 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AccountSuspendedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import com.parkio.moderation.application.event.UserErasureRestoreReplayRequestedEvent;
+import com.parkio.moderation.application.port.AppealRepository;
+import com.parkio.moderation.application.port.ModerationCaseRepository;
+import com.parkio.moderation.domain.Appeal;
+import com.parkio.moderation.domain.ModerationAction;
+import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.infrastructure.messaging.ModerationOutboxRelay;
 import com.parkio.moderation.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -39,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.serializer.JsonSerializer;
@@ -112,6 +119,8 @@ class AccountErasureAckOutboxPostgresIT {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ModerationCaseRepository cases;
+    @Autowired private AppealRepository appeals;
 
     @Test
     void commitFailureLeavesNoEraseNoAckIntentAndNothingIsPublished() {
@@ -339,6 +348,99 @@ class AccountErasureAckOutboxPostgresIT {
                 SELECT resolver_moderator_id, status, resolution_note FROM appeals WHERE id = ?
                 """, id)).containsEntry("resolver_moderator_id", SENTINEL).containsEntry("status", "REJECTED")
                 .containsEntry("resolution_note", "synthetic staff note"));
+    }
+
+    /**
+     * A case loaded before the erasure, as a staff member dismissing or taking it at that moment holds it, cannot
+     * write the erased id back: the erasure raises the version of every case it rewrites, so the late save fails its
+     * version check and the row keeps the sentinel. Through the API the late dismiss answers the exception handler's
+     * 409 CONFLICT, and the late take-over the controller's 409 CASE_ASSIGNED, after which a take-over goes through
+     * on the fresh row. One case is about the user and names them as its owner; the other is assigned to the user as
+     * staff.
+     */
+    @Test
+    void aCaseLoadedBeforeTheErasureCannotWriteTheErasedIdBack() {
+        UUID user = UUID.randomUUID();
+        UUID aboutTheUser = UUID.randomUUID();
+        UUID assignedToTheUser = UUID.randomUUID();
+        insertCase(aboutTheUser, "USER", user, user, UUID.randomUUID());
+        insertCase(assignedToTheUser, "PARKING_SPOT", UUID.randomUUID(), null, user);
+        ModerationCase dismissing = cases.findById(aboutTheUser).orElseThrow();
+        ModerationCase takingOver = cases.findById(assignedToTheUser).orElseThrow();
+
+        handler.handle(request(user));
+
+        Instant later = Instant.parse("2026-12-10T12:00:00Z");
+        dismissing.resolve(ModerationAction.APPROVE, null, later);
+        takingOver.assignTo(UUID.randomUUID(), true, later);
+        assertThatThrownBy(() -> cases.save(dismissing)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThatThrownBy(() -> cases.save(takingOver)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThat(jdbc.queryForMap("SELECT target_id, owner_user_id, status FROM moderation_cases WHERE id = ?",
+                aboutTheUser)).containsEntry("target_id", SENTINEL).containsEntry("owner_user_id", SENTINEL)
+                .containsEntry("status", "OPEN");
+        assertThat(jdbc.queryForObject("SELECT assigned_moderator_id FROM moderation_cases WHERE id = ?", UUID.class,
+                assignedToTheUser)).isEqualTo(SENTINEL);
+        assertThat(residue(user)).isEmpty();
+    }
+
+    /**
+     * An appeal loaded before its appellant's erasure, as an admin deciding it at that moment holds it, cannot be
+     * resolved afterwards: the erasure raises the version of every appeal it rewrites, so the late save fails its
+     * version check and the decision, with the events that would name the erased appellant, is rolled back. The
+     * user's appeal gets one raise per rewritten column (its note and its appellant); an appeal the user resolved
+     * as staff gets one.
+     */
+    @Test
+    void anAppealLoadedBeforeTheErasureCannotBeResolvedAfterIt() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        UUID usersAppeal = UUID.randomUUID();
+        UUID resolvedByTheUser = UUID.randomUUID();
+        insertCase(caseId, "USER", user, null, null);
+        jdbc.update("INSERT INTO appeals (id, appeal_user_id, case_id, note, status) VALUES (?, ?, ?, 'synthetic', 'OPEN')",
+                usersAppeal, user, caseId);
+        jdbc.update("""
+                INSERT INTO appeals (id, appeal_user_id, case_id, note, status, resolver_moderator_id,
+                    resolution_note, resolved_at)
+                VALUES (?, ?, ?, 'synthetic', 'REJECTED', ?, 'synthetic staff note', now())
+                """, resolvedByTheUser, UUID.randomUUID(), caseId, user);
+        Appeal deciding = appeals.findById(usersAppeal).orElseThrow();
+
+        handler.handle(request(user));
+
+        deciding.resolve(false, UUID.randomUUID(), "late", Instant.parse("2026-12-10T12:00:00Z"));
+        assertThatThrownBy(() -> appeals.save(deciding)).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThat(jdbc.queryForMap("SELECT appeal_user_id, note, status, resolver_moderator_id, version FROM appeals "
+                + "WHERE id = ?", usersAppeal)).containsEntry("appeal_user_id", SENTINEL).containsEntry("note", null)
+                .containsEntry("status", "OPEN").containsEntry("resolver_moderator_id", null)
+                .containsEntry("version", 2L);
+        assertThat(jdbc.queryForObject("SELECT version FROM appeals WHERE id = ?", Long.class, resolvedByTheUser))
+                .isEqualTo(1L);
+        assertThat(residue(user)).isEmpty();
+    }
+
+    /**
+     * A case row that still names an erased account (an id written back before erasure raised the case version) can
+     * be dismissed, and the outbox names the sentinel, never the erased id: an erased id does not reach Kafka again.
+     */
+    @Test
+    void dismissingACaseThatStillNamesAnErasedAccountSendsTheSentinel() {
+        UUID user = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        insertCase(caseId, "USER", user, null, null);
+        handler.handle(request(user));
+        // The write-back of a copy loaded before the erasure, as images without the version raise allowed.
+        jdbc.update("UPDATE moderation_cases SET target_id = ? WHERE id = ?", user, caseId);
+
+        moderation.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE,
+                "erased", false));
+
+        assertThat(jdbc.queryForList("SELECT payload FROM outbox_events WHERE event_type = 'ModerationCaseResolved' "
+                + "AND aggregate_id = ?", String.class, caseId)).singleElement()
+                .satisfies(payload -> assertThat(payload).contains(SENTINEL.toString())
+                        .doesNotContain(user.toString()));
+        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE event_type <> 'UserErasureAcknowledged' "
+                + "AND payload LIKE ?", "%" + user + "%")).isZero();
     }
 
     /** An admin-panel suspension recorded as a case (and a spot's recorded end) leaves no copy after erasure. */

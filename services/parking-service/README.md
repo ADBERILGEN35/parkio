@@ -159,16 +159,45 @@ and `filledReportCount`. Owners see those full fields only via
 Spot detail is visibility-gated server-side. The owner and `MODERATOR`/`ADMIN`
 callers may view any spot. Other authenticated users may view a spot only while it
 is publicly visible: status `ACTIVE` or `VERIFIED`, `expiresAt` in the future, and
-not `ILLEGAL_OR_RISKY`. Hidden, expired, filled, suspicious, rejected or unknown
-spots answer `404 SPOT_NOT_FOUND` so callers cannot distinguish "not found" from
-"not visible".
+not `ILLEGAL_OR_RISKY`. One exception: the driver whose parking record claimed a spot
+still opens it, `FILLED`, with `parkingSessionId` (that record) and `claimUndoableUntil`
+as in the claim answer, while that record holds the spot; after the claim is taken
+back they see what anyone else sees. Hidden, expired, filled, suspicious, rejected or
+unknown spots answer `404 SPOT_NOT_FOUND` so callers cannot distinguish "not found"
+from "not visible".
+
+Every `PublicSpotResponse` (detail, nearby list, verify and claim answers) carries
+`viewerOwnsSpot`: `true` when the signed-in caller owns the spot, `false` otherwise,
+`null` for an answer built without a caller. It never names the owner; a client uses
+it instead of probing `GET /my-spots/{id}`.
+
+`GET /api/v1/public/explore/facilities` (anonymous Explore) carries `generatedAt`, the
+server's clock when the answer was built; its `Cache-Control` stays
+`private, max-age=30, stale-while-revalidate=120`, so a client shows the answer's age
+from `generatedAt` rather than from when a cache handed it over.
+
+Every answer parking-service gives on `GET /api/v1/parking/facilities/nearby` carries the
+header `X-Parkio-Roadside-Published: true|false`: `true` exactly when
+`GET /api/v1/parking/roadside/nearby` exists (`parkio.municipal.enabled`,
+`parkio.municipal.izelman.enabled` and
+`parkio.municipal.izelman.roadside-publication-enabled` all `true`). Clients ask for
+roadside parking only after an answer said `true`. `RoadsidePublishedHeaderFilter` sets it
+before the gateway check and before the query is read, so refusals and failures carry it
+too: the 401 for a request that skipped the gateway, the 400 `MALFORMED_REQUEST` for a
+missing or mistyped coordinate, the 400 `INVALID_REQUEST` for a refused query and a 500.
+The API gateway's own refusals (its 401 and 429) never reach parking-service and come
+without the header, which clients read as today's behaviour.
 
 ## Spot review queue (#808)
 
 `GET /review-queue` (`MODERATOR` or `ADMIN`) lists the spots waiting in `PENDING_REVIEW`
 that can still be published, oldest first, with `createdAt` and `publishableUntil` and without
 owner ids. `submittedByYou` is `true` for a spot the calling moderator submitted: they may not
-decide on it, and the web queue offers them no decision.
+decide on it, and the web queue offers them no decision. `approvalTooLate` and
+`reviewSecondsLeft` are decided with this service's clock when the answer is built, by the rule
+the approval applies: whether an approval would no longer publish the spot, and the whole
+seconds left for one (rounded down, 0 when too late). The approval itself is checked again when
+it arrives.
 
 moderation-service asks `GET /internal/parking/spots/{spotId}/submitter-check` (the shared
 `X-Gateway-Auth` secret, with the moderator in `X-User-Id`) before it records a review-queue

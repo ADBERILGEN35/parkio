@@ -723,6 +723,27 @@ class NotificationApplicationServiceTest {
                         .doesNotContainKey("caseId"));
     }
 
+    /**
+     * moderation-service names the erasure sentinel where an appeal's or a case's user was erased (D-P7): nobody is
+     * behind it, so no notice is created, stored or pushed for it.
+     */
+    @Test
+    void moderationEventsNamingTheErasureSentinelCreateNoNotice() {
+        UUID sentinel = NotificationApplicationService.ERASED_OWNER_SENTINEL;
+
+        service.handleAppealResolved(new AppealResolvedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), sentinel, true, NOW, true));
+        // Without an appeal id (an event from before moderation-service named it) the outcome is told on its own.
+        service.handleAppealResolved(new AppealResolvedEvent(
+                UUID.randomUUID(), null, UUID.randomUUID(), sentinel, false, NOW, null));
+        service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                "USER", sentinel, "DEDUCT_POINTS", UUID.randomUUID(), NOW, true));
+
+        assertThat(notifications.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
+        assertThat(deliveryAttempts.byId).isEmpty();
+    }
+
     @Test
     void moderatorRejectionWithoutOwnerCreatesNoNotification() {
         service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(

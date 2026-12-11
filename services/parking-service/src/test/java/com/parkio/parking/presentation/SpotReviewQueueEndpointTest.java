@@ -114,6 +114,33 @@ class SpotReviewQueueEndpointTest {
     }
 
     @Test
+    void queueSaysWithTheServerClockWhetherAnApprovalStillPublishesAndForHowManySeconds() throws Exception {
+        // The browser's clock may be wrong: the queue answer carries the server's view of the deadline.
+        String nearTheAge = createSpot(UUID.randomUUID(), "WARNING");
+        String older = createSpot(UUID.randomUUID(), "WARNING");
+        Instant before = Instant.now();
+        submittedAt(nearTheAge, before.minus(Duration.ofMinutes(30)).plusSeconds(20));
+        submittedAt(older, before.minus(Duration.ofMinutes(12)));
+
+        String body = mockMvc.perform(moderator(get("/api/v1/parking/review-queue")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(nearTheAge))
+                .andExpect(jsonPath("$[0].approvalTooLate").value(false))
+                .andExpect(jsonPath("$[1].id").value(older))
+                .andExpect(jsonPath("$[1].approvalTooLate").value(false))
+                .andReturn().getResponse().getContentAsString();
+        Instant after = Instant.now();
+
+        Number nearTheAgeLeft = JsonPath.read(body, "$[0].reviewSecondsLeft");
+        Number olderLeft = JsonPath.read(body, "$[1].reviewSecondsLeft");
+        assertThat(nearTheAgeLeft).isInstanceOf(Integer.class);
+        long elapsed = Duration.between(before, after).toSeconds() + 1;
+        assertThat(nearTheAgeLeft.longValue()).isBetween(20 - elapsed, 20L);
+        assertThat(olderLeft.longValue()).isBetween(18 * 60 - elapsed, 18 * 60L);
+    }
+
+    @Test
     void reviewQueueIsForbiddenWithoutAModeratorRole() throws Exception {
         createSpot(UUID.randomUUID(), "WARNING");
 

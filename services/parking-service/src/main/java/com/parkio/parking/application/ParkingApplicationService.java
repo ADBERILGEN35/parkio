@@ -407,9 +407,10 @@ public class ParkingApplicationService {
 
     /**
      * The moderation review queue (#808): spots waiting for a human decision, oldest
-     * submission first, each with the moment its report stops being publishable. Moderator
-     * only. Spots already past that age are left out: no decision could publish them any
-     * more, and the moderation timeout job fails them on its next run.
+     * submission first, each with the moment its report stops being publishable and, read at the
+     * same instant of the server clock, whether an approval is too late and how many seconds are
+     * left for one. Moderator only. Spots already past that age are left out: no decision could
+     * publish them any more, and the moderation timeout job fails them on its next run.
      */
     @Transactional(readOnly = true)
     public List<SpotReviewQueueItem> listSpotsAwaitingReview(UUID requesterUserId, boolean canModerate) {
@@ -420,8 +421,8 @@ public class ParkingApplicationService {
         return spots.findAwaitingReview(moderationPolicy.unpublishableCreatedAtOrBefore(now), REVIEW_QUEUE_LIMIT)
                 .stream()
                 .filter(spot -> !spot.isPastPublishableAge(now, moderationPolicy))
-                .map(spot -> new SpotReviewQueueItem(spot, moderationPolicy.publishableUntil(spot.createdAt()),
-                        spot.isOwnedBy(requesterUserId)))
+                .map(spot -> SpotReviewQueueItem.at(
+                        spot, moderationPolicy, spot.isOwnedBy(requesterUserId), now))
                 .toList();
     }
 
