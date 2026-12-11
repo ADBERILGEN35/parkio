@@ -2,7 +2,11 @@
 -- ledgers, the trust snapshot and the calibration copies of the trust and fraud evaluations, instead of
 -- moving them to the shared erased-user id (AccountErasureHandler.ERASED_USER_SENTINEL). This deletes
 -- what earlier erasures moved there. Data only: no schema change, so the images before this release run
--- unchanged against it (they move a later erasure's rows to the shared id again until they are replaced).
+-- unchanged against it. Run again after it (a rollback), they write such rows anew: their erasure moves a
+-- later erasure's rows to the shared id, and their trust, reward and fraud claims do not leave out the
+-- erased owners' spots, so they ledger those outcomes again under the shared id. This migration does not
+-- run a second time; the shadow jobs of this release delete those rows the same way, a batch at the start
+-- of each run (ErasedUserShadowRowsAdapter), so a roll forward needs no operator step.
 -- Forward-only and idempotent: a second run finds nothing. The rows are derived shadow data that nothing
 -- user-facing reads; a rollback does not bring them back (D-C1, "Undo").
 -- Each DELETE finds its rows through an index: V46's subject_id indexes on the four shadow tables and
