@@ -65,7 +65,8 @@ public class CorsConfig {
         // client the wait a 503 or 429 asks for, and the correlation id the gateway minted (the web
         // app does not send its own); a browser hides other response headers.
         app.setExposedHeaders(List.of(GatewayHeaders.EXPORT_ROW_LIMIT, GatewayHeaders.EXPORT_MATCHING_ROWS,
-                GatewayHeaders.EXPORT_TRUNCATED, HttpHeaders.RETRY_AFTER, GatewayHeaders.CORRELATION_ID));
+                GatewayHeaders.EXPORT_TRUNCATED, HttpHeaders.RETRY_AFTER, GatewayHeaders.CORRELATION_ID,
+                GatewayHeaders.ROADSIDE_PUBLISHED));
         app.setMaxAge(properties.getMaxAge());
 
         return new CorsWebFilter(exchange -> isPublicForm(exchange, publicForm) ? publicForm : app);

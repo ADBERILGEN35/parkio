@@ -119,7 +119,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint | Notes |
 |---|---|---|
 | Nearby search | `GET /parking/spots/nearby?lat&lng&radius&limit` | radius ≤ 50000 (default 1000 m), limit ≤ 50 (default 10); results also capped by the caller's level access policy → `PublicSpot[]` |
-| Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot` |
+| Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot`; `viewerOwnsSpot` says whether the caller owns the spot (also in the nearby, verify and claim answers); the driver whose record claimed a taken spot gets it with `parkingSessionId` and `claimUndoableUntil`, everyone else 404 |
 | Spot photo URL | `GET /parking/spots/{spotId}/media-access-url?variant=small` | → `{spotId, mediaId, accessUrl, expiresAt, variant}` — short-lived signed URL (~5 min); re-fetch when expired. `variant` is `original` (default) or `small` (for lists and thumbnails); the answer names the copy served, and a photo without a small copy answers `original`. Any other `variant` → 400 `INVALID_REQUEST` |
 | Create spot 🔑 | `POST /parking/spots` | `CreateSpotRequest` → `Spot`; 422 `MEDIA_NOT_READY` if photo not uploaded/clean yet; 422 `ILLEGAL_SPOT_REJECTED` for illegal legalStatus |
 | Verify spot 🔑 | `POST /parking/spots/{spotId}/verify` | `{result: 'AVAILABLE'\|'FILLED'\|'INVALID'\|'ILLEGAL_OR_RISKY'\|'WRONG_VEHICLE_SIZE'}` → `PublicSpot` (owners cannot verify own spot; once per user) |
@@ -176,7 +176,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
 ### Moderation (MODERATOR/ADMIN)
-`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}` · `GET /parking/review-queue` (spots in review, oldest first; `submittedByYou` marks the reader's own) · `POST /moderation/spot-reviews/{spotId}/decision` `{decision: 'APPROVE'|'REJECT', note?}`
+`GET /moderation/cases?status` · `GET /moderation/cases/{id}` · `POST /moderation/cases/{id}/assign` · `POST /moderation/cases/{id}/resolve` `{action, note?}` · `GET /moderation/appeals` · `POST /moderation/appeals/{id}/resolve` `{accepted, note?}` · `GET /parking/review-queue` (spots in review, oldest first; `submittedByYou` marks the reader's own; `approvalTooLate` and `reviewSecondsLeft` come from the server clock) · `POST /moderation/spot-reviews/{spotId}/decision` `{decision: 'APPROVE'|'REJECT', note?}`
 
 A moderator cannot decide on a spot they submitted: a queue decision or a resolution of a case about the spot answers 403 `OWN_SPOT_DECISION`, and 503 `PARKING_UNAVAILABLE` when moderation-service cannot check who submitted it (#808).
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockSignedInSession } from './fixtures/session';
 
 /**
@@ -57,6 +57,33 @@ async function installMocks(page: Page) {
     route.fulfill(json({ count: 0 })),
   );
   await mockSignedInSession(page);
+}
+
+/**
+ * Holds every ResizeObserver callback while `window.__holdResizeObservers` is set and runs them when
+ * `window.__releaseResizeObservers()` is called. The page then shows what it shows before its
+ * observers have answered, which a slow phone or a busy runner can otherwise catch now and then.
+ */
+async function installResizeObserverHold(page: Page) {
+  await page.addInitScript(() => {
+    type HoldWindow = Window & { __holdResizeObservers?: boolean; __releaseResizeObservers?: () => void };
+    const holder = window as HoldWindow;
+    const Native = window.ResizeObserver;
+    const held: Array<() => void> = [];
+    holder.__holdResizeObservers = false;
+    window.ResizeObserver = class extends Native {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          if (holder.__holdResizeObservers) held.push(() => callback(entries, observer));
+          else callback(entries, observer);
+        });
+      }
+    };
+    holder.__releaseResizeObservers = () => {
+      holder.__holdResizeObservers = false;
+      for (const run of held.splice(0)) run();
+    };
+  });
 }
 
 /** What the browser reports while the device has no network (the requests themselves are mocked). */
@@ -167,6 +194,7 @@ test.describe('floating parts at 360x740', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize(PHONE);
     await installMocks(page);
+    await installResizeObserverHold(page);
   });
 
   test('on /map the pill, the cards and a toast leave each other uncovered, offline too', async ({ page }) => {
@@ -188,10 +216,59 @@ test.describe('floating parts at 360x740', () => {
     await toastSettled(page);
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
 
+    // WEBX-03: the banner takes its room at the top in the commit that shows it, and the overlay moves
+    // down at once. The toast and the cards must move with it in that frame, not when the overlay's
+    // ResizeObserver answers: the observers are held while the banner comes, which is the moment a
+    // check right after it could catch now and then.
+    await page.evaluate(() => {
+      (window as Window & { __holdResizeObservers?: boolean }).__holdResizeObservers = true;
+    });
     await goOffline(page);
     await expect(page.getByTestId('offline-banner')).toBeVisible();
     expect(await controlsUnderBanner(page), 'offline').toEqual([]);
+    expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast, before the observers answer').toEqual([]);
+
+    await page.evaluate(() => {
+      (window as Window & { __releaseResizeObservers?: () => void }).__releaseResizeObservers?.();
+    });
+    await toastSettled(page);
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
+  });
+
+  test('on /map "I parked" keeps its title in view above a selected spot while a toast shows', async ({ page }) => {
+    // WEBX-07 (WMAP-27): a toast moves the cards down by its room. While a place is selected, "I parked"
+    // keeps one row, so its title and the spot's details link both lie inside the cards' room, which
+    // does not scroll.
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
+
+    const showLast = page.getByRole('button', { name: 'Show 6 Harbour Road on map', exact: true });
+    await showLast.focus();
+    await showLast.press('Enter');
+    const details = page.getByRole('link', { name: 'View spot details' });
+    await expect(details).toBeVisible();
+    await expect(page.getByTestId('map-search-this-area')).toBeVisible();
+
+    // Without a location permission "I parked" answers with a toast.
+    await page.getByRole('button', { name: /Start a parking session/ }).click();
+    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+    await toastSettled(page);
+
+    const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
+    const title = page.getByTestId('park-here-start').locator('p', { hasText: /^I parked$/ });
+    const where = async (part: Locator) => {
+      const view = await scroller.boundingBox();
+      const box = await part.boundingBox();
+      if (!view || !box) return 'no boxes';
+      if (box.y < view.y - 0.5) return `top ${box.y} above the cards' top ${view.y}`;
+      const bottom = view.y + view.height;
+      if (box.y + box.height > bottom + 0.5) return `bottom ${box.y + box.height} below the cards' bottom ${bottom}`;
+      return 'inside';
+    };
+    expect(await where(title), 'the "I parked" title').toBe('inside');
+    expect(await where(details), 'the details link').toBe('inside');
+    expect(await scroller.evaluate((element) => element.scrollHeight <= element.clientHeight), 'the cards fit').toBe(true);
+    expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
   });
 
   test('on /map a selected spot keeps its details link in view when the cards outgrow their room', async ({ page }) => {

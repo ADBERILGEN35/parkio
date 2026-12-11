@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
@@ -19,6 +20,7 @@ import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,13 +34,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class PublicExploreControllerTest {
+    // Fixed, so two answers to the same question are byte-for-byte equal, build time included.
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-09-04T10:00:30Z"), ZoneOffset.UTC);
+
     private PublicExploreQueryService service;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         service = mock(PublicExploreQueryService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new PublicExploreController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new PublicExploreController(service, CLOCK)).build();
     }
 
     @Test
@@ -52,6 +57,35 @@ class PublicExploreControllerTest {
                 .andExpect(jsonPath("$.municipalTotalInScope").value(0))
                 .andExpect(jsonPath("$.municipalHiddenCount").value(0))
                 .andExpect(jsonPath("$.communitySpotCountInScope").value((Object) null));
+    }
+
+    @Test
+    void answerCarriesTheServerTimeItWasBuiltAtAndKeepsItsCachePolicy() throws Exception {
+        // A browser may hand the answer over from its cache for up to 150 s: the body says how old it is.
+        when(service.discover(any())).thenReturn(new PublicExploreQueryService.DiscoveryResult(
+                List.of(), 0L, 0L, null));
+        mvc = MockMvcBuilders.standaloneSetup(new PublicExploreController(service)).build();
+        Instant before = Instant.now();
+
+        String body = mvc.perform(get("/api/v1/public/explore/facilities"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, max-age=30, stale-while-revalidate=120"))
+                .andExpect(jsonPath("$.generatedAt").isString())
+                .andReturn().getResponse().getContentAsString();
+
+        Instant generatedAt = Instant.parse(JsonPath.read(body, "$.generatedAt"));
+        assertThat(generatedAt).isBetween(before, Instant.now());
+    }
+
+    @Test
+    void answerIsStampedWithTheServiceClock() throws Exception {
+        when(service.discover(any())).thenReturn(new PublicExploreQueryService.DiscoveryResult(
+                List.of(), 0L, 0L, null));
+
+        mvc.perform(get("/api/v1/public/explore/facilities"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, max-age=30, stale-while-revalidate=120"))
+                .andExpect(jsonPath("$.generatedAt").value("2026-09-04T10:00:30Z"));
     }
 
     @Test
@@ -131,6 +165,7 @@ class PublicExploreControllerTest {
     void controllerIsAbsentUnlessTheFlagIsExplicitlyTrue() {
         ApplicationContextRunner runner = new ApplicationContextRunner()
                 .withBean(PublicExploreQueryService.class, () -> mock(PublicExploreQueryService.class))
+                .withBean(Clock.class, Clock::systemUTC)
                 .withUserConfiguration(ControllerConfiguration.class);
 
         runner.run(context -> assertThat(context).doesNotHaveBean(PublicExploreController.class));

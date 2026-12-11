@@ -80,7 +80,11 @@ A spot the AI gate could not decide on (`PENDING_REVIEW`) waits in the spot revi
 (`GET /api/v1/parking/review-queue`, MODERATOR or ADMIN at the gateway and in the service): the
 spots in review that have a photo and can still be published, oldest first, at most 100, each
 with its submission time (`createdAt`, the spot's real age) and `publishableUntil`
-(`createdAt + max-publishable-age`). A moderator opens the photo through the spot's
+(`createdAt + max-publishable-age`), and, read with parking-service's clock when the queue is
+answered, `approvalTooLate` (an approval would no longer publish the spot, by the rule the
+approval applies) and `reviewSecondsLeft` (whole seconds left for a publishing approval, rounded
+down; 0 when too late), so a reviewer's wrong clock cannot move the deadline. A moderator opens
+the photo through the spot's
 `media-access-url` endpoint, which lets moderators in while the spot is pending moderation.
 
 moderation-service records a decision
