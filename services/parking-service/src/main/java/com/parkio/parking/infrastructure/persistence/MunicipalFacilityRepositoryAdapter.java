@@ -23,11 +23,15 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
     @Override
     public Upserted upsert(UUID sourceId, NormalizedMunicipalFacility value, Instant now) {
         record Existing(UUID id, String hash) {}
+        // The link row stays locked until the ingest commits: a reviewed link accept that moves it waits, or this
+        // read waits for the accept and follows the link to the chosen facility. Without the lock a sync could
+        // write the superseded facility back to active after the accept committed.
         Optional<Existing> existing = jdbc.sql("""
                 SELECT f.id, l.raw_record_hash
                 FROM municipal_facility_source_links l
                 JOIN municipal_parking_facilities f ON f.id=l.facility_id
                 WHERE l.source_id=:sourceId AND l.external_id=:externalId
+                FOR UPDATE OF l
                 """).param("sourceId", sourceId).param("externalId", value.externalId())
                 .query((rs, row) -> new Existing(rs.getObject(1, UUID.class), rs.getString(2))).optional();
         if (existing.isPresent()) {
