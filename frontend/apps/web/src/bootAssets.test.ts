@@ -6,6 +6,8 @@ import {
   budgetViolations,
   lazyModulesInBoot,
   measureBundle,
+  NEVER_AT_START_UP,
+  neverAtStartUpModulesInBoot,
   protectedModulesInBoot,
   PROTECTED_ON_DEMAND,
   STATIC_IMPORT_GROUPS,
@@ -172,6 +174,10 @@ describe('boot assets', () => {
       `${repo}/node_modules/maplibre-gl/dist/maplibre-gl.js`,
       `${repo}/node_modules/react-map-gl/dist/maplibre.js`,
       `${repo}/node_modules/@vis.gl/react-maplibre/dist/index.js`,
+      `${repo}/packages/api-client/src/moderation.ts`,
+      `${repo}/packages/api-client/src/admin.ts`,
+      'C:\\repo\\frontend\\packages\\api-client\\src\\analytics.ts',
+      `${repo}/packages/api-client/src/appeal.ts`,
     ];
 
     // AnalyticsPage was renamed: its rule matches nothing and must be named.
@@ -179,6 +185,38 @@ describe('boot assets', () => {
     expect(unmatchedRules([...build, `${repo}/apps/web/src/pages/AnalyticsPage.tsx`])).toEqual([]);
     expect(unmatchedRules(build, [/\/src\/pages\/moderation\//]).map(String)).toEqual([String(/\/src\/pages\/moderation\//)]);
     expect(PROTECTED_ON_DEMAND.length).toBeGreaterThan(0);
+  });
+
+  it('refuses the API clients that load on first use in any start-up file, and allows their own chunk', () => {
+    const clients = '/repo/frontend/packages/api-client/src';
+    const onDemand = [`${clients}/moderation.ts`, `${clients}/admin.ts`, `${clients}/analytics.ts`, `${clients}/appeal.ts`];
+    const withModules = (fileName: string, moduleIds: string[], dynamicImports: string[] = []) =>
+      ({ ...bundle[fileName], moduleIds, dynamicImports: [...(bundle[fileName] as Rollup.OutputChunk).dynamicImports, ...dynamicImports] }) as unknown as Rollup.OutputChunk;
+    const build = (changed: Record<string, Rollup.OutputChunk>) =>
+      ({
+        ...Object.fromEntries(
+          Object.entries(bundle).map(([fileName, item]) => [fileName, item.type === 'chunk' ? { ...item, moduleIds: [] } : item]),
+        ),
+        ...changed,
+      }) as Rollup.OutputBundle;
+
+    // As built: sdk.ts sits in a chunk that main awaits (App here), and its import() of the clients'
+    // chunk is one level further, like a route page.
+    const asBuilt = build({
+      'assets/App-1.js': withModules('assets/App-1.js', ['/repo/frontend/apps/web/src/app/sdk.ts'], ['assets/sdkOnDemand-1.js']),
+      'assets/sdkOnDemand-1.js': { ...chunk('assets/sdkOnDemand-1.js'), moduleIds: onDemand } as unknown as Rollup.OutputChunk,
+    });
+    expect(neverAtStartUpModulesInBoot(asBuilt, facade)).toEqual([]);
+
+    // A start-up module imports a creator from the package again: the client is in a start-up chunk.
+    const windowsId = 'C:\\repo\\frontend\\packages\\api-client\\src\\moderation.ts';
+    const imported = build({ 'assets/main-1.js': withModules('assets/main-1.js', ['/repo/frontend/apps/web/src/main.tsx', windowsId]) });
+    expect(neverAtStartUpModulesInBoot(imported, facade)).toEqual([windowsId]);
+
+    // Folded into a chunk that main awaits.
+    const folded = build({ 'assets/i18n-1.js': withModules('assets/i18n-1.js', [`${clients}/appeal.ts`]) });
+    expect(neverAtStartUpModulesInBoot(folded, facade)).toEqual([`${clients}/appeal.ts`]);
+    expect(NEVER_AT_START_UP).toHaveLength(4);
   });
 
   it('fails a build whose pages the page pattern no longer finds', () => {

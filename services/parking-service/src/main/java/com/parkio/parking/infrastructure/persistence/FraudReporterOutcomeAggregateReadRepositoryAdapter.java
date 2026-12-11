@@ -32,23 +32,39 @@ public class FraudReporterOutcomeAggregateReadRepositoryAdapter implements Fraud
                 .addValue("windowEnd", Timestamp.from(windowEndInclusive))
                 .addValue("watermarkOutcomeRecordId", watermarkOutcomeRecordId);
 
+        // fraud-aggregation-v2 (owner decision D-C3, PKTRUST-05): a spot counts once, by its latest
+        // outcome in the window; a publication (UNKNOWN) is no evidence, and a lone FILLED report
+        // (LIKELY_INCORRECT / COMMUNITY_FILLED_REPORTS: "the spot got taken") is neutral, so neither
+        // counts as an eligible contribution. Counting rows let the verification row and the expiry
+        // row of one taken spot count twice as "likely incorrect".
         Map<String, Object> counts = jdbc.queryForMap(
                 """
                 SELECT
-                    COUNT(*) AS eligible_contribution_count,
                     COUNT(*) FILTER (
-                        WHERE oh.classification = 'CONFIRMED_INCORRECT'
-                          AND oh.primary_reason IN ('NEGATIVE_VERIFICATION', 'MODERATOR_REJECTION', 'AI_REJECTION', 'REVIEW_FAILED')
+                        WHERE latest.classification <> 'UNKNOWN'
+                          AND NOT (latest.classification = 'LIKELY_INCORRECT'
+                                   AND latest.primary_reason = 'COMMUNITY_FILLED_REPORTS')
+                    ) AS eligible_contribution_count,
+                    COUNT(*) FILTER (
+                        WHERE latest.classification = 'CONFIRMED_INCORRECT'
+                          AND latest.primary_reason IN ('NEGATIVE_VERIFICATION', 'MODERATOR_REJECTION', 'AI_REJECTION', 'REVIEW_FAILED')
                     ) AS direct_confirmed_incorrect_count,
-                    COUNT(*) FILTER (WHERE oh.classification = 'LIKELY_INCORRECT') AS likely_incorrect_count,
-                    COUNT(*) FILTER (WHERE oh.classification IN ('CONFIRMED_CORRECT', 'LIKELY_CORRECT')) AS confirmed_correct_count,
-                    COUNT(*) FILTER (WHERE oh.classification = 'UNKNOWN') AS unknown_count,
-                    COUNT(*) FILTER (WHERE oh.classification = 'EXPIRED_WITHOUT_EVIDENCE') AS expired_without_evidence_count
-                FROM outcome_history oh
-                JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                WHERE ps.owner_user_id = :reporterUserId
-                  AND oh.evaluated_at >= :windowStart
-                  AND oh.evaluated_at <= :windowEnd
+                    COUNT(*) FILTER (
+                        WHERE latest.classification = 'LIKELY_INCORRECT'
+                          AND latest.primary_reason <> 'COMMUNITY_FILLED_REPORTS'
+                    ) AS likely_incorrect_count,
+                    COUNT(*) FILTER (WHERE latest.classification IN ('CONFIRMED_CORRECT', 'LIKELY_CORRECT')) AS confirmed_correct_count,
+                    COUNT(*) FILTER (WHERE latest.classification = 'UNKNOWN') AS unknown_count,
+                    COUNT(*) FILTER (WHERE latest.classification = 'EXPIRED_WITHOUT_EVIDENCE') AS expired_without_evidence_count
+                FROM (
+                    SELECT DISTINCT ON (oh.parking_spot_id) oh.classification, oh.primary_reason
+                    FROM outcome_history oh
+                    JOIN parking_spots ps ON ps.id = oh.parking_spot_id
+                    WHERE ps.owner_user_id = :reporterUserId
+                      AND oh.evaluated_at >= :windowStart
+                      AND oh.evaluated_at <= :windowEnd
+                    ORDER BY oh.parking_spot_id, oh.evaluated_at DESC, oh.id DESC
+                ) latest
                 """,
                 params);
 

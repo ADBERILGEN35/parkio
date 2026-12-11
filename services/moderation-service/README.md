@@ -65,7 +65,7 @@ the application service (defense in depth, fail closed).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR` |
+| `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR`; a case about an erased account (it names the erased-account sentinel, or an id erasure left in it) is refused (`409 INVALID_CASE_STATE`, D-P7) and can still be dismissed with `APPROVE` |
 | `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for the suspension in force (D-A5), `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
@@ -213,6 +213,11 @@ sentinel, the report limit, the ended-spot report window, `resolvedBy`,
 `approvalTooLate`, the appeal `status` filter and `caseReason` are code only; consumers ignore the new field.
 Rollback stays forward fix only.
 
+The erasure backfill (`ErasureBackfillJob`, D-P7) adds no migration and ships in dry run: it only counts until
+`PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN=false`. The report and appeal text it then deletes, and the ids it
+replaces, cannot be brought back: forward fix only. An earlier image, even one from before #986, shows the sentinel
+where it showed the erased id: the columns have no constraint, and staff views take any well-formed id.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -293,6 +298,10 @@ up to 30 s, for up to 5 minutes; any other failure twice, 500 ms apart. Then it 
 | `parkio.moderation.spot-notes-retention.unended-spot-margin` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN` | `P1D` | A spot without a recorded end, review failure or staff rejection counts as gone this long after its owner was noted (ISO-8601, not negative); a spot is visible for minutes |
 | `parkio.moderation.spot-notes-retention.batch-size` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE` | `1000` | Spots per delete batch |
 | `parkio.moderation.spot-notes-retention.max-batches-per-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES` | `50` | Batches per run; the rest wait for the next run (every 6 hours, first 5 minutes after start) |
+| `parkio.moderation.erasure-backfill.enabled` | `PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED` | `true` | Runs `ErasureBackfillJob` (D-P7 for erasures before it): deletes the report descriptions and appeal notes of erased users (the sentinel, or an id in `erased_user_tombstones`) and puts the sentinel in place of erased ids in `user_reports.reporter_user_id`, `appeals.appeal_user_id`, `appeals.resolver_moderator_id`, `moderation_decisions.moderator_id`, and the USER `target_id`, `owner_user_id` and `assigned_moderator_id` of `moderation_cases` (a changed appeal or case gets a new version); decisions, resolutions and their notes stay. Every 6 hours, first 5 minutes after start; a run after the work is done changes nothing |
+| `parkio.moderation.erasure-backfill.dry-run` | `PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN` | `true` | Only counts (gauge `parkio_moderation_erasure_backfill_dry_run_candidates`, tag `column`, and one log line); `false` changes the rows, and deleted text cannot be restored |
+| `parkio.moderation.erasure-backfill.batch-size` | `PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE` | `500` | Rows per update batch, each its own transaction (at least 1) |
+| `parkio.moderation.erasure-backfill.max-batches-per-run` | `PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES` | `50` | Batches per run, the columns in order; the rest wait for the next run, and the log line says the run stopped there (at least 1) |
 | `parkio.moderation.appeal.reversal-enabled` | `PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED` | `true` | An accepted appeal emits `ModerationDecisionReversed` (refunds); `false` stops it, suspensions are still lifted |
 
 ## Run locally

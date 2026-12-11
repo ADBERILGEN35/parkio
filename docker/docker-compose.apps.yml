@@ -382,6 +382,9 @@ services:
       PARKIO_USER_SERVICE_URI: http://user-service:8082
       PARKIO_PUBLIC_EXPLORE_ENABLED: ${PARKIO_PUBLIC_EXPLORE_ENABLED:-false}
       PARKIO_PUBLIC_EXPLORE_ALLOWED_SOURCE_FAMILIES: ${PARKIO_PUBLIC_EXPLORE_ALLOWED_SOURCE_FAMILIES:-}
+      # D-C2 trust shadow policy, default equal to application.yml. trust-policy-v2 only once no rollback
+      # to an image before it is planned (wp-05-trust-engine-shadow.md). An older image ignores the key.
+      PARKIO_TRUST_SHADOW_POLICY_VERSION: ${PARKIO_TRUST_SHADOW_POLICY_VERSION:-trust-policy-v1}
       # CL-F17 / PRIV-002 location-log retention. Fail-closed default (off); enabling is a release step.
       PARKIO_LOCATION_LOG_RETENTION_ENABLED: ${PARKIO_LOCATION_LOG_RETENTION_ENABLED:-false}
       PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES: ${PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES:-20}
@@ -606,6 +609,14 @@ services:
       PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN:-P1D}
       PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE:-1000}
       PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES: ${PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES:-50}
+      # Owner decision D-P7 for the report and appeal text and the ids that erasures before it left stored, same
+      # defaults as application.yml: on, in dry run (counts per column and reports, changes nothing) until
+      # PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN=false; the text it then deletes cannot be restored. An image
+      # without the job ignores these variables.
+      PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED: ${PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED:-true}
+      PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN: ${PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN:-true}
+      PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE: ${PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE:-500}
+      PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES: ${PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES:-50}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8087/actuator/health/readiness"]

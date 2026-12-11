@@ -613,3 +613,50 @@ tests:
               summary: "Kafka consumer lag sustained for parkio.aivalidation on parkio.media.media"
               description: "parkio.aivalidation has averaged >1000 messages of lag on parkio.media.media for at least 30m. User-visible projections may be stale."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#kafkaconsumerlagsustained"
+
+  - name: set-aside reward outcomes fire after an hour, a passing set-aside does not
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_reward_outcome_set_aside_current{job="parkio-services",service="parking-service"}'
+        values: '0 2x70'
+      # Set aside for 20 minutes, then the outcome went through.
+      - series: 'parkio_parking_fraud_outcome_set_aside_current{job="parkio-services",service="parking-service"}'
+        values: '0 1x20 0x50'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ParkioRewardOutcomesSetAside
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ParkioRewardOutcomesSetAside
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioRewardOutcomesSetAside
+              severity: warning
+              job: parkio-services
+              service: parking-service
+            exp_annotations:
+              summary: "Reward outcomes set aside after repeated failures"
+              description: "2 reward outcome(s) in parking-service failed 5 or more reward shadow runs in a row and are left out for a day at a time. Pending rewards are a shadow computation and no points are granted from them, but these outcomes are not evaluated until the cause is fixed. Read last_failure in reward_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the evaluation keeps failing (see the parking-service logs). Do not delete the rows by hand."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiorewardoutcomessetaside"
+      - eval_time: 65m
+        alertname: ParkioFraudOutcomesSetAside
+        exp_alerts: []
+
+  - name: set-aside fraud outcomes fire after an hour
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_fraud_outcome_set_aside_current{job="parkio-services",service="parking-service"}'
+        values: '0 1x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: ParkioFraudOutcomesSetAside
+        exp_alerts:
+          - exp_labels:
+              alertname: ParkioFraudOutcomesSetAside
+              severity: warning
+              job: parkio-services
+              service: parking-service
+            exp_annotations:
+              summary: "Fraud outcomes set aside after repeated failures"
+              description: "1 fraud outcome(s) in parking-service failed 5 or more fraud shadow runs in a row and are left out for a day at a time. Fraud evaluation is a shadow computation and nothing a user sees depends on it, but these outcomes are not evaluated until the cause is fixed. Read last_failure in fraud_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the evaluation keeps failing (see the parking-service logs). Do not delete the rows by hand."
+              runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiofraudoutcomessetaside"

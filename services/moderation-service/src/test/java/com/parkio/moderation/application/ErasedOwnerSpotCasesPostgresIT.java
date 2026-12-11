@@ -137,8 +137,8 @@ class ErasedOwnerSpotCasesPostgresIT {
 
         erasure.handle(request(owner));
 
-        assertExpiredWithItsOwnTimes(open, OWNER_ERASED, OPENED);
-        assertExpiredWithItsOwnTimes(inReview, OWNER_ERASED, UPDATED);
+        assertOwnersCaseExpiredWithItsOwnTimes(open, OWNER_ERASED, OPENED);
+        assertOwnersCaseExpiredWithItsOwnTimes(inReview, OWNER_ERASED, UPDATED);
         assertThat(caseRow(open).owner()).isEqualTo(SENTINEL);
         assertThat(caseRow(inReview).owner()).isEqualTo(SENTINEL);
         assertThat(failure(openSpot)).isEqualTo(OWNER_ERASED + " failed=" + OPENED + " recorded=" + OPENED);
@@ -149,7 +149,9 @@ class ErasedOwnerSpotCasesPostgresIT {
         CaseRow decidedAfter = caseRow(decided);
         assertThat(decidedAfter.status()).isEqualTo("RESOLVED");
         assertThat(decidedAfter.resolvedAt()).isEqualTo(UPDATED);
-        assertThat(decidedAfter.version()).isZero();
+        // Only its owner id moved to the sentinel, with one new version.
+        assertThat(decidedAfter.owner()).isEqualTo(SENTINEL);
+        assertThat(decidedAfter.version()).isEqualTo(1L);
         assertThat(failure(decidedSpot)).isNull();
         assertThat(caseRow(bystander).status()).isEqualTo("OPEN");
         assertThat(failure(bystanderSpot)).isNull();
@@ -344,7 +346,7 @@ class ErasedOwnerSpotCasesPostgresIT {
                 .extracting(ex -> ((ModerationException) ex).errorCode())
                 .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
 
-        assertExpiredWithItsOwnTimes(caseId, OWNER_ERASED, UPDATED);
+        assertOwnersCaseExpiredWithItsOwnTimes(caseId, OWNER_ERASED, UPDATED);
         assertThat(count("SELECT count(*) FROM moderation_decisions")).isEqualTo(decisionsBefore);
         assertThat(outboxTypes()).isEqualTo(outboxBefore);
     }
@@ -374,7 +376,7 @@ class ErasedOwnerSpotCasesPostgresIT {
         assertThat(decisionWaited).isTrue();
         assertThat(refused.get()).isNotNull();
         assertThat(refused.get().errorCode()).isEqualTo(ModerationErrorCode.CASE_EXPIRED);
-        assertExpiredWithItsOwnTimes(caseId, OWNER_ERASED, OPENED);
+        assertOwnersCaseExpiredWithItsOwnTimes(caseId, OWNER_ERASED, OPENED);
         assertThat(count("SELECT count(*) FROM moderation_decisions WHERE case_id = ?", caseId)).isZero();
     }
 
@@ -440,7 +442,7 @@ class ErasedOwnerSpotCasesPostgresIT {
         UUID restoredAiCase = insertSpotCase(restoredAiSpot, null, "OPEN", OPENED, UPDATED);
         erasure.replayForRestore(restoreReplay(owner));
 
-        assertExpiredWithItsOwnTimes(restored, OWNER_ERASED, UPDATED);
+        assertOwnersCaseExpiredWithItsOwnTimes(restored, OWNER_ERASED, UPDATED);
         assertThat(failure(restoredSpot)).isEqualTo(ended(UPDATED));
         assertExpiredWithItsOwnTimes(restoredAiCase, OWNER_ERASED, UPDATED);
         assertThat(failure(restoredAiSpot)).isEqualTo(ended(UPDATED));
@@ -796,6 +798,19 @@ class ErasedOwnerSpotCasesPostgresIT {
     }
 
     private void assertExpiredWithItsOwnTimes(UUID caseId, String reason, Instant closedAt) {
+        assertExpiredWithItsOwnTimes(caseId, reason, closedAt, 1L);
+    }
+
+    /**
+     * As {@link #assertExpiredWithItsOwnTimes(UUID, String, Instant)}, for a case that named the erased owner: the
+     * erasure also moved its owner id to the sentinel, which gives the case a second new version.
+     */
+    private void assertOwnersCaseExpiredWithItsOwnTimes(UUID caseId, String reason, Instant closedAt) {
+        assertExpiredWithItsOwnTimes(caseId, reason, closedAt, 2L);
+        assertThat(caseRow(caseId).owner()).as("owner of " + caseId).isEqualTo(SENTINEL);
+    }
+
+    private void assertExpiredWithItsOwnTimes(UUID caseId, String reason, Instant closedAt, long version) {
         CaseRow row = caseRow(caseId);
         assertThat(row.status()).as("status of " + caseId).isEqualTo("EXPIRED");
         assertThat(row.expiryReason()).as("expiry reason of " + caseId).isEqualTo(reason);
@@ -804,7 +819,7 @@ class ErasedOwnerSpotCasesPostgresIT {
         assertThat(row.updatedAt()).as("updated_at of " + caseId).isEqualTo(closedAt);
         assertThat(row.openedAt()).as("opened_at of " + caseId).isEqualTo(OPENED);
         // The version bump makes a copy another transaction loaded earlier fail its optimistic lock.
-        assertThat(row.version()).as("version of " + caseId).isEqualTo(1L);
+        assertThat(row.version()).as("version of " + caseId).isEqualTo(version);
     }
 
     private UUID insertSpotCase(UUID spot, UUID owner, String status, Instant openedAt, Instant updatedAt) {

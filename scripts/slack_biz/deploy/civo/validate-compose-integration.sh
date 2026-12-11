@@ -340,6 +340,11 @@ YAML_PINNED = {
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN",
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE",
         "PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES",
+        # D-P7: the backfill of what erasures before it left stored, in dry run by default.
+        "PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE",
+        "PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES",
     ),
     # PKEXT-13: the unchanged-feed alert thresholds and the geocoding provider named in the runbooks.
     "parking-service": (
@@ -354,6 +359,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
+        # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
+        "PARKIO_TRUST_SHADOW_POLICY_VERSION",
         # Database session guards (0 switches one off) and the default scheduler's threads.
         "PARKIO_PARKING_DB_LOCK_TIMEOUT",
         "PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT",

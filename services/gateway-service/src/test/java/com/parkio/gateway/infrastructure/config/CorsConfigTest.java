@@ -272,6 +272,16 @@ class CorsConfigTest {
         assertThat(headers.getAccessControlExposeHeaders()).contains(GatewayHeaders.CORRELATION_ID);
     }
 
+    /** The roadside publish answer carries a header the web app reads cross-origin. */
+    @Test
+    void appOriginMayReadTheRoadsidePublishedHeader() {
+        CorsWebFilter filter = corsConfig.corsWebFilter(appAndPublicOrigins(APP, MARKETING));
+
+        HttpHeaders headers = send(filter, HttpMethod.GET, "/api/v1/parking/spots", APP).getResponse().getHeaders();
+
+        assertThat(headers.getAccessControlExposeHeaders()).contains("X-Parkio-Roadside-Published");
+    }
+
     /** Unset, no origin is public: every allowed origin keeps the configuration it has always had. */
     @Test
     void baseProfileHasNoPublicOriginUnlessConfigured() throws IOException {

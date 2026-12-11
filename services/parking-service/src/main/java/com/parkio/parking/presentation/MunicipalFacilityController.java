@@ -3,6 +3,13 @@ package com.parkio.parking.presentation;
 import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.presentation.dto.MunicipalFacilityResponse;
+import com.parkio.platform.api.ApiError;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +27,9 @@ public class MunicipalFacilityController {
     /** Authenticated nearby default — dense OSM/İZELMAN viewports exceed the old 20 cap. */
     static final int DEFAULT_NEARBY_LIMIT = 100;
     static final int MAX_NEARBY_LIMIT = 100;
+    private static final String ROADSIDE_HEADER_DESCRIPTION = "true exactly when "
+            + "GET /api/v1/parking/roadside/nearby is published, else false. Set on every answer parking-service "
+            + "gives on this path, refusals and failures included; the API gateway's own refusals come without it.";
 
     private final MunicipalFacilityQueryService service;
     private final RegistryPublicationService registryPublication;
@@ -31,6 +41,35 @@ public class MunicipalFacilityController {
         this.registryPublication = registryPublication;
     }
 
+    @Operation(
+            summary = "List municipal parking facilities near a point",
+            description = "Every answer carries the header " + RoadsidePublishedHeaderFilter.HEADER
+                    + " (see the responses): true exactly when GET /api/v1/parking/roadside/nearby is "
+                    + "published, else false.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Facilities near the point",
+                    headers = @Header(name = RoadsidePublishedHeaderFilter.HEADER,
+                            description = ROADSIDE_HEADER_DESCRIPTION,
+                            schema = @Schema(type = "string", allowableValues = {"true", "false"}))),
+            @ApiResponse(responseCode = "400",
+                    description = "Missing or mistyped coordinate (MALFORMED_REQUEST) or refused query "
+                            + "(INVALID_REQUEST)",
+                    headers = @Header(name = RoadsidePublishedHeaderFilter.HEADER,
+                            description = ROADSIDE_HEADER_DESCRIPTION,
+                            schema = @Schema(type = "string", allowableValues = {"true", "false"})),
+                    content = @Content(schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401",
+                    description = "Request did not come through the gateway (GATEWAY_AUTH_REQUIRED)",
+                    headers = @Header(name = RoadsidePublishedHeaderFilter.HEADER,
+                            description = ROADSIDE_HEADER_DESCRIPTION,
+                            schema = @Schema(type = "string", allowableValues = {"true", "false"})),
+                    content = @Content(schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "500", description = "Unexpected server failure",
+                    headers = @Header(name = RoadsidePublishedHeaderFilter.HEADER,
+                            description = ROADSIDE_HEADER_DESCRIPTION,
+                            schema = @Schema(type = "string", allowableValues = {"true", "false"})),
+                    content = @Content(schema = @Schema(implementation = ApiError.class)))
+    })
     @GetMapping("/nearby")
     public List<MunicipalFacilityResponse> nearby(
             @RequestParam double lat,

@@ -41,8 +41,8 @@ public class WaitlistController {
     private static final WaitlistAcceptedResponse WITHDRAWN = new WaitlistAcceptedResponse("withdrawn");
     private static final String NO_STORE = "no-store";
     /** CL-F18 appended consentTextVersion and confirmedAt after the original columns. */
-    private static final String CSV_HEADER =
-            "email,fullName,city,role,source,createdAt,consentTimestamp,consentTextVersion,confirmedAt\n";
+    private static final List<String> CSV_COLUMNS = List.of("email", "fullName", "city", "role", "source",
+            "createdAt", "consentTimestamp", "consentTextVersion", "confirmedAt");
 
     private final WaitlistApplicationService waitlistService;
     private final ClientIpResolver clientIpResolver;
@@ -131,14 +131,17 @@ public class WaitlistController {
      * confirmation time and streamed one bounded page at a time. At most
      * {@code parkio.waitlist.export.max-rows} rows are returned; the response headers say how many
      * rows matched and whether the export was truncated. {@code createdFrom}/{@code createdTo} are
-     * refused: the export filters by confirmation time, not registration time.
+     * refused: the export filters by confirmation time, not registration time. {@code lang=tr}
+     * separates columns with a semicolon (a Turkish spreadsheet reads a comma CSV as one column);
+     * anything else, or no {@code lang}, keeps the comma.
      */
     @GetMapping(value = "/api/v1/waitlist/export", produces = "text/csv")
     public Mono<ResponseEntity<Flux<DataBuffer>>> export(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant confirmedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant confirmedTo,
             @RequestParam(required = false) String createdFrom,
-            @RequestParam(required = false) String createdTo) {
+            @RequestParam(required = false) String createdTo,
+            @RequestParam(required = false) String lang) {
         if (createdFrom != null || createdTo != null) {
             return Mono.error(new WaitlistExportFilterException(
                     "The confirmed export filters by confirmation time; use confirmedFrom and confirmedTo."));
@@ -156,32 +159,32 @@ public class WaitlistController {
                         .header(GatewayHeaders.EXPORT_ROW_LIMIT, Integer.toString(export.rowLimit()))
                         .header(GatewayHeaders.EXPORT_MATCHING_ROWS, Long.toString(export.matchingRows()))
                         .header(GatewayHeaders.EXPORT_TRUNCATED, Boolean.toString(export.truncated()))
-                        .body(csvBody(export)));
+                        .body(csvBody(export, WaitlistCsv.delimiterFor(lang))));
     }
 
-    private static Flux<DataBuffer> csvBody(WaitlistExport export) {
+    private static Flux<DataBuffer> csvBody(WaitlistExport export, char delimiter) {
         DefaultDataBufferFactory buffers = DefaultDataBufferFactory.sharedInstance;
         byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
-        byte[] header = CSV_HEADER.getBytes(StandardCharsets.UTF_8);
+        byte[] header = (String.join(String.valueOf(delimiter), CSV_COLUMNS) + "\n").getBytes(StandardCharsets.UTF_8);
         byte[] head = new byte[bom.length + header.length];
         System.arraycopy(bom, 0, head, 0, bom.length);
         System.arraycopy(header, 0, head, bom.length, header.length);
         return Flux.concat(
                 Flux.just(buffers.wrap(head)),
-                export.pages().map(page -> buffers.wrap(toCsvRows(page).getBytes(StandardCharsets.UTF_8))));
+                export.pages().map(page -> buffers.wrap(toCsvRows(page, delimiter).getBytes(StandardCharsets.UTF_8))));
     }
 
-    private static String toCsvRows(List<WaitlistExportRow> rows) {
+    private static String toCsvRows(List<WaitlistExportRow> rows, char delimiter) {
         StringBuilder csv = new StringBuilder();
         for (WaitlistExportRow row : rows) {
-            csv.append(WaitlistCsv.cell(row.email())).append(',')
-                    .append(WaitlistCsv.cell(row.fullName())).append(',')
-                    .append(WaitlistCsv.cell(row.city())).append(',')
-                    .append(WaitlistCsv.cell(row.role())).append(',')
-                    .append(WaitlistCsv.cell(row.source())).append(',')
-                    .append(WaitlistCsv.cell(row.createdAt().toString())).append(',')
-                    .append(WaitlistCsv.cell(row.consentTimestamp().toString())).append(',')
-                    .append(WaitlistCsv.cell(row.consentTextVersion())).append(',')
+            csv.append(WaitlistCsv.cell(row.email())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.fullName())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.city())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.role())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.source())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.createdAt().toString())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.consentTimestamp().toString())).append(delimiter)
+                    .append(WaitlistCsv.cell(row.consentTextVersion())).append(delimiter)
                     .append(WaitlistCsv.cell(row.confirmedAt().toString())).append('\n');
         }
         return csv.toString();
