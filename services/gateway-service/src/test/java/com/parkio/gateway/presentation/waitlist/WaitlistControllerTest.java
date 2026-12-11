@@ -567,6 +567,45 @@ class WaitlistControllerTest {
     }
 
     @Test
+    void exportUsesASemicolonForTurkishAndACommaOtherwise() {
+        postAccepted("tr-export@parkio.dev", "Eskisehir; Merkez, TR");
+        webTestClient.post()
+                .uri("/api/v1/waitlist/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"token\":\"" + lastVerificationToken.get() + "\"}")
+                .exchange()
+                .expectStatus().isAccepted();
+
+        String commaHeader =
+                "\uFEFFemail,fullName,city,role,source,createdAt,consentTimestamp,consentTextVersion,confirmedAt\n";
+        String semicolonHeader = commaHeader.replace(',', ';');
+        for (String lang : new String[] {"tr", "TR", "tr-TR", "tr_tr"}) {
+            String body = exportBody("?lang=" + lang);
+            org.assertj.core.api.Assertions.assertThat(body).startsWith(semicolonHeader);
+            org.assertj.core.api.Assertions.assertThat(body).containsPattern(
+                    "\"tr-export@parkio.dev\";\"\";\"Eskisehir; Merkez, TR\";\"tester\";\"parkio.dev-landing\";"
+                            + "\"[0-9T:.Z-]+\";\"[0-9T:.Z-]+\";\"waitlist-consent-v1\";\"[0-9T:.Z-]+\"\n");
+        }
+        for (String query : new String[] {"", "?lang=en", "?lang=", "?lang=trx", "?lang=de-TR"}) {
+            String body = exportBody(query);
+            org.assertj.core.api.Assertions.assertThat(body).startsWith(commaHeader);
+            org.assertj.core.api.Assertions.assertThat(body).containsPattern(
+                    "\"tr-export@parkio.dev\",\"\",\"Eskisehir; Merkez, TR\",\"tester\",\"parkio.dev-landing\",");
+        }
+    }
+
+    private String exportBody(String query) {
+        return webTestClient.get()
+                .uri("/api/v1/waitlist/export" + query)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+    }
+
+    @Test
     void exportFiltersByConfirmationTimeAndRefusesRegistrationTimeFilters() {
         postAccepted("confirm-window@parkio.dev");
         webTestClient.post()
@@ -769,10 +808,14 @@ class WaitlistControllerTest {
     }
 
     private void postAccepted(String email) {
+        postAccepted(email, "Izmir");
+    }
+
+    private void postAccepted(String email, String city) {
         webTestClient.post()
                 .uri("/api/v1/waitlist")
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(payload(email))
+                .bodyValue(payload(email).replace("\"Izmir\"", "\"" + city + "\""))
                 .exchange()
                 .expectStatus().isAccepted()
                 .expectBody()

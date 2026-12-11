@@ -405,6 +405,9 @@ parkio:
       fixed-delay-ms: ${PARKIO_TRUST_SHADOW_FIXED_DELAY_MS:60000}
       batch-size: ${PARKIO_TRUST_SHADOW_BATCH_SIZE:100}
       max-attempts: ${PARKIO_TRUST_SHADOW_MAX_ATTEMPTS:3}
+      # D-C2: trust-policy-v2 counts each spot once, by its latest evidence. Switching re-evaluates every
+      # evidence outcome under the new version; see wp-05-trust-engine-shadow.md before a rollback.
+      policy-version: ${PARKIO_TRUST_SHADOW_POLICY_VERSION:trust-policy-v1}
     reward-shadow:
       enabled: ${PARKIO_REWARD_SHADOW_ENABLED:false}
       fixed-delay-ms: ${PARKIO_REWARD_SHADOW_FIXED_DELAY_MS:60000}

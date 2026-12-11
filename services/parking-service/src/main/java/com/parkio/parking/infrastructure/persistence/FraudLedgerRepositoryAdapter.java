@@ -11,7 +11,6 @@ import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -34,55 +33,58 @@ public class FraudLedgerRepositoryAdapter implements FraudLedgerPort {
     @Override
     public void append(FraudLedgerEntry entry) {
         var entity = mapper.toEntity(entry);
-        try {
-            jdbc.update(
-                    """
-                    INSERT INTO fraud_evaluation_ledger (
-                        id,
-                        evaluation_id,
-                        subject_type,
-                        subject_id,
-                        fraud_domain,
-                        policy_version,
-                        schema_version,
-                        mapping_version,
-                        aggregation_version,
-                        source_outcome_record_id,
-                        evidence_window_start,
-                        evidence_window_end,
-                        risk_score,
-                        risk_band,
-                        confidence_band,
-                        effective_evidence_count,
-                        disposition,
-                        decisive_rule,
-                        evaluated_at,
-                        created_at,
-                        evaluation_snapshot_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    entity.getId(),
-                    entity.getEvaluationId(),
-                    entity.getSubjectType(),
-                    entity.getSubjectId(),
-                    entity.getFraudDomain(),
-                    entity.getPolicyVersion(),
-                    entity.getSchemaVersion(),
-                    entity.getMappingVersion(),
-                    entity.getAggregationVersion(),
-                    entity.getSourceOutcomeRecordId(),
-                    Timestamp.from(entity.getEvidenceWindowStart()),
-                    Timestamp.from(entity.getEvidenceWindowEnd()),
-                    entity.getRiskScore(),
-                    entity.getRiskBand(),
-                    entity.getConfidenceBand(),
-                    entity.getEffectiveEvidenceCount(),
-                    entity.getDisposition(),
-                    entity.getDecisiveRule(),
-                    Timestamp.from(entity.getEvaluatedAt()),
-                    Timestamp.from(entity.getCreatedAt()),
-                    entity.getEvaluationSnapshotJson());
-        } catch (DataIntegrityViolationException ex) {
+        // ON CONFLICT DO NOTHING (PKDB-12): a caught unique violation leaves PostgreSQL's transaction
+        // aborted, so nothing else of the row's run could follow it. A second run of the same evaluation is
+        // a duplicate, not a failure.
+        int inserted = jdbc.update(
+                """
+                INSERT INTO fraud_evaluation_ledger (
+                    id,
+                    evaluation_id,
+                    subject_type,
+                    subject_id,
+                    fraud_domain,
+                    policy_version,
+                    schema_version,
+                    mapping_version,
+                    aggregation_version,
+                    source_outcome_record_id,
+                    evidence_window_start,
+                    evidence_window_end,
+                    risk_score,
+                    risk_band,
+                    confidence_band,
+                    effective_evidence_count,
+                    disposition,
+                    decisive_rule,
+                    evaluated_at,
+                    created_at,
+                    evaluation_snapshot_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                entity.getId(),
+                entity.getEvaluationId(),
+                entity.getSubjectType(),
+                entity.getSubjectId(),
+                entity.getFraudDomain(),
+                entity.getPolicyVersion(),
+                entity.getSchemaVersion(),
+                entity.getMappingVersion(),
+                entity.getAggregationVersion(),
+                entity.getSourceOutcomeRecordId(),
+                Timestamp.from(entity.getEvidenceWindowStart()),
+                Timestamp.from(entity.getEvidenceWindowEnd()),
+                entity.getRiskScore(),
+                entity.getRiskBand(),
+                entity.getConfidenceBand(),
+                entity.getEffectiveEvidenceCount(),
+                entity.getDisposition(),
+                entity.getDecisiveRule(),
+                Timestamp.from(entity.getEvaluatedAt()),
+                Timestamp.from(entity.getCreatedAt()),
+                entity.getEvaluationSnapshotJson());
+        if (inserted == 0) {
             throw new DuplicateFraudLedgerEntryException(
                     "Fraud ledger already contains logical evaluation " + entry.evaluationId());
         }

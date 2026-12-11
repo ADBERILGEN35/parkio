@@ -14,8 +14,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Processes one trust-shadow candidate in its own transaction. The candidate names the reporter
- * the claim read when the run started; a reporter erased since then is not written again, and the
- * next run claims the outcome under the owner its spot has then.
+ * the claim read when the run started; a reporter erased since then is not written again, and no
+ * later run claims the outcome: its spot now belongs to the erased-user sentinel (D-C1).
  */
 @Component
 public class TrustShadowRowProcessor {

@@ -453,7 +453,35 @@ FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
 - `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. After rolling forward, each such outcome goes through at its next daily run.
 - Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
 
-An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
+An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. An outcome whose spot owner erased the account is never claimed again; the next shadow job run deletes its attempts row (in all three attempts tables), so it leaves the gauge within about two minutes of the erasure. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
+
+## ParkioRewardOutcomesSetAside
+
+`parkio_parking_reward_outcome_set_aside_current` stayed above 0 for an hour. parking-service's reward shadow job (off by default) failed on these outcomes five runs in a row and now leaves each one out for a day, then tries it once more. Pending rewards are a shadow computation; no points are granted from them. It works as [ParkioTrustOutcomesSetAside](#parkiotrustoutcomessetaside), with `reward_shadow_outcome_attempts`:
+
+```sql
+SELECT last_failure, count(*), min(updated_at), max(updated_at)
+FROM reward_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
+```
+
+- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know (a rollback to an older image than the one that wrote it, or a hand edit). After rolling forward, each such outcome goes through at its next daily run.
+- Another stage: the reward evaluation keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts, never with user or spot ids.
+
+Turning the job off stops the runs but not the alert: the set-aside rows stay until their outcomes go through.
+
+## ParkioFraudOutcomesSetAside
+
+`parkio_parking_fraud_outcome_set_aside_current` stayed above 0 for an hour. parking-service's fraud shadow job (off by default) failed on these outcomes five runs in a row and now leaves each one out for a day, then tries it once more. Fraud evaluation is a shadow computation; nothing a user sees depends on it. It works as [ParkioTrustOutcomesSetAside](#parkiotrustoutcomessetaside), with `fraud_shadow_outcome_attempts`:
+
+```sql
+SELECT last_failure, count(*), min(updated_at), max(updated_at)
+FROM fraud_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
+```
+
+- `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know (a rollback to an older image than the one that wrote it, or a hand edit). After rolling forward, each such outcome goes through at its next daily run.
+- Another stage: the fraud evaluation keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts, never with user or spot ids.
+
+Turning the job off stops the runs but not the alert: the set-aside rows stay until their outcomes go through.
 
 ## ParkioOutcomeTriggerDeadLettered
 

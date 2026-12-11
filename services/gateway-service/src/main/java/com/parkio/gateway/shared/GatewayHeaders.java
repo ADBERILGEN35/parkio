@@ -69,6 +69,9 @@ public final class GatewayHeaders {
     /** Confirmed waitlist export: {@code true} when more rows matched than were exported. */
     public static final String EXPORT_TRUNCATED = "X-Parkio-Export-Truncated";
 
+    /** Parking answers: set when a spot was published, so a cross-origin client can read it. */
+    public static final String ROADSIDE_PUBLISHED = "X-Parkio-Roadside-Published";
+
     private GatewayHeaders() {
     }
 }

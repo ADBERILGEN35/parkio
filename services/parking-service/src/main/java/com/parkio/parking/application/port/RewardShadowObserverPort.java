@@ -52,4 +52,10 @@ public interface RewardShadowObserverPort {
     void recordSchedulerFailed();
 
     default void recordProcessingResult(RewardShadowProcessingResult result) {}
+
+    /** A claimed outcome this build could not read; it is left for a later run (PKDB-12). */
+    default void recordOutcomeUnreadable() {}
+
+    /** A failed run set an outcome aside for a day (PKDB-12). */
+    default void recordOutcomeSetAside() {}
 }

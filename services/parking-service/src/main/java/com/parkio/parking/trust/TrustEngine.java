@@ -8,14 +8,35 @@ import java.util.Objects;
 /** Pure deterministic trust-update engine. */
 public final class TrustEngine {
 
+    /** Decisive reason of a trust-policy-v2 evidence whose spot a moderator's rejection closed. */
+    public static final String HELD_BY_MODERATOR_REJECTION = "HELD_BY_MODERATOR_REJECTION";
+
     public TrustEvaluation evaluate(TrustSnapshot previous, TrustEvidence evidence, TrustEvaluationContext context) {
+        return evaluate(previous, evidence, context, TrustGroupPrior.NONE);
+    }
+
+    /**
+     * Applies one evidence to {@code previous}. {@code prior} is what the evidence's group already
+     * contributes to it: under trust-policy-v2 (owner decision D-C2) the evidence replaces that
+     * contribution, unless a moderator's rejection closed the group. trust-policy-v1 has no groups.
+     */
+    public TrustEvaluation evaluate(
+            TrustSnapshot previous,
+            TrustEvidence evidence,
+            TrustEvaluationContext context,
+            TrustGroupPrior prior) {
         Objects.requireNonNull(previous, "previous");
         Objects.requireNonNull(evidence, "evidence");
         Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(prior, "prior");
         TrustPolicyConfig policy = policyFor(context.trustPolicyVersion());
         ensureCompatible(previous, evidence, context, policy);
+        if (!replacesWithinGroup(policy) && !prior.equals(TrustGroupPrior.NONE)) {
+            throw new IllegalArgumentException(
+                    policy.policyVersion() + " counts every outcome on its own and takes no group prior");
+        }
 
-        if (evidence.eligibility() != TrustEvidence.Eligibility.ELIGIBLE) {
+        if (evidence.eligibility() != TrustEvidence.Eligibility.ELIGIBLE || prior.closed()) {
             TrustSnapshot unchanged = new TrustSnapshot(
                     previous.subject(),
                     previous.domain(),
@@ -35,17 +56,25 @@ public final class TrustEngine {
                     0,
                     0,
                     TrustEvaluation.Direction.NEUTRAL,
-                    evidence.eligibility().name(),
+                    evidence.eligibility() != TrustEvidence.Eligibility.ELIGIBLE
+                            ? evidence.eligibility().name()
+                            : HELD_BY_MODERATOR_REJECTION,
                     policy.policyVersion(),
-                    context.evaluatedAt());
+                    context.evaluatedAt(),
+                    prior);
         }
 
         int signedWeight = signedWeight(evidence, policy);
         int positiveDelta = Math.max(0, signedWeight);
         int negativeDelta = Math.max(0, -signedWeight);
-        int nextPositiveMass = previous.positiveEvidenceMass() + positiveDelta;
-        int nextNegativeMass = previous.negativeEvidenceMass() + negativeDelta;
-        int nextEvidenceCount = previous.effectiveEvidenceCount() + (signedWeight == 0 ? 0 : 1);
+        int nextPositiveMass = previous.positiveEvidenceMass() - Math.max(0, prior.signedWeight()) + positiveDelta;
+        int nextNegativeMass = previous.negativeEvidenceMass() - Math.max(0, -prior.signedWeight()) + negativeDelta;
+        int nextEvidenceCount = previous.effectiveEvidenceCount()
+                - (prior.signedWeight() == 0 ? 0 : 1)
+                + (signedWeight == 0 ? 0 : 1);
+        if (nextPositiveMass < 0 || nextNegativeMass < 0 || nextEvidenceCount < 0) {
+            throw new IllegalStateException("group prior is larger than the snapshot it is part of");
+        }
         TrustScore nextScore = score(nextPositiveMass, nextNegativeMass, policy);
         TrustConfidence nextConfidence = confidence(nextPositiveMass + nextNegativeMass, policy);
         TrustSnapshot.Level nextLevel = level(nextScore, nextConfidence, nextEvidenceCount, policy);
@@ -71,7 +100,26 @@ public final class TrustEngine {
                         : signedWeight < 0 ? TrustEvaluation.Direction.NEGATIVE : TrustEvaluation.Direction.NEUTRAL,
                 decisiveReason(evidence, signedWeight),
                 policy.policyVersion(),
-                context.evaluatedAt());
+                context.evaluatedAt(),
+                prior);
+    }
+
+    /**
+     * What the evidence's group contributes once the evidence is applied (owner decision D-C2): under
+     * trust-policy-v2 the evidence's own weight, and a moderator's rejection closes the group; a closed
+     * group keeps its contribution. trust-policy-v1 keeps no groups.
+     */
+    public TrustGroupPrior groupAfter(TrustGroupPrior prior, TrustEvidence evidence, String trustPolicyVersion) {
+        Objects.requireNonNull(prior, "prior");
+        Objects.requireNonNull(evidence, "evidence");
+        TrustPolicyConfig policy = policyFor(trustPolicyVersion);
+        if (!replacesWithinGroup(policy)) {
+            return TrustGroupPrior.NONE;
+        }
+        if (prior.closed() || evidence.eligibility() != TrustEvidence.Eligibility.ELIGIBLE) {
+            return prior;
+        }
+        return new TrustGroupPrior(signedWeight(evidence, policy), isModeratorRejection(evidence));
     }
 
     public TrustSnapshot initialSnapshot(
@@ -94,7 +142,19 @@ public final class TrustEngine {
         if (TrustPolicyConfig.POLICY_VERSION.equals(version)) {
             return TrustPolicyConfig.referenceV1();
         }
+        if (TrustPolicyConfig.POLICY_VERSION_V2.equals(version)) {
+            return TrustPolicyConfig.referenceV2();
+        }
         throw new UnsupportedTrustPolicyVersionException("Unsupported trust policy version: " + version);
+    }
+
+    private static boolean replacesWithinGroup(TrustPolicyConfig policy) {
+        return TrustPolicyConfig.POLICY_VERSION_V2.equals(policy.policyVersion());
+    }
+
+    private static boolean isModeratorRejection(TrustEvidence evidence) {
+        return evidence.outcomeClassification() == OutcomeClassification.CONFIRMED_INCORRECT
+                && evidence.primaryOutcomeReason() == OutcomeReason.MODERATOR_REJECTION;
     }
 
     private static void ensureCompatible(

@@ -1226,3 +1226,29 @@ groups:
           summary: "Alerting pipeline heartbeat"
           description: "Always-firing heartbeat from Prometheus through Alertmanager to the external dead-man's switch. Silence at the switch means the alerting pipeline is down, not that this alert resolved."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#watchdog"
+
+  # Reward and fraud shadow jobs (parking-service), off by default. As for trust (parkio-trust-shadow): an
+  # outcome whose runs keep failing is set aside for a day at a time after five failed runs in a row. Each
+  # gauge reads its attempts table at most once a minute; it is 0 when nothing is set aside, also with its job
+  # off. A job turned off with outcomes set aside keeps its gauge up until they go through.
+  - name: parkio-reward-fraud-shadow
+    rules:
+      - alert: ParkioRewardOutcomesSetAside
+        expr: parkio_parking_reward_outcome_set_aside_current{service="parking-service"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Reward outcomes set aside after repeated failures"
+          description: "{{ $value | printf \"%.0f\" }} reward outcome(s) in parking-service failed 5 or more reward shadow runs in a row and are left out for a day at a time. Pending rewards are a shadow computation and no points are granted from them, but these outcomes are not evaluated until the cause is fixed. Read last_failure in reward_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the evaluation keeps failing (see the parking-service logs). Do not delete the rows by hand."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiorewardoutcomessetaside"
+
+      - alert: ParkioFraudOutcomesSetAside
+        expr: parkio_parking_fraud_outcome_set_aside_current{service="parking-service"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fraud outcomes set aside after repeated failures"
+          description: "{{ $value | printf \"%.0f\" }} fraud outcome(s) in parking-service failed 5 or more fraud shadow runs in a row and are left out for a day at a time. Fraud evaluation is a shadow computation and nothing a user sees depends on it, but these outcomes are not evaluated until the cause is fixed. Read last_failure in fraud_shadow_outcome_attempts: OUTCOME_READ_FAILURE means a row this build cannot read (a rollback after a newer release, or a hand-edited row); other stages mean the evaluation keeps failing (see the parking-service logs). Do not delete the rows by hand."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiofraudoutcomessetaside"
