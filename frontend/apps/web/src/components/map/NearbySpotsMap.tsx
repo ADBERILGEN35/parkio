@@ -2,7 +2,7 @@ import { mapUnsupportedReason } from './maplibreSetup';
 import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { Icon, cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import Map, { Marker, useMap } from 'react-map-gl/maplibre';
@@ -373,11 +373,14 @@ export function NearbySpotsMap({
   // Stable selection handler: passed by reference to every marker so the memoized
   // `SpotMarker` only re-renders when *its own* `selected` flag flips. Selecting a
   // spot therefore re-renders two markers (the old + new selection), not all N.
-  const handleSelect = useCallback((id: string) => onSelectSpot?.(id), [onSelectSpot]);
-  const handleSelectMunicipal = useCallback(
-    (id: string) => onSelectMunicipalFacility?.(id),
-    [onSelectMunicipalFacility],
-  );
+  // WMAP-16: the markers are memoised, so their select callbacks must outlive a render of the page,
+  // which passes new functions each time. They call the latest handlers, kept here.
+  const latestSelectRef = useRef({ spot: onSelectSpot, municipal: onSelectMunicipalFacility });
+  useLayoutEffect(() => {
+    latestSelectRef.current = { spot: onSelectSpot, municipal: onSelectMunicipalFacility };
+  });
+  const handleSelect = useCallback((id: string) => latestSelectRef.current.spot?.(id), []);
+  const handleSelectMunicipal = useCallback((id: string) => latestSelectRef.current.municipal?.(id), []);
   const handleSelectParkedCar = useCallback(() => onSelectParkedCar?.(), [onSelectParkedCar]);
   const clearTileDegradation = useCallback(() => {
     tileErrorTimestampsRef.current = [];
