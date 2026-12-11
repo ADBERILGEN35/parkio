@@ -24,6 +24,11 @@ public interface AuthUserJpaRepository
     @Query("SELECT u FROM AuthUserEntity u WHERE u.id = :id")
     Optional<AuthUserEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /** The account of an address, read under its row lock (registration of an existing address, B1 of #994). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM AuthUserEntity u WHERE u.email = :email")
+    Optional<AuthUserEntity> findByEmailForUpdate(@Param("email") String email);
+
     Optional<AuthUserEntity> findByEmailVerificationTokenHash(String tokenHash);
 
     boolean existsByEmail(String email);

@@ -122,6 +122,25 @@ public class ResendEmailSender
     }
 
     @Override
+    public void sendFinishRegistrationLink(String recipientEmail, String rawToken, EmailLocale locale) {
+        if (isPriv001aSyntheticEmail(recipientEmail)) {
+            log.info(
+                    "Skipping Resend for PRIV-001A synthetic principal; template=finish_registration, emailRef={}",
+                    emailRef(recipientEmail));
+            return;
+        }
+        String link = AuthTransactionalEmailTemplates.pageUrl(resetUrl, rawToken, locale);
+        AuthTransactionalEmailTemplates.Copy copy = AuthTransactionalEmailTemplates.finishRegistration(locale, link);
+        send(
+                "finish_registration",
+                recipientEmail,
+                rawToken,
+                copy.subject(),
+                AuthTransactionalEmailTemplates.renderText(copy),
+                AuthTransactionalEmailTemplates.renderHtml(copy));
+    }
+
+    @Override
     public void sendAccountExistsNotice(String recipientEmail, EmailLocale locale) {
         if (isPriv001aSyntheticEmail(recipientEmail)) {
             log.info(

@@ -12,6 +12,7 @@ import com.parkio.auth.application.command.LogoutCommand;
 import com.parkio.auth.application.command.RefreshTokenCommand;
 import com.parkio.auth.application.command.ResetPasswordCommand;
 import com.parkio.auth.application.command.RegisterCommand;
+import com.parkio.auth.application.command.ResendVerificationCommand;
 import com.parkio.auth.application.command.VerifyEmailCommand;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.event.UserRestoredEvent;
@@ -84,6 +85,7 @@ class AuthApplicationServiceTest {
     private static final String VALID_PASSWORD = "StrongerPass123";
     /** Policy-valid, low-entropy new password for the change-password throttle tests (H-06). */
     private static final String NEW_PASSWORD = "Testtest-testtest-2B";
+    private static final String THIRD_PASSWORD = "Testtest-testtest-3C";
     private static final Role USER_ROLE =
             new Role(UUID.fromString("00000000-0000-0000-0000-000000000001"), RoleName.USER);
 
@@ -278,45 +280,264 @@ class AuthApplicationServiceTest {
                 .isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
     }
 
-    /** D-D3: with a live link a repeated registration only sends a fresh link; password and id stay. */
+    /**
+     * D-D3 amendment, test 1: X registers the owner's address first (link L1 goes to the owner's mailbox), the
+     * owner registers second with another password. Nobody's password is kept: the mail is a choose-a-password
+     * reset link, L1 fails, neither password signs in, and the reset verifies the account with the owner's choice.
+     */
     @Test
-    void registeringAnUnverifiedAddressWithALiveLinkSendsAFreshLinkOnly() {
+    void aStrangerFirstAndTheOwnerSecondEndWithNoPasswordUntilTheOwnerChoosesOne() {
+        RegisterResult stranger = service.register(new RegisterCommand("victim@example.com", VALID_PASSWORD));
+        String strangerLink = emailVerificationSender.tokenFor("victim@example.com");
+
+        service.register(new RegisterCommand("victim@example.com", NEW_PASSWORD, EmailLocale.EN));
+
+        String finishLink = passwordResetEmailSender.finishTokenFor("victim@example.com");
+        assertThat(finishLink).isNotBlank();
+        assertThat(emailVerificationSender.sendCount("victim@example.com")).isEqualTo(1); // L1 only
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(strangerLink)))
+                .isInstanceOf(AuthException.class);
+        assertSignInRefused("victim@example.com", VALID_PASSWORD);
+        assertSignInRefused("victim@example.com", NEW_PASSWORD);
+        AuthUser cleared = authUsers.findByEmail("victim@example.com").orElseThrow();
+        assertThat(cleared.id()).isEqualTo(stranger.user().id());
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        assertThat(cleared.preferredLocale()).isEqualTo(EmailLocale.EN);
+        assertThat(passwordResetEmailSender.localeFor("victim@example.com")).isEqualTo(EmailLocale.EN);
+        assertThat(outbox.restarted).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(stranger.user().id());
+            assertThat(event.displayName()).isNull();
+            assertThat(event.locale()).isEqualTo("en");
+        });
+
+        service.resetPassword(new ResetPasswordCommand(finishLink, THIRD_PASSWORD));
+
+        AuthUser owned = authUsers.findByEmail("victim@example.com").orElseThrow();
+        assertThat(owned.emailVerified()).isTrue();
+        assertThat(service.login(new LoginCommand("victim@example.com", THIRD_PASSWORD, CLIENT)).user().id())
+                .isEqualTo(stranger.user().id());
+        assertSignInRefused("victim@example.com", VALID_PASSWORD);
+        assertSignInRefused("victim@example.com", NEW_PASSWORD);
+    }
+
+    /** D-D3 amendment, test 2: the owner first, X second: the same outcome; the owner's earlier link fails. */
+    @Test
+    void theOwnerFirstAndAStrangerSecondEndTheSameWay() {
+        service.register(new RegisterCommand("owner-first@example.com", NEW_PASSWORD));
+        String ownerLink = emailVerificationSender.tokenFor("owner-first@example.com");
+
+        service.register(new RegisterCommand("owner-first@example.com", VALID_PASSWORD, EmailLocale.TR, null,
+                "Not The Owner"));
+
+        assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(ownerLink)))
+                .isInstanceOf(AuthException.class);
+        assertSignInRefused("owner-first@example.com", NEW_PASSWORD);
+        assertSignInRefused("owner-first@example.com", VALID_PASSWORD);
+        assertThat(outbox.restarted).singleElement().extracting(event -> event.displayName()).isNull();
+        String finishLink = passwordResetEmailSender.finishTokenFor("owner-first@example.com");
+
+        service.resetPassword(new ResetPasswordCommand(finishLink, THIRD_PASSWORD));
+
+        assertThat(service.login(new LoginCommand("owner-first@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertSignInRefused("owner-first@example.com", VALID_PASSWORD);
+    }
+
+    /**
+     * D-D3 amendment (a), test 3: the same password again with a live link sends a fresh link only; the password
+     * stays, so the fresh link verifies and the password signs in. The name and language reach user-service.
+     */
+    @Test
+    void theSamePasswordAgainWithALiveLinkSendsAFreshLinkAndKeepsThePassword() {
         RegisterResult first = service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
         String firstLink = emailVerificationSender.tokenFor("pending@example.com");
         String hash = authUsers.findById(first.user().id()).orElseThrow().passwordHash();
 
-        RegisterResult second = service.register(new RegisterCommand("pending@example.com", NEW_PASSWORD));
+        RegisterResult second = service.register(
+                new RegisterCommand("pending@example.com", VALID_PASSWORD, EmailLocale.EN, null, "Ada"));
 
         String secondLink = emailVerificationSender.tokenFor("pending@example.com");
         assertThat(secondLink).isNotEqualTo(firstLink);
         assertThat(second.user().id()).isNotEqualTo(first.user().id());
         AuthUser stored = authUsers.findById(first.user().id()).orElseThrow();
         assertThat(stored.passwordHash()).isEqualTo(hash);
+        assertThat(stored.preferredLocale()).isEqualTo(EmailLocale.EN);
+        assertThat(passwordResetEmailSender.finishTokenFor("pending@example.com")).isNull();
         assertThatThrownBy(() -> service.verifyEmail(new VerifyEmailCommand(firstLink)))
                 .isInstanceOf(AuthException.class);
         assertThat(service.verifyEmail(new VerifyEmailCommand(secondLink)).id()).isEqualTo(first.user().id());
+        assertThat(service.login(new LoginCommand("pending@example.com", VALID_PASSWORD, CLIENT)).user().id())
+                .isEqualTo(first.user().id());
         assertThat(outbox.events).hasSize(1);
+        assertThat(outbox.restarted).singleElement().satisfies(event -> {
+            assertThat(event.displayName()).isEqualTo("Ada");
+            assertThat(event.locale()).isEqualTo("en");
+        });
     }
 
-    /** D-D3: once the link has expired, a new registration takes the account over: new password and link, same id. */
+    /**
+     * D-D3 amendment (a), test 4: the same password with an expired link takes the account over (new link, same
+     * id); the typed name and language reach user-service.
+     */
     @Test
-    void registeringAnUnverifiedAddressWhoseLinkExpiredTakesTheAccountOver() {
+    void theSamePasswordAfterTheLinkExpiredTakesTheAccountOver() {
         RegisterResult first = service.register(new RegisterCommand("lapsed@example.com", VALID_PASSWORD));
         clock.advance(Duration.ofHours(25));
 
         RegisterResult second = service.register(
-                new RegisterCommand("lapsed@example.com", NEW_PASSWORD, EmailLocale.EN));
+                new RegisterCommand("lapsed@example.com", VALID_PASSWORD, EmailLocale.EN, null, "  Ada  "));
 
         AuthUser stored = authUsers.findByEmail("lapsed@example.com").orElseThrow();
         assertThat(stored.id()).isEqualTo(first.user().id());
         assertThat(second.user().id()).isNotEqualTo(first.user().id()); // the answer shows no stored id
-        assertThat(passwordHasher.matches(NEW_PASSWORD, stored.passwordHash())).isTrue();
+        assertThat(passwordHasher.matches(VALID_PASSWORD, stored.passwordHash())).isTrue();
         assertThat(stored.preferredLocale()).isEqualTo(EmailLocale.EN);
         assertThat(emailVerificationSender.sendCount("lapsed@example.com")).isEqualTo(2);
         service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("lapsed@example.com")));
-        assertThat(service.login(new LoginCommand("lapsed@example.com", NEW_PASSWORD, CLIENT)).user().id())
+        assertThat(service.login(new LoginCommand("lapsed@example.com", VALID_PASSWORD, CLIENT)).user().id())
                 .isEqualTo(first.user().id());
         assertThat(outbox.events).hasSize(1);
+        assertThat(outbox.restarted).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(first.user().id());
+            assertThat(event.displayName()).isEqualTo("Ada");
+            assertThat(event.locale()).isEqualTo("en");
+        });
+    }
+
+    /** D-D3 amendment (b): another password after the link expired clears the account as well (no takeover). */
+    @Test
+    void anotherPasswordAfterTheLinkExpiredClearsTheAccount() {
+        service.register(new RegisterCommand("lapsed-other@example.com", VALID_PASSWORD));
+        clock.advance(Duration.ofHours(25));
+
+        service.register(new RegisterCommand("lapsed-other@example.com", NEW_PASSWORD));
+
+        assertThat(authUsers.findByEmail("lapsed-other@example.com").orElseThrow().hasUsablePassword()).isFalse();
+        assertThat(passwordResetEmailSender.finishTokenFor("lapsed-other@example.com")).isNotBlank();
+        assertThat(emailVerificationSender.sendCount("lapsed-other@example.com")).isEqualTo(1);
+    }
+
+    /** D-D3 amendment (b), test 5: inside the mail cooldown the account is cleared without a mail; forgot-password finishes it. */
+    @Test
+    void insideTheMailCooldownTheAccountIsClearedWithoutAMailAndForgotPasswordFinishesIt() {
+        service.register(new RegisterCommand("cooling@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("cooling@example.com");
+
+        service.register(new RegisterCommand("cooling@example.com", NEW_PASSWORD));
+
+        assertThat(authUsers.findByEmail("cooling@example.com").orElseThrow().hasUsablePassword()).isFalse();
+        assertThat(passwordResetEmailSender.finishTokenFor("cooling@example.com")).isNull();
+        assertThat(passwordResetEmailSender.tokenFor("cooling@example.com")).isNull();
+        assertThat(emailVerificationSender.sendCount("cooling@example.com")).isEqualTo(1);
+        assertSignInRefused("cooling@example.com", VALID_PASSWORD);
+
+        service.forgotPassword(new ForgotPasswordCommand("cooling@example.com"));
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.tokenFor("cooling@example.com"), THIRD_PASSWORD));
+
+        assertThat(authUsers.findByEmail("cooling@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(service.login(new LoginCommand("cooling@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * D-D3 amendment 00:30Z: "another password" on an account that already has no usable password cancels
+     * nothing. Inside the mail cooldown nothing is mailed and the owner's earlier finish link still finishes.
+     */
+    @Test
+    void anotherPasswordAgainInsideTheCooldownLeavesTheOwnersEarlierLinkUsable() {
+        service.register(new RegisterCommand("again-cool@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("again-cool@example.com", NEW_PASSWORD));
+        String ownersLink = passwordResetEmailSender.finishTokenFor("again-cool@example.com");
+        registrationMailLimiter.blocked.add("again-cool@example.com");
+
+        service.register(new RegisterCommand("again-cool@example.com", VALID_PASSWORD));
+
+        assertThat(passwordResetEmailSender.finishTokenFor("again-cool@example.com")).isEqualTo(ownersLink);
+        service.resetPassword(new ResetPasswordCommand(ownersLink, THIRD_PASSWORD));
+        assertThat(authUsers.findByEmail("again-cool@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(service.login(new LoginCommand("again-cool@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertSignInRefused("again-cool@example.com", VALID_PASSWORD);
+    }
+
+    /**
+     * D-D3 amendment 00:30Z: after the cooldown "another password" again sends a fresh finish link and the
+     * owner's earlier one keeps working until it expires; either finishes the registration.
+     */
+    @Test
+    void anotherPasswordAgainAfterTheCooldownSendsAFreshLinkAndTheEarlierOneStillFinishes() {
+        service.register(new RegisterCommand("again-late@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("again-late@example.com", NEW_PASSWORD));
+        String ownersLink = passwordResetEmailSender.finishTokenFor("again-late@example.com");
+
+        service.register(new RegisterCommand("again-late@example.com", VALID_PASSWORD));
+
+        String freshLink = passwordResetEmailSender.finishTokenFor("again-late@example.com");
+        assertThat(freshLink).isNotBlank().isNotEqualTo(ownersLink);
+        service.checkResetToken(ownersLink);
+        service.resetPassword(new ResetPasswordCommand(ownersLink, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("again-late@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(freshLink, NEW_PASSWORD)))
+                .isInstanceOf(AuthException.class);
+    }
+
+    /** D-D3 amendment (c), test 6: a verification resend for a cleared account sends the choose-a-password mail. */
+    @Test
+    void aResendForAClearedAccountSendsTheChooseAPasswordMail() {
+        service.register(new RegisterCommand("resend-cleared@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("resend-cleared@example.com");
+        service.register(new RegisterCommand("resend-cleared@example.com", NEW_PASSWORD));
+
+        service.resendVerification(new ResendVerificationCommand("resend-cleared@example.com"));
+
+        String finishLink = passwordResetEmailSender.finishTokenFor("resend-cleared@example.com");
+        assertThat(finishLink).isNotBlank();
+        assertThat(emailVerificationSender.sendCount("resend-cleared@example.com")).isEqualTo(1);
+        AuthUser cleared = authUsers.findByEmail("resend-cleared@example.com").orElseThrow();
+        assertThat(cleared.emailVerificationTokenHash()).isNull();
+        service.resetPassword(new ResetPasswordCommand(finishLink, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("resend-cleared@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * D-D3 amendment (d), test 7: every registration path makes exactly one password comparison (with the
+     * account's hash or the dummy), and sign-in for a cleared account compares with the dummy, like a wrong one.
+     */
+    @Test
+    void everyRegistrationPathComparesOnePasswordAndAClearedAccountSignsInAtTheWrongPasswordPace() {
+        registerVerified("verified-pace@example.com");
+        service.register(new RegisterCommand("live-pace@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("cleared-pace@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("cleared-pace@example.com", NEW_PASSWORD));
+        authUsers.save(new AuthUser(UUID.randomUUID(), "erasing-pace@example.com",
+                passwordHasher.hash(VALID_PASSWORD), AuthUserStatus.ERASURE_IN_PROGRESS, null, Set.of(USER_ROLE),
+                NOW, 0L));
+
+        String[][] paths = {
+                {"new-pace@example.com", VALID_PASSWORD},
+                {"verified-pace@example.com", VALID_PASSWORD},
+                {"live-pace@example.com", VALID_PASSWORD},
+                {"live-pace@example.com", NEW_PASSWORD},
+                {"cleared-pace@example.com", THIRD_PASSWORD},
+                {"erasing-pace@example.com", VALID_PASSWORD},
+        };
+        for (String[] path : paths) {
+            int before = passwordHasher.comparisons();
+            service.register(new RegisterCommand(path[0], path[1]));
+            assertThat(passwordHasher.comparisons() - before).as(path[0]).isEqualTo(1);
+        }
+
+        int beforeLogin = passwordHasher.comparedWithoutAccount.size();
+        assertThatThrownBy(() -> service.login(new LoginCommand("cleared-pace@example.com", THIRD_PASSWORD, CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+        assertThat(passwordHasher.comparedWithoutAccount.size() - beforeLogin).isEqualTo(1);
+    }
+
+    private void assertSignInRefused(String email, String password) {
+        assertThatThrownBy(() -> service.login(new LoginCommand(email, password, OTHER_CLIENT)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
     }
 
     /** D-D5: the optional display name travels in UserRegistered. */
@@ -459,6 +680,242 @@ class AuthApplicationServiceTest {
         authUsers.save(legacy);
 
         assertThat(service.verifyEmail(new VerifyEmailCommand("legacy-link")).emailVerified()).isTrue();
+    }
+
+    /**
+     * #994 review N4 and S1, D-D4 with path (b): in invite mode another password with another invite clears the
+     * account, which keeps its own live reservation; the caller's invite is not reserved for it. The owner's
+     * finish link then spends the owner's invite, and the caller's stays free.
+     */
+    @Test
+    void inInviteModeAnotherPasswordClearsTheAccountAndItKeepsItsOwnInvite() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-owner");
+        seedInvite("invite-stranger");
+        RegisterResult owner = service.register(
+                new RegisterCommand("invited@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner"));
+
+        service.register(new RegisterCommand("invited@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-stranger"));
+
+        AuthUser cleared = authUsers.findByEmail("invited@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-owner")))
+                .isEqualTo(owner.user().id());
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-stranger"))).isNull();
+
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("invited@example.com"), THIRD_PASSWORD));
+
+        assertThat(authUsers.findByEmail("invited@example.com").orElseThrow().emailVerified()).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner"))).isTrue();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-stranger"))).isFalse();
+        assertThat(service.login(new LoginCommand("invited@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review S1: X registers the owner's unverified address with another password and X's invite, then spends
+     * that invite on an address of X's own, and repeats. The owner's finish link, forgot-password, the resend and
+     * an operator's resend all still work: the account kept the owner's invite throughout.
+     */
+    @Test
+    void anInviteHolderCannotStripTheOwnersFinishLink() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-owner-s1");
+        seedInvite("invite-x-s1");
+        service.register(new RegisterCommand("owner-s1@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner-s1"));
+        service.register(new RegisterCommand("owner-s1@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-s1"));
+        String finish = passwordResetEmailSender.finishTokenFor("owner-s1@example.com");
+        service.register(new RegisterCommand("x-own-s1@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-s1"));
+        service.register(new RegisterCommand("owner-s1@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-s1"));
+        service.register(new RegisterCommand("x-own-s1@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-s1"));
+
+        service.checkResetToken(finish);
+        service.resendVerification(new ResendVerificationCommand("owner-s1@example.com"));
+        assertThat(passwordResetEmailSender.finishTokenFor("owner-s1@example.com")).isNotEqualTo(finish);
+        service.resendVerificationForUser(authUsers.findByEmail("owner-s1@example.com").orElseThrow());
+        service.forgotPassword(new ForgotPasswordCommand("owner-s1@example.com"));
+        String reset = passwordResetEmailSender.tokenFor("owner-s1@example.com");
+        assertThat(reset).isNotBlank();
+        service.resetPassword(new ResetPasswordCommand(reset, THIRD_PASSWORD));
+
+        assertThat(service.login(new LoginCommand("owner-s1@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner-s1"))).isTrue();
+    }
+
+    /**
+     * #994 review S1b, an account registered without an invite (before invites were required, or by an image older
+     * than auth V32): another password clears it, but it takes no invite, so the caller's invite stays unreserved
+     * and the owner finishes as before (D-D4 made exact: registering an existing address reserves nothing for it).
+     */
+    @Test
+    void anAccountWithoutAnInviteTakesNoneAndTheOwnerFinishes() {
+        service.register(new RegisterCommand("open-first@example.com", VALID_PASSWORD));
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-x-open");
+
+        service.register(new RegisterCommand("open-first@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-open"));
+        service.register(new RegisterCommand("open-first@example.com", THIRD_PASSWORD, EmailLocale.TR, "invite-x-open"));
+
+        AuthUser cleared = authUsers.findByEmail("open-first@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        assertThat(cleared.registrationInviteId()).isNull();
+        assertThat(registrationInvites.reservedFor(refreshTokenHasher.hash("invite-x-open"))).isNull();
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("open-first@example.com"), THIRD_PASSWORD));
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-x-open"))).isFalse();
+        assertThat(service.login(new LoginCommand("open-first@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review S1b, the reviewer's scenario: X clears an account that has no invite, then spends X's invite on an
+     * address of X's own. The owner's finish link, forgot-password and the operator's resend still work, and the
+     * latest link finishes the account.
+     */
+    @Test
+    void anInviteHolderCannotStripAnAccountThatHasNoInvite() {
+        service.register(new RegisterCommand("open-strip@example.com", VALID_PASSWORD));
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-x-strip");
+        service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+        String finish = passwordResetEmailSender.finishTokenFor("open-strip@example.com");
+        assertThat(finish).isNotBlank();
+
+        service.register(new RegisterCommand("x-own-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+        service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+
+        service.checkResetToken(finish);
+        service.forgotPassword(new ForgotPasswordCommand("open-strip@example.com"));
+        assertThat(passwordResetEmailSender.tokenFor("open-strip@example.com")).isNotBlank();
+        AuthUser cleared = authUsers.findByEmail("open-strip@example.com").orElseThrow();
+        service.resendVerificationForUser(cleared);
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("open-strip@example.com"), THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("open-strip@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review S1b, the residual of the X-first order: X registered the owner's address first, so X's invite is
+     * the account's own. After the owner's registration clears it, X spending that invite elsewhere stops the
+     * owner's finish link once; one registration with the owner's own invite brings it back for good.
+     */
+    @Test
+    void inTheStrangerFirstOrderOneRegistrationOfTheOwnersInviteRecoversForGood() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-owner-xf");
+        seedInvite("invite-x-xf");
+        service.register(new RegisterCommand("owner-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        service.register(new RegisterCommand("owner-xf@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner-xf"));
+        String finish = passwordResetEmailSender.finishTokenFor("owner-xf@example.com");
+        service.register(new RegisterCommand("x-own-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        assertThatThrownBy(() -> service.checkResetToken(finish)).isInstanceOf(AuthException.class);
+
+        service.register(new RegisterCommand("owner-xf@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-owner-xf"));
+        service.register(new RegisterCommand("owner-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+        service.register(new RegisterCommand("x-own-xf@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-xf"));
+
+        service.resetPassword(new ResetPasswordCommand(finish, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("owner-xf@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner-xf"))).isTrue();
+    }
+
+    /**
+     * #994 review N5: a registration chosen as a deadlock victim runs once more in a new transaction, with the
+     * address's mail slot it already took: one answer, one mail, one slot.
+     */
+    @Test
+    void aRegistrationThatLosesADeadlockRunsOnceMoreWithItsMailSlot() {
+        service.register(new RegisterCommand("deadlock-once@example.com", VALID_PASSWORD));
+        registrationMailLimiter.asked.clear();
+        authUsers.deadlocksLeft = 1;
+
+        RegisterResult result = service.register(new RegisterCommand("deadlock-once@example.com", NEW_PASSWORD));
+
+        assertThat(result).isNotNull();
+        assertThat(authUsers.deadlocksLeft).isZero();
+        assertThat(registrationMailLimiter.asked).containsEntry("deadlock-once@example.com", 1);
+        AuthUser cleared = authUsers.findByEmail("deadlock-once@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("deadlock-once@example.com"), THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("deadlock-once@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /** #994 review N5: a second deadlock in a row is not retried; the error reaches the caller and nothing is mailed. */
+    @Test
+    void aSecondDeadlockInARowReachesTheCaller() {
+        service.register(new RegisterCommand("deadlock-twice@example.com", VALID_PASSWORD));
+        authUsers.deadlocksLeft = 2;
+
+        assertThatThrownBy(() -> service.register(new RegisterCommand("deadlock-twice@example.com", NEW_PASSWORD)))
+                .isInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
+
+        assertThat(authUsers.deadlocksLeft).isZero();
+        assertThat(passwordResetEmailSender.finishTokenFor("deadlock-twice@example.com")).isNull();
+        assertThat(authUsers.findByEmail("deadlock-twice@example.com").orElseThrow().hasUsablePassword()).isTrue();
+    }
+
+    /** #994 review N4, D-D3 amendment (c): an operator's resend for a cleared account sends the finish link. */
+    @Test
+    void anOperatorsResendForAClearedAccountSendsTheChooseAPasswordMail() {
+        service.register(new RegisterCommand("admin-cleared@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("admin-cleared@example.com");
+        service.register(new RegisterCommand("admin-cleared@example.com", NEW_PASSWORD));
+
+        service.resendVerificationForUser(authUsers.findByEmail("admin-cleared@example.com").orElseThrow());
+
+        String finishLink = passwordResetEmailSender.finishTokenFor("admin-cleared@example.com");
+        assertThat(finishLink).isNotBlank();
+        assertThat(emailVerificationSender.sendCount("admin-cleared@example.com")).isEqualTo(1);
+        service.resetPassword(new ResetPasswordCommand(finishLink, THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("admin-cleared@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /**
+     * #994 review N6: when a cleared account cannot reset (its invite went to another registration), an operator's
+     * resend sends nothing and says so, instead of reporting a mail that never went out.
+     */
+    @Test
+    void anOperatorsResendForAClearedAccountThatCannotResetIsRefused() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-moved");
+        service.register(new RegisterCommand("moved@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-moved"));
+        service.register(new RegisterCommand("moved@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-moved"));
+        service.register(new RegisterCommand("taker@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-moved"));
+        AuthUser cleared = authUsers.findByEmail("moved@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        String before = passwordResetEmailSender.finishTokenFor("moved@example.com");
+
+        assertThatThrownBy(() -> service.resendVerificationForUser(cleared))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(passwordResetEmailSender.finishTokenFor("moved@example.com")).isEqualTo(before);
+        // #994 review N2: nothing was sent, so the resend cooldown taken for it is given back.
+        assertThat(verificationResendLimiter.released).containsExactly("moved@example.com");
+    }
+
+    /**
+     * #994 review N5: registration and reset take the invite's row lock before the account's, in INVITE mode, so
+     * a registration with an account's own invite and that account's reset cannot deadlock.
+     */
+    @Test
+    void registrationAndResetLockTheInviteBeforeTheAccount() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-order");
+        authUsers.lockLog = registrationInvites.lockLog;
+
+        registrationInvites.lockLog.clear();
+        service.register(new RegisterCommand("order@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-order"));
+        assertThat(registrationInvites.lockLog).containsSubsequence("invite", "user");
+        assertThat(registrationInvites.lockLog.indexOf("invite")).isLessThan(registrationInvites.lockLog.indexOf("user"));
+
+        service.forgotPassword(new ForgotPasswordCommand("order@example.com"));
+        registrationInvites.lockLog.clear();
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.tokenFor("order@example.com"), THIRD_PASSWORD));
+        assertThat(registrationInvites.lockLog).contains("invite", "user");
+        assertThat(registrationInvites.lockLog.indexOf("invite")).isLessThan(registrationInvites.lockLog.indexOf("user"));
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-order"))).isTrue();
     }
 
     private void seedInvite(String rawInvite) {
@@ -2135,6 +2592,29 @@ class AuthApplicationServiceTest {
         assertThat(accessTokens.appealSessions).isEmpty();
     }
 
+    /**
+     * #994 merge with #988: an appeal session checks the password like sign-in, so an account left without one
+     * gets none for any password (either registrant's, or the sentinel's text), after one dummy comparison.
+     */
+    @Test
+    void anAccountWithoutAPasswordGetsNoAppealSession() {
+        service.register(new RegisterCommand("appeal-cleared@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("appeal-cleared@example.com", NEW_PASSWORD));
+        assertThat(authUsers.findByEmail("appeal-cleared@example.com").orElseThrow().hasUsablePassword()).isFalse();
+
+        for (String password : List.of(VALID_PASSWORD, NEW_PASSWORD, AuthUser.UNUSABLE_PASSWORD_HASH)) {
+            int comparisons = passwordHasher.comparisons();
+            int dummy = passwordHasher.comparedWithoutAccount.size();
+            assertThatThrownBy(() -> service.appealSession(
+                    new LoginCommand("appeal-cleared@example.com", password, CLIENT)))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.INVALID_CREDENTIALS);
+            assertThat(passwordHasher.comparisons() - comparisons).as(password).isEqualTo(1);
+            assertThat(passwordHasher.comparedWithoutAccount.size() - dummy).as(password).isEqualTo(1);
+        }
+    }
+
     @Test
     void aWrongPasswordForAnAppealSessionCountsOnTheSignInBudget() {
         AuthResult session = registerVerifiedAndLogin("user@example.com");
@@ -2392,6 +2872,30 @@ class AuthApplicationServiceTest {
 
     private static final class FakeAuthUserRepository implements AuthUserRepository {
         private final Map<UUID, AuthUser> byId = new HashMap<>();
+        /** Where a test records row locks (N5); null records nothing. */
+        private List<String> lockLog;
+        /** How many of the next row locks by address end as a deadlock victim would (#994 review N5). */
+        private int deadlocksLeft;
+
+        @Override
+        public Optional<AuthUser> findByIdForUpdate(UUID id) {
+            if (lockLog != null) {
+                lockLog.add("user");
+            }
+            return findById(id);
+        }
+
+        @Override
+        public Optional<AuthUser> findByEmailForUpdate(String email) {
+            if (lockLog != null) {
+                lockLog.add("user");
+            }
+            if (deadlocksLeft > 0) {
+                deadlocksLeft--;
+                throw new org.springframework.dao.CannotAcquireLockException("deadlock detected");
+            }
+            return findByEmail(email);
+        }
 
         @Override
         public AuthUser save(AuthUser user) {
@@ -2640,6 +3144,7 @@ class AuthApplicationServiceTest {
 
     private static final class FakeOutboxEventAppender implements OutboxEventAppender {
         private final List<UserRegisteredEvent> events = new ArrayList<>();
+        private final List<com.parkio.auth.domain.event.UserRegistrationRestartedEvent> restarted = new ArrayList<>();
         private final List<com.parkio.auth.application.event.UserSuspendedEvent> suspended = new ArrayList<>();
         private final List<com.parkio.auth.application.event.UserRestoredEvent> restored = new ArrayList<>();
         private final List<UserSessionsRevokedEvent> sessionsRevoked = new ArrayList<>();
@@ -2647,6 +3152,11 @@ class AuthApplicationServiceTest {
         @Override
         public void append(UserRegisteredEvent event) {
             events.add(event);
+        }
+
+        @Override
+        public void append(com.parkio.auth.domain.event.UserRegistrationRestartedEvent event) {
+            restarted.add(event);
         }
 
         @Override
@@ -2689,6 +3199,12 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordHasher implements PasswordHasher {
         private final List<String> comparedWithoutAccount = new ArrayList<>();
+        /** Comparisons with a stored hash; with {@link #comparedWithoutAccount}, every BCrypt comparison. */
+        private int matchesCalls;
+
+        int comparisons() {
+            return matchesCalls + comparedWithoutAccount.size();
+        }
 
         @Override
         public String hash(String rawPassword) {
@@ -2697,6 +3213,7 @@ class AuthApplicationServiceTest {
 
         @Override
         public boolean matches(String rawPassword, String passwordHash) {
+            matchesCalls++;
             return passwordHash.equals(hash(rawPassword));
         }
 
@@ -2716,9 +3233,11 @@ class AuthApplicationServiceTest {
     /** Every address may be mailed unless {@link #blocked} names it (the registration cooldown is running). */
     private static final class FakeRegistrationMailLimiter implements RegistrationMailLimiter {
         private final java.util.Set<String> blocked = new java.util.HashSet<>();
+        private final Map<String, Integer> asked = new HashMap<>();
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
+            asked.merge(normalizedEmail, 1, Integer::sum);
             return !blocked.contains(normalizedEmail);
         }
     }
@@ -2770,6 +3289,21 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetEmailSender implements PasswordResetEmailSender {
         private final Map<String, String> tokens = new HashMap<>();
+        /** D-D3 amendment: "finish your registration: choose a password" mails (reset links). */
+        private final Map<String, String> finishTokens = new HashMap<>();
+
+        @Override
+        public void sendFinishRegistrationLink(String email, String rawToken, EmailLocale locale) {
+            if (failure != null) {
+                throw failure;
+            }
+            finishTokens.put(email, rawToken);
+            locales.put(email, locale);
+        }
+
+        String finishTokenFor(String email) {
+            return finishTokens.get(email);
+        }
         private final Map<String, EmailLocale> locales = new HashMap<>();
         private RuntimeException failure;
 

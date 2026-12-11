@@ -27,6 +27,15 @@ public interface AuthUserRepository {
 
     Optional<AuthUser> findByEmail(String email);
 
+    /**
+     * The account of an address, read under its row lock in the caller's transaction, so concurrent registrations
+     * of one address run one after the other and each sees the other's result. The lock is taken by this read
+     * itself: a plain read followed by a locking re-read would hand back the copy already loaded.
+     */
+    default Optional<AuthUser> findByEmailForUpdate(String email) {
+        return findByEmail(email);
+    }
+
     Optional<AuthUser> findByEmailVerificationTokenHash(String tokenHash);
 
     boolean existsByEmail(String email);

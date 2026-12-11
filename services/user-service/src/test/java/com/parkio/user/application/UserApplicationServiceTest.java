@@ -10,6 +10,7 @@ import com.parkio.user.application.command.UpdateProfileCommand;
 import com.parkio.user.application.command.UpdateSmartReturnSettingsCommand;
 import com.parkio.user.application.command.UpsertVehicleCommand;
 import com.parkio.user.application.event.UserRegisteredEvent;
+import com.parkio.user.application.event.UserRegistrationRestartedEvent;
 import com.parkio.user.application.event.UserRestoredEvent;
 import com.parkio.user.application.event.UserSuspendedEvent;
 import com.parkio.user.application.port.InboxEventRepository;
@@ -149,6 +150,158 @@ class UserApplicationServiceTest {
         assertThat(profile.displayName()).doesNotContainIgnoringCase("john").doesNotContainIgnoringCase("doe");
         assertThat(profile.status()).isEqualTo(UserStatus.ACTIVE);
         assertThat(inbox.claimed).contains(event.eventId());
+    }
+
+    /**
+     * D-D3 amendment (e), test 8: a restarted registration sets the profile's name and language; a replay of the
+     * same event changes nothing (a name changed since stays); a null name gives the default name.
+     */
+    @Test
+    void aRestartedRegistrationSetsTheNameAndLanguageOnceAndANullNameGivesTheDefault() {
+        UUID authUserId = UUID.fromString("3c4d5e6f-0000-4000-8000-000000000006");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "restart@example.com", NOW, "tr", "First Name"));
+        UserRegistrationRestartedEvent named = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "  Second Name  ", "en", NOW.plusSeconds(60));
+
+        service.handleUserRegistrationRestarted(named);
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Second Name");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).email()).isEqualTo("restart@example.com");
+
+        service.updateMyProfile(authUserId, new UpdateProfileCommand("Changed Later", null, null));
+        service.handleUserRegistrationRestarted(named); // replay
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Changed Later");
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, null, "tr", NOW.plusSeconds(120)));
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 3C4D");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        assertThat(profiles.byId).hasSize(1);
+    }
+
+    /**
+     * Review of #994: a restart that arrives after the user changed the name or the language, and happened before
+     * that change, leaves both as the user set them. The edits are made at the service clock (NOW).
+     */
+    @Test
+    void aLateRestartNeverOverwritesANameOrLanguageTheUserSetAfterIt() {
+        UUID named = UUID.fromString("5e6f7081-0000-4000-8000-000000000008");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), named, "late-name@example.com", NOW.minusSeconds(600), "tr", "First Name"));
+        service.updateMyProfile(named, new UpdateProfileCommand("Chosen Name", null, null));
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), named, "Older Name", "en", NOW.minusSeconds(60)));
+
+        assertThat(service.getMyProfile(named).displayName()).isEqualTo("Chosen Name");
+        assertThat(service.getMyPreferences(named).preferredLocale()).isEqualTo(PreferredLocale.TR);
+
+        UUID localised = UUID.fromString("6f708192-0000-4000-8000-000000000009");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), localised, "late-locale@example.com", NOW.minusSeconds(600), "tr", "First Name"));
+        service.updateMyPreferences(localised, new UpdatePreferencesCommand(null, null, PreferredLocale.EN));
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), localised, null, "tr", NOW.minusSeconds(60)));
+
+        assertThat(service.getMyPreferences(localised).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(localised).displayName()).isEqualTo("First Name");
+    }
+
+    /**
+     * #994 review N3: restarts arriving out of order. X's same-password restart R1 carries a typed name; the
+     * owner's clear R2, later, carries none. When R1 arrives after R2 it is older than what the profile shows and
+     * changes nothing: the owner's profile keeps the default name and R2's language.
+     */
+    @Test
+    void aRestartOlderThanTheLastAppliedOneChangesNothing() {
+        UUID authUserId = UUID.fromString("92a3b4c5-0000-4000-8000-00000000000c");
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), authUserId, "reorder@example.com", NOW.minusSeconds(600), "tr", null));
+        UserRegistrationRestartedEvent strangersNamed = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "Evil Name", "en", NOW.minusSeconds(120));
+        UserRegistrationRestartedEvent ownersClear = new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, null, "tr", NOW.minusSeconds(60));
+
+        service.handleUserRegistrationRestarted(ownersClear);
+        service.handleUserRegistrationRestarted(strangersNamed);
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 92A3");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+
+        UUID created = UUID.fromString("a3b4c5d6-0000-4000-8000-00000000000d");
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), created, null, "en", NOW.minusSeconds(60)));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), created, "Evil Name", "tr", NOW.minusSeconds(120)));
+        assertThat(service.getMyProfile(created).displayName()).isEqualTo("Driver A3B4");
+        assertThat(service.getMyPreferences(created).preferredLocale()).isEqualTo(PreferredLocale.EN);
+    }
+
+    /**
+     * #994 review S2: X's named restart and the owner's clear overlapped; auth applied X's first and the owner's
+     * last, and now stamps each after the row lock, so the clear carries the later occurredAt even though its
+     * request started first. In relay order and in commit order alike the owner's state wins.
+     */
+    @Test
+    void theClearAuthAppliedLastWinsInEitherDeliveryOrder() {
+        for (UUID authUserId : List.of(UUID.fromString("92a3b4c5-0000-4000-8000-0000000000c3"),
+                UUID.fromString("92a3b4c5-0000-4000-8000-0000000000c4"))) {
+            service.handleUserRegistered(new UserRegisteredEvent(
+                    UUID.randomUUID(), authUserId, authUserId + "@example.com", NOW.minusSeconds(600), "tr", null));
+            UserRegistrationRestartedEvent strangersNamed = new UserRegistrationRestartedEvent(
+                    UUID.randomUUID(), authUserId, "Evil Name", "en", NOW.minusSeconds(60));
+            UserRegistrationRestartedEvent ownersClear = new UserRegistrationRestartedEvent(
+                    UUID.randomUUID(), authUserId, null, "tr", NOW.minusSeconds(60).plusMillis(10));
+            boolean relayOrder = authUserId.toString().endsWith("c3");
+            service.handleUserRegistrationRestarted(relayOrder ? strangersNamed : ownersClear);
+            service.handleUserRegistrationRestarted(relayOrder ? ownersClear : strangersNamed);
+
+            assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Sürücü 92A3");
+            assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.TR);
+        }
+    }
+
+    /**
+     * #994 review N1: whichever of UserRegistered and UserRegistrationRestarted arrives first, the profile ends
+     * with the address of the first and the name and language of the restart.
+     */
+    @Test
+    void theProfileEndsTheSameWhicheverRegistrationEventArrivesFirst() {
+        UUID registeredFirst = UUID.fromString("708192a3-0000-4000-8000-00000000000a");
+        UUID restartedFirst = UUID.fromString("8192a3b4-0000-4000-8000-00000000000b");
+
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), registeredFirst, "order-a@example.com", NOW, "tr", "First Name"));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), registeredFirst, "Second Name", "en", NOW.plusSeconds(60)));
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), restartedFirst, "Second Name", "en", NOW.plusSeconds(60)));
+        service.handleUserRegistered(new UserRegisteredEvent(
+                UUID.randomUUID(), restartedFirst, "order-b@example.com", NOW, "tr", "First Name"));
+
+        for (UUID authUserId : List.of(registeredFirst, restartedFirst)) {
+            assertThat(service.getMyProfile(authUserId).displayName()).as("%s", authUserId).isEqualTo("Second Name");
+            assertThat(service.getMyPreferences(authUserId).preferredLocale()).as("%s", authUserId)
+                    .isEqualTo(PreferredLocale.EN);
+        }
+        assertThat(service.getMyProfile(registeredFirst).email()).isEqualTo("order-a@example.com");
+        assertThat(service.getMyProfile(restartedFirst).email()).isEqualTo("order-b@example.com");
+    }
+
+    /** D-D3 amendment (e): a restart whose UserRegistered never arrived creates the profile, without an address. */
+    @Test
+    void aRestartedRegistrationWithoutAProfileCreatesIt() {
+        UUID authUserId = UUID.fromString("4d5e6f70-0000-4000-8000-000000000007");
+
+        service.handleUserRegistrationRestarted(new UserRegistrationRestartedEvent(
+                UUID.randomUUID(), authUserId, "\u0000Bad", "en", NOW));
+
+        assertThat(service.getMyProfile(authUserId).displayName()).isEqualTo("Driver 4D5E");
+        assertThat(service.getMyPreferences(authUserId).preferredLocale()).isEqualTo(PreferredLocale.EN);
+        assertThat(service.getMyProfile(authUserId).email()).isNull();
     }
 
     @Test

@@ -45,15 +45,24 @@ public class LoggingPasswordResetEmailSender implements PasswordResetEmailSender
 
     @Override
     public void sendResetLink(String email, String rawToken, EmailLocale locale) {
+        log(email, rawToken, locale, "Password reset");
+    }
+
+    @Override
+    public void sendFinishRegistrationLink(String email, String rawToken, EmailLocale locale) {
+        log(email, rawToken, locale, "Finish registration (choose a password)");
+    }
+
+    private void log(String email, String rawToken, EmailLocale locale, String kind) {
         metrics.emailSent();
         if (!logRawToken) {
-            log.info("Password reset requested; emailRef={}, locale={}",
-                    keys.logPseudonym(email), locale.code());
+            log.info("{} requested; emailRef={}, locale={}",
+                    kind, keys.logPseudonym(email), locale.code());
             return;
         }
         String separator = resetUrl.contains("?") ? "&" : "?";
         String encoded = URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
-        log.info("Password reset link for {}: {}{}token={} (locale={})",
-                email, resetUrl, separator, encoded, locale.code());
+        log.info("{} link for {}: {}{}token={} (locale={})",
+                kind, email, resetUrl, separator, encoded, locale.code());
     }
 }

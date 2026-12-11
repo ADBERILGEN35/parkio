@@ -18,7 +18,7 @@ public final class UserProfile {
 
     private final UUID id;
     private final UUID authUserId;
-    private final String email;
+    private String email;
     private String displayName;
     private String phoneNumber;
     private String city;
@@ -26,6 +26,8 @@ public final class UserProfile {
     private Instant lastStatusEventAt;
     private final Instant createdAt;
     private final Long version;
+    private Instant userEditedAt;
+    private Instant registrationRestartedAt;
 
     public UserProfile(UUID id,
                        UUID authUserId,
@@ -37,6 +39,22 @@ public final class UserProfile {
                        Instant lastStatusEventAt,
                        Instant createdAt,
                        Long version) {
+        this(id, authUserId, email, displayName, phoneNumber, city, status, lastStatusEventAt, createdAt, version,
+                null, null);
+    }
+
+    public UserProfile(UUID id,
+                       UUID authUserId,
+                       String email,
+                       String displayName,
+                       String phoneNumber,
+                       String city,
+                       UserStatus status,
+                       Instant lastStatusEventAt,
+                       Instant createdAt,
+                       Long version,
+                       Instant userEditedAt,
+                       Instant registrationRestartedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.authUserId = Objects.requireNonNull(authUserId, "authUserId");
         this.email = email;
@@ -49,6 +67,8 @@ public final class UserProfile {
         this.lastStatusEventAt = lastStatusEventAt;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.version = version;
+        this.userEditedAt = userEditedAt;
+        this.registrationRestartedAt = registrationRestartedAt;
     }
 
     /** Creates a new, active profile for the given auth account. */
@@ -197,6 +217,55 @@ public final class UserProfile {
     /** When the last applied moderation status event occurred; null if none yet. */
     public Instant lastStatusEventAt() {
         return lastStatusEventAt;
+    }
+
+    /**
+     * #994 review N1: the address of a profile created without one (its {@code UserRegistrationRestarted} came
+     * first). An address already stored is never replaced.
+     */
+    public boolean fillMissingEmail(String address) {
+        String normalized = normalize(address);
+        if (email != null || normalized == null) {
+            return false;
+        }
+        this.email = normalized;
+        return true;
+    }
+
+    /** The user set the display name or the language at {@code at}. */
+    public void recordUserEdit(Instant at) {
+        if (userEditedAt == null || at.isAfter(userEditedAt)) {
+            this.userEditedAt = at;
+        }
+    }
+
+    /** Whether the user set the display name or the language after {@code moment} (#994 review). */
+    public boolean editedByUserAfter(Instant moment) {
+        return userEditedAt != null && moment != null && userEditedAt.isAfter(moment);
+    }
+
+    /**
+     * #994 review N3: whether a registration restart that happened at {@code occurredAt} is older than what the
+     * profile already shows: the user's own edit, or a restart applied before (events can arrive out of order).
+     */
+    public boolean restartIsOutdated(Instant occurredAt) {
+        return editedByUserAfter(occurredAt)
+                || (registrationRestartedAt != null && occurredAt != null && registrationRestartedAt.isAfter(occurredAt));
+    }
+
+    /** A registration restart that happened at {@code occurredAt} was applied to the profile. */
+    public void recordRegistrationRestart(Instant occurredAt) {
+        if (occurredAt != null && (registrationRestartedAt == null || occurredAt.isAfter(registrationRestartedAt))) {
+            this.registrationRestartedAt = occurredAt;
+        }
+    }
+
+    public Instant registrationRestartedAt() {
+        return registrationRestartedAt;
+    }
+
+    public Instant userEditedAt() {
+        return userEditedAt;
     }
 
     public Instant createdAt() {
