@@ -26,6 +26,7 @@ import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.HeldDecisionFactRepository;
 import com.parkio.notification.application.port.NotificationOwnerFence;
 import com.parkio.notification.application.port.InboxEventRepository;
+import com.parkio.notification.application.port.NotificationLocks;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.application.port.OutboxEventAppender;
@@ -112,6 +113,7 @@ public class NotificationApplicationService {
     private final UserLocalePort userLocales;
     private final NotificationOwnerFence ownerFence;
     private final HeldDecisionFactRepository heldFacts;
+    private final NotificationLocks locks;
     private final Clock clock;
 
     public NotificationApplicationService(NotificationRepository notifications,
@@ -124,6 +126,7 @@ public class NotificationApplicationService {
                                           UserLocalePort userLocales,
                                           NotificationOwnerFence ownerFence,
                                           HeldDecisionFactRepository heldFacts,
+                                          NotificationLocks locks,
                                           Clock clock) {
         this.notifications = notifications;
         this.deviceTokens = deviceTokens;
@@ -135,6 +138,7 @@ public class NotificationApplicationService {
         this.userLocales = userLocales;
         this.ownerFence = ownerFence;
         this.heldFacts = heldFacts;
+        this.locks = locks;
         this.clock = clock;
     }
 
@@ -884,10 +888,12 @@ public class NotificationApplicationService {
      * them comes first creates it and the others add what they say to it in place: same row, same read state, no
      * second push. An event that may not tell anything alone ({@code mayCreate} false) adds to a notice that is
      * there; before the notice exists, what it says is held (C16), and the event that creates the notice folds in
-     * what was held for that user. A key per decision, claimed in the inbox, makes a concurrent first event wait for
-     * the other's commit, and the notice's row is locked while it is read and rewritten, so no event's facts are lost
-     * to another's. An event that adds nothing new, such as one replayed after its inbox rows expired, leaves the
-     * notice as it is.
+     * what was held for that user. Every event of the decision waits for the others' commits on a lock per decision
+     * ({@link NotificationLocks#lockDecision}) before it reads the notice or the held facts, so no event's facts are
+     * lost to another's, whichever of them commits first: a fact held is seen by the event that creates the notice,
+     * and a notice created is seen by the event that would hold (review of #987; the key per decision claimed in the
+     * inbox made only a concurrent first event wait). An event that adds nothing new, such as one replayed after its
+     * inbox rows expired, leaves the notice as it is.
      * The fence runs before the key, so an erased user leaves none.
      */
     private void noticeDecision(UUID decisionId, UUID userId, DecisionNotice kind, Map<String, String> facts,
@@ -901,6 +907,7 @@ public class NotificationApplicationService {
     private void foldIntoNotice(UUID noticeId, UUID decisionId, UUID userId, DecisionNotice kind,
                                 Map<String, String> facts, boolean mayCreate) {
         claimEvent(decisionNoticeKey(decisionId), DECISION_NOTICE);
+        locks.lockDecision(decisionId);
         Optional<Notification> notice = notifications.findByIdForUpdate(noticeId);
         if (notice.isEmpty()) {
             if (mayCreate) {

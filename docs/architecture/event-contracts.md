@@ -827,6 +827,10 @@ that belong to no decision are notices of their own, as before.
   its owner was erased) is removed by notification retention (`held_at` older than the
   notification retention, counted in its gauge) or, with the user's other data, by account
   erasure.
+- **Events of one decision at once:** every event of a decision waits for the others on a
+  transaction-scoped lock per decision before it reads the notice or the held facts, so two
+  of them handled at the same moment (the owner's points taken back and the undo, say) lose
+  no fact, whichever commits first (review of #987).
 - **Rollback:** an older notification image treats these events as before (a notice per event)
   and ignores `ModerationDecisionReversed` and `ParkingSpotClaimUndone`; a `refund = true` points
   or trust event is then told as an ordinary change. Deploy notification-service before

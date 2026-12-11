@@ -7,6 +7,13 @@ import com.parkio.notification.application.event.PointsDeductedEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -22,7 +31,8 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * C16 (review of #987) on PostgreSQL, through the real mapping and V22: the owner's points taken back before the undo
  * of the claim are held, the undo's notice names them, and every fact held about the undo goes; the claimer's points
- * taken back are told to nobody.
+ * taken back are told to nobody. Events of one decision handled at the same moment wait for each other, so none of
+ * them is lost.
  */
 @Tag("integration")
 @SpringBootTest
@@ -45,6 +55,7 @@ class HeldDecisionFactPostgresIT {
 
     @Autowired private NotificationApplicationService service;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactions;
 
     @Test
     void pointsTakenBackBeforeTheUndoJoinTheOwnersNoticeAndNothingStaysHeld() {
@@ -65,6 +76,79 @@ class HeldDecisionFactPostgresIT {
                 .contains("\"messageKey\":\"spotClaimUndone\"", "\"points\":\"10\"", "\"parkingSpotId\":\"" + spot));
         assertThat(noticesOf(claimer)).isEmpty();
         assertThat(heldFor(undone.eventId())).isEmpty();
+    }
+
+    /**
+     * Review of #987 (should-fix): the claimer's points taken back are held and committed, then the owner's are
+     * handled while the undo is handled on another thread. The undo waits for the owner's commit, so its notice
+     * names the owner's points and nothing stays held.
+     */
+    @Test
+    void theOwnersPointsTakenBackWhileTheUndoIsHandledJoinTheUndosNotice() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        ParkingSpotClaimUndoneEvent undone = undo(owner, claimer);
+        service.handlePointsDeducted(refund(claimer, 5, undone.eventId()));
+
+        boolean waited = atOnce(() -> service.handlePointsDeducted(refund(owner, 10, undone.eventId())),
+                () -> service.handleParkingSpotClaimUndone(undone));
+
+        assertThat(noticesOf(owner)).singleElement().satisfies(metadata -> assertThat(metadata)
+                .contains("\"messageKey\":\"spotClaimUndone\"", "\"points\":\"10\""));
+        assertThat(noticesOf(claimer)).isEmpty();
+        assertThat(heldFor(undone.eventId())).isEmpty();
+        assertThat(waited).as("the undo waited for the owner's points to commit").isTrue();
+    }
+
+    /** The other order: the undo's notice is written, not committed, when the owner's points taken back come. */
+    @Test
+    void theOwnersPointsTakenBackWhileTheUndosNoticeIsWrittenJoinIt() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID claimer = UUID.randomUUID();
+        ParkingSpotClaimUndoneEvent undone = undo(owner, claimer);
+        service.handlePointsDeducted(refund(claimer, 5, undone.eventId()));
+
+        boolean waited = atOnce(() -> service.handleParkingSpotClaimUndone(undone),
+                () -> service.handlePointsDeducted(refund(owner, 10, undone.eventId())));
+
+        assertThat(noticesOf(owner)).singleElement().satisfies(metadata -> assertThat(metadata)
+                .contains("\"messageKey\":\"spotClaimUndone\"", "\"points\":\"10\""));
+        assertThat(noticesOf(claimer)).isEmpty();
+        assertThat(heldFor(undone.eventId())).isEmpty();
+        assertThat(waited).as("the owner's points waited for the undo's notice to commit").isTrue();
+    }
+
+    /**
+     * Runs {@code first} in a transaction that stays open while {@code second} runs on another thread, as two
+     * consumers would, then commits it and waits for {@code second}. Whether {@code second} was still waiting at the
+     * commit.
+     */
+    private boolean atOnce(Runnable first, Runnable second) throws Exception {
+        ExecutorService otherConsumer = Executors.newSingleThreadExecutor();
+        AtomicBoolean waited = new AtomicBoolean();
+        try {
+            Future<?> concurrent = new TransactionTemplate(transactions).execute(status -> {
+                first.run();
+                Future<?> other = otherConsumer.submit(second);
+                try {
+                    other.get(1, TimeUnit.SECONDS);
+                } catch (TimeoutException stillWaiting) {
+                    waited.set(true);
+                } catch (InterruptedException | ExecutionException failed) {
+                    throw new IllegalStateException(failed);
+                }
+                return other;
+            });
+            concurrent.get(30, TimeUnit.SECONDS);
+        } finally {
+            otherConsumer.shutdownNow();
+        }
+        return waited.get();
+    }
+
+    private static ParkingSpotClaimUndoneEvent undo(UUID owner, UUID claimer) {
+        return new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), UUID.randomUUID(), owner, claimer,
+                Instant.now().minusSeconds(120), Instant.now());
     }
 
     private static PointsDeductedEvent refund(UUID user, long points, UUID undo) {

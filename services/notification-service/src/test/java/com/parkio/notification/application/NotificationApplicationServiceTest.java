@@ -29,6 +29,7 @@ import com.parkio.notification.application.port.DeviceTokenHandover;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.HeldDecisionFactRepository;
 import com.parkio.notification.application.port.InboxEventRepository;
+import com.parkio.notification.application.port.NotificationLocks;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
 import com.parkio.notification.application.port.NotificationRepository;
@@ -103,7 +104,7 @@ class NotificationApplicationServiceTest {
         NotificationDeliveryService delivery =
                 new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
-                inbox, outbox, delivery, userLocales, ownerFence, heldFacts, clock);
+                inbox, outbox, delivery, userLocales, ownerFence, heldFacts, new FakeNotificationLocks(), clock);
     }
 
     /** user-service's event for the notifications switch (#666). */
@@ -319,7 +320,7 @@ class NotificationApplicationServiceTest {
         Clock later = Clock.fixed(at, ZoneOffset.UTC);
         return new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox,
                 outbox, new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
-                userLocales, ownerFence, heldFacts, later);
+                userLocales, ownerFence, heldFacts, new FakeNotificationLocks(), later);
     }
 
     @Test
@@ -2479,6 +2480,13 @@ class NotificationApplicationServiceTest {
         @Override
         public boolean tryClaim(UUID eventId, String eventType, Instant processedAt) {
             return claimed.add(eventId);
+        }
+    }
+
+    /** One thread here: nobody to wait for. The PostgreSQL ITs show the waits. */
+    private static final class FakeNotificationLocks implements NotificationLocks {
+        @Override
+        public void lockDecision(UUID decisionId) {
         }
     }
 
