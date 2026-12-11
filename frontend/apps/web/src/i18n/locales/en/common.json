@@ -38,6 +38,10 @@
     "region": "Notifications",
     "close": "Close notification"
   },
+  "appUpdate": {
+    "newVersion": "A new version of Parkio is available. Reload the page to continue; anything typed on this page will be lost.",
+    "reload": "Reload"
+  },
   "language": {
     "englishUnavailable": "English could not be loaded, so the page is shown in Turkish. Check your connection and choose English again.",
     "newVersion": "A new version of Parkio is available, and English needs it. Reload the page to switch; anything typed on this page will be lost.",

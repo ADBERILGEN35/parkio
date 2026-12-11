@@ -1,20 +1,23 @@
 type AnyMethod = (...args: never[]) => Promise<unknown>;
 
 /**
- * `Listed` when it names every method of `Client`; otherwise a type that names the methods it
- * misses, so that the compiler refuses the list and says which ones.
+ * `Listed` when it is a list written out (a tuple, `as const`) that names every method of `Client`;
+ * otherwise a type that says what is wrong, so that the compiler refuses the list. A list typed as
+ * a plain array could leave methods out unnoticed.
  */
-export type EveryMethod<Client, Listed extends readonly (keyof Client)[]> =
-  Exclude<keyof Client, Listed[number]> extends never
+export type EveryMethod<Client, Listed extends readonly (keyof Client)[]> = number extends Listed['length']
+  ? { readonly notWrittenOut: 'list the methods as a tuple, with as const' }
+  : Exclude<keyof Client, Listed[number]> extends never
     ? Listed
     : { readonly unlisted: Exclude<keyof Client, Listed[number]> };
 
 /**
  * A client whose code loads on the first call of any of its methods (WX-28). It has the methods
  * that `methods` lists, every one of the client's; each waits for the load and then calls the
- * client's own method. The load runs once; calls made while it runs share it. A load that fails (a
- * file gone after a release, no network) rejects the calls waiting for it and is tried again on
- * the next call. Every method of such a client must answer with a promise.
+ * client's own method. The load runs once; calls made while it runs share it. A load that fails
+ * rejects the calls waiting for it, and the next call runs it again: that helps after a failed
+ * request, not when the file is gone after a release, which only a reload of the page brings back
+ * (sdk.ts offers it). Every method of such a client must answer with a promise.
  */
 export function loadedOnFirstCall<
   Client extends { readonly [Name in keyof Client]: AnyMethod },

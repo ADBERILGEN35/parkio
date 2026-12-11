@@ -63,11 +63,14 @@ describe('loadedOnFirstCall', () => {
     await expect(api.listPets()).resolves.toEqual(['loaded:a']);
   });
 
-  it('refuses at compile time a list that misses a method or names one the client lacks', () => {
+  it('refuses at compile time a list that misses a method, names one the client lacks, or is not written out', () => {
     const load = () => Promise.resolve(petsApi('loaded'));
     // @ts-expect-error listPets is not listed
     expect(Object.keys(loadedOnFirstCall(load, ['getPet']))).toEqual(['getPet']);
     // @ts-expect-error deletePet is not a method of the client
     expect(() => loadedOnFirstCall(load, ['getPet', 'listPets', 'deletePet'])).not.toThrow();
+    const typedAsArray: ('getPet' | 'listPets')[] = ['getPet'];
+    // @ts-expect-error a list typed as a plain array could leave methods out unnoticed
+    expect(Object.keys(loadedOnFirstCall(load, typedAsArray))).toEqual(['getPet']);
   });
 });

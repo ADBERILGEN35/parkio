@@ -1,9 +1,15 @@
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { createTestAppRuntime, signInAs } from '@/test/utils';
+import { offerReloadWhenGone } from './onDemandFile';
 import type { WebAppRuntime } from './runtime';
 import { ON_DEMAND_METHODS } from './sdk';
+
+vi.mock('./onDemandFile', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./onDemandFile')>();
+  return { offerReloadWhenGone: vi.fn(actual.offerReloadWhenGone) };
+});
 
 const runtimes: WebAppRuntime[] = [];
 
@@ -16,6 +22,7 @@ function signedInRuntime() {
 
 afterEach(() => {
   runtimes.splice(0).forEach((runtime) => runtime.dispose());
+  vi.mocked(offerReloadWhenGone).mockClear();
 });
 
 describe('Web SDK', () => {
@@ -44,11 +51,15 @@ describe('Web SDK', () => {
     const { getAnalyticsOverview } = analyticsApi;
     await expect(moderationApi.getMyReports()).resolves.toEqual([]);
     await expect(getAnalyticsOverview()).resolves.toEqual({ totalUsers: 1 });
+    await expect(moderationApi.getMyReports()).resolves.toEqual([]);
 
     expect(seen).toEqual([
       { path: '/api/v1/moderation/reports/me', authorization: 'Bearer test-access-token' },
       { path: '/api/v1/analytics/overview', authorization: 'Bearer test-access-token' },
+      { path: '/api/v1/moderation/reports/me', authorization: 'Bearer test-access-token' },
     ]);
+    // One load per client, each told to the user when its file is gone after a release.
+    expect(offerReloadWhenGone).toHaveBeenCalledTimes(2);
   });
 
   it('checks a reset link through the app gateway without the signed-in session', async () => {

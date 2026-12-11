@@ -142,6 +142,10 @@ export const PROTECTED_ON_DEMAND: readonly RegExp[] = [
  * the suspended account's appeal. Unlike {@link PROTECTED_ON_DEMAND}, which looks only at on-demand
  * modules folded into a start-up chunk, this also refuses them when a start-up module imports them
  * statically again. One rule per file, so that a renamed file fails the build (PATH_RULES).
+ *
+ * It checks where their code is placed, not when it runs: a call of one of these clients during
+ * start-up would load their chunk for every visitor, with the build still green. sdk.ts says so
+ * where the clients are composed.
  */
 export const NEVER_AT_START_UP: readonly RegExp[] = [
   /\/packages\/api-client\/src\/moderation\.ts$/,
@@ -263,15 +267,16 @@ export function protectedModulesInBoot(
 }
 
 /**
- * The rules that match no module of a whole build: after a rename, a protected file would
- * otherwise drop out of the set without anyone noticing.
- */
-/**
- * Every path rule a build check relies on: the protected on-demand code and the page pattern of the
- * page-chunk check. A rule that matches nothing (a file or folder renamed) would turn its check off.
+ * Every path rule a build check relies on: the protected on-demand code, the code never at start-up
+ * and the page pattern of the page-chunk check. A rule that matches nothing (a file or folder
+ * renamed) would turn its check off.
  */
 export const PATH_RULES: readonly RegExp[] = [...PROTECTED_ON_DEMAND, ...NEVER_AT_START_UP, PAGE_MODULE];
 
+/**
+ * The rules that match no module of a whole build: after a rename, a protected file would
+ * otherwise drop out of the set without anyone noticing.
+ */
 export function unmatchedRules(
   moduleIds: Iterable<string>,
   rules: readonly RegExp[] = PATH_RULES,
@@ -394,7 +399,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (stale.length > 0) {
           this.error(
             `path rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
-              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND or PAGE_MODULE in ' +
+              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP ' +
+              'or PAGE_MODULE in ' +
               'vite-plugins/bootAssets.ts.',
           );
         }
