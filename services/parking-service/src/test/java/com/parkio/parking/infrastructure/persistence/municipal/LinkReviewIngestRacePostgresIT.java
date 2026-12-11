@@ -9,6 +9,7 @@ import com.parkio.parking.application.MunicipalFacilityIngestWriter;
 import com.parkio.parking.application.port.MunicipalDataSourceRepository;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalSourceLinkRepository;
+import com.parkio.parking.application.port.RegistryPersistencePort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
@@ -38,8 +39,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * A reviewer accepts a link candidate while the sync of one of its records is writing that record. Both must
- * complete, and the record's link must end on the chosen facility with the other one superseded.
+ * A reviewer accepts a link candidate while the sync of one of its records is writing that record, in either order.
+ * Both must complete, the record's link must end on the chosen facility with the other one superseded, and the sync
+ * must not add a facility of its own.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -48,6 +50,8 @@ class LinkReviewIngestRacePostgresIT {
 
     private static final String SYNCED_RECORD = "izum-race-1";
     private static final String CHOSEN_RECORD = "osm-race-1";
+    private static final String ACCEPTED_FIRST_SYNCED = "izum-race-2";
+    private static final String ACCEPTED_FIRST_CHOSEN = "osm-race-2";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
@@ -61,6 +65,7 @@ class LinkReviewIngestRacePostgresIT {
     @Autowired MunicipalFacilityRepository facilities;
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean MunicipalSourceLinkRepository links;
+    @MockitoSpyBean RegistryPersistencePort persistence;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -90,7 +95,7 @@ class LinkReviewIngestRacePostgresIT {
         UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
         UUID synced = seed(izumSource, record(SYNCED_RECORD, "Race Otopark", "hash-1"));
         UUID chosen = seed(osmSource, record(CHOSEN_RECORD, "Race Otopark", "hash-osm"));
-        UUID candidate = candidate(synced, chosen);
+        UUID candidate = candidate(synced, SYNCED_RECORD, chosen, CHOSEN_RECORD);
 
         AtomicBoolean armed = new AtomicBoolean(true);
         CountDownLatch ingestPaused = new CountDownLatch(1);
@@ -112,7 +117,7 @@ class LinkReviewIngestRacePostgresIT {
             assertThat(ingestPaused.await(30, TimeUnit.SECONDS)).isTrue();
 
             Future<?> accept = pool.submit(() -> review.accept(candidate, 0L, chosen, "reviewer"));
-            awaitASessionWaitingOnALock();
+            awaitASessionWaitingOnALock("the accept never waited on the sync's locks");
             release.countDown();
 
             ingest.get(30, TimeUnit.SECONDS);
@@ -130,7 +135,60 @@ class LinkReviewIngestRacePostgresIT {
                 String.class, candidate)).isEqualTo("ACCEPTED");
     }
 
-    private void awaitASessionWaitingOnALock() throws InterruptedException {
+    @Test
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    void aSyncThatWaitsForAnAcceptFollowsTheLinkWithoutANewFacility() throws Exception {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID synced = seed(izumSource, record(ACCEPTED_FIRST_SYNCED, "Race Otopark", "hash-1"));
+        UUID chosen = seed(osmSource, record(ACCEPTED_FIRST_CHOSEN, "Race Otopark", "hash-osm"));
+        UUID candidate = candidate(synced, ACCEPTED_FIRST_SYNCED, chosen, ACCEPTED_FIRST_CHOSEN);
+        int facilitiesBefore = facilityCount();
+
+        AtomicBoolean armed = new AtomicBoolean(true);
+        CountDownLatch acceptHoldsLinks = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            if (armed.getAndSet(false)) {
+                acceptHoldsLinks.countDown();
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            }
+            return result;
+        }).when(persistence).attachSourceLinksAndSupersede(any(), any(), any(), any());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        MunicipalFacilityIngestWriter.FacilityPersistResult persisted;
+        try {
+            Future<?> accept = pool.submit(() -> review.accept(candidate, 0L, chosen, "reviewer"));
+            assertThat(acceptHoldsLinks.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<MunicipalFacilityIngestWriter.FacilityPersistResult> ingest = pool.submit(() ->
+                    ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
+                            record(ACCEPTED_FIRST_SYNCED, "Race Otopark Updated", "hash-2"), null, Instant.now()));
+            awaitASessionWaitingOnALock("the sync never waited on the accept's locks");
+            release.countDown();
+
+            accept.get(30, TimeUnit.SECONDS);
+            persisted = ingest.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT facility_id FROM municipal_facility_source_links "
+                + "WHERE source_id=? AND external_id=?", UUID.class, izumSource, ACCEPTED_FIRST_SYNCED))
+                .isEqualTo(chosen);
+        assertThat(persisted.facilityId()).isEqualTo(chosen);
+        assertThat(persisted.inserted()).as("the waiting sync inserted a facility of its own").isFalse();
+        assertThat(facilityCount()).isEqualTo(facilitiesBefore);
+    }
+
+    private int facilityCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM municipal_parking_facilities", Integer.class);
+    }
+
+    private void awaitASessionWaitingOnALock(String failure) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (System.nanoTime() < deadline) {
             Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity "
@@ -140,7 +198,7 @@ class LinkReviewIngestRacePostgresIT {
             }
             Thread.sleep(50);
         }
-        throw new AssertionError("the accept never waited on the sync's locks");
+        throw new AssertionError(failure);
     }
 
     private UUID seed(UUID sourceId, NormalizedMunicipalFacility facility) {
@@ -150,7 +208,7 @@ class LinkReviewIngestRacePostgresIT {
         return id;
     }
 
-    private UUID candidate(UUID synced, UUID chosen) {
+    private UUID candidate(UUID synced, String syncedRecord, UUID chosen, String chosenRecord) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO municipal_link_candidates(
@@ -158,8 +216,8 @@ class LinkReviewIngestRacePostgresIT {
                   source_family_pair,total_score,generated_at,source_version_a,source_version_b,
                   algorithm_version,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?,'IZUM_OSM',0.9,now(),'v1','v1','registry-link-candidate-v1',now(),now())
-                """, id, synced, chosen, IzumMunicipalParkingAdapter.SOURCE_KEY, SYNCED_RECORD,
-                OsmGeofabrikSourceKeys.SOURCE_KEY, CHOSEN_RECORD);
+                """, id, synced, chosen, IzumMunicipalParkingAdapter.SOURCE_KEY, syncedRecord,
+                OsmGeofabrikSourceKeys.SOURCE_KEY, chosenRecord);
         return id;
     }
 

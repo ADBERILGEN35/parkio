@@ -173,6 +173,8 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
 
     @Override
     public void reopenLink(Candidate candidate, String reviewer, Instant now) {
+        // The same order as an accept and a sync (links, then facilities), so a reopen cannot deadlock with them.
+        lockLinks(candidate);
         if (candidate.facilityAId() != null) {
             moveLink(candidate.sourceKeyA(), candidate.externalIdA(), candidate.facilityAId(), now);
         }
@@ -255,8 +257,8 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
     }
 
     /**
-     * Locks both source links in id order before they move, the order every accept uses, so two accepts that
-     * share a link cannot deadlock. A sync writing one of the records holds that link until it commits.
+     * Locks both source links in id order before they move, the order every accept and reopen uses, so two of
+     * them that share a link cannot deadlock. A sync writing one of the records holds that link until it commits.
      */
     private void lockLinks(Candidate candidate) {
         jdbc.sql("""
