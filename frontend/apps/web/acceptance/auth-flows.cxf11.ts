@@ -47,3 +47,26 @@ for (const locale of ['tr', 'en'] as const) {
     if (api.unmocked.length) testInfo.annotations.push({ type: 'unmocked', description: api.unmocked.join(', ') });
   });
 }
+
+/**
+ * WEBX-06: the router shows a page whatever the case of its letters and however they are escaped, and
+ * auth-service compares the address in lower case. A sign-in with the address in capitals, sent there
+ * from a page address with an escaped letter, lands back on that page, as the lower-case forms do.
+ */
+test('a sign-in with the address in capitals returns to a page address with an escaped letter (en, WEBX-06)', async ({ page }, testInfo) => {
+  const api = await installMockApi(page, 'en');
+
+  await page.goto('/%50rofile');
+  await waitForApp(page);
+  await expect(page).toHaveURL(/\/login\?return=%2F%2550rofile$/);
+  await page.getByLabel(t('en', 'auth', 'login.email')).fill(member.email.toUpperCase());
+  await page.getByLabel(t('en', 'auth', 'login.password')).fill(PASSWORD);
+  await snap(page, testInfo, '1-sign-in');
+  await page.getByRole('button', { name: t('en', 'auth', 'login.submit') }).click();
+
+  await expect(page).toHaveURL(/\/%50rofile$/);
+  await expect(page.getByText(member.email).first()).toBeVisible();
+  await snap(page, testInfo, '2-profile');
+  expect(api.count('POST /auth/login')).toBe(1);
+  if (api.unmocked.length) testInfo.annotations.push({ type: 'unmocked', description: api.unmocked.join(', ') });
+});

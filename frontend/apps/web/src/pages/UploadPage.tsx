@@ -35,6 +35,7 @@ import {
 } from '@parkio/validation';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -265,6 +266,17 @@ export function UploadPage() {
   // without re-uploading; cleared when the user picks a different file.
   const [uploadedMedia, setUploadedMedia] = useState<UploadMediaResponse | null>(null);
   const [phase, setPhase] = useState<SubmitPhase>('idle');
+  // Percent of the photo's bytes sent while it uploads (D-X3); null when no upload runs.
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  // The user stopped the upload: said in a status line, never as an error.
+  const [uploadCancelled, setUploadCancelled] = useState(false);
+  const cancelRequestedRef = useRef(false);
+  // One upload key per chosen photo (D-X3): a retry of the same bytes, after a cancel or a lost
+  // answer, sends it again, so media-service answers with the photo it stored instead of a new one.
+  // A new photo (new bytes) gets a new key.
+  const uploadKeyRef = useRef<string | null>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+  const uploadStatusId = useId();
   const [submitError, setSubmitError] = useState<unknown>(null);
   // Counts the tries. Each refusal is a box of its own (keyed by the try), scrolled into view and
   // announced again, also when it repeats the last one: a quick second answer can reach the page in
@@ -433,6 +445,8 @@ export function UploadPage() {
     setPreparedPhoto(null);
     // A new file invalidates any previously uploaded media (forces a re-upload).
     setUploadedMedia(null);
+    uploadKeyRef.current = null;
+    setUploadCancelled(false);
     setSubmitError(null);
     setFileError(null);
     setPreparingPhoto(false);
@@ -523,6 +537,8 @@ export function UploadPage() {
 
   const submitCreate = handleSubmit(async (formValues) => {
     setSubmitError(null);
+    setUploadCancelled(false);
+    cancelRequestedRef.current = false;
     setSubmitTry((count) => count + 1);
 
     if (!uploadedMedia && !preparedPhoto) {
@@ -535,12 +551,18 @@ export function UploadPage() {
     try {
       if (!media) {
         setPhase('uploading');
+        setUploadPercent(0);
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, createIdempotencyKey(), {
+        uploadKeyRef.current ??= createIdempotencyKey();
+        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, uploadKeyRef.current, {
           signal: controller.signal,
+          onUploadProgress: ({ loaded, total }) => {
+            if (total) setUploadPercent(Math.min(100, Math.floor((loaded / total) * 100)));
+          },
         });
         uploadAbortRef.current = null;
+        setUploadPercent(null);
         setUploadedMedia(media);
         showSuccess(t('upload.photoUploaded'));
       }
@@ -570,8 +592,10 @@ export function UploadPage() {
       showSuccess(t('upload.spotCreated'));
     } catch (error) {
       uploadAbortRef.current = null;
-      // Unmount / navigation abort is not a user-facing failure.
+      // Unmount / navigation abort is not a user-facing failure; the user's own cancel is said in a
+      // status line. Either way the photo and every detail stay as they were.
       if (error instanceof CancellationError || (error instanceof DOMException && error.name === 'AbortError')) {
+        if (cancelRequestedRef.current) setUploadCancelled(true);
         return;
       }
       setSubmitError(error);
@@ -579,9 +603,28 @@ export function UploadPage() {
       // refused-details answer has the box alone (refusedDetails).
       if (detailsAtFault(error) && !refusedDetails(error, media !== null)) showError(t('upload.createErrorRetry'));
     } finally {
+      cancelRequestedRef.current = false;
+      setUploadPercent(null);
       setPhase('idle');
     }
   });
+
+  // After the user's own cancel the Cancel button, which had the focus, is gone: the focus goes to
+  // the button that starts the upload again.
+  useEffect(() => {
+    if (uploadCancelled && phase === 'idle') submitButtonRef.current?.focus();
+  }, [uploadCancelled, phase]);
+
+  /**
+   * Stops the photo upload while its bytes are still being sent (D-X3). Once they are all sent the
+   * server may already have stored the photo, so there is nothing left to cancel: the button says
+   * so and does nothing.
+   */
+  const cancelUpload = () => {
+    if (uploadAbortRef.current === null || (uploadPercent ?? 0) >= 100) return;
+    cancelRequestedRef.current = true;
+    uploadAbortRef.current.abort();
+  };
 
   const pending = phase !== 'idle';
 
@@ -975,9 +1018,9 @@ export function UploadPage() {
               </div>
             ) : null}
 
-            {pending ? (
+            {phase === 'creating' ? (
               <div className="mt-md">
-                <LoadingState label={phase === 'uploading' ? t('upload.uploadingPhoto') : t('upload.creatingSpot')} />
+                <LoadingState label={t('upload.creatingSpot')} />
               </div>
             ) : null}
           </StepPanel>
@@ -1002,6 +1045,10 @@ export function UploadPage() {
             ) : (
               <Button
                 key="submit"
+                ref={submitButtonRef}
+                // After a cancel the focus comes here a moment after the status line has changed,
+                // which can cut that announcement short: the button carries it as its description.
+                aria-describedby={uploadCancelled ? uploadStatusId : undefined}
                 type="button"
                 // The second click of a double click on "Continue" must not share unseen.
                 onClick={(event) => {
@@ -1025,6 +1072,21 @@ export function UploadPage() {
             )}
           </div>
         </fieldset>
+
+        {/* Outside the fieldset, which disables every control while a request runs. */}
+        {phase === 'uploading' && uploadPercent !== null ? (
+          <UploadProgress percent={uploadPercent} onCancel={cancelUpload} />
+        ) : null}
+        {/* The upload's live region. It stays in the page while empty (`empty:sr-only`, not hidden),
+            so a screen reader announces its text when it changes: the start of the upload, which
+            the bar does not announce, and the user's cancel. */}
+        <p
+          id={uploadStatusId}
+          role="status"
+          className={phase === 'uploading' ? 'sr-only' : 'm-0 mt-sm text-body-md text-on-surface-variant empty:sr-only'}
+        >
+          {phase === 'uploading' ? t('upload.uploadingPhoto') : uploadCancelled ? t('upload.uploadCancelled') : ''}
+        </p>
       </div>
     </WizardContainer>
     </>
@@ -1090,6 +1152,62 @@ function WizardHeader({
           style={{ width: `${progress}%` }}
         />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The photo upload's progress (D-X3): a determinate bar with the percent sent, and Cancel while
+ * bytes are still being sent. At 100 % the server is working on the photo: the button says so and
+ * cannot cancel any more. It sits below the wizard's buttons, so on a phone it scrolls itself into
+ * view, clear of the tab bar fixed over the bottom of the screen.
+ */
+function UploadProgress({ percent, onCancel }: { percent: number; onCancel: () => void }) {
+  const { t } = useTranslation('media');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'center' });
+  }, []);
+  const sent = percent >= 100;
+  const percentText = t('upload.uploadPercent', { percent });
+  return (
+    <div
+      ref={ref}
+      data-testid="upload-progress"
+      className="mt-md flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
+    >
+      <div className="flex items-center justify-between gap-sm text-body-md text-on-surface">
+        <span id="upload-progress-label">{t('upload.uploadingPhoto')}</span>
+        <span aria-hidden="true" className="text-label-md font-semibold text-on-surface-variant">
+          {percentText}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-labelledby="upload-progress-label"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={percentText}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high"
+      >
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+      </div>
+      {/* At 100 % it says so and does nothing, but keeps the focus it may have: `aria-disabled`, not
+          `disabled`. The block scrolls in under the finger that tapped "Upload & create spot", so
+          the second tap of a double tap is not a cancel. */}
+      <Button
+        type="button"
+        variant="secondary"
+        className="aria-disabled:opacity-60"
+        aria-disabled={sent}
+        onClick={(event) => {
+          if (event.detail > 1) return;
+          onCancel();
+        }}
+      >
+        {sent ? t('upload.processingPhoto') : t('upload.cancelUpload')}
+      </Button>
     </div>
   );
 }

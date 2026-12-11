@@ -135,3 +135,64 @@ test('a double submit of a new spot uploads once and creates one spot (en)', asy
   expect(api.count('POST /media/upload')).toBe(1);
   expect(api.count('POST /parking/spots')).toBe(1);
 });
+
+test('Cancel during the photo upload keeps the draft on a phone, and the next try sends the same key (en, E2E-WC-42)', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const api = await installMockApi(page, 'en', { signedIn: member });
+  // A routed request reports no upload progress until its answer, so the bar stays at 0 % meanwhile.
+  api.delays.set('POST /media/upload', 2_000);
+  const keys: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/media/upload')) {
+      keys.push(request.headers()['idempotency-key'] ?? '');
+    }
+  });
+
+  await page.goto('/map');
+  await waitForApp(page);
+  await spaGoto(page, '/upload');
+  await page.getByLabel('Spot photo', { exact: true }).setInputFiles(testPhotoFile('spot'));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Advanced coordinates').click();
+  await page.getByLabel('Latitude').fill('41.01');
+  await page.getByLabel('Longitude').fill('28.97');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Sedan', { exact: true }).click();
+  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByText('Looks legal', { exact: true }).click();
+  await page.getByLabel('Description (optional)').fill('Near the gate');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+
+  const bar = page.getByRole('progressbar', { name: 'Uploading photo…' });
+  await expect(bar).toHaveAttribute('aria-valuenow', '0');
+  const cancel = page.getByRole('button', { name: 'Cancel upload' });
+  // Whole and above the tab bar fixed over the bottom of the screen: the block is below the buttons.
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  const [cancelArea, barArea] = await Promise.all([
+    cancel.boundingBox(),
+    page.getByRole('navigation', { name: 'Primary' }).boundingBox(),
+  ]);
+  expect(cancelArea!.y + cancelArea!.height).toBeLessThanOrEqual(barArea!.y);
+  await snap(page, testInfo, '1-uploading');
+  await cancel.click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Upload cancelled. Your photo and details are kept.' })).toBeInViewport();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId('upload-submit-error')).toHaveCount(0);
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+  // The button that starts it again has the focus that Cancel had.
+  await expect(page.getByRole('button', { name: 'Upload & create spot' })).toBeFocused();
+  await snap(page, testInfo, '2-cancelled');
+
+  api.delays.delete('POST /media/upload');
+  const created = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/parking/spots'),
+  );
+  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+  await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  expect((await created).postDataJSON()).toMatchObject({ description: 'Near the gate' });
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  expect(api.count('POST /parking/spots')).toBe(1);
+});

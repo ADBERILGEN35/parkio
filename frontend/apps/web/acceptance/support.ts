@@ -181,8 +181,15 @@ export async function installMockApi(
     if (method === 'POST' && apiPath === '/auth/verify-email') return json(member);
     if (method === 'POST' && apiPath === '/auth/resend-verification') return json(null);
     if (method === 'POST' && apiPath === '/auth/login') {
+      // As auth-service does (AuthUser.normalizeEmail): the trimmed address in lower case. Another
+      // address is refused, so a test cannot pass by signing in as someone it did not name.
       const body = request.postDataJSON() as { email?: string };
-      api.signedIn = body.email === admin.email ? admin : member;
+      const email = body.email?.trim().toLowerCase();
+      const account = [admin, member].find((candidate) => candidate.email === email);
+      if (!account) {
+        return json({ code: 'INVALID_CREDENTIALS', message: 'Invalid email or password', traceId: 'cxf11' }, 401);
+      }
+      api.signedIn = account;
       return json(session(api.signedIn));
     }
     if (method === 'POST' && apiPath === '/auth/logout') {
