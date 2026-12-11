@@ -1,3 +1,8 @@
+// Like the maps that use it, this component brings the map's setup along. That also keeps it out of
+// the start-up files: Rollup folds a small chunk into a start-up one only when no module with side
+// effects that the chunk needs would run earlier, and the setup module has one. Folded in, this
+// file's `react-map-gl` import would bring the whole map library into the start-up files.
+import './maplibreSetup';
 import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 

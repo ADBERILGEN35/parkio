@@ -9,6 +9,11 @@ export interface MapFloatingControlsProps {
   sidebarOpen?: boolean;
   /** When set, shows a compact recenter-on-parked-car control. */
   onFocusParkedCar?: () => void;
+  /**
+   * The zoom buttons, on by default. Without a map (a browser that cannot start the map's worker,
+   * D-F3a) the rail keeps only locate, which still moves the page's lists to the user.
+   */
+  zoom?: boolean;
 }
 
 const railButtonClass =
@@ -16,7 +21,7 @@ const railButtonClass =
 
 /**
  * Locate + zoom stack — DESIGN_SYSTEM §2.5 map controls.
- * Must render inside a react-map-gl `<Map>`.
+ * Must render inside a react-map-gl `<Map>`, unless `zoom` is false.
  *
  * One coherent right-side rail: locate / zoom-in / zoom-out share a single
  * pill so they never read as disconnected floating widgets. Explore must pass
@@ -27,6 +32,7 @@ export function MapFloatingControls({
   locating,
   sidebarOpen = true,
   onFocusParkedCar,
+  zoom = true,
 }: MapFloatingControlsProps) {
   const { t } = useTranslation('map');
   const { current: map } = useMap();
@@ -68,28 +74,32 @@ export function MapFloatingControls({
         >
           <Icon name="my_location" className="text-[20px] leading-none text-primary" />
         </button>
-        <div className="h-px bg-outline-variant/20" aria-hidden="true" />
-        <button
-          type="button"
-          aria-label={t('zoomIn')}
-          title={t('zoomIn')}
-          data-testid="map-floating-zoom-in"
-          onClick={() => map?.zoomIn()}
-          className={railButtonClass}
-        >
-          <Icon name="add" className="text-[20px] leading-none" />
-        </button>
-        <div className="h-px bg-outline-variant/20" aria-hidden="true" />
-        <button
-          type="button"
-          aria-label={t('zoomOut')}
-          title={t('zoomOut')}
-          data-testid="map-floating-zoom-out"
-          onClick={() => map?.zoomOut()}
-          className={railButtonClass}
-        >
-          <Icon name="remove" className="text-[20px] leading-none" />
-        </button>
+        {zoom ? (
+          <>
+            <div className="h-px bg-outline-variant/20" aria-hidden="true" />
+            <button
+              type="button"
+              aria-label={t('zoomIn')}
+              title={t('zoomIn')}
+              data-testid="map-floating-zoom-in"
+              onClick={() => map?.zoomIn()}
+              className={railButtonClass}
+            >
+              <Icon name="add" className="text-[20px] leading-none" />
+            </button>
+            <div className="h-px bg-outline-variant/20" aria-hidden="true" />
+            <button
+              type="button"
+              aria-label={t('zoomOut')}
+              title={t('zoomOut')}
+              data-testid="map-floating-zoom-out"
+              onClick={() => map?.zoomOut()}
+              className={railButtonClass}
+            >
+              <Icon name="remove" className="text-[20px] leading-none" />
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );
