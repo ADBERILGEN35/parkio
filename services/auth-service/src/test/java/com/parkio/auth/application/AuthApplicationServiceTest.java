@@ -818,6 +818,42 @@ class AuthApplicationServiceTest {
         assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-owner-xf"))).isTrue();
     }
 
+    /**
+     * #994 review N5: a registration chosen as a deadlock victim runs once more in a new transaction, with the
+     * address's mail slot it already took: one answer, one mail, one slot.
+     */
+    @Test
+    void aRegistrationThatLosesADeadlockRunsOnceMoreWithItsMailSlot() {
+        service.register(new RegisterCommand("deadlock-once@example.com", VALID_PASSWORD));
+        registrationMailLimiter.asked.clear();
+        authUsers.deadlocksLeft = 1;
+
+        RegisterResult result = service.register(new RegisterCommand("deadlock-once@example.com", NEW_PASSWORD));
+
+        assertThat(result).isNotNull();
+        assertThat(authUsers.deadlocksLeft).isZero();
+        assertThat(registrationMailLimiter.asked).containsEntry("deadlock-once@example.com", 1);
+        AuthUser cleared = authUsers.findByEmail("deadlock-once@example.com").orElseThrow();
+        assertThat(cleared.hasUsablePassword()).isFalse();
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("deadlock-once@example.com"), THIRD_PASSWORD));
+        assertThat(service.login(new LoginCommand("deadlock-once@example.com", THIRD_PASSWORD, CLIENT))).isNotNull();
+    }
+
+    /** #994 review N5: a second deadlock in a row is not retried; the error reaches the caller and nothing is mailed. */
+    @Test
+    void aSecondDeadlockInARowReachesTheCaller() {
+        service.register(new RegisterCommand("deadlock-twice@example.com", VALID_PASSWORD));
+        authUsers.deadlocksLeft = 2;
+
+        assertThatThrownBy(() -> service.register(new RegisterCommand("deadlock-twice@example.com", NEW_PASSWORD)))
+                .isInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
+
+        assertThat(authUsers.deadlocksLeft).isZero();
+        assertThat(passwordResetEmailSender.finishTokenFor("deadlock-twice@example.com")).isNull();
+        assertThat(authUsers.findByEmail("deadlock-twice@example.com").orElseThrow().hasUsablePassword()).isTrue();
+    }
+
     /** #994 review N4, D-D3 amendment (c): an operator's resend for a cleared account sends the finish link. */
     @Test
     void anOperatorsResendForAClearedAccountSendsTheChooseAPasswordMail() {
@@ -2838,6 +2874,8 @@ class AuthApplicationServiceTest {
         private final Map<UUID, AuthUser> byId = new HashMap<>();
         /** Where a test records row locks (N5); null records nothing. */
         private List<String> lockLog;
+        /** How many of the next row locks by address end as a deadlock victim would (#994 review N5). */
+        private int deadlocksLeft;
 
         @Override
         public Optional<AuthUser> findByIdForUpdate(UUID id) {
@@ -2851,6 +2889,10 @@ class AuthApplicationServiceTest {
         public Optional<AuthUser> findByEmailForUpdate(String email) {
             if (lockLog != null) {
                 lockLog.add("user");
+            }
+            if (deadlocksLeft > 0) {
+                deadlocksLeft--;
+                throw new org.springframework.dao.CannotAcquireLockException("deadlock detected");
             }
             return findByEmail(email);
         }
@@ -3191,9 +3233,11 @@ class AuthApplicationServiceTest {
     /** Every address may be mailed unless {@link #blocked} names it (the registration cooldown is running). */
     private static final class FakeRegistrationMailLimiter implements RegistrationMailLimiter {
         private final java.util.Set<String> blocked = new java.util.HashSet<>();
+        private final Map<String, Integer> asked = new HashMap<>();
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
+            asked.merge(normalizedEmail, 1, Integer::sum);
             return !blocked.contains(normalizedEmail);
         }
     }

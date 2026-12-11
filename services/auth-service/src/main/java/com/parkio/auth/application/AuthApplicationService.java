@@ -61,6 +61,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -276,6 +277,15 @@ public class AuthApplicationService {
             if (!Boolean.TRUE.equals(transactions.execute(status -> authUsers.existsByEmail(email)))) {
                 throw ex;
             }
+            String againSamePasswordHash = comparedPasswordHash(email, command.rawPassword());
+            registration = transactions.execute(
+                    status -> registerInTransaction(email, command, passwordHash, againSamePasswordHash, link, slot));
+        } catch (PessimisticLockingFailureException ex) {
+            // #994 review N5: PostgreSQL chose this registration as a deadlock victim (an invite and the account
+            // locked in the other order by another transaction) and rolled it back whole. It runs once more in a
+            // new transaction, with the password compared again and the mail slot it already took; a second
+            // failure reaches the caller.
+            log.info("Registration retried after a lock failure; cause={}", ex.getClass().getSimpleName());
             String againSamePasswordHash = comparedPasswordHash(email, command.rawPassword());
             registration = transactions.execute(
                     status -> registerInTransaction(email, command, passwordHash, againSamePasswordHash, link, slot));
