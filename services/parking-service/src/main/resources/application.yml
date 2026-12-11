@@ -71,6 +71,19 @@ spring:
       validation-timeout: ${SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT:1000}
       idle-timeout: ${SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT:600000}
       max-lifetime: ${SPRING_DATASOURCE_HIKARI_MAX_LIFETIME:1800000}
+      # Session guards on every pooled connection (PostgreSQL durations; 0 switches one off). A statement
+      # that waits longer than lock_timeout for a lock fails with SQLSTATE 55P03 instead of waiting without
+      # limit (and holding a scheduler thread); a session left idle inside a transaction longer than
+      # idle_in_transaction_session_timeout is ended by the server and its transaction rolled back, so its
+      # locks do not stay held. No statement_timeout: a long batch statement is not a fault.
+      connection-init-sql: "SELECT set_config('lock_timeout', '${PARKIO_PARKING_DB_LOCK_TIMEOUT:30s}', false), set_config('idle_in_transaction_session_timeout', '${PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT:120s}', false)"
+  task:
+    scheduling:
+      pool:
+        # Threads of the default scheduler, which runs every job that names no scheduler of its own (spot
+        # expiry, moderation time-out, outcome and trust jobs, retention clean-ups): with one thread, one
+        # slow or blocked job held up all the others.
+        size: ${PARKIO_PARKING_SCHEDULING_POOL_SIZE:3}
   jpa:
     open-in-view: false
     hibernate:

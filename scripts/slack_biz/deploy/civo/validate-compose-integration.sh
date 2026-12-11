@@ -337,6 +337,10 @@ YAML_PINNED = {
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
+        # Database session guards (0 switches one off) and the default scheduler's threads.
+        "PARKIO_PARKING_DB_LOCK_TIMEOUT",
+        "PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT",
+        "PARKIO_PARKING_SCHEDULING_POOL_SIZE",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (

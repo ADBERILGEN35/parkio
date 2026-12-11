@@ -367,6 +367,11 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-parking:5432/${POSTGRES_PARKING_DB:-parkio_parking}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_PARKING_USER:-parkio_parking}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PARKING_PASSWORD}
+      # Session guards of every database connection (0 switches one off) and the default scheduler's
+      # threads; defaults equal to application.yml. An older image does not read these keys.
+      PARKIO_PARKING_DB_LOCK_TIMEOUT: ${PARKIO_PARKING_DB_LOCK_TIMEOUT:-30s}
+      PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT: ${PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT:-120s}
+      PARKIO_PARKING_SCHEDULING_POOL_SIZE: ${PARKIO_PARKING_SCHEDULING_POOL_SIZE:-3}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
