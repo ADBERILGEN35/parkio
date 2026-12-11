@@ -781,6 +781,20 @@ export const tr = {
   'notifications.message.spotRejected.byModerator':
     'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
   'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
+  'notifications.message.spotRejected.afterEnd': 'Karar, paylaşımınız sona erdikten sonra uygulandı.',
+  'notifications.message.spotRejectedPenalty.points': 'Bu nedenle {points} puan düşüldü.',
+  'notifications.message.trustLowered': 'Güven puanınız {previousScore} değerinden {newScore} değerine düştü.',
+  'notifications.message.moderationPenalty.title': 'Moderasyon kararı',
+  'notifications.message.moderationPenalty.body': 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı.',
+  'notifications.message.moderationPenalty.points': '{points} puan düşüldü.',
+  'notifications.message.appealAccepted.title': 'İtiraz güncellemesi',
+  'notifications.message.appealAccepted.body': 'İtirazınız kabul edildi.',
+  'notifications.message.appealAccepted.restored': 'Hesabınız yeniden etkinleştirildi.',
+  'notifications.message.appealAccepted.points': '{points} puanınız iade edildi.',
+  'notifications.message.spotClaimUndone.title': 'Park yeriniz yeniden listelendi',
+  'notifications.message.spotClaimUndone.body':
+    'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.',
+  'notifications.message.spotClaimUndone.points': 'Bu alım için kazandığınız {points} puan geri alındı.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -2034,6 +2048,20 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotRejected.byModerator':
     'The parking spot you shared was rejected by a moderator.',
   'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
+  'notifications.message.spotRejected.afterEnd': 'The decision was applied after your share had ended.',
+  'notifications.message.spotRejectedPenalty.points': '{points} points were deducted for it.',
+  'notifications.message.trustLowered': 'Your trust score went down from {previousScore} to {newScore}.',
+  'notifications.message.moderationPenalty.title': 'Moderation decision',
+  'notifications.message.moderationPenalty.body': 'A moderation case about your account was resolved.',
+  'notifications.message.moderationPenalty.points': '{points} points were deducted.',
+  'notifications.message.appealAccepted.title': 'Appeal update',
+  'notifications.message.appealAccepted.body': 'Your appeal was accepted.',
+  'notifications.message.appealAccepted.restored': 'Your account has been restored.',
+  'notifications.message.appealAccepted.points': '{points} points were given back.',
+  'notifications.message.spotClaimUndone.title': 'Your spot is listed again',
+  'notifications.message.spotClaimUndone.body':
+    'The driver who claimed your spot took the claim back, so your spot is listed again.',
+  'notifications.message.spotClaimUndone.points': 'The {points} points you earned for that claim were taken back.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',

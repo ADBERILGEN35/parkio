@@ -15,6 +15,38 @@ const SCORE = /^\d{1,3}$/;
 
 const POINTS = /^\d{1,9}$/;
 
+/** Sentences of one notice, those that apply, in order. */
+function sentences(...parts: string[]): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+/** The points a decision took or gave: '' without points, null for points this build cannot read. */
+function pointsSentence(meta: Record<string, string>, key: TranslationKey, t: Translator): string | null {
+  if (meta.points === undefined) return '';
+  return POINTS.test(meta.points) ? t(key, { points: meta.points }) : null;
+}
+
+/** The trust score a decision moved: '' without scores, null for scores this build cannot read. */
+function trustSentence(meta: Record<string, string>, key: TranslationKey, t: Translator): string | null {
+  if (meta.newScore === undefined) return '';
+  if (!SCORE.test(meta.newScore) || !SCORE.test(meta.previousScore ?? '')) return null;
+  return t(key, { previousScore: meta.previousScore, newScore: meta.newScore });
+}
+
+/** Why a share was rejected, or null for a code this build does not know. */
+function rejectionReason(meta: Record<string, string>, t: Translator): string | null {
+  const code = meta.reasonCode?.trim();
+  if (!code || !isKnownRejectionCode(code)) return null;
+  return GENERIC_REJECTION_CODES.has(code)
+    ? t('notifications.message.spotRejected.seeWhy')
+    : t(`rejection.codes.${code}` as TranslationKey);
+}
+
+/** A moderator's rejection that reached the share after it had ended did not take it down. */
+function afterEnd(meta: Record<string, string>, t: Translator): string {
+  return meta.appliedAfterEnd === 'true' ? t('notifications.message.spotRejected.afterEnd') : '';
+}
+
 /**
  * Title and body in the app's language. notification-service stores the text in the language the
  * user had when it was created, plus `messageKey` and its variables in the metadata; the keys below
@@ -56,14 +88,60 @@ export function localizeNotification(notification: AppNotification, t: Translato
           : meta.source === 'MODERATOR'
             ? t('notifications.message.spotRejected.byModerator')
             : null;
-      const code = meta.reasonCode?.trim();
-      if (!decidedBy || !code || !isKnownRejectionCode(code)) return stored;
-      const reason = GENERIC_REJECTION_CODES.has(code)
-        ? t('notifications.message.spotRejected.seeWhy')
-        : t(`rejection.codes.${code}` as TranslationKey);
+      const reason = rejectionReason(meta, t);
+      if (!decidedBy || reason === null) return stored;
       return {
         title: t('notifications.message.spotRejected.title'),
-        body: `${decidedBy} ${reason}`,
+        body: sentences(decidedBy, afterEnd(meta, t), reason),
+      };
+    }
+    case 'spotRejectedPenalty': {
+      // Only a moderator's rejection of a published share costs points or trust.
+      const reason = rejectionReason(meta, t);
+      const points = pointsSentence(meta, 'notifications.message.spotRejectedPenalty.points', t);
+      const trust = trustSentence(meta, 'notifications.message.trustLowered', t);
+      if (reason === null || points === null || trust === null) return stored;
+      return {
+        title: t('notifications.message.spotRejected.title'),
+        body: sentences(
+          t('notifications.message.spotRejected.byModerator'),
+          afterEnd(meta, t),
+          points,
+          trust,
+          reason,
+        ),
+      };
+    }
+    case 'moderationPenalty': {
+      const points = pointsSentence(meta, 'notifications.message.moderationPenalty.points', t);
+      const trust = trustSentence(meta, 'notifications.message.trustLowered', t);
+      if (points === null || trust === null) return stored;
+      return {
+        title: t('notifications.message.moderationPenalty.title'),
+        body: sentences(t('notifications.message.moderationPenalty.body'), points, trust),
+      };
+    }
+    case 'appealAccepted': {
+      const points = pointsSentence(meta, 'notifications.message.appealAccepted.points', t);
+      const trust = trustSentence(meta, 'notifications.message.trustIncreased.body', t);
+      if (points === null || trust === null) return stored;
+      return {
+        title: t('notifications.message.appealAccepted.title'),
+        body: sentences(
+          t('notifications.message.appealAccepted.body'),
+          meta.accountRestored === 'true' ? t('notifications.message.appealAccepted.restored') : '',
+          points,
+          trust,
+        ),
+      };
+    }
+    case 'spotClaimUndone': {
+      const points = pointsSentence(meta, 'notifications.message.spotClaimUndone.points', t);
+      const trust = trustSentence(meta, 'notifications.message.trustLowered', t);
+      if (points === null || trust === null) return stored;
+      return {
+        title: t('notifications.message.spotClaimUndone.title'),
+        body: sentences(t('notifications.message.spotClaimUndone.body'), points, trust),
       };
     }
     default:

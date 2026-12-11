@@ -302,3 +302,100 @@ describe('notification text in the app language', () => {
     expect(await screen.findByText('Server title')).toBeTruthy();
   });
 });
+
+/** Decision notices that name what they took or gave (#987), rendered from their facts. */
+describe('decision notices in the app language', () => {
+  const en: Translator = (key, params) => interpolate(translations.en[key] ?? key, params);
+  const tr: Translator = (key, params) => interpolate(translations.tr[key] ?? key, params);
+  const copy = (type: AppNotification['type'], metadata: Record<string, string>, t: Translator) =>
+    localizeNotification(notification({ type, metadata }), t);
+
+  it("adds that a moderator's rejection was applied after the share had ended", () => {
+    const metadata = {
+      messageKey: 'spotRejected',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      appliedAfterEnd: 'true',
+    };
+    expect(copy('SYSTEM', metadata, en).body).toBe(
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. You can see why in My spots.',
+    );
+    expect(copy('SYSTEM', metadata, tr).body).toBe(
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Karar, paylaşımınız sona erdikten sonra uygulandı. Nedenini Yerlerim sayfasında görebilirsiniz.',
+    );
+  });
+
+  it('names the points and the trust a rejection with a penalty took', () => {
+    const metadata = {
+      messageKey: 'spotRejectedPenalty',
+      source: 'MODERATOR',
+      reasonCode: 'MANUAL_MODERATOR_REJECTION',
+      parkingSpotId: SPOT_ID,
+      points: '10',
+      previousScore: '80',
+      newScore: '72',
+      deeplink: '/my-spots',
+    };
+    expect(copy('WARNING', metadata, tr)).toEqual({
+      title: 'Paylaşımınız reddedildi',
+      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 72 değerine düştü. Nedenini Yerlerim sayfasında görebilirsiniz.',
+    });
+    expect(copy('WARNING', { ...metadata, appliedAfterEnd: 'true' }, en)).toEqual({
+      title: 'Your shared spot was rejected',
+      body: 'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Your trust score went down from 80 to 72. You can see why in My spots.',
+    });
+  });
+
+  it('names what a moderation decision about the account took', () => {
+    const metadata = { messageKey: 'moderationPenalty', points: '15', previousScore: '60', newScore: '50' };
+    expect(copy('WARNING', metadata, tr)).toEqual({
+      title: 'Moderasyon kararı',
+      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü.',
+    });
+    expect(copy('WARNING', { messageKey: 'moderationPenalty', points: '15' }, en)).toEqual({
+      title: 'Moderation decision',
+      body: 'A moderation case about your account was resolved. 15 points were deducted.',
+    });
+  });
+
+  it('names what an accepted appeal gave back', () => {
+    const metadata = {
+      messageKey: 'appealAccepted',
+      outcome: 'accepted',
+      accountRestored: 'true',
+      points: '15',
+      previousScore: '50',
+      newScore: '60',
+    };
+    expect(copy('SYSTEM', metadata, tr)).toEqual({
+      title: 'İtiraz güncellemesi',
+      body: 'İtirazınız kabul edildi. Hesabınız yeniden etkinleştirildi. 15 puanınız iade edildi. Güven puanınız 50 değerinden 60 değerine yükseldi.',
+    });
+    expect(copy('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted' }, en)).toEqual({
+      title: 'Appeal update',
+      body: 'Your appeal was accepted.',
+    });
+  });
+
+  it("says that a claim of the user's spot was taken back, and what it had earned", () => {
+    const metadata = { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, points: '5' };
+    expect(copy('SYSTEM', metadata, tr)).toEqual({
+      title: 'Park yeriniz yeniden listelendi',
+      body: 'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi. Bu alım için kazandığınız 5 puan geri alındı.',
+    });
+    expect(copy('SYSTEM', { ...metadata, previousScore: '70', newScore: '68' }, en)).toEqual({
+      title: 'Your spot is listed again',
+      body: 'The driver who claimed your spot took the claim back, so your spot is listed again. The 5 points you earned for that claim were taken back. Your trust score went down from 70 to 68.',
+    });
+  });
+
+  it.each<[AppNotification['type'], Record<string, string>]>([
+    ['WARNING', { messageKey: 'moderationPenalty', points: 'many' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', newScore: '1000', previousScore: '9' }],
+    ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'SOMETHING_NEW', points: '5' }],
+    ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', newScore: '60' }],
+    ['SYSTEM', { messageKey: 'spotClaimUndone', points: '-5' }],
+  ])('keeps the server text of a %s notice whose facts it cannot read (%o)', (type, metadata) => {
+    expect(copy(type, metadata, en)).toEqual({ title: 'Stored title', body: 'Stored body.' });
+  });
+});
