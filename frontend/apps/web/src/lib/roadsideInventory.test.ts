@@ -1,7 +1,11 @@
 import { IZELMAN_ROADSIDE_SOURCE_LABEL, type RoadsideSegment } from '@parkio/types';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   isIzelmanRoadsideFacility,
+  rememberRoadsidePublished,
+  resetRoadsidePublicationForTests,
+  roadsidePublication,
+  roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
 } from './roadsideInventory';
 
@@ -32,5 +36,38 @@ describe('roadsideInventory', () => {
     expect(facility.availableSpaces).toBeNull();
     expect(facility.freshness).toBe('UNAVAILABLE');
     expect(isIzelmanRoadsideFacility(facility)).toBe(true);
+  });
+});
+
+describe('roadside publication of this tab', () => {
+  afterEach(() => resetRoadsidePublicationForTests());
+
+  it('waits before any facilities answer, so no roadside request leaves first', () => {
+    expect(roadsidePublication()).toBe('unknown');
+    expect(roadsideRequestAllowed('unknown')).toBe(false);
+  });
+
+  it('follows the last answer and keeps a yes or no for a reload of the tab', () => {
+    rememberRoadsidePublished(false);
+    expect(roadsidePublication()).toBe(false);
+    expect(roadsideRequestAllowed(false)).toBe(false);
+    expect(sessionStorage.getItem('parkio.roadsidePublished')).toBe('false');
+
+    rememberRoadsidePublished(true);
+    expect(roadsidePublication()).toBe(true);
+    expect(roadsideRequestAllowed(true)).toBe(true);
+    expect(sessionStorage.getItem('parkio.roadsidePublished')).toBe('true');
+  });
+
+  it('asks as before when the answer carries no flag, and stores nothing for it', () => {
+    rememberRoadsidePublished(null);
+    expect(roadsidePublication()).toBe('absent');
+    expect(roadsideRequestAllowed('absent')).toBe(true);
+    expect(sessionStorage.getItem('parkio.roadsidePublished')).toBeNull();
+  });
+
+  it('reads a yes or no an earlier page of the tab stored', () => {
+    sessionStorage.setItem('parkio.roadsidePublished', 'false');
+    expect(roadsidePublication()).toBe(false);
   });
 });

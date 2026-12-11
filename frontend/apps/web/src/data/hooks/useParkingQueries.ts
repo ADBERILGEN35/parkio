@@ -8,6 +8,7 @@ import type {
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { parkingKeys } from '@/data/keys';
 import { DEFAULT_MUNICIPAL_RADIUS_METERS } from '@/lib/municipalDiscoveryRadius';
+import { rememberRoadsidePublished } from '@/lib/roadsideInventory';
 import {
   municipalFacilityDetailQueryOptions,
   mySpotsQueryOptions,
@@ -47,17 +48,23 @@ export function useNearbySpotsQuery(params: NearbySearchParams | null) {
   });
 }
 
-/** Municipal facilities nearby — enable only when WEB-MUNI discovery flag is on. */
+/**
+ * Municipal facilities nearby — enable only when WEB-MUNI discovery flag is on. Each successful
+ * answer also says whether roadside rows are published; the map asks for them only then.
+ */
 export function useNearbyMunicipalFacilitiesQuery(
   params: MunicipalFacilityNearbyParams | null,
   options?: { enabled?: boolean },
 ) {
   const sdk = useParkioSdk();
+  const filters = params ?? { lat: 0, lng: 0, radiusMeters: DEFAULT_MUNICIPAL_RADIUS_METERS };
   return useQuery({
-    ...nearbyMunicipalFacilitiesQueryOptions(
-      sdk,
-      params ?? { lat: 0, lng: 0, radiusMeters: DEFAULT_MUNICIPAL_RADIUS_METERS },
-    ),
+    ...nearbyMunicipalFacilitiesQueryOptions(sdk, filters),
+    queryFn: async ({ signal }) => {
+      const answer = await sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag(filters, signal);
+      rememberRoadsidePublished(answer.roadsidePublished);
+      return answer.facilities;
+    },
     enabled: (options?.enabled ?? true) && params !== null,
   });
 }

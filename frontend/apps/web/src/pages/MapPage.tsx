@@ -113,7 +113,9 @@ import {
 } from '@/lib/municipalDiscoveryRadius';
 import {
   isIzelmanRoadsideFacility,
+  roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
+  useRoadsidePublication,
 } from '@/lib/roadsideInventory';
 import {
   AssistantEntryControl,
@@ -470,9 +472,15 @@ export function MapPage({
       limit: 50,
     };
   }, [municipalRadiusMeters, params]);
+  // Roadside rows are asked for only after a facilities answer of this tab said they are published
+  // (or came from an older server that does not say), so a tab whose server does not publish them
+  // sends no roadside request.
+  const roadsidePublished = roadsideRequestAllowed(useRoadsidePublication());
   // Roadside rows are shown in the municipal layer: no request while it is hidden.
+  const roadsideRequested =
+    municipalDiscoveryEnabled && municipalLayerVisible && roadsidePublished;
   const roadsideSearch = useNearbyRoadsideSegmentsQuery(roadsideParams, {
-    enabled: municipalDiscoveryEnabled && municipalLayerVisible,
+    enabled: roadsideRequested,
   });
 
   const handleMunicipalRadiusMetersChange = useCallback((next: number) => {
@@ -578,7 +586,7 @@ export function MapPage({
   const municipalFacilities = useMemo(() => {
     if (!municipalDiscoveryEnabled) return [];
     const facilities = municipalSearch.data ?? [];
-    const roadside = (roadsideSearch.data ?? [])
+    const roadside = (roadsidePublished ? roadsideSearch.data ?? [] : [])
       .map(toMunicipalFacilityFromRoadside)
       .filter((facility) => isValidLatLng(facility.latitude, facility.longitude));
     if (roadside.length === 0) return facilities;
@@ -590,7 +598,7 @@ export function MapPage({
       merged.push(segment);
     }
     return merged;
-  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsideSearch.data]);
+  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsidePublished, roadsideSearch.data]);
   /** Facility API hit the limit — radius continuation must change radiusMeters. */
   const municipalFacilityResultsCapped = Boolean(
     municipalParams?.limit != null
@@ -604,16 +612,20 @@ export function MapPage({
     () => availableMunicipalFacilityTypes(municipalFacilities),
     [municipalFacilities],
   );
+  // Source and type filters from the URL are checked against the rows once both inventories have
+  // answered: a roadside-only filter must survive a facilities answer that comes first.
+  const municipalRowsSettled =
+    municipalSearch.isSuccess && (!roadsideRequested || !roadsideSearch.isPending);
   const urlStateOptions = useMemo(
     () => ({
       municipalDiscoveryEnabled,
-      availableSourceLabels: municipalSearch.isSuccess ? municipalSourceLabels : undefined,
-      availableFacilityTypes: municipalSearch.isSuccess ? municipalFacilityTypes : undefined,
+      availableSourceLabels: municipalRowsSettled ? municipalSourceLabels : undefined,
+      availableFacilityTypes: municipalRowsSettled ? municipalFacilityTypes : undefined,
     }),
     [
       municipalDiscoveryEnabled,
       municipalFacilityTypes,
-      municipalSearch.isSuccess,
+      municipalRowsSettled,
       municipalSourceLabels,
     ],
   );
@@ -912,7 +924,7 @@ export function MapPage({
   const municipalAnswersSettled =
     municipalSearch.isSuccess &&
     !municipalSearch.isPlaceholderData &&
-    !roadsideSearch.isLoading &&
+    !(roadsideRequested && roadsideSearch.isPending) &&
     !roadsideSearch.isPlaceholderData;
   useEffect(() => {
     if (selectedMunicipalId === null) {

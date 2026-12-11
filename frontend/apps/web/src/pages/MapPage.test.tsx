@@ -7,6 +7,7 @@ import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
+import { resetRoadsidePublicationForTests } from '@/lib/roadsideInventory';
 import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -32,6 +33,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // Each test starts in a tab that has not heard yet whether roadside rows are published.
+  resetRoadsidePublicationForTests();
 });
 
 function renderWithProviders(
@@ -3566,4 +3569,142 @@ describe('MapPage searches where the user points the map', () => {
   async function user_expandSheet() {
     await userEvent.setup().click(screen.getByRole('button', { name: /Search results, collapsed/ }));
   }
+});
+
+describe('MapPage asks for roadside rows only where the server publishes them', () => {
+  const kerb = {
+    id: 'seg-kerb',
+    displayName: 'Kerb Row',
+    district: null,
+    neighborhood: null,
+    address: null,
+    latitude: 38.4201,
+    longitude: 27.1401,
+    capacityTotal: 12,
+    availableSpaces: null,
+    sourceAgeClassification: null,
+    attribution: null,
+    legalStatusUnknown: true,
+    updatedAt: null,
+  };
+  const lot = makeMunicipalFacility({
+    id: 'fac-lot',
+    displayName: 'Lot Row',
+    latitude: 38.42,
+    longitude: 27.14,
+  });
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+    );
+    stubGeolocation(undefined);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  /** The facilities answer, with the publication header when `published` is a value. */
+  function serveFacilities(published: 'true' | 'false' | null, facilities = [lot]) {
+    const latitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        latitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json(
+          facilities,
+          published === null ? undefined : { headers: { 'X-Parkio-Roadside-Published': published } },
+        );
+      }),
+    );
+    return latitudes;
+  }
+
+  function serveRoadside(answerDelayMs = 0) {
+    const latitudes: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/roadside/nearby`, async ({ request }) => {
+        latitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
+        if (answerDelayMs > 0) await delay(answerDelayMs);
+        return HttpResponse.json([kerb]);
+      }),
+    );
+    return latitudes;
+  }
+
+  it('sends no roadside request in a tab whose server says roadside rows are not published', async () => {
+    const facilityLatitudes = serveFacilities('false');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    await expectMunicipalFacilityLoaded('Lot Row', '1');
+
+    // A second search in the same tab asks for facilities again, and still not for roadside rows.
+    await openSearchOptions(user);
+    const latitude = screen.getByLabelText('Latitude');
+    await user.clear(latitude);
+    await user.type(latitude, '38.43');
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await waitFor(() => expect(facilityLatitudes).toContain('38.43'));
+    await expectMunicipalFacilityLoaded('Lot Row', '1');
+
+    expect(roadsideLatitudes).toEqual([]);
+    expect(screen.queryByText('Kerb Row')).not.toBeInTheDocument();
+  });
+
+  it('asks for roadside rows once the facilities answer says they are published', async () => {
+    serveFacilities('true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(roadsideLatitudes).toEqual(['38.42']);
+  });
+
+  it('asks for roadside rows as before when the facilities answer carries no flag (an older server)', async () => {
+    serveFacilities(null);
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(roadsideLatitudes).toEqual(['38.42']);
+  });
+
+  it('keeps a roadside-only source filter from the URL when the facilities answer comes first', async () => {
+    serveFacilities('true');
+    // Slower than the facilities answer, which holds no roadside row.
+    serveRoadside(150);
+    const linked = new URLSearchParams({
+      lat: '38.42',
+      lng: '27.14',
+      municipalSources: 'İZELMAN roadside',
+    });
+    const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: [`/map?${linked.toString()}`],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb Row', '1');
+    expect(screen.queryByText('Lot Row')).not.toBeInTheDocument();
+    expect(new URLSearchParams(router.state.location.search).getAll('municipalSources')).toEqual([
+      'İZELMAN roadside',
+    ]);
+  });
 });
