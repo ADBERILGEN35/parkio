@@ -3359,6 +3359,14 @@ describe('MapPage searches where the user points the map', () => {
     await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
     expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
 
+    // The other way round: a settle in a wide view, 11 km off, follows that street-zoom settle. By the
+    // wide view's measure (3 km) the street-zoom settle stood at the centre; by the stricter one
+    // (250 m) it did not, so this is still the map on its way.
+    stubView.widthMeters = 20_000;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-located-point' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+    stubView.widthMeters = 1_300;
+
     // Once it has stood at the centre, the same move away counts.
     await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
     await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
