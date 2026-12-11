@@ -1,5 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
+  MunicipalFacility,
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
   Destination,
@@ -53,6 +55,7 @@ import {
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
 import { frontendConfig } from '@/config/env';
 import { useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
+import { parkingKeys } from '@/data/keys';
 import {
   useNearbyMunicipalFacilitiesQuery,
   useNearbyRoadsideSegmentsQuery,
@@ -291,6 +294,7 @@ export function MapPage({
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
   const { t, i18n } = useTranslation('map');
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const persistedMapUiState = useMemo(
     () => parseMapDiscoveryUrlState(searchParams, { municipalDiscoveryEnabled }),
@@ -806,13 +810,6 @@ export function MapPage({
     [assistant],
   );
 
-  const handleQuickFavouriteParking = useCallback(
-    (facilityId: string) => {
-      selectMunicipalFacility(facilityId, 'list');
-    },
-    [selectMunicipalFacility],
-  );
-
   const handleQuickParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
     trackReturnToCarStarted();
@@ -820,18 +817,6 @@ export function MapPage({
     focusParkedCar();
     if (!isDesktop) setSheetState('half');
   }, [activeSession, focusParkedCar, isDesktop, parkedCarCoords]);
-
-  const handleAssistantSelectCandidate = useCallback(
-    (candidate: ParkingCandidate) => {
-      assistant.selectCandidate(candidate);
-      if (candidate.channel === 'MUNICIPAL_FACILITY') {
-        selectMunicipalFacility(candidate.refId, 'list');
-      } else {
-        selectSpot(candidate.refId, 'list');
-      }
-    },
-    [assistant, selectMunicipalFacility, selectSpot],
-  );
 
   const handleSelectSpotWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
@@ -1151,6 +1136,84 @@ export function MapPage({
     setCenterSource({ kind: 'place', label: result.primary || result.secondary });
     runSearch({ lat: result.lat, lng: result.lng, ...optional });
   };
+
+  /**
+   * WMAP-18: a favourite car park or a recommended place that the current results do not hold.
+   * The map moves there and searches around it, and the place is selected at once: a selection
+   * waits for the answers of the current search, so it stays once that search returns it. False
+   * when the search cannot run (an unreadable radius, which the form then shows).
+   */
+  const searchAroundPlace = useCallback(
+    (place: { latitude: number; longitude: number; label: string }) => {
+      const optional = currentOptionalSearchFields();
+      if (!optional) return false;
+      applyCoords(place.latitude, place.longitude);
+      setMapZoom(LOCATED_ZOOM);
+      setRecenterRequest((request) => request + 1);
+      setCenterSource({ kind: 'place', label: place.label });
+      runSearch({ lat: place.latitude, lng: place.longitude, ...optional });
+      return true;
+    },
+    [applyCoords, currentOptionalSearchFields, runSearch],
+  );
+
+  const handleQuickFavouriteParking = useCallback(
+    (facilityId: string) => {
+      if (!visibleMunicipalFacilities.some((facility) => facility.id === facilityId)) {
+        // The picker offers a car park once its details have loaded: they say where it is.
+        const facility = queryClient.getQueryData<MunicipalFacility>(parkingKeys.municipalFacility(facilityId));
+        if (facility) {
+          const label =
+            facility.displayName?.trim() || facility.addressText?.trim() || t('municipal.unnamedFacility');
+          if (!searchAroundPlace({ latitude: facility.latitude, longitude: facility.longitude, label })) return;
+          if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
+        }
+      }
+      selectMunicipalFacility(facilityId, 'list');
+    },
+    [
+      handleMunicipalLayerVisibleChange,
+      municipalLayerVisible,
+      queryClient,
+      searchAroundPlace,
+      selectMunicipalFacility,
+      t,
+      visibleMunicipalFacilities,
+    ],
+  );
+
+  const handleAssistantSelectCandidate = useCallback(
+    (candidate: ParkingCandidate) => {
+      assistant.selectCandidate(candidate);
+      const municipal = candidate.channel === 'MUNICIPAL_FACILITY';
+      const inResults = municipal
+        ? visibleMunicipalFacilities.some((facility) => facility.id === candidate.refId)
+        : spotsWithDistance.some((spot) => spot.id === candidate.refId);
+      if (!inResults) {
+        const place = { latitude: candidate.latitude, longitude: candidate.longitude, label: candidate.title };
+        if (!searchAroundPlace(place)) return;
+        if (municipal && !municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
+        if (!municipal && !communityLayerVisible) handleCommunityLayerVisibleChange(true);
+      }
+      if (municipal) {
+        selectMunicipalFacility(candidate.refId, 'list');
+      } else {
+        selectSpot(candidate.refId, 'list');
+      }
+    },
+    [
+      assistant,
+      communityLayerVisible,
+      handleCommunityLayerVisibleChange,
+      handleMunicipalLayerVisibleChange,
+      municipalLayerVisible,
+      searchAroundPlace,
+      selectMunicipalFacility,
+      selectSpot,
+      spotsWithDistance,
+      visibleMunicipalFacilities,
+    ],
+  );
 
   // When a destination is confirmed (or restored from URL), center discovery nearby.
   const lastAssistantDestKeyRef = useRef<string | null>(null);

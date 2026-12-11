@@ -198,6 +198,33 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
   },
 }));
 
+// WMAP-18: the quick actions and the recommendations as buttons that pick a favourite car park or a
+// recommended place. Only rendered with the assistant on, which no other test here turns on.
+const assistantPicks = vi.hoisted(() => ({
+  favouriteFacilityId: '',
+  candidate: null as import('@parkio/types').ParkingCandidate | null,
+}));
+vi.mock('@/features/smart-parking-assistant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/smart-parking-assistant')>();
+  return {
+    ...actual,
+    QuickActionsBar: ({ onSelectFavouriteParking }: { onSelectFavouriteParking: (facilityId: string) => void }) => (
+      <button type="button" onClick={() => onSelectFavouriteParking(assistantPicks.favouriteFacilityId)}>
+        stub-favourite-parking
+      </button>
+    ),
+    RecommendationsPanel: ({
+      onSelectCandidate,
+    }: {
+      onSelectCandidate: (candidate: import('@parkio/types').ParkingCandidate) => void;
+    }) => (
+      <button type="button" onClick={() => onSelectCandidate(assistantPicks.candidate!)}>
+        stub-recommended-place
+      </button>
+    ),
+  };
+});
+
 /** Replace the browser Geolocation API for a single test. */
 function stubGeolocation(value: Partial<Geolocation> | undefined) {
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value });
@@ -4079,5 +4106,126 @@ describe('MapPage asks for roadside rows only where the server publishes them', 
       ).toBe(true),
     );
     expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('0');
+  });
+});
+
+describe('MapPage takes a favourite or recommended place outside the results to the map (WMAP-18)', () => {
+  const favourite = makeMunicipalFacility({
+    id: '0b8f6c3a-0000-4000-8000-0000000000f1',
+    displayName: 'Favourite Lot',
+    latitude: 38.46,
+    longitude: 27.2,
+  });
+  const nearbyLot = makeMunicipalFacility({
+    id: '0b8f6c3a-0000-4000-8000-0000000000f2',
+    displayName: 'Nearby Lot',
+    latitude: 38.42,
+    longitude: 27.14,
+  });
+  const farSpot: PublicSpot = { ...spot, id: '0b8f6c3a-0000-4000-8000-0000000000f3', latitude: 38.47, longitude: 27.21, addressText: 'Far Street 9' };
+  const facilityLatitudes: string[] = [];
+  const spotLatitudes: string[] = [];
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    facilityLatitudes.length = 0;
+    spotLatitudes.length = 0;
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () =>
+        HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
+      ),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
+        HttpResponse.json(parkingSessionLifecycleConfig),
+      ),
+      // Each answer holds what lies around its centre: the favourite and the far spot only far out.
+      http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        facilityLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [favourite] : [nearbyLot], {
+          headers: { 'X-Parkio-Roadside-Published': 'false' },
+        });
+      }),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const lat = new URL(request.url).searchParams.get('lat') ?? '';
+        spotLatitudes.push(lat);
+        return HttpResponse.json(Number(lat) > 38.45 ? [farSpot] : [spot]);
+      }),
+    );
+    stubGeolocation(UNANSWERED_GEOLOCATION);
+  });
+
+  afterEach(async () => {
+    await clearUserSessionQueries(runtime.queryClient);
+    resetAuth(runtime);
+    restoreGeolocation();
+  });
+
+  it('moves the map to a favourite car park the results do not hold, searches there and selects it', async () => {
+    assistantPicks.favouriteFacilityId = favourite.id;
+    // The picker offers a car park once its details have loaded.
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(favourite.id), favourite);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.2');
+    expect(facilityLatitudes.at(-1)).toBe('38.46');
+    // It stays selected once that search has answered.
+    await waitFor(() => expect(screen.getAllByText('Favourite Lot').length).toBeGreaterThan(1));
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
+  });
+
+  it('selects a favourite car park the results hold where it is, without a new search', async () => {
+    assistantPicks.favouriteFacilityId = nearbyLot.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nearbyLot.id), nearbyLot);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+    const searches = facilityLatitudes.length;
+
+    await user.click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent('Nearby Lot');
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.42,27.14');
+    expect(facilityLatitudes).toHaveLength(searches);
+  });
+
+  it('moves the map to a recommended spot outside the nearby list, searches there and selects it', async () => {
+    assistantPicks.candidate = {
+      id: 'cand-far',
+      channel: 'COMMUNITY_SPOT',
+      refId: farSpot.id,
+      title: 'Far Street 9',
+      latitude: farSpot.latitude,
+      longitude: farSpot.longitude,
+      distanceMeters: 900,
+      baselineOrder: 0,
+      reasons: [],
+    };
+    server.use(
+      http.get(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+      http.post(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?destLat=38.42&destLng=27.14&destLabel=Konak&destSource=GEOCODING'],
+    });
+    const user = userEvent.setup();
+    await waitFor(() => expect(spotLatitudes).toContain('38.42'));
+
+    await user.click(await screen.findByRole('button', { name: 'stub-recommended-place' }));
+
+    expect(screen.getByTestId('map-center')).toHaveTextContent('38.47,27.21');
+    await waitFor(() => expect(spotLatitudes.at(-1)).toBe('38.47'));
+    expect(await screen.findByTestId('selected-spot-preview')).toHaveTextContent('Far Street 9');
   });
 });
