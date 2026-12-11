@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.AccountErasureHandler;
 import com.parkio.parking.application.port.TrustShadowAttemptsPort;
 import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
@@ -49,7 +50,8 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
     @Override
     public List<ValidatedOutcomeForTrust> claimPendingReporterOutcomes(int limit) {
         List<ValidatedOutcomeForTrust> batch = new ArrayList<>();
-        for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(EVIDENCE_OUTCOMES, limit)) {
+        for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(
+                EVIDENCE_OUTCOMES, AccountErasureHandler.ERASED_USER_SENTINEL, limit)) {
             try {
                 batch.add(new ValidatedOutcomeForTrust(
                         historyReader.read(row.getId())

@@ -14,6 +14,8 @@ import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.TrustLedgerPort;
 import com.parkio.parking.application.port.TrustSnapshotReadPort;
 import com.parkio.parking.application.port.TrustSnapshotWritePort;
+import com.parkio.parking.application.port.ValidatedOutcomeForFraudReadPort;
+import com.parkio.parking.application.port.ValidatedOutcomeForRewardReadPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
 import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
@@ -150,6 +152,12 @@ class TrustShadowPersistencePostgresIT {
 
     @Autowired
     private ValidatedOutcomeForTrustReadPort outcomes;
+
+    @Autowired
+    private ValidatedOutcomeForRewardReadPort rewardOutcomes;
+
+    @Autowired
+    private ValidatedOutcomeForFraudReadPort fraudOutcomes;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -417,20 +425,48 @@ class TrustShadowPersistencePostgresIT {
             rowsOfTheErasedUser.put(subject, jdbc.queryForObject(count, Long.class, erased));
         }
         assertThat(rowsOfTheErasedUser.values()).as(rowsOfTheErasedUser.toString()).containsOnly(0L);
-        // The outcome is not lost: the next run claims it under the owner its spot has now.
-        List<ValidatedOutcomeForTrust> next = new TransactionTemplate(transactionManager)
-                .execute(claim -> outcomes.claimPendingReporterOutcomes(10));
-        assertThat(next).extracting(ValidatedOutcomeForTrust::reporterUserId)
-                .containsExactly(AccountErasureHandler.ERASED_USER_SENTINEL);
+        // D-C1: its spot now belongs to the erased-user sentinel, whose outcomes no claim hands out.
+        assertNothingIsClaimed();
+    }
+
+    /** D-C1 (PKTRUST-11): outcomes of spots whose owner was erased never feed one sentinel reporter. */
+    @Test
+    void outcomesOfSpotsOwnedByTheErasedUserSentinelAreNotClaimed() {
+        Instant evaluatedAt = Instant.parse("2026-07-28T10:00:00Z");
+        candidate(AccountErasureHandler.ERASED_USER_SENTINEL, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt);
+        ValidatedOutcomeForTrust owned = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt.plusSeconds(60));
+        UUID ownedOutcome = owned.outcomeRecord().recordId();
+
+        TransactionTemplate tick = new TransactionTemplate(transactionManager);
+        List<ValidatedOutcomeForTrust> trust = tick.execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+        List<ValidatedOutcomeForReward> reward = tick.execute(claim -> rewardOutcomes.claimPendingReporterOutcomes(10));
+        List<ValidatedOutcomeForFraud> fraud =
+                tick.execute(claim -> fraudOutcomes.claimPendingReporterFraudCandidates(10));
+        assertThat(trust).extracting(row -> row.outcomeRecord().recordId()).containsExactly(ownedOutcome);
+        assertThat(reward).extracting(row -> row.outcomeRecord().recordId()).containsExactly(ownedOutcome);
+        assertThat(fraud).extracting(row -> row.outcomeRecord().recordId()).containsExactly(ownedOutcome);
+    }
+
+    private void assertNothingIsClaimed() {
+        TransactionTemplate tick = new TransactionTemplate(transactionManager);
+        List<ValidatedOutcomeForTrust> trust = tick.execute(claim -> outcomes.claimPendingReporterOutcomes(10));
+        List<ValidatedOutcomeForReward> reward = tick.execute(claim -> rewardOutcomes.claimPendingReporterOutcomes(10));
+        List<ValidatedOutcomeForFraud> fraud =
+                tick.execute(claim -> fraudOutcomes.claimPendingReporterFraudCandidates(10));
+        assertThat(trust).isEmpty();
+        assertThat(reward).isEmpty();
+        assertThat(fraud).isEmpty();
     }
 
     /**
      * The other order: a row transaction has passed the owner fence and is writing when the
-     * owner's erasure starts. The erasure waits for that transaction and then re-keys what it
-     * wrote, so nothing stays under the erased user.
+     * owner's erasure starts. The erasure waits for that transaction and then deletes what it
+     * wrote (D-C1), so nothing of the erased user stays, under any id.
      */
     @Test
-    void erasureThatStartsWhileARowTransactionHoldsTheFenceWaitsAndReKeysItsRows() throws Exception {
+    void erasureThatStartsWhileARowTransactionHoldsTheFenceWaitsAndDeletesItsRows() throws Exception {
         UUID erased = UUID.randomUUID();
         candidate(erased, OutcomeClassification.CONFIRMED_CORRECT,
                 OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, Instant.parse("2026-07-28T10:00:00Z"));
@@ -464,11 +500,9 @@ class TrustShadowPersistencePostgresIT {
             pool.shutdownNow();
         }
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger", Long.class)).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger WHERE subject_id = ?", Long.class, erased))
-                .isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_snapshot WHERE subject_id = ?", Long.class, erased))
-                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_ledger", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_snapshot", Long.class)).isZero();
+        assertNothingIsClaimed();
     }
 
     /** Until some session waits for an advisory lock that another holds: here, the erasure's fence. */

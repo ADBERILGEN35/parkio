@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.AccountErasureHandler;
 import com.parkio.parking.application.port.ValidatedOutcomeForRewardReadPort;
 import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeHistoryJpaRepository;
@@ -22,7 +23,7 @@ public class ValidatedOutcomeForRewardReadRepositoryAdapter implements Validated
 
     @Override
     public List<ValidatedOutcomeForReward> claimPendingReporterOutcomes(int limit) {
-        return outcomes.claimPendingReporterRewards(limit).stream()
+        return outcomes.claimPendingReporterRewards(AccountErasureHandler.ERASED_USER_SENTINEL, limit).stream()
                 .map(row -> new ValidatedOutcomeForReward(
                         historyReader.read(row.getId())
                                 .orElseThrow(() -> new IllegalStateException("Missing outcome history " + row.getId())),
