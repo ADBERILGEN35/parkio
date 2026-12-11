@@ -92,8 +92,16 @@ test('a refused-details answer on a phone is told by the page box alone, in view
 
   const box = page.getByTestId('upload-submit-error');
   await expect(box.getByRole('alert')).toContainText('Spots marked risky cannot be shared.');
-  // Whole, not cut by the bottom of the screen: without the scroll it sits half under the tab bar.
+  // Whole, not cut by the bottom of the screen: without the scroll, half of it is below the screen.
   await expect(box).toBeInViewport({ ratio: 1 });
+  // And above the tab bar, which is fixed over the bottom of the screen.
+  const [boxArea, barArea] = await Promise.all([
+    box.boundingBox(),
+    page.getByRole('navigation', { name: 'Primary' }).boundingBox(),
+  ]);
+  expect(boxArea).not.toBeNull();
+  expect(barArea).not.toBeNull();
+  expect(boxArea!.y + boxArea!.height).toBeLessThanOrEqual(barArea!.y);
   // Sonner adds a toast in a timer of its own: one more timer, queued after it, lets it land first.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   // The success toast of the photo may show; no toast repeats the refusal.

@@ -1,7 +1,7 @@
 import type { GeocodeResult, Spot, UploadMediaResponse } from '@parkio/types';
 import { ParkioApiError, TimeoutError, type MediaApi, type ParkingApi } from '@parkio/api-client';
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -567,18 +567,50 @@ describe('UploadPage', () => {
       await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
     }
 
+    const riskySpot = () =>
+      new ParkioApiError(422, apiErrorBody('ILLEGAL_SPOT_REJECTED', 'A spot reported as illegal or risky cannot be created.'));
+
     it('names the refused detail in the box, announced, scrolled into view, and shows no toast', async () => {
-      await submitRefused(
-        new ParkioApiError(422, apiErrorBody('ILLEGAL_SPOT_REJECTED', 'A spot reported as illegal or risky cannot be created.')),
-      );
+      await submitRefused(riskySpot());
 
       const message = await screen.findByText('Spots marked risky cannot be shared.');
-      const box = screen.getByTestId('upload-submit-error');
-      expect(box).toContainElement(message);
-      expect(message.closest('[role="alert"]')).not.toBeNull();
-      expect(within(box).getByText(/Fix the details/)).toBeInTheDocument();
       expect(showError).not.toHaveBeenCalled();
-      expect(scrolled).toEqual([{ element: box, options: { block: 'center' } }]);
+      expect(scrolled).toHaveLength(1);
+      expect(scrolled[0]?.element).toContainElement(message);
+      expect(scrolled[0]?.options).toEqual({ block: 'center' });
+      expect(message.closest('[role="alert"]')).not.toBeNull();
+      const box = screen.getByTestId('upload-submit-error');
+      expect(scrolled[0]?.element).toBe(box);
+      expect(within(box).getByText(/Fix the details/)).toBeInTheDocument();
+    });
+
+    it('scrolls to the box and announces it again when the same answer comes twice', async () => {
+      await submitRefused(riskySpot());
+      const first = (await screen.findByText('Spots marked risky cannot be shared.')).closest('[role="alert"]');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await waitFor(() => expect(scrolled).toHaveLength(2));
+      expect(vi.mocked(parkingApi.createParkingSpot)).toHaveBeenCalledTimes(2);
+      // A new alert: the box was gone while the second try ran, so a screen reader reads it again.
+      const second = screen.getByText('Spots marked risky cannot be shared.').closest('[role="alert"]');
+      expect(second).not.toBeNull();
+      expect(second).not.toBe(first);
+      expect(showError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the toast, and scrolls nothing, for a 422 that refuses the photo on the upload', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+        new ParkioApiError(422, apiErrorBody('IMAGE_TOO_SMALL', 'Image is too small')),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await waitFor(() => expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.'));
+      expect(vi.mocked(parkingApi.createParkingSpot)).not.toHaveBeenCalled();
+      expect(scrolled).toEqual([]);
     });
 
     it('keeps the toast, and scrolls nothing, for a 422 about the photo', async () => {
