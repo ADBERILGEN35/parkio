@@ -1,0 +1,143 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { QueryClient } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { WebAppRuntime } from '@/app/runtime';
+import { AppRuntimeContext } from '@/app/AppRuntimeContext';
+import type { ParkioSdk } from '@/app/sdk';
+import { meKeys, notificationsKeys, parkingKeys } from '@/data/keys';
+import { createAppRouter } from './create-app-router';
+import { prefetchRouteData, setRouteDataContext } from './route-data-prefetch';
+import { ROUTE_COMPONENT_KEYS } from './route-manifest';
+import { RuntimeRouteRoot } from './RuntimeRouteRoot';
+
+vi.mock('@/components/RouteAccessibility', () => ({ RouteAccessibility: () => null }));
+// The pages' own modules are not what this file is about; their loads stay out of the way.
+vi.mock('@/pages/ProfilePage', () => ({ ProfilePage: () => null }));
+vi.mock('@/pages/NotificationsPage', () => ({ NotificationsPage: () => null }));
+vi.mock('@/pages/MySpotsPage', () => ({ MySpotsPage: () => null }));
+vi.mock('@/pages/LeaderboardPage', () => ({ LeaderboardPage: () => null }));
+
+function fakeSdk() {
+  const pending = () => new Promise<never>(() => undefined);
+  return {
+    usersApi: { getMyProfile: vi.fn(pending), getMyStats: vi.fn(pending) },
+    notificationsApi: { getMyNotifications: vi.fn(pending) },
+    parkingApi: { getMySpots: vi.fn(pending) },
+  };
+}
+
+let restore: (() => void) | undefined;
+
+afterEach(() => {
+  restore?.();
+  restore = undefined;
+});
+
+function signedIn(signedInNow: boolean) {
+  const sdk = fakeSdk();
+  const queryClient = new QueryClient();
+  restore = setRouteDataContext({ queryClient, sdk: sdk as unknown as ParkioSdk, signedIn: () => signedInNow });
+  return { sdk, queryClient };
+}
+
+function pressLink(href: string) {
+  const link = document.body.appendChild(document.createElement('a'));
+  link.href = href;
+  link.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  link.remove();
+}
+
+describe('page data on the visitor’s intent (E2E-WE-04)', () => {
+  it('starts the profile’s queries when a link to it is pressed', async () => {
+    const { sdk, queryClient } = signedIn(true);
+    const router = createAppRouter();
+    try {
+      pressLink('/profile');
+      await vi.dynamicImportSettled();
+
+      expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+      expect(sdk.usersApi.getMyStats).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryState(meKeys.profile())?.fetchStatus).toBe('fetching');
+      expect(queryClient.getQueryState(meKeys.stats())?.fetchStatus).toBe('fetching');
+    } finally {
+      router.dispose();
+    }
+  });
+
+  it('starts the notifications and the own places as their pages ask for them', async () => {
+    const { sdk, queryClient } = signedIn(true);
+
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE);
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE);
+    await vi.dynamicImportSettled();
+
+    expect(sdk.notificationsApi.getMyNotifications).toHaveBeenCalledTimes(1);
+    expect(sdk.parkingApi.getMySpots).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryState(notificationsKeys.all)?.fetchStatus).toBe('fetching');
+    expect(queryClient.getQueryState(parkingKeys.mySpots())?.fetchStatus).toBe('fetching');
+  });
+
+  it('asks once while the data is fresh, however often the link is pressed', async () => {
+    const { sdk } = signedIn(true);
+
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    await vi.dynamicImportSettled();
+
+    expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for nothing for a visitor without a session, for a page without listed data, or before the app runs', async () => {
+    const { sdk } = signedIn(false);
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    restore?.();
+    restore = undefined;
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE);
+    const other = signedIn(true);
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.LEADERBOARD_PAGE);
+    await vi.dynamicImportSettled();
+
+    expect(sdk.usersApi.getMyProfile).not.toHaveBeenCalled();
+    expect(sdk.notificationsApi.getMyNotifications).not.toHaveBeenCalled();
+    expect(Object.values(other.sdk).flatMap((api) => Object.values(api)).every((call) => call.mock.calls.length === 0)).toBe(
+      true,
+    );
+  });
+
+  it('takes the query client, the SDK and the session from the running app, until it stops', async () => {
+    const sdk = fakeSdk();
+    const queryClient = new QueryClient();
+    let lifecycle = 'anonymous';
+    const runtime = {
+      sdk,
+      queryClient,
+      authStore: { getState: () => ({ lifecycle }) },
+    } as unknown as WebAppRuntime;
+    const view = render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <RuntimeRouteRoot />
+      </AppRuntimeContext.Provider>,
+    );
+
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    lifecycle = 'authenticated';
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    await vi.dynamicImportSettled();
+    expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    queryClient.clear();
+    prefetchRouteData(ROUTE_COMPONENT_KEYS.PROFILE_PAGE);
+    await vi.dynamicImportSettled();
+    expect(sdk.usersApi.getMyProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the query options with import(), so the start-up files do not grow', () => {
+    const source = readFileSync(resolve(__dirname, 'route-data-prefetch.ts'), 'utf8');
+
+    expect(source).not.toMatch(/^import\b(?!\s+type\b)[^;]*['"]@\/data\//m);
+    expect(source).toMatch(/import\('@\/data\/query-options\/me'\)/);
+  });
+});

@@ -9,6 +9,7 @@ import {
   type RouteObject,
 } from 'react-router-dom';
 import { readSessionHint } from '@/auth/sessionHint';
+import { prefetchRouteData } from './route-data-prefetch';
 import {
   ROUTE_MANIFEST,
   getRoutePath,
@@ -130,12 +131,13 @@ const LAZY_ROUTE_IDS: ReadonlySet<string> = new Set(
 
 /**
  * Starts loading the page modules of the routes that match a path, as the router matches it. With
- * `protectedPages: false` the modules of protected pages are left out.
+ * `protectedPages: false` the modules of protected pages are left out; with `pageData: true` the
+ * pages' listed queries start too (route-data-prefetch.ts, for a signed-in visitor only).
  */
 export function preloadRouteModules(
   routes: RouteObject[],
   pathname: string,
-  { protectedPages = true }: { protectedPages?: boolean } = {},
+  { protectedPages = true, pageData = false }: { protectedPages?: boolean; pageData?: boolean } = {},
 ): void {
   for (const { route } of matchRoutes(routes, pathname) ?? []) {
     const entry = route.id && LAZY_ROUTE_IDS.has(route.id)
@@ -143,6 +145,7 @@ export function preloadRouteModules(
       : undefined;
     if (entry && (protectedPages || entry.access !== 'protected')) {
       ROUTE_ELEMENT_REGISTRY[entry.componentKey].preload?.();
+      if (pageData) prefetchRouteData(entry.componentKey);
     }
   }
 }
@@ -151,7 +154,8 @@ let intentRoutes: RouteObject[] = [];
 
 /**
  * A pressed or focused link starts loading its page, so the module is often there by the time the
- * click navigates. One pair of listeners per document, reading the newest router's routes.
+ * click navigates, and the page's queries (E2E-WE-04). One pair of listeners per document, reading
+ * the newest router's routes.
  */
 function preloadOnLinkIntent(routes: RouteObject[]): void {
   const listening = intentRoutes.length > 0;
@@ -161,7 +165,7 @@ function preloadOnLinkIntent(routes: RouteObject[]): void {
     const link =
       event.target instanceof Element ? event.target.closest('a[href]') : null;
     if (link instanceof HTMLAnchorElement && link.origin === window.location.origin) {
-      preloadRouteModules(intentRoutes, link.pathname);
+      preloadRouteModules(intentRoutes, link.pathname, { pageData: true });
     }
   };
   document.addEventListener('pointerdown', onIntent, { capture: true, passive: true });
