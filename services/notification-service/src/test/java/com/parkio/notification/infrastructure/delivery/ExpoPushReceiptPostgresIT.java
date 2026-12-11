@@ -21,6 +21,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -242,6 +246,80 @@ class ExpoPushReceiptPostgresIT {
         expo.verify();
         assertThat(attemptRow(newer).get("receipt_checked_at")).isNotNull();
         assertThat(attemptRow(older).get("receipt_checked_at")).isNull();
+    }
+
+    /**
+     * Review of #987: two instances record overlapping batches without a deadlock. One token has two
+     * DeviceNotRegistered tickets; one run records both, another, whose cursor is past the first ticket, the second.
+     * A run takes its attempt rows before any token row, each kind in one fixed order, so it never waits for a row
+     * while holding one the other run waits for. The token row is held meanwhile, so both runs stop there with what
+     * they have locked.
+     */
+    @Test
+    void twoRunsRecordingOverlappingBatchesDoNotDeadlock() throws Exception {
+        UUID token = token(NOW.minus(Duration.ofDays(3)));
+        UUID first = sent(token, "ticket-first", NOW.minus(Duration.ofMinutes(30)));
+        UUID second = sent(token, "ticket-second", NOW.minus(Duration.ofMinutes(20)));
+        RestClient.Builder otherBuilder = RestClient.builder().baseUrl("https://exp.host/--/api/v2");
+        MockRestServiceServer otherExpo = MockRestServiceServer.bindTo(otherBuilder).build();
+        ExpoPushReceiptJob otherInstance = new ExpoPushReceiptJob(otherBuilder.build(), jdbc,
+                new DataSourceTransactionManager(dataSource), Clock.fixed(NOW, ZoneOffset.UTC), meters, true,
+                Duration.ofMinutes(15), 1);
+        otherExpo.expect(requestTo(RECEIPTS)).andExpect(jsonPath("$.ids[0]").value("ticket-first"))
+                .andRespond(withSuccess("{\"data\":{}}", MediaType.APPLICATION_JSON));
+        otherExpo.expect(requestTo(RECEIPTS)).andExpect(jsonPath("$.ids[0]").value("ticket-second"))
+                .andRespond(deviceNotRegistered("ticket-second"));
+        expo.expect(requestTo(RECEIPTS)).andRespond(deviceNotRegistered("ticket-first", "ticket-second"));
+        assertThat(otherInstance.checkOnce()).as("the first receipt is not ready for the other instance").isZero();
+
+        ExecutorService runs = Executors.newFixedThreadPool(2);
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement(
+                    "SELECT id FROM device_tokens WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, token);
+                lock.executeQuery().close();
+            }
+            Future<Integer> both = runs.submit(job::checkOnce);
+            awaitLockWaits(1);
+            Future<Integer> secondOnly = runs.submit(otherInstance::checkOnce);
+            awaitLockWaits(2);
+            holder.commit();
+
+            assertThat(both.get(30, TimeUnit.SECONDS) + secondOnly.get(30, TimeUnit.SECONDS))
+                    .as("each receipt recorded once").isEqualTo(2);
+        } finally {
+            runs.shutdownNow();
+        }
+
+        expo.verify();
+        otherExpo.verify();
+        assertThat(active(token)).isFalse();
+        assertThat(attemptRow(first).get("receipt_checked_at")).isNotNull();
+        assertThat(attemptRow(second).get("receipt_checked_at")).isNotNull();
+        assertThat(meters.counter("parkio.notification.push.receipt.device_not_registered.count").count())
+                .isEqualTo(1.0);
+    }
+
+    private static ResponseCreator deviceNotRegistered(String... tickets) {
+        StringBuilder data = new StringBuilder();
+        for (String ticket : tickets) {
+            data.append(data.isEmpty() ? "" : ",").append('"').append(ticket)
+                    .append("\":{\"status\":\"error\",\"details\":{\"error\":\"DeviceNotRegistered\"}}");
+        }
+        return withSuccess("{\"data\":{" + data + "}}", MediaType.APPLICATION_JSON);
+    }
+
+    /** Waits until this many sessions wait for a lock. */
+    private static void awaitLockWaits(int sessions) throws InterruptedException {
+        Instant deadline = Instant.now().plusSeconds(10);
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+                Long.class) < sessions) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new IllegalStateException("fewer than " + sessions + " sessions wait for a lock");
+            }
+            Thread.sleep(20);
+        }
     }
 
     private static ResponseCreator okReceipt(String ticket) {

@@ -9,8 +9,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -171,11 +173,15 @@ public class ExpoPushReceiptJob {
 
     /**
      * Records the receipts read, in the caller's short transaction. An attempt another run recorded since the batch
-     * was read is skipped, and its token is left alone: each receipt is recorded and acted on once.
+     * was read is skipped, and its token is left alone: each receipt is recorded and acted on once. The rows are
+     * taken in one fixed order, every attempt row (by id) before any token row (by id), so two instances recording
+     * overlapping batches never wait for each other in a cycle (review of #987). A token with several
+     * DeviceNotRegistered receipts goes when it was not registered again after the latest of their sends.
      */
     private int record(List<Sent> batch, Map<String, Receipt> receipts, Instant now, List<UUID> deactivated) {
         int checked = 0;
-        for (Sent sent : batch) {
+        Map<UUID, Instant> notRegistered = new TreeMap<>();
+        for (Sent sent : batch.stream().sorted(Comparator.comparing(Sent::id)).toList()) {
             Receipt receipt = receipts.get(sent.ticket());
             if (receipt == null) {
                 continue;
@@ -192,17 +198,23 @@ public class ExpoPushReceiptJob {
             }
             checked++;
             if (DEVICE_NOT_REGISTERED.equals(outcome)) {
-                if (sent.deviceTokenId() != null && jdbc.update("""
-                        UPDATE device_tokens SET active = false, updated_at = ?, version = version + 1
-                        WHERE id = ? AND active AND updated_at <= ?""",
-                        Timestamp.from(now), sent.deviceTokenId(), Timestamp.from(sent.sentAt())) == 1) {
-                    deactivated.add(sent.deviceTokenId());
+                if (sent.deviceTokenId() != null) {
+                    notRegistered.merge(sent.deviceTokenId(), sent.sentAt(),
+                            (one, other) -> one.isAfter(other) ? one : other);
                 }
             } else if (RECEIPT_ERROR.equals(outcome)) {
                 // Neither provider prose nor arbitrary details.error values are safe to log.
                 log.warn("Expo push receipt reported an error for attempt {}", sent.id());
             }
         }
+        notRegistered.forEach((token, lastSent) -> {
+            if (jdbc.update("""
+                    UPDATE device_tokens SET active = false, updated_at = ?, version = version + 1
+                    WHERE id = ? AND active AND updated_at <= ?""",
+                    Timestamp.from(now), token, Timestamp.from(lastSent)) == 1) {
+                deactivated.add(token);
+            }
+        });
         return checked;
     }
 

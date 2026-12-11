@@ -1,6 +1,5 @@
 package com.parkio.notification.infrastructure.config;
 
-import java.time.Duration;
 import org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,7 +14,12 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  *
  * <p>One thread: the job never overlaps itself, because its fixed delay counts from the end of the previous run. Like
  * the push delivery scheduler, the bean is not a default candidate, so only the job that names it runs on it, and it
- * is destroyed before the JPA EntityManagerFactory, so a run interrupted at shutdown can still commit its short write.
+ * is destroyed, its run interrupted, before the JPA EntityManagerFactory.
+ *
+ * <p>Unlike the push delivery and Smart Return schedulers, it does not wait for a run at shutdown (review of #987).
+ * A run cut short records nothing, as its one write is a single transaction, and the next start asks Expo for those
+ * receipts again, which Expo keeps for about a day. A wait would gain nothing and add up to its length to theirs
+ * within the stop grace period.
  */
 @Configuration(proxyBeanMethods = false)
 public class PushReceiptSchedulingConfig {
@@ -27,15 +31,12 @@ public class PushReceiptSchedulingConfig {
 
     static final String THREAD_NAME_PREFIX = "push-receipt-";
 
-    static final Duration SHUTDOWN_COMMIT_WAIT = Duration.ofSeconds(5);
-
     @Bean(name = PUSH_RECEIPT_SCHEDULER, defaultCandidate = false)
     @DependsOn("entityManagerFactory")
     public ThreadPoolTaskScheduler pushReceiptTaskScheduler(ThreadPoolTaskSchedulerBuilder builder) {
         return builder.poolSize(POOL_SIZE)
                 .threadNamePrefix(THREAD_NAME_PREFIX)
                 .awaitTermination(false)
-                .awaitTerminationPeriod(SHUTDOWN_COMMIT_WAIT)
                 .build();
     }
 }

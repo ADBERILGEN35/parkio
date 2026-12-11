@@ -417,7 +417,10 @@ that times out would leave 100 outcomes unknown instead of one. At most `batch-s
 to `batch-size` per run, every `fixed-delay-ms`, on a scheduler of its own (`push-receipt-`, one
 thread), so a slow Expo holds up neither the delivery tick nor the outbox relay. It reads the batch,
 asks Expo with no transaction open and no row held, then records the receipts in one short
-transaction; a receipt another run recorded meanwhile is not recorded or acted on again. A run that
+transaction; a receipt another run recorded meanwhile is not recorded or acted on again. That
+transaction takes every attempt row, then every token row, each in id order, so two instances
+recording overlapping batches cannot deadlock. The scheduler does not wait for a run at shutdown: a
+run cut short records nothing, and its receipts are asked for again at the next start. A run that
 fills its batch continues after its last ticket at the next run, so tickets whose receipts are not
 ready do not hold back newer ones. A `DeviceNotRegistered` receipt (the app was uninstalled)
 deactivates the attempt's device token, unless the token was registered again after the send, and
