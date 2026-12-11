@@ -432,7 +432,8 @@ public class ModerationApplicationService {
      * may not resolve a case about a spot they submitted (#808): {@code OWN_SPOT_DECISION}. A case
      * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
      * whatever the action, before parking-service is asked anything. An erased moderator's decision is
-     * refused: {@code FORBIDDEN}.
+     * refused: {@code FORBIDDEN}. An account action on a case about an erased account is refused:
+     * {@code INVALID_CASE_STATE}.
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
@@ -470,13 +471,20 @@ public class ModerationApplicationService {
             spotLock.lock(moderationCase.targetId());
             refuseIfSpotReviewEnded(moderationCase.targetId());
         }
-        if (moderationCase.targetType() == ModerationTargetType.USER
-                && (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER)) {
-            // The owner fence before the account's lock, as every use case that takes both: an erasure waiting
-            // for the fence can then never sit between them. The penalty below reads the fence's answer again.
-            ownerFence.admitWrite(moderationCase.targetId());
-            // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
-            lockTarget(ModerationTargetType.USER, moderationCase.targetId());
+        if (moderationCase.targetType() == ModerationTargetType.USER && action.requiresAdmin()) {
+            // An erased account is not suspended, restored or penalised (D-P7): a case erasure left open names the
+            // sentinel, and one whose id was written back before erasure raised the case version still names the
+            // erased id. Staff can still dismiss either. The owner fence comes before the account's lock, as in
+            // every use case that takes both: an erasure waiting for the fence can then never sit between them.
+            if (AccountErasureHandler.ERASED_USER_SENTINEL.equals(moderationCase.targetId())
+                    || !ownerFence.admitWrite(moderationCase.targetId())) {
+                throw new ModerationException(ModerationErrorCode.INVALID_CASE_STATE,
+                        "The account was erased; it can no longer be suspended, restored or penalised.");
+            }
+            if (action == ModerationAction.SUSPEND_USER || action == ModerationAction.RESTORE_USER) {
+                // An accepted appeal reads the account's latest suspension or restore under this lock (D-A5).
+                lockTarget(ModerationTargetType.USER, moderationCase.targetId());
+            }
         }
         return applyResolution(moderationCase, command.moderatorId(), action, command.note(), clock.instant(),
                 false);

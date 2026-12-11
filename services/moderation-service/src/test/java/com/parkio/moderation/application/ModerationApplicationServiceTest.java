@@ -2816,6 +2816,61 @@ class ModerationApplicationServiceTest {
         assertThat(outbox.events).isEmpty();
     }
 
+    /**
+     * A case row that still names an erased account (left by a write-back before erasure raised the case version)
+     * cannot suspend, restore or penalise it: the owner fence says the account is erased, and the decision is
+     * refused before anything is recorded or sent.
+     */
+    @Test
+    void anAccountDecisionAboutAnErasedAccountIsRefused() {
+        for (ModerationAction action : List.of(ModerationAction.SUSPEND_USER, ModerationAction.RESTORE_USER,
+                ModerationAction.DEDUCT_POINTS)) {
+            UUID user = UUID.randomUUID();
+            UUID caseId = openSeriousCase(ModerationTargetType.USER, user);
+            erasedUsers.add(user);
+            outbox.events.clear();
+
+            assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action,
+                    "x", true)))
+                    .as(action.name())
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+            assertThat(cases.byId.get(caseId).status()).as(action.name()).isEqualTo(ModerationStatus.OPEN);
+        }
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /**
+     * A case about an account erased while it was open names the sentinel, as the retry after the erasure's 409
+     * reloads it: suspending, restoring or penalising the sentinel is refused, with no decision, violation or event,
+     * and staff can still dismiss the case.
+     */
+    @Test
+    void anAccountDecisionAboutTheSentinelIsRefusedAndTheCaseCanStillBeDismissed() {
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, AccountErasureHandler.ERASED_USER_SENTINEL);
+        outbox.events.clear();
+
+        for (ModerationAction action : List.of(ModerationAction.SUSPEND_USER, ModerationAction.RESTORE_USER,
+                ModerationAction.REDUCE_TRUST)) {
+            assertThatThrownBy(() -> service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), action,
+                    "x", true)))
+                    .as(action.name())
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(ex -> ((ModerationException) ex).errorCode())
+                    .isEqualTo(ModerationErrorCode.INVALID_CASE_STATE);
+        }
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.APPROVE, "erased",
+                true));
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.REJECTED);
+    }
+
     @Test
     void staffSeeTheAppealedDecisionBesideEachAppeal() {
         UUID user = UUID.randomUUID();
