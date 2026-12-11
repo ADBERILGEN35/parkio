@@ -76,6 +76,8 @@ class SpotDetailViewerHttpTest {
                 .andExpect(jsonPath("$.status").value("FILLED"))
                 .andExpect(jsonPath("$.parkingSessionId").value(record))
                 .andExpect(jsonPath("$.claimUndoableUntil").value("2026-07-21T09:05:00Z"))
+                // C28 item 1, 02:20Z amendment: the listing's end as stored, not null.
+                .andExpect(jsonPath("$.expiresAt").value("2026-07-21T09:10:00Z"))
                 .andExpect(jsonPath("$.communityWarning").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain(owner.toString(), "ownerUserId", "confidenceScore");
