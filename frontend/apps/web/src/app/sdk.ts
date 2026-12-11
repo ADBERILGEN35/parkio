@@ -114,14 +114,15 @@ export interface ParkioSdk {
 
 export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
   const transport = createApiClient(options);
-  // A chunk of its own, loaded on the first call of any of these clients (see ON_DEMAND_METHODS).
-  const onDemand = () => import('./sdkOnDemand');
 
   return Object.freeze({
     authApi: createAuthApi(transport),
     passwordResetApi: createPasswordResetApi(transport),
+    // The clients that load on first use (ON_DEMAND_METHODS) share a chunk of their own. Each load
+    // names the one creator it takes, right at the import(), so that the build keeps only those
+    // four: through a helper function the build would keep every export of the package.
     appealApi: loadedOnFirstCall(
-      () => onDemand().then(({ createAppealApi }) => createAppealApi(transport)),
+      () => import('./sdkOnDemand').then(({ createAppealApi }) => createAppealApi(transport)),
       ON_DEMAND_METHODS.appealApi,
     ),
     usersApi: createUsersApi(transport),
@@ -130,15 +131,15 @@ export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
     notificationsApi: createNotificationsApi(transport),
     gamificationApi: createGamificationApi(transport),
     moderationApi: loadedOnFirstCall(
-      () => onDemand().then(({ createModerationApi }) => createModerationApi(transport)),
+      () => import('./sdkOnDemand').then(({ createModerationApi }) => createModerationApi(transport)),
       ON_DEMAND_METHODS.moderationApi,
     ),
     analyticsApi: loadedOnFirstCall(
-      () => onDemand().then(({ createAnalyticsApi }) => createAnalyticsApi(transport)),
+      () => import('./sdkOnDemand').then(({ createAnalyticsApi }) => createAnalyticsApi(transport)),
       ON_DEMAND_METHODS.analyticsApi,
     ),
     adminApi: loadedOnFirstCall(
-      () => onDemand().then(({ createAdminApi }) => createAdminApi(transport)),
+      () => import('./sdkOnDemand').then(({ createAdminApi }) => createAdminApi(transport)),
       ON_DEMAND_METHODS.adminApi,
     ),
     waitlistApi: createWaitlistApi(transport),
