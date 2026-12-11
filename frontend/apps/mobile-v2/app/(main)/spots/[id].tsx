@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DETAIL_ZOOM } from '@parkio/geo';
 import type { PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -17,7 +18,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
-import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
+import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { DecisionCard } from '@/features/moderation/decision';
 import {
@@ -31,7 +32,11 @@ import { SpotActions } from '@/features/spots/SpotActions';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
-import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { parkingKeys } from '@/data/keys';
+import {
+  activeParkingSessionQueryOptions,
+  spotDetailQueryOptions,
+} from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
 import {
   getRejectionPresentation,
@@ -53,26 +58,42 @@ export default function SpotDetailScreen() {
   const spotId = typeof params.id === 'string' ? params.id : '';
   const now = useNowTick(1000);
   const { colors } = theme;
-  // A successful claim hides the spot from its claimer (the next GET is a 404), so the
-  // screen remembers the claim instead of reading that 404 as "taken by someone else".
+  // An older server hides a claimed spot from its claimer (the next GET is a 404), so the
+  // screen remembers a claim whose answer named no parking record instead of reading that 404 as
+  // "taken by someone else". A newer server answers the claimer with the spot and their record.
   const [claimedByMe, setClaimedByMe] = useState(false);
+  const queryClient = useQueryClient();
 
   const spotQuery = useQuery({
     ...spotDetailQueryOptions(spotId),
-    // A gone or claimed spot cannot come back; stop asking (each successful read is a logged view).
+    // A gone or claimed spot cannot come back by itself; stop asking (each successful read is a
+    // logged view). Cancelling the claimer's record refreshes it.
     refetchInterval: (query) =>
-      claimedByMe || discoveryFailureKind(query.state.error) === 'not_found' ? false : 30_000,
+      claimedByMe ||
+      Boolean(query.state.data?.parkingSessionId) ||
+      discoveryFailureKind(query.state.error) === 'not_found'
+        ? false
+        : 30_000,
     retry: false,
   });
 
   // Ownership: the public payload is privacy-sanitized, so read the caller's own record of the
-  // spot; owners get the richer counters + owner status copy.
-  const { ownSpot, refetch: refetchOwnSpot } = useOwnSpot(spotId);
+  // spot; owners get the richer counters + owner status copy. The answer's owner flag spares the
+  // reads for somebody else's spot.
+  const { ownership, ownSpot, refetch: refetchOwnSpot } = useOwnSpot(
+    spotId,
+    spotQuery.data?.viewerOwnsSpot,
+  );
+  // Read only for the driver who claimed the spot: is the record that claimed it still running?
+  const activeSession = useQuery({
+    ...activeParkingSessionQueryOptions(),
+    enabled: Boolean(spotQuery.data?.parkingSessionId),
+  });
 
   // A 404 on a later poll means the spot was taken, expired or removed while it was open. The
   // query keeps its last data, which must not be shown as a free spot. Other errors keep it.
   const gone = spotQuery.isError && discoveryFailureKind(spotQuery.error) === 'not_found';
-  const isOwnSpot = ownSpot !== null;
+  const isOwnSpot = ownership === 'own';
   useEffect(() => {
     if (gone && isOwnSpot) {
       refetchOwnSpot();
@@ -144,7 +165,9 @@ export default function SpotDetailScreen() {
     );
   }
 
-  const live = isLiveStatus(spot.status);
+  // The countdown follows the status: a spot the viewer claimed keeps its stored expiry but is
+  // taken, so it shows none.
+  const live = isOpenSpot(spot);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
@@ -154,6 +177,15 @@ export default function SpotDetailScreen() {
   const isOwner = isOwnSpot;
   const dimmed = spot.status === 'FILLED' || spot.status === 'EXPIRED';
   const showActions = !isOwner && live;
+  const warning = spotCommunityWarning(spot);
+  // The driver whose parking record claimed the spot: it stays open for them, with that record.
+  const claimerRecordId = !isOwner ? (spot.parkingSessionId ?? null) : null;
+  // A failed read of the record says nothing about whether it ended (review N5).
+  const claimRecordUnknown =
+    claimerRecordId !== null && activeSession.isError && activeSession.data === undefined;
+  const claimRecordActive =
+    claimerRecordId !== null &&
+    (activeSession.isPending || activeSession.data?.id === claimerRecordId);
   const rejection = ownSpot?.rejection ?? spot.rejection ?? null;
   const structuredRejection = Boolean(isOwner && spot.status === 'REJECTED' && rejection);
   const migrationRejection = isLegacySystemMigrationRejection(rejection);
@@ -298,11 +330,57 @@ export default function SpotDetailScreen() {
             </Card>
           )}
 
-          {(spot.status === 'SUSPICIOUS' || dimmed) && (
+          {claimerRecordId !== null && (
+            <Card tone={1} style={styles.ownerCard}>
+              <AppText variant="titleMd" testID="spot-claimed-by-viewer">
+                {t('spot.claimed.title')}
+              </AppText>
+              {claimRecordUnknown ? (
+                <>
+                  <AppText
+                    variant="bodySm"
+                    color={colors.error}
+                    testID="spot-claimed-record-failed"
+                  >
+                    {t('spot.claimed.recordFailed')}
+                  </AppText>
+                  <Button
+                    label={t('common.retry')}
+                    variant="tonal"
+                    size="sm"
+                    icon="refresh"
+                    onPress={() => void activeSession.refetch()}
+                  />
+                </>
+              ) : claimRecordActive ? (
+                <>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('spot.claimed.body')}
+                  </AppText>
+                  <ActiveParkingSessionBanner />
+                </>
+              ) : (
+                <>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('spot.claimed.ended')}
+                  </AppText>
+                  <Button
+                    label={t('spot.claimed.historyCta')}
+                    variant="tonal"
+                    size="sm"
+                    icon="history"
+                    onPress={() => router.push('/(main)/profile/parking-history')}
+                  />
+                </>
+              )}
+            </Card>
+          )}
+
+          {(spot.status === 'SUSPICIOUS' || (dimmed && claimerRecordId === null)) && (
             <Badge
               label={
                 spot.status === 'SUSPICIOUS'
-                  ? t('spot.suspicious.body')
+                  ? t(warning ? `spot.warning.${warning}` : 'spot.suspicious.body')
                   : spot.status === 'FILLED'
                     ? t('spot.filled.body')
                     : t('spot.expired.body')
@@ -411,7 +489,15 @@ export default function SpotDetailScreen() {
               spotId={spot.id}
               variant="bar"
               position={{ latitude: spot.latitude, longitude: spot.longitude }}
-              onClaimed={() => setClaimedByMe(true)}
+              viewerOwnsSpot={spot.viewerOwnsSpot}
+              communityWarning={spot.communityWarning}
+              onClaimed={(claimed) => {
+                if (claimed?.parkingSessionId) {
+                  queryClient.setQueryData(parkingKeys.spot(spotId), claimed);
+                } else {
+                  setClaimedByMe(true);
+                }
+              }}
             />
           </Glass>
         </View>

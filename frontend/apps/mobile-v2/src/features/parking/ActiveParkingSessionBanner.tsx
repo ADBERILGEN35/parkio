@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import type { ParkingSessionResponse } from '@parkio/types';
 import { needsActiveConfirmation } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +22,8 @@ import { useAuthStore } from '@/state/authStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { parkingApi } from '@/services/api';
+import { formatClock } from '@/lib/time';
+import { serverDeadline } from '@/services/serverClock';
 import { formatElapsedFromStartedAt } from './elapsedDuration';
 import { useActiveParkingSession } from './useActiveParkingSession';
 import { useNowTicker } from './useNowTicker';
@@ -29,6 +32,7 @@ import {
   PARKING_SESSION_NOT_ACTIVE,
   PARKING_SESSION_NOT_FOUND,
   useTerminalParkingSession,
+  type TerminalParkingOp,
   type TerminalParkingPhase,
 } from './useTerminalParkingSession';
 
@@ -49,7 +53,19 @@ export function ActiveParkingSessionBanner() {
     enabled: Boolean(userId),
   });
   const sessionId = query.data?.id ?? null;
-  const terminal = useTerminalParkingSession(sessionId);
+  const onEnded = useCallback(
+    (op: TerminalParkingOp, result: ParkingSessionResponse) => {
+      // The record of a claim says whether cancelling it took the claim back.
+      if (op !== 'cancel') return;
+      if (result.claimUndoResult === 'SPOT_REOPENED') {
+        toast.show(t('parkingSession.cancel.spotReopened'), 'success');
+      } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
+        toast.show(t('parkingSession.cancel.spotStaysTaken'), 'neutral');
+      }
+    },
+    [t, toast],
+  );
+  const terminal = useTerminalParkingSession(sessionId, { onEnded });
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
   const [staleLeaveConfirmOpen, setStaleLeaveConfirmOpen] = useState(false);
@@ -177,6 +193,17 @@ export function ActiveParkingSessionBanner() {
   const completeBlocked = busy || terminal.operation === 'cancel';
   const cancelBlocked = busy || terminal.operation === 'complete';
   const locationBlocked = busy || requiresActiveConfirmation;
+  // A record that claimed a community spot: cancelling it inside its window reopens the spot.
+  const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
+  // The window is the server's: counted on its time, so a wrong phone clock neither hides the
+  // undo nor promises it too long (review N1). The ticker re-renders this every second.
+  const claimUndo = claimUndoUntil !== null ? serverDeadline(claimUndoUntil) : null;
+  const claimUndoOpen = claimUndo !== null && claimUndo.leftMs > 0;
+  const cancelConfirmBody = !session.spotId
+    ? t('parkingSession.cancel.confirmBody')
+    : claimUndoOpen
+      ? t('parkingSession.cancel.confirmBodyUndo')
+      : t('parkingSession.cancel.confirmBodyStaysTaken');
 
   return (
     <Glass radius={16} key={`active-session:${userId ?? 'anon'}:${session.id}`}>
@@ -205,6 +232,20 @@ export function ActiveParkingSessionBanner() {
           </View>
           <Chip label={t('parkingSession.active.status')} selected size="sm" />
         </View>
+
+        {claimUndoOpen && claimUndo ? (
+          <AppText
+            variant="labelSm"
+            color={colors.onSurfaceVariant}
+            numberOfLines={3}
+            testID="active-parking-claim-undo"
+          >
+            {t('parkingSession.claimUndo.until', {
+              // On the phone's own clock, so "until" matches the time the user sees.
+              time: formatClock(new Date(claimUndo.onPhoneClockMs).toISOString()),
+            })}
+          </AppText>
+        ) : null}
 
         {status ? (
           <View style={styles.statusRow} testID="active-parking-terminal-status">
@@ -356,7 +397,7 @@ export function ActiveParkingSessionBanner() {
       <ConfirmModal
         visible={cancelConfirmOpen}
         title={t('parkingSession.cancel.confirmTitle')}
-        body={t('parkingSession.cancel.confirmBody')}
+        body={cancelConfirmBody}
         confirmLabel={t('parkingSession.cancel.confirmCta')}
         cancelLabel={t('common.cancel')}
         confirmVariant="destructive"

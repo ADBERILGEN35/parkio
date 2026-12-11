@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { publicGeocodingKeys } from '@/data/keys';
 import { publicGeocodingApi } from '@/services/api';
+import { placesFromSearchResponse } from '@/features/places/placeSearchAnswer';
 
 /** Certified public autocomplete limit (R6G / web Public Explore). */
 export const PUBLIC_GEOCODING_RESULT_LIMIT = 5;
@@ -14,7 +15,9 @@ export function publicPlaceSearchQueryOptions(query: string) {
   return queryOptions({
     queryKey: publicGeocodingKeys.places(trimmed),
     queryFn: ({ signal }) =>
-      publicGeocodingApi.searchPlaces(trimmed, PUBLIC_GEOCODING_RESULT_LIMIT, signal),
+      publicGeocodingApi
+        .searchPlacesResponse(trimmed, PUBLIC_GEOCODING_RESULT_LIMIT, signal)
+        .then(placesFromSearchResponse),
     enabled: trimmed.length >= 3,
     staleTime: 5 * 60_000,
     retry: false,

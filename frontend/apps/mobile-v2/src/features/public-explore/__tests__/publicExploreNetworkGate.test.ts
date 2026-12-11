@@ -22,6 +22,7 @@ jest.mock('@/services/api', () => ({
   },
   geocodingApi: {
     searchPlaces: jest.fn(),
+    searchPlacesResponse: jest.fn(),
   },
 }));
 
@@ -75,6 +76,7 @@ describe('public Explore anonymous network hard gate', () => {
     jest.mocked(parkingApi.getMunicipalFacility).mockClear();
     jest.mocked(parkingApi.getSpot).mockClear();
     jest.mocked(geocodingApi.searchPlaces).mockClear();
+    jest.mocked(geocodingApi.searchPlacesResponse).mockClear();
   });
 
   it('queryFn calls only publicExploreApi.list with limit<=6 and radius<=5000', async () => {
@@ -109,6 +111,7 @@ describe('public Explore anonymous network hard gate', () => {
     expect(parkingApi.getMunicipalFacility).not.toHaveBeenCalled();
     expect(parkingApi.getSpot).not.toHaveBeenCalled();
     expect(geocodingApi.searchPlaces).not.toHaveBeenCalled();
+    expect(geocodingApi.searchPlacesResponse).not.toHaveBeenCalled();
   });
 
   it('renderable count ignores municipalTotalInScope and invalid coords', () => {

@@ -202,4 +202,31 @@ describe('MapSearchOverlay place results for screen readers', () => {
     expect(queryByText('Alsancak Mahallesi, İzmir')).toBeNull();
     expect(getByLabelText('Alsancak Mahallesi, İzmir')).toBeTruthy();
   });
+
+  // VM-N3: the provider sent "Alsancak Gar" five times, two neighbourhoods alternating.
+  it('shows a place the provider sent several times once', () => {
+    const gar = (id: string, secondary: string, lat: number) => ({
+      id,
+      primary: 'Alsancak Gar',
+      secondary,
+      displayName: `Alsancak Gar, ${secondary}`,
+      lat,
+      lng: 27.1428,
+    });
+    mockPlaceSearch.mockReturnValue(
+      search({
+        data: [
+          gar('g1', 'Mimar Sinan Mahallesi, İzmir', 38.4385),
+          gar('g2', 'Alsancak Mahallesi, İzmir', 38.4387),
+          gar('g3', 'Mimar Sinan Mahallesi, İzmir', 38.4386),
+          gar('g4', 'Alsancak Mahallesi, İzmir', 38.4388),
+          gar('g5', 'Mimar Sinan Mahallesi, İzmir', 38.4385),
+        ],
+      }),
+    );
+    const { getAllByText, getByLabelText } = renderOverlay();
+    expect(getAllByText('Alsancak Gar')).toHaveLength(2);
+    expect(getByLabelText('Alsancak Gar, Mimar Sinan Mahallesi, İzmir')).toBeTruthy();
+    expect(getByLabelText('Alsancak Gar, Alsancak Mahallesi, İzmir')).toBeTruthy();
+  });
 });

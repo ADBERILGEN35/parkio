@@ -9,7 +9,7 @@ import { Chip } from '@/components/ui/Chip';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
-import { isLiveStatus, statusVisual } from '@/components/spots/statusVisuals';
+import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
@@ -82,12 +82,13 @@ function OpenSpotSheet({
     [onClose, spot.id],
   );
 
-  const live = isLiveStatus(spot.status);
+  const live = isOpenSpot(spot);
   const fraction =
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
   const chips = spotChips(spot, t);
+  const warning = spotCommunityWarning(spot);
 
   return (
     <BottomSheet
@@ -122,8 +123,14 @@ function OpenSpotSheet({
             </AppText>
             <View style={styles.metaRow}>
               <MaterialCommunityIcons name={visual.icon} size={13} color={visual.fg} />
-              <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1} style={styles.metaText}>
-                {t(`status.${spot.status}`)}
+              <AppText
+                variant="bodySm"
+                color={warning ? visual.fg : colors.onSurfaceVariant}
+                numberOfLines={1}
+                style={styles.metaText}
+              >
+                {/* One report keeps the spot listed; the peek names the doubt, not "suspicious". */}
+                {warning ? t(`spot.warningShort.${warning}`) : t(`status.${spot.status}`)}
                 {typeof distanceMeters === 'number' ? ` · ${formatDistance(distanceMeters, locale)}` : ''}
               </AppText>
             </View>
@@ -138,10 +145,23 @@ function OpenSpotSheet({
           )}
         </View>
 
-        <SpotActions spotId={spot.id} variant="peek" />
+        <SpotActions
+          spotId={spot.id}
+          variant="peek"
+          viewerOwnsSpot={spot.viewerOwnsSpot}
+          communityWarning={spot.communityWarning}
+        />
 
         {/* Expanded content */}
         <View style={styles.expanded}>
+          {warning ? (
+            <View style={styles.warningRow} testID="spot-sheet-warning">
+              <MaterialCommunityIcons name="alert-outline" size={16} color={visual.fg} />
+              <AppText variant="bodySm" color={visual.fg} style={styles.metaText}>
+                {t(`spot.warning.${warning}`)}
+              </AppText>
+            </View>
+          ) : null}
           <SpotPhoto
             uri={fullPhoto.data ?? photo.data}
             linkFailed={photo.isError && (!expanded || fullPhoto.isError)}
@@ -190,6 +210,7 @@ const styles = StyleSheet.create({
   peekLabels: { flex: 1, gap: 3 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { flexShrink: 1 },
+  warningRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   ringWrap: { alignItems: 'center', gap: 2 },
   // Enough top padding that the photo card stays below the fold at peek height.
   expanded: { gap: 10, paddingTop: 16 },

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   FlatList,
@@ -123,6 +123,9 @@ export function QuickActionsRow({
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
   };
   const saveMutation = savingKind === 'WORK' ? savedPlaceActions.setWork : savedPlaceActions.setHome;
+  // One save per pick (MMAP-20): a second tap before the first answer must not save again. The
+  // mutation's own pending flag arrives a render late, so a ref closes the gap.
+  const saveInFlight = useRef(false);
 
   const parkingIds = useMemo(
     () =>
@@ -392,13 +395,19 @@ export function QuickActionsRow({
             ? 'assistant.quickActions.pickWork'
             : 'assistant.quickActions.pickHome',
         )}
+        busy={saveMutation.isPending}
         onClose={() => {
           saveMutation.reset();
           setSavingKind(null);
         }}
         onSelect={(item) => {
+          if (saveInFlight.current) return;
+          saveInFlight.current = true;
           const kind = savingKind;
           saveMutation.mutate(item.destination, {
+            onSettled: () => {
+              saveInFlight.current = false;
+            },
             onSuccess: () => {
               setSavingKind(null);
               showSavedNotice(
