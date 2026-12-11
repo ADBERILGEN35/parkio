@@ -142,12 +142,27 @@ type DiscoverySelectionOrigin = 'map' | 'list' | 'control' | 'system';
  */
 type CenterSource =
   | { kind: 'place' | 'destination'; label: string }
-  | { kind: 'point' | 'location' | 'home' };
+  | { kind: 'point' | 'location' | 'home' | 'default' };
 
 const CENTER_LABEL_KEYS = {
   point: 'selectedMapPoint',
   location: 'currentLocation',
   home: 'savedHome',
+  default: 'defaultCenter',
+} as const;
+
+/** Why there is no device position, once something has been searched. */
+const GEO_ERROR_KEYS = {
+  denied: 'geoDenied',
+  failed: 'geoFailed',
+  unavailable: 'geoUnavailable',
+} as const;
+
+/** The same, when the page searched around the default centre instead. */
+const GEO_DEFAULT_CENTER_KEYS = {
+  denied: 'geoDeniedDefaultCenter',
+  failed: 'geoFailedDefaultCenter',
+  unavailable: 'geoUnavailableDefaultCenter',
 } as const;
 
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
@@ -1162,6 +1177,37 @@ export function MapPage({
   };
 
   /**
+   * No position. While nothing has been searched yet, search around the default centre (as
+   * Explore does for signed-out visitors) and say so; a search already made stays as it is.
+   */
+  const searchWithoutPosition = useCallback(
+    (reason: keyof typeof GEO_ERROR_KEYS, { initial }: { initial: boolean }) => {
+      setGeoStatus('error');
+      const optional = searchCommittedRef.current ? null : currentOptionalSearchFields();
+      if (!optional) {
+        setGeoError(t(GEO_ERROR_KEYS[reason]));
+        dropUnsearchableSelection();
+        return;
+      }
+      setGeoError(t(GEO_DEFAULT_CENTER_KEYS[reason]));
+      applyCoords(DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng);
+      setCenterSource({ kind: 'default' });
+      runSearch(
+        { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng, ...optional },
+        { reveal: !(initial && restoredSelection) },
+      );
+    },
+    [
+      applyCoords,
+      currentOptionalSearchFields,
+      dropUnsearchableSelection,
+      restoredSelection,
+      runSearch,
+      t,
+    ],
+  );
+
+  /**
    * Resolve the browser location, take the map there and search around it. `initial` marks
    * the on-mount attempt: its answer is dropped when the user has searched somewhere in the
    * meantime (a chosen place, a picked point), so a slow fix never overrides that choice.
@@ -1171,9 +1217,7 @@ export function MapPage({
       const geolocation =
         typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
       if (!geolocation) {
-        setGeoStatus('error');
-        setGeoError(t('geoUnavailable'));
-        dropUnsearchableSelection();
+        searchWithoutPosition('unavailable', { initial });
         return;
       }
       setGeoStatus('locating');
@@ -1195,23 +1239,15 @@ export function MapPage({
           runSearch({ lat, lng, ...optional }, { reveal: !(initial && restoredSelection) });
         },
         (error) => {
-          setGeoStatus('error');
-          setGeoError(
-            error.code === error.PERMISSION_DENIED ? t('geoDenied') : t('geoFailed'),
-          );
-          dropUnsearchableSelection();
+          // A fix slower than the timeout ends here too, with TIMEOUT.
+          searchWithoutPosition(error.code === error.PERMISSION_DENIED ? 'denied' : 'failed', {
+            initial,
+          });
         },
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [
-      currentOptionalSearchFields,
-      dropUnsearchableSelection,
-      restoredSelection,
-      runSearch,
-      setValue,
-      t,
-    ],
+    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue],
   );
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the

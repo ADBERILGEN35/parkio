@@ -6,6 +6,7 @@
   "selectedMapPoint": "seçilen harita noktası",
   "currentLocation": "mevcut konumunuz",
   "savedHome": "kayıtlı ev alanınız",
+  "defaultCenter": "İzmir şehir merkezi",
   "smartReturnReady": "Kayıtlı evinizin yakınındaki park yerleri gösteriliyor.",
   "smartReturnSetup": "Kayıtlı eviniz yakınında aramak için Profil'de Akıllı Dönüş'ü kurun.",
   "smartReturnOpen": "Akıllı Dönüş ayarlarını aç",
@@ -53,6 +54,9 @@
     "bothHiddenDescription": "İşaretçileri ve sonuçları yeniden göstermek için Topluluk park yerleri veya Belediye tesisleri katmanını açın. Yakın sonuç verisi yüklü kalır."
   },
   "geoUnavailable": "Bu tarayıcıda konum hizmeti yok. Elle arama yapabilirsiniz.",
+  "geoDeniedDefaultCenter": "Konum izni verilmedi; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
+  "geoFailedDefaultCenter": "Konumunuz belirlenemedi; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
+  "geoUnavailableDefaultCenter": "Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "geoDenied": "Konum izni verilmedi. Elle arama yapabilirsiniz.",
   "geoFailed": "Konumunuz belirlenemedi. Elle arama yapabilirsiniz.",
   "mapUnavailableTitle": "Harita yüklenemedi.",

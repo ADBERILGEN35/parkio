@@ -188,6 +188,12 @@ function stubGeolocation(value: Partial<Geolocation> | undefined) {
 
 const originalGeolocation = navigator.geolocation;
 
+/**
+ * A browser that has not answered the position request yet: the page neither moves nor searches on
+ * its own. The default here; a test of a fix, a refusal or a failure stubs its own answer.
+ */
+const UNANSWERED_GEOLOCATION: Partial<Geolocation> = { getCurrentPosition: () => undefined };
+
 /** A `window.matchMedia` whose desktop query can be flipped, as when a tablet rotates. */
 function stubDesktopQuery(initial: boolean) {
   let desktop = initial;
@@ -354,12 +360,12 @@ describe('MapPage', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    // Default: geolocation unavailable so the map uses the İzmir fallback and
-    // does not auto-search. Individual tests override this as needed.
-    stubGeolocation(undefined);
+    // Default: no position yet, so the map shows the İzmir fallback and does not search on its
+    // own. Individual tests override this as needed.
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
-  it('initializes to the İzmir fallback center when geolocation is unavailable', async () => {
+  it('initializes to the İzmir fallback center while no position has come', async () => {
     renderWithProviders(<MapPage />);
 
     expect(await screen.findByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
@@ -543,22 +549,87 @@ describe('MapPage', () => {
     });
   });
 
-  it('shows a friendly message and keeps manual search when geolocation is denied', async () => {
+  const aroundTheCentre = 'parking around the İzmir city centre is shown. You can search elsewhere.';
+  it.each([
+    ['refused', { code: 1 }, `Location permission was not granted, so ${aroundTheCentre}`],
+    ['not found', { code: 2 }, `We could not determine your location, so ${aroundTheCentre}`],
+    ['too slow', { code: 3 }, `We could not determine your location, so ${aroundTheCentre}`],
+  ])('searches around the default centre, and says so, when the position is %s', async (_, failure, message) => {
+    const searched: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        searched.push(`${query.get('lat')},${query.get('lng')}`);
+        return HttpResponse.json([spot]);
+      }),
+    );
     stubGeolocation({
       getCurrentPosition: (_success, error) =>
-        error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+        error?.({
+          ...failure,
+          PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
+          TIMEOUT: 3,
+        } as GeolocationPositionError),
     });
 
     renderWithProviders(<MapPage />);
 
-    expect(
-      await screen.findByText('Location permission was not granted. You can search manually.'),
-    ).toBeInTheDocument();
-    // Fallback viewport remains and manual search is still available.
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+    expect(searched).toEqual(['38.4237,27.1428']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    expect(screen.getByText('Near the İzmir city centre')).toBeInTheDocument();
+    // Manual search is still available.
     const user = userEvent.setup();
     await openSearchOptions(user);
     expect(screen.getByRole('button', { name: 'Search nearby' })).toBeInTheDocument();
+  });
+
+  it('says so in Turkish', async () => {
+    await withLocale('tr');
+    try {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+      stubGeolocation(undefined);
+      renderWithProviders(<MapPage />);
+
+      expect(
+        await screen.findByText(
+          'Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.',
+        ),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('İzmir şehir merkezi yakını')).toBeInTheDocument();
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  it('leaves a search the user already made where it is when the position fails afterwards', async () => {
+    const searched: string[] = [];
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+        searched.push(new URL(request.url).searchParams.get('lat') ?? '');
+        return HttpResponse.json([]);
+      }),
+    );
+    let fail: () => void = () => undefined;
+    stubGeolocation({
+      getCurrentPosition: (_success, error) => {
+        fail = () => error?.({ code: 2, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+      },
+    });
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+    await waitFor(() => expect(searched).toEqual(['41.5']));
+
+    act(() => fail());
+
+    expect(
+      await screen.findByText('We could not determine your location. You can search manually.'),
+    ).toBeInTheDocument();
+    expect(searched).toEqual(['41.5']);
+    expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
   });
 
   it('fills the coordinate fields when a location is picked on the map', async () => {
@@ -1190,7 +1261,7 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   it('does not fetch or render an active session for unauthenticated users', async () => {
@@ -1384,9 +1455,9 @@ describe('MapPage Parking Session (Park Here)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
     );
-    // Unavailable mount geolocation keeps the mobile sheet collapsed so the
+    // No position on mount keeps the mobile sheet collapsed so the
     // bottom Parking Session stack (Park Here / Active card) stays visible.
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showInfo').mockImplementation(() => undefined);
@@ -1572,7 +1643,7 @@ describe('MapPage Parking Session (terminal actions)', () => {
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () => HttpResponse.json(activeParkingSession)),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showInfo').mockImplementation(() => undefined);
@@ -1656,7 +1727,7 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -1998,7 +2069,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -2440,7 +2511,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
         }),
       ),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
@@ -2961,11 +3032,17 @@ describe('MapPage keeps discovery results current (#669)', () => {
         HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' }),
       ),
     );
+    // No position yet: the page searches only where the test does.
+    stubGeolocation(UNANSWERED_GEOLOCATION);
     // Frozen clock that the test advances; real time still flows so msw and user-event settle.
     // The file-level beforeEach mocked Date only, so reset it before installing fake timers.
     vi.useRealTimers();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(TEST_NOW);
+  });
+
+  afterEach(() => {
+    restoreGeolocation();
   });
 
   async function searchAt(user: ReturnType<typeof userEvent.setup>) {
@@ -3153,7 +3230,7 @@ describe('MapPage searches where the user points the map', () => {
       ),
       http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   /** One nearby spot around the centre with latitude `lat`; any other centre has none. */
@@ -3616,18 +3693,25 @@ describe('MapPage searches where the user points the map', () => {
       error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
   };
   it.each([
-    ['a spot', 'spot', refused, /Location permission was not granted/],
-    ['a facility', 'facility', refused, /Location permission was not granted/],
-    ['a spot, in a browser without a location service,', 'spot', undefined, /Geolocation is not available/],
+    ['a spot', 'spot', refused, /Location permission was not granted, so parking around/],
+    ['a facility', 'facility', refused, /Location permission was not granted, so parking around/],
+    [
+      'a spot, in a browser without a location service,',
+      'spot',
+      undefined,
+      /Geolocation is not available in this browser, so parking around/,
+    ],
   ])(
-    'gives up %s the URL named when no position can be had',
+    'gives up %s the URL named when the default centre searched without a position does not hold it',
     async (_what, key, geolocation, message) => {
-      let searches = 0;
+      const searchedLatitudes: string[] = [];
       server.use(
-        http.get(`${API_BASE}/parking/spots/nearby`, () => {
-          searches += 1;
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searchedLatitudes.push(new URL(request.url).searchParams.get('lat') ?? '');
           return HttpResponse.json([spot]);
         }),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([])),
       );
       stubGeolocation(geolocation);
       const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
@@ -3635,10 +3719,10 @@ describe('MapPage searches where the user points the map', () => {
       });
 
       expect(await screen.findByText(message)).toBeInTheDocument();
-      // Nothing is searched without a position, so the answer that could hold it never comes.
       await waitFor(() => expect(router.state.location.search).toBe(''));
-      expect(searches).toBe(0);
-      expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+      expect(searchedLatitudes).toEqual(['38.4237']);
+      // No preview is coming, so the results open as they do after any search.
+      expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
     },
   );
 
@@ -3684,7 +3768,7 @@ describe('MapPage asks for roadside rows only where the server publishes them', 
       ),
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
     );
-    stubGeolocation(undefined);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
   });
 
   afterEach(async () => {
