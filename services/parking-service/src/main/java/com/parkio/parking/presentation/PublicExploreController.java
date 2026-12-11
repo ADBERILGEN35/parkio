@@ -4,9 +4,11 @@ import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.presentation.dto.PublicExploreDiscoveryResponse;
 import com.parkio.parking.presentation.dto.PublicExploreFacilityMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,9 +30,17 @@ public class PublicExploreController {
             Set.of("lat", "lng", "radiusMeters", "limit");
 
     private final PublicExploreQueryService service;
+    private final Clock clock;
 
+    /** Stamps its answers with the system clock. */
     public PublicExploreController(PublicExploreQueryService service) {
+        this(service, Clock.systemUTC());
+    }
+
+    @Autowired
+    public PublicExploreController(PublicExploreQueryService service, Clock clock) {
         this.service = service;
+        this.clock = clock;
     }
 
     @GetMapping
@@ -48,7 +58,10 @@ public class PublicExploreController {
                         result.facilities().stream().map(PublicExploreFacilityMapper::from).toList(),
                         result.municipalTotalInScope(),
                         result.municipalHiddenCount(),
-                        result.communitySpotCountInScope()));
+                        result.communitySpotCountInScope(),
+                        // The cache keeps its policy; the body carries its own time, so a cached copy is
+                        // not shown as fresher than it is.
+                        clock.instant()));
     }
 
     private static PublicExploreQueryService.DiscoveryQuery parseQuery(HttpServletRequest request) {

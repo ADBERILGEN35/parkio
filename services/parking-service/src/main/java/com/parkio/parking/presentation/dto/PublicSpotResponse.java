@@ -2,6 +2,7 @@ package com.parkio.parking.presentation.dto;
 
 import com.parkio.parking.application.result.SpotView;
 import com.parkio.parking.domain.ParkingSpot;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -15,9 +16,14 @@ import java.util.UUID;
  * <p>{@code rejection} is additive and only present when structured rejection metadata exists.
  *
  * <p>Also additive: {@code communityWarning} ({@code MAYBE_TAKEN} or {@code REPORTED_RISKY}) on a listed
- * spot with one negative report, else null; and, only in the claim answer and for the driver who claimed
- * the spot, {@code parkingSessionId} (their parking record) and {@code claimUndoableUntil} (until when
- * cancelling that record re-opens the spot; null when it cannot).
+ * spot with one negative report, else null; and, only for the driver who claimed the spot, in the claim
+ * answer and in their spot detail while their parking record holds the spot, {@code parkingSessionId}
+ * (that record) and {@code claimUndoableUntil} (until when cancelling that record re-opens the spot; null
+ * when it cannot).
+ *
+ * <p>{@code viewerOwnsSpot}, additive: whether the signed-in user the answer is for owns the spot, so a
+ * client needs no second request to find out; null when the answer is built without a user. It never
+ * says who the owner is.
  */
 public record PublicSpotResponse(
         UUID id,
@@ -38,7 +44,36 @@ public record PublicSpotResponse(
         SpotRejectionResponse rejection,
         String communityWarning,
         UUID parkingSessionId,
-        Instant claimUndoableUntil) {
+        Instant claimUndoableUntil,
+        @Schema(description = "Whether the signed-in viewer owns this spot; null without a viewer. "
+                + "Never says who the owner is.", nullable = true)
+        Boolean viewerOwnsSpot) {
+
+    public PublicSpotResponse(
+            UUID id,
+            UUID mediaId,
+            double latitude,
+            double longitude,
+            String addressText,
+            String description,
+            boolean manualLocationEdited,
+            List<String> suitableVehicleTypes,
+            String parkingContext,
+            String legalStatus,
+            List<String> violationReasons,
+            String status,
+            Instant expiresAt,
+            Instant createdAt,
+            Instant updatedAt,
+            SpotRejectionResponse rejection,
+            String communityWarning,
+            UUID parkingSessionId,
+            Instant claimUndoableUntil) {
+        this(id, mediaId, latitude, longitude, addressText, description, manualLocationEdited,
+                suitableVehicleTypes, parkingContext, legalStatus, violationReasons, status,
+                expiresAt, createdAt, updatedAt, rejection, communityWarning, parkingSessionId,
+                claimUndoableUntil, null);
+    }
 
     public PublicSpotResponse(
             UUID id,
@@ -98,6 +133,14 @@ public record PublicSpotResponse(
 
     /** {@code forModerator}: the viewer may moderate this spot and is told who rejected it. */
     public static PublicSpotResponse from(SpotView view, boolean forModerator) {
+        return from(view, forModerator, null);
+    }
+
+    /**
+     * {@code forModerator}: the viewer may moderate this spot and is told who rejected it.
+     * {@code viewerUserId}: the signed-in user the answer is for, or null; sets {@code viewerOwnsSpot}.
+     */
+    public static PublicSpotResponse from(SpotView view, boolean forModerator, UUID viewerUserId) {
         ParkingSpot s = view.spot();
         SpotRejectionResponse rejection = SpotRejectionResponse.from(s.rejection(), forModerator);
         return new PublicSpotResponse(
@@ -107,6 +150,7 @@ public record PublicSpotResponse(
                 s.violationReasons().stream().map(Enum::name).toList(),
                 s.status().name(), s.expiresAt(), s.createdAt(), s.updatedAt(), rejection,
                 view.communityWarning() == null ? null : view.communityWarning().name(),
-                view.parkingSessionId(), view.claimUndoableUntil());
+                view.parkingSessionId(), view.claimUndoableUntil(),
+                viewerUserId == null ? null : s.isOwnedBy(viewerUserId));
     }
 }

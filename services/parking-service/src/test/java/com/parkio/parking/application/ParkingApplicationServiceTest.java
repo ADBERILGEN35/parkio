@@ -1429,6 +1429,50 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
+    void reviewQueueSaysWithTheServerClockWhetherAnApprovalStillPublishesAndHowManySecondsAreLeft() {
+        ParkingSpot older = submitForReview(NOW);
+        ParkingSpot fresh = submitForReview(NOW.plus(Duration.ofMinutes(10)));
+
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE).minusMillis(1_500));
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true))
+                .extracting(item -> item.spot().id(), SpotReviewQueueItem::approvalTooLate,
+                        SpotReviewQueueItem::reviewSecondsLeft)
+                .containsExactly(tuple(older.id(), false, 1L), tuple(fresh.id(), false, 601L));
+
+        // Whole seconds, rounded down: a countdown from them never outlasts the deadline.
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE).minusMillis(1));
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true))
+                .extracting(item -> item.spot().id(), SpotReviewQueueItem::approvalTooLate,
+                        SpotReviewQueueItem::reviewSecondsLeft)
+                .containsExactly(tuple(older.id(), false, 0L), tuple(fresh.id(), false, 600L));
+
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE));
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true))
+                .extracting(item -> item.spot().id(), SpotReviewQueueItem::approvalTooLate,
+                        SpotReviewQueueItem::reviewSecondsLeft)
+                .containsExactly(tuple(fresh.id(), false, 600L));
+    }
+
+    @Test
+    void anApprovalPublishesExactlyWhileTheQueueSaysItIsNotTooLate() {
+        ParkingSpot lastMoment = submitForReview(NOW);
+        ParkingSpot atTheAge = submitForReview(NOW);
+
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE).minusMillis(1));
+        SpotReviewQueueItem listed = service.listSpotsAwaitingReview(UUID.randomUUID(), true).get(0);
+        assertThat(listed.approvalTooLate()).isFalse();
+        service.approveSpotFromReviewQueue(lastMoment.id(), UUID.randomUUID(), clock.instant());
+        assertThat(spots.byId.get(lastMoment.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+
+        clock.set(NOW.plus(MAX_PUBLISHABLE_AGE));
+        SpotReviewQueueItem late = SpotReviewQueueItem.at(spots.byId.get(atTheAge.id()), POLICY, false, clock.instant());
+        assertThat(late.approvalTooLate()).isTrue();
+        assertThat(late.reviewSecondsLeft()).isZero();
+        service.approveSpotFromReviewQueue(atTheAge.id(), UUID.randomUUID(), clock.instant());
+        assertThat(spots.byId.get(atTheAge.id()).status()).isEqualTo(ParkingSpotStatus.REVIEW_FAILED);
+    }
+
+    @Test
     void reviewQueueMarksTheSpotsTheReadingModeratorSubmitted() {
         // #808: a moderator may not decide on their own spot, so the queue tells them which it is.
         UUID moderator = UUID.randomUUID();

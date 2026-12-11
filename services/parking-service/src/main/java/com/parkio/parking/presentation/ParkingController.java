@@ -125,7 +125,8 @@ public class ParkingController {
                 .body(response.body());
     }
 
-    @Operation(summary = "Search nearby parking spots")
+    @Operation(summary = "Search nearby parking spots",
+            description = "Each spot says in viewerOwnsSpot whether the searcher owns it.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @GetMapping("/spots/nearby")
@@ -138,11 +139,16 @@ public class ParkingController {
         UUID searcherUserId = requireUserId(userId);
         SearchNearbyQuery query = new SearchNearbyQuery(searcherUserId, lat, lng, radius, limit);
         return parkingService.searchNearby(query).stream()
-                .map(spot -> PublicSpotResponse.from(parkingService.publicView(spot)))
+                .map(spot -> PublicSpotResponse.from(parkingService.publicView(spot), false, searcherUserId))
                 .toList();
     }
 
-    @Operation(summary = "Get parking spot details")
+    @Operation(
+            summary = "Get parking spot details",
+            description = "The owner and moderators see any spot; anyone else a listed spot, and the driver whose "
+                    + "parking record claimed a taken spot sees it with parkingSessionId and claimUndoableUntil. "
+                    + "Any other spot answers 404 SPOT_NOT_FOUND. viewerOwnsSpot says whether the viewer owns "
+                    + "the spot, never who does.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @GetMapping("/spots/{spotId}")
@@ -153,7 +159,7 @@ public class ParkingController {
         boolean canModerate = hasModeratorRole(roles);
         SpotView view = parkingService.viewSpot(spotId, viewerUserId, canModerate);
         // A moderator who owns the spot is its owner here, as in the rule against deciding one's own spot.
-        return PublicSpotResponse.from(view, canModerate && !view.spot().isOwnedBy(viewerUserId));
+        return PublicSpotResponse.from(view, canModerate && !view.spot().isOwnedBy(viewerUserId), viewerUserId);
     }
 
     /**
@@ -187,7 +193,9 @@ public class ParkingController {
      * and the moment they stop being publishable (#808). The decision itself is taken in
      * moderation-service, which records it and tells this service through the event path.
      */
-    @Operation(summary = "List spots waiting for a review decision (moderator)")
+    @Operation(summary = "List spots waiting for a review decision (moderator)",
+            description = "approvalTooLate and reviewSecondsLeft are decided with the server clock when the "
+                    + "answer is built, by the rule the approval applies.")
     @SecurityRequirement(name = "bearerAuth")
     @StandardApiResponses
     @GetMapping("/review-queue")
@@ -217,7 +225,7 @@ public class ParkingController {
                 verifierUserId, "POST", path, idempotencyKey, fingerprint, PublicSpotResponse.class,
                 () -> IdempotentResponse.first(200,
                         PublicSpotResponse.from(parkingService.publicView(parkingService.verifySpot(
-                                spotId, verifierUserId, request.result())))))
+                                spotId, verifierUserId, request.result())), false, verifierUserId)))
                 .body();
     }
 
@@ -317,8 +325,8 @@ public class ParkingController {
         try {
             IdempotentResponse<PublicSpotResponse> response = idempotencyService.execute(
                     claimerUserId, "POST", path, idempotencyKey, fingerprint, PublicSpotResponse.class,
-                    () -> IdempotentResponse.first(200,
-                            PublicSpotResponse.from(parkingService.claimSpotWithRecord(spotId, claimerUserId))));
+                    () -> IdempotentResponse.first(200, PublicSpotResponse.from(
+                            parkingService.claimSpotWithRecord(spotId, claimerUserId), false, claimerUserId)));
             communityClaimMetrics.recordSuccess(spotId, response.replayed());
             return response.body();
         } catch (RuntimeException failure) {
