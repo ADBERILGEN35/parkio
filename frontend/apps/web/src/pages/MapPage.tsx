@@ -1656,6 +1656,7 @@ export function MapPage({
             }
             onStyleUnavailable={() => setMapUnavailable(true)}
             onStyleRecovered={() => setMapUnavailable(false)}
+            fanOutCommunityMarkers
           />
         </Suspense>
       </div>

@@ -109,6 +109,12 @@ export interface NearbySpotsMapProps {
    * order stay as they are. The focused or selected marker is drawn on top. /map does not pass it.
    */
   fanOutMunicipalMarkers?: boolean;
+  /**
+   * E2E-WB-08: community spot markers that would cover one another, or share a point, fan out the same
+   * way, among themselves (municipal markers neither move for them nor count). /map passes it, so every
+   * listed spot can be reached on the map.
+   */
+  fanOutCommunityMarkers?: boolean;
   /** Controls drawn over the top of the map: framing and fanned markers stay below them. */
   topOverlayRef?: MapTopOverlayRef;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
@@ -143,14 +149,14 @@ function sameOffsets(a: ReadonlyMap<string, PixelOffset>, b: ReadonlyMap<string,
 
 /**
  * Lays out the municipal markers with {@link fanOutMarkers} whenever the view settles (load, moveend,
- * resize) or the facilities change, and reports each marker's pixel offset.
+ * resize) or the markers change, and reports each marker's pixel offset.
  */
-function MunicipalMarkerFanOut({
+function MarkerFanOut({
   facilities,
   topOverlayRef,
   onOffsets,
 }: {
-  facilities: readonly MunicipalFacility[];
+  facilities: readonly { id: string; latitude: number; longitude: number }[];
   topOverlayRef?: MapTopOverlayRef;
   onOffsets: (offsets: ReadonlyMap<string, PixelOffset>) => void;
 }) {
@@ -188,12 +194,20 @@ function MunicipalMarkerFanOut({
  * hidden from assistive technology and from the pointer, and drawn under the markers (they have a
  * z-index; connectors created later in the DOM would otherwise paint over them).
  */
-function FanConnector({ facilityId, offset }: { facilityId: string; offset: PixelOffset }) {
+function FanConnector({
+  facilityId,
+  offset,
+  testId = 'municipal-facility-fan-connector',
+}: {
+  facilityId: string;
+  offset: PixelOffset;
+  testId?: string;
+}) {
   return (
     <svg
       aria-hidden="true"
       focusable="false"
-      data-testid="municipal-facility-fan-connector"
+      data-testid={testId}
       data-fan-for={facilityId}
       width="1"
       height="1"
@@ -212,12 +226,15 @@ const SpotMarker = memo(function SpotMarker({
   selected,
   recommended,
   onSelect,
+  inertHalo = false,
 }: {
   spot: PublicSpot;
   selected: boolean;
   recommended?: boolean;
   /** Stable across renders so `memo` skips unaffected markers on selection. */
   onSelect: (id: string) => void;
+  /** A fanned marker's pulsing halo reaches its neighbours: it then lets the pointer through. */
+  inertHalo?: boolean;
 }) {
   const { t } = useTranslation(['map', 'common']);
   const status = getSpotStatusVisual(spot.status);
@@ -258,7 +275,14 @@ const SpotMarker = memo(function SpotMarker({
       )}
     >
       {selected ? (
-        <span className={cn('absolute inset-0 rounded-full opacity-30 motion-safe:animate-ping', status.dotClassName)} />
+        <span
+          data-testid="community-spot-marker-halo"
+          className={cn(
+            'absolute inset-0 rounded-full opacity-30 motion-safe:animate-ping',
+            status.dotClassName,
+            inertHalo && 'pointer-events-none',
+          )}
+        />
       ) : null}
       <span
         className={cn(
@@ -315,6 +339,7 @@ export function NearbySpotsMap({
   onStyleUnavailable,
   onStyleRecovered,
   fanOutMunicipalMarkers = false,
+  fanOutCommunityMarkers = false,
   topOverlayRef,
   municipalFreshnessClock,
   onViewCenterChange,
@@ -382,22 +407,66 @@ export function NearbySpotsMap({
     (next: ReadonlyMap<string, PixelOffset>) => setFanOffsets((previous) => (sameOffsets(previous, next) ? previous : next)),
     [],
   );
+  const [spotFanOffsets, setSpotFanOffsets] = useState<ReadonlyMap<string, PixelOffset>>(NO_OFFSETS);
+  const handleSpotFanOffsets = useCallback(
+    (next: ReadonlyMap<string, PixelOffset>) =>
+      setSpotFanOffsets((previous) => (sameOffsets(previous, next) ? previous : next)),
+    [],
+  );
 
   // Marker geometry/labels change only with the spot set; `selected` styling is a
   // cheap per-marker prop. Panning/dragging never rebuilds this list.
   const markers = useMemo(
     () =>
-      spots.map((spot) => (
-        <Marker key={`spot-${spot.id}`} longitude={spot.longitude} latitude={spot.latitude} anchor="center">
-          <SpotMarker
-            spot={spot}
-            selected={selectedId === spot.id}
-            recommended={recommendedRefIds?.has(spot.id) ?? false}
-            onSelect={handleSelect}
-          />
-        </Marker>
-      )),
-    [spots, selectedId, handleSelect, recommendedRefIds],
+      spots.map((spot) => {
+        const selected = selectedId === spot.id;
+        return (
+          <Marker
+            key={`spot-${spot.id}`}
+            longitude={spot.longitude}
+            latitude={spot.latitude}
+            anchor="center"
+            {...(fanOutCommunityMarkers
+              ? {
+                  offset: spotFanOffsets.get(spot.id) ?? NO_OFFSET,
+                  // As the fanned car parks: above the connectors, the focused or selected one on top.
+                  className: selected ? 'z-[2]' : 'z-[1] focus-within:z-[2]',
+                }
+              : {})}
+          >
+            <SpotMarker
+              spot={spot}
+              selected={selected}
+              recommended={recommendedRefIds?.has(spot.id) ?? false}
+              onSelect={handleSelect}
+              inertHalo={fanOutCommunityMarkers}
+            />
+          </Marker>
+        );
+      }),
+    [spots, selectedId, handleSelect, recommendedRefIds, fanOutCommunityMarkers, spotFanOffsets],
+  );
+
+  const spotFanConnectors = useMemo(
+    () =>
+      fanOutCommunityMarkers
+        ? spots.flatMap((spot) => {
+            const offset = spotFanOffsets.get(spot.id) ?? NO_OFFSET;
+            if (offset[0] === 0 && offset[1] === 0) return [];
+            return [
+              <Marker
+                key={`spot-fan-${spot.id}`}
+                longitude={spot.longitude}
+                latitude={spot.latitude}
+                anchor="center"
+                className="pointer-events-none"
+              >
+                <FanConnector facilityId={spot.id} offset={offset} testId="community-spot-fan-connector" />
+              </Marker>,
+            ];
+          })
+        : [],
+    [fanOutCommunityMarkers, spots, spotFanOffsets],
   );
 
   const municipalMarkers = useMemo(
@@ -645,11 +714,14 @@ export function NearbySpotsMap({
           />
         ) : null}
         {fanOutMunicipalMarkers ? (
-          <MunicipalMarkerFanOut
+          <MarkerFanOut
             facilities={municipalFacilities}
             topOverlayRef={topOverlayRef}
             onOffsets={handleFanOffsets}
           />
+        ) : null}
+        {fanOutCommunityMarkers ? (
+          <MarkerFanOut facilities={spots} topOverlayRef={topOverlayRef} onOffsets={handleSpotFanOffsets} />
         ) : null}
         <ParkedCarFocus request={parkedCarFocusRequest} />
         <ParkedCarFocus request={resultFocusRequest} />
@@ -692,6 +764,7 @@ export function NearbySpotsMap({
         ) : null}
 
         {fanConnectors}
+        {spotFanConnectors}
         {municipalMarkers}
         {markers}
 

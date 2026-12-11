@@ -46,6 +46,7 @@ function renderWithProviders(
 
 // Whether each render asked for fanned-out municipal markers: only Public Explore does (Asana 1219147334320125).
 const fanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
+const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 
@@ -68,6 +69,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription,
     selectionSummary,
     fanOutMunicipalMarkers,
+    fanOutCommunityMarkers,
     onViewCenterChange,
     onStyleUnavailable,
     onStyleRecovered,
@@ -92,9 +94,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     ariaDescription?: string;
     selectionSummary?: string | null;
     fanOutMunicipalMarkers?: boolean;
+    fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
     fanOutRequests.push(fanOutMunicipalMarkers);
+    communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
     <div role="region" aria-label={ariaLabel} aria-describedby="stub-map-description stub-map-selection">
       <span id="stub-map-description">{ariaDescription}</span>
@@ -409,6 +413,15 @@ describe('MapPage', () => {
     await screen.findByTestId('map-center');
     expect(fanOutRequests.length).toBeGreaterThan(0);
     expect(fanOutRequests.every((requested) => requested === undefined)).toBe(true);
+  });
+
+  it('fans out its community spot markers that would cover one another (E2E-WB-08)', async () => {
+    communityFanOutRequests.length = 0;
+    renderWithProviders(<MapPage />);
+
+    await screen.findByTestId('map-center');
+    expect(communityFanOutRequests.length).toBeGreaterThan(0);
+    expect(communityFanOutRequests.every((requested) => requested === true)).toBe(true);
   });
 
   it('auto-fills coordinates and searches when geolocation succeeds on mount', async () => {
