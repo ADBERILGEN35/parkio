@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.notification.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.notification.application.event.PointsDeductedEvent;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -116,6 +118,22 @@ class HeldDecisionFactPostgresIT {
         assertThat(noticesOf(claimer)).isEmpty();
         assertThat(heldFor(undone.eventId())).isEmpty();
         assertThat(waited).as("the owner's points waited for the undo's notice to commit").isTrue();
+    }
+
+    /**
+     * Review of #987: V22 is idempotent SQL. Run again on the migrated schema, it fails nothing and leaves the table
+     * and its indexes as they are.
+     */
+    @Test
+    void v22RunsAgainOnTheMigratedSchema() throws Exception {
+        String v22 = new ClassPathResource("db/migration/V22__create_held_decision_facts.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        jdbc.execute(v22);
+
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'held_decision_facts'"
+                + " ORDER BY indexname", String.class)).containsExactly("idx_held_decision_facts_decision",
+                "idx_held_decision_facts_held_at", "idx_held_decision_facts_user", "pk_held_decision_facts");
     }
 
     /**
