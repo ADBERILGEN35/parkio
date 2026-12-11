@@ -851,7 +851,7 @@ test.describe('WP-03 canonical routing acceptance', () => {
       .getByRole('tab', { name: 'Profile & Account' })
       .click();
     await page.getByRole('radio', { name: 'Türkçe' }).click();
-    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page).toHaveURL(/\/profile\?section=account$/);
     await expect(page).toHaveTitle('Parkio — Profil');
   });
 

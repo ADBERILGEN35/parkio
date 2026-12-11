@@ -1,7 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { Button, Icon, Input } from '@parkio/ui';
-import { createProfileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
+import {
+  createProfileUpdateSchema,
+  isValidPhoneNumber,
+  normalizePhoneNumber,
+  type ProfileUpdateFormValues,
+} from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
@@ -75,6 +80,12 @@ function FieldPlaceholder() {
   );
 }
 
+/** What user-service stores for a typed value: the phone without separators (C15), text trimmed. */
+function normalizeProfileValue(key: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return key === 'phoneNumber' ? normalizePhoneNumber(value.trim()) : value.trim();
+}
+
 function ProfileForm({ profile }: { profile: Profile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
@@ -113,7 +124,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues);
+  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeProfileValue);
 
   // The PATCH carries only the fields that differ from the stored profile: absent means "leave
   // unchanged", and an empty string clears the phone number or the city.
@@ -124,7 +135,16 @@ function ProfileForm({ profile }: { profile: Profile }) {
     }
     const body: UpdateProfileRequest = {};
     if (values.displayName !== serverValues.displayName) body.displayName = values.displayName;
-    if (values.phoneNumber !== serverValues.phoneNumber) body.phoneNumber = values.phoneNumber;
+    // C15: the phone counts as changed in its stored form. Only a changed one is checked, and it is
+    // sent in that form; one stored before the rule never blocks saving the other fields.
+    const phone = normalizePhoneNumber(values.phoneNumber);
+    if (phone !== normalizePhoneNumber(serverValues.phoneNumber)) {
+      if (!isValidPhoneNumber(values.phoneNumber)) {
+        setError('phoneNumber', { type: TRANSLATED_ERROR, message: t('profile.phoneInvalid') });
+        return;
+      }
+      body.phoneNumber = phone;
+    }
     if (values.city !== serverValues.city) body.city = values.city;
     if (Object.keys(body).length === 0) return;
     mutation.mutate(body);

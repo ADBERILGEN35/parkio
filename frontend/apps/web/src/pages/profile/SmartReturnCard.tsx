@@ -216,6 +216,12 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
   const busy = planMutation.isPending || notByCar.isPending || cancel.isPending;
   const mutationError = planMutation.error ?? notByCar.error ?? cancel.error;
   const hasMutationError = planMutation.isError || notByCar.isError || cancel.isError;
+  // The error shown is the latest action's: an earlier failure does not stay under a later result.
+  const clearErrors = () => {
+    planMutation.reset();
+    notByCar.reset();
+    cancel.reset();
+  };
 
   // Arriving from the notification deeplink: scroll the card into view, focus the
   // first unanswered action, and pulse a brief highlight so the eye lands here.
@@ -254,13 +260,14 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
         <TimePicker
           settings={settings}
           pending={planMutation.isPending}
-          onCancel={active || settings.todayStatus === 'NOT_BY_CAR' ? () => setMode('idle') : undefined}
+          onCancel={() => setMode('idle')}
           onSave={(returnTime) => {
             const expectedReturnAt = todayAt(returnTime);
             if (!expectedReturnAt || expectedReturnAt.getTime() <= Date.now()) {
               showError(t('smartReturn.pickLaterTime'));
               return;
             }
+            clearErrors();
             planMutation.mutate(
               { expectedReturnAt: expectedReturnAt.toISOString() },
               {
@@ -278,15 +285,16 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
           settings={settings}
           busy={busy}
           onEdit={() => setMode('pickTime')}
-          onCancel={() =>
+          onCancel={() => {
+            clearErrors();
             cancel.mutate(undefined, {
               onSuccess: () => {
                 setMode('idle');
                 showSuccess(t('smartReturn.cancelledToast'));
               },
               onError: () => showError(t('smartReturn.cancelError')),
-            })
-          }
+            });
+          }}
         />
       ) : settings.todayStatus === 'NOT_BY_CAR' ? (
         <NotDrivingState busy={busy} onChangedMind={() => setMode('pickTime')} />
@@ -295,15 +303,16 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
           cancelled={settings.todayStatus === 'CANCELLED'}
           busy={busy}
           onYes={() => setMode('pickTime')}
-          onNo={() =>
+          onNo={() => {
+            clearErrors();
             notByCar.mutate(undefined, {
               onSuccess: () => {
                 setMode('idle');
                 showSuccess(t('smartReturn.noPlanToast'));
               },
               onError: () => showError(t('smartReturn.planUpdateError')),
-            })
-          }
+            });
+          }}
         />
       )}
 
@@ -742,11 +751,20 @@ function HomeLocationField({
 }) {
   const { t } = useTranslation('settings');
   const [editing, setEditing] = useState(!hasHome);
+  const changeRef = useRef<HTMLButtonElement>(null);
+  // Set when "Change" is cancelled, so focus goes back to it instead of to the page.
+  const [refocusChange, setRefocusChange] = useState(false);
 
   // Collapse back to the saved chip whenever a home becomes set (e.g. after a pick).
   useEffect(() => {
     if (hasHome) setEditing(false);
   }, [hasHome]);
+
+  useEffect(() => {
+    if (!refocusChange) return;
+    changeRef.current?.focus();
+    setRefocusChange(false);
+  }, [refocusChange]);
 
   if (hasHome && !editing) {
     return (
@@ -764,6 +782,7 @@ function HomeLocationField({
             </span>
           </span>
           <button
+            ref={changeRef}
             type="button"
             onClick={() => setEditing(true)}
             className="flex min-h-11 items-center rounded-full px-sm text-label-sm font-semibold text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -780,12 +799,28 @@ function HomeLocationField({
       <PlaceSearch
         label={t('smartReturn.homeArea')}
         placeholder={t('smartReturn.homeSearchPlaceholder')}
-        onSelect={onSelect}
+        onSelect={(place) => {
+          onSelect(place);
+          setEditing(false);
+        }}
       />
       {error ? (
         <span role="alert" className="text-label-sm text-error">
           {error}
         </span>
+      ) : null}
+      {hasHome ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="self-start"
+          onClick={() => {
+            setEditing(false);
+            setRefocusChange(true);
+          }}
+        >
+          {t('smartReturn.cancel')}
+        </Button>
       ) : null}
     </div>
   );
