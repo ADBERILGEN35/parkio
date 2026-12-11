@@ -22,6 +22,13 @@ import { acquireParkingPosition } from './acquireParkingPosition';
 /** Stable domain conflict when the user already has an ACTIVE session. */
 export const ACTIVE_PARKING_SESSION_EXISTS = 'ACTIVE_PARKING_SESSION_EXISTS';
 
+/**
+ * MSHARE-09: an unclear attempt is resent as it was (same key, same place) only for this long.
+ * After that the user may have driven on: a retry first checks for the session the attempt may have
+ * started, and without one takes a new fix under a new key.
+ */
+export const UNCLEAR_ATTEMPT_RESEND_MS = 2 * 60_000;
+
 export type StartParkingPhase =
   | 'idle'
   | 'requestingPermission'
@@ -99,6 +106,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
     key: string;
     body: StartParkingSessionRequest;
     identity: string;
+    submittedAt: number;
   } | null>(null);
   const recheckPermissionRef = useRef(false);
   const inFlightRef = useRef(false);
@@ -248,7 +256,10 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
       }
 
       const idempotencyKey = (keyRef.current ??= createIdempotencyKey());
-      submittedRef.current = { key: idempotencyKey, body, identity: attemptIdentity };
+      // A resend keeps the first send's time, so the bound counts from when the place was read.
+      const submittedAt =
+        submitted && submitted.key === idempotencyKey ? submitted.submittedAt : Date.now();
+      submittedRef.current = { key: idempotencyKey, body, identity: attemptIdentity, submittedAt };
       setAttemptKey(idempotencyKey);
 
       setPhase('submitting');
@@ -374,12 +385,50 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
   const retry = useCallback(async () => {
     syncAttemptBoundary();
     if (phase === 'ambiguous' || phase === 'reconcileFailed') {
+      const submitted = submittedRef.current;
+      if (submitted && Date.now() - submitted.submittedAt > UNCLEAR_ATTEMPT_RESEND_MS) {
+        if (inFlightRef.current) return;
+        const startedUserId = userId;
+        const startedEpoch = sessionEpoch;
+        inFlightRef.current = true;
+        setPhase('reconciling');
+        let existing: ParkingSessionResponse | null;
+        try {
+          existing = await reconcileActive();
+        } catch {
+          if (stillSameUser(startedUserId, startedEpoch)) {
+            inFlightRef.current = false;
+            setPhase('reconcileFailed');
+          }
+          return;
+        }
+        if (!stillSameUser(startedUserId, startedEpoch)) return;
+        inFlightRef.current = false;
+        clearKeyIfNotSubmitted();
+        if (existing) {
+          // The old attempt did start the session.
+          setPhase('idle');
+          return;
+        }
+        // Nothing was started: this is a new attempt at the place the phone is now.
+        await runStart();
+        return;
+      }
       await runStart();
       return;
     }
     clearKeyIfNotSubmitted();
     await runStart();
-  }, [clearKeyIfNotSubmitted, phase, runStart, syncAttemptBoundary]);
+  }, [
+    clearKeyIfNotSubmitted,
+    phase,
+    reconcileActive,
+    runStart,
+    sessionEpoch,
+    stillSameUser,
+    syncAttemptBoundary,
+    userId,
+  ]);
 
   const reset = useCallback(() => {
     syncAttemptBoundary();
