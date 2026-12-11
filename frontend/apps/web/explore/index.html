@@ -80,6 +80,15 @@
         }
       }
     </style>
+    <!-- Without JavaScript the app cannot start, so the start-up notice, which asks to wait or to reload,
+    stays away, and the page says what is missing instead (WEBX-04). -->
+    <noscript>
+      <style>
+        #root .startup-notice {
+          display: none;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <!-- Shown until the app starts, in the markup of its own loading state; the app replaces it. -->
@@ -98,6 +107,18 @@
             </p>
             <div aria-hidden="true" class="skeleton-shimmer mt-md h-28 w-full rounded-2xl bg-surface-container-high"></div>
           </div>
+          <!-- Both languages: without a script the page cannot tell which one the visitor reads. -->
+          <noscript>
+            <div class="max-w-xl" data-nosnippet>
+              <p lang="tr" class="m-0 mt-md text-body-md text-on-surface">
+                Parkio'nun çalışması için JavaScript gerekir. Tarayıcınızın ayarlarından açın, ardından sayfayı yeniden
+                yükleyin.
+              </p>
+              <p lang="en" class="m-0 mt-md text-body-md text-on-surface">
+                Parkio needs JavaScript. Turn it on in your browser's settings, then reload the page.
+              </p>
+            </div>
+          </noscript>
           <!-- This page is indexed: `data-nosnippet` asks search engines not to quote the notice. -->
           <div class="startup-notice" role="alert" data-nosnippet hidden>
             <p lang="tr">

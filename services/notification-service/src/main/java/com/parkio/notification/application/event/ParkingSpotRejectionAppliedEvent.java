@@ -16,7 +16,9 @@ public record ParkingSpotRejectionAppliedEvent(
         UUID ownerUserId,
         String source,
         String reasonCode,
-        Instant occurredAt) {
+        Instant occurredAt,
+        Boolean appliedAfterEnd,
+        Boolean wasPublished) {
 
     public static final String TYPE = "ParkingSpotRejectionApplied";
 
@@ -42,6 +44,14 @@ public record ParkingSpotRejectionAppliedEvent(
             throw new IllegalArgumentException(TYPE + " needs eventId, parkingSpotId, ownerUserId and a source of "
                     + SOURCES);
         }
+    }
+
+    /**
+     * A moderator's rejection that reached the spot after it had ended (C5, additive); absent in older events,
+     * read as false.
+     */
+    public boolean isAppliedAfterEnd() {
+        return Boolean.TRUE.equals(appliedAfterEnd);
     }
 
     /** A code added on the producer's side after this copy is shown as {@code OTHER}, which every client knows. */

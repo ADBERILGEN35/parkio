@@ -43,12 +43,16 @@ public class DeviceTokenEntity {
     @Column(name = "version", nullable = false)
     private Long version;
 
+    @Column(name = "session_id")
+    private UUID sessionId;
+
     protected DeviceTokenEntity() {
         // for JPA
     }
 
     public DeviceTokenEntity(UUID id, UUID userId, String token, DevicePlatform platform, boolean active,
-                             Instant createdAt, Instant updatedAt, Long version) {
+                             Instant createdAt, Instant updatedAt, Long version, UUID sessionId) {
+        this.sessionId = sessionId;
         this.id = id;
         this.userId = userId;
         this.token = token;
@@ -89,5 +93,9 @@ public class DeviceTokenEntity {
 
     public Long getVersion() {
         return version;
+    }
+
+    public UUID getSessionId() {
+        return sessionId;
     }
 }

@@ -4,21 +4,27 @@ import com.parkio.moderation.domain.Appeal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Emitted when a moderator resolves an appeal (accepted or rejected). */
+/**
+ * Emitted when an admin resolves an appeal (accepted or rejected). {@code accountRestored} (additive, C3 amendment
+ * "Appeal outcome") is {@code true} exactly when the same transaction sends {@code UserRestored} with this case id:
+ * the accepted appeal of the suspension in force (D-A5). It is {@code false} for an accepted appeal that lifts
+ * nothing and for a rejected one, so notification-service tells the outcome this service decided.
+ */
 public record AppealResolvedEvent(
         UUID eventId,
         UUID appealId,
         UUID caseId,
         UUID userId,
         boolean accepted,
-        Instant occurredAt) implements ModerationEvent {
+        Instant occurredAt,
+        boolean accountRestored) implements ModerationEvent {
 
     public static final String TYPE = "AppealResolved";
     public static final String AGGREGATE_TYPE = "Appeal";
 
-    public static AppealResolvedEvent of(Appeal appeal, Instant occurredAt) {
+    public static AppealResolvedEvent of(Appeal appeal, boolean accountRestored, Instant occurredAt) {
         return new AppealResolvedEvent(UUID.randomUUID(), appeal.id(), appeal.caseId(),
-                appeal.appealUserId(), appeal.isAccepted(), occurredAt);
+                appeal.appealUserId(), appeal.isAccepted(), occurredAt, accountRestored);
     }
 
     @Override
