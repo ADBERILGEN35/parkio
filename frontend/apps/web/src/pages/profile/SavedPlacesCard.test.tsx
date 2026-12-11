@@ -454,3 +454,61 @@ describe('SavedPlacesCard', () => {
     expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0);
   });
 });
+
+/** A list that fails to load must not read as "nothing saved" (the Home and Work rows already say so). */
+describe('SavedPlacesCard after a failed list read', () => {
+  const failed = () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Boom.'), { status: 500 });
+
+  it('says the favourites could not be loaded and loads them again', async () => {
+    useSavedPlacesServer();
+    let fail = true;
+    server.use(
+      http.get(`${API_BASE}/places/favourites/destinations`, () =>
+        fail
+          ? failed()
+          : HttpResponse.json({
+              items: [
+                {
+                  id: FAVOURITE_ID,
+                  label: 'Kordon',
+                  latitude: 38.43,
+                  longitude: 27.14,
+                  source: 'GEOCODING',
+                  createdAt: STAMP,
+                  updatedAt: STAMP,
+                },
+              ],
+            }),
+      ),
+    );
+    renderWithProviders(<SavedPlacesCard />);
+
+    expect(await screen.findByText("Couldn't load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByText('No favourite places yet.')).not.toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Kordon')).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your saved places.")).not.toBeInTheDocument();
+  });
+
+  it('says favourite parking could not be loaded', async () => {
+    useSavedPlacesServer();
+    server.use(http.get(`${API_BASE}/places/favourites/parking`, failed));
+    renderWithProviders(<SavedPlacesCard />);
+
+    expect(await screen.findByText("Couldn't load your saved places.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('prints no count of recent places that did not load, and offers to load them again', async () => {
+    useSavedPlacesServer();
+    server.use(http.get(`${API_BASE}/places/recents/destinations`, failed));
+    renderWithProviders(<SavedPlacesCard />);
+
+    expect(await screen.findByRole('button', { name: 'Clear recent parking (1)' })).toBeEnabled();
+    expect(await screen.findByText("Couldn't load your saved places.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Clear recent destinations/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
