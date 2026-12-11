@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
-import { NetworkError, TimeoutError } from '@parkio/api-client';
+import { ConflictError, NetworkError, TimeoutError } from '@parkio/api-client';
 import { parkingKeys } from '@/data/keys';
 import { useAuthStore } from '@/state/authStore';
 import * as api from '@/services/api';
@@ -133,5 +133,45 @@ describe('useParkHereAtTarget when the answer is lost', () => {
 
     expect(outcome).toEqual({ status: 'conflict' });
     expect(recentMock).not.toHaveBeenCalled();
+  });
+  // Review N3: the kept key lives in one component; another surface sends a new one and meets the
+  // session it started as a conflict.
+  describe('when the server says a session is already running', () => {
+    const exists = () =>
+      new ConflictError({
+        code: 'ACTIVE_PARKING_SESSION_EXISTS',
+        message: 'exists',
+        traceId: 'trace-test',
+        timestamp: '2026-12-01T09:00:00Z',
+      });
+
+    it('takes a running session at this place as the one the user started', async () => {
+      startMock.mockRejectedValueOnce(exists());
+      activeMock.mockResolvedValue(session(FACILITY));
+      const { result } = renderTarget();
+
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.start({ ...FACILITY, target: TARGET });
+      });
+
+      expect(outcome).toEqual({ status: 'success', session: session(FACILITY) });
+      expect(result.current.phase).toBe('success');
+      expect(recentMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('still reports a running session elsewhere as a conflict', async () => {
+      startMock.mockRejectedValueOnce(exists());
+      activeMock.mockResolvedValue(session({ latitude: 38.5, longitude: 27.2 }));
+      const { result } = renderTarget();
+
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.start({ ...FACILITY, target: TARGET });
+      });
+
+      expect(outcome).toEqual({ status: 'conflict' });
+      expect(recentMock).not.toHaveBeenCalled();
+    });
   });
 });

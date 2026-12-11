@@ -196,13 +196,22 @@ export function useParkHereAtTarget() {
 
         unclearAttemptRef.current = null;
         if (isParkioApiError(error) && error.code === ACTIVE_PARKING_SESSION_EXISTS) {
+          let existing: ParkingSessionResponse | null = null;
           try {
-            const existing = await queryClient.fetchQuery(activeParkingSessionQueryOptions());
-            if (existing) {
-              queryClient.setQueryData(parkingKeys.activeSession(), existing);
-            }
+            existing = await queryClient.fetchQuery(activeParkingSessionQueryOptions());
           } catch {
             // ignore
+          }
+          if (!sameUser()) {
+            return { status: 'error' };
+          }
+          // The running session is at this very place: an earlier start whose answer was lost
+          // (another surface, or this one remounted) started it. It is the user's, not a conflict.
+          if (existing && samePlace(existing, input)) {
+            return started(existing);
+          }
+          if (existing) {
+            queryClient.setQueryData(parkingKeys.activeSession(), existing);
           }
           trackParkHereFailed('conflict', originSurface);
           setPhase('conflict');
