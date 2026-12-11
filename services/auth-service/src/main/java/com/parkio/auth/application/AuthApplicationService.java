@@ -868,7 +868,11 @@ public class AuthApplicationService {
             throw new AuthException(counted ? AuthErrorCode.PASSWORD_UNCHANGED : AuthErrorCode.INVALID_RESET_TOKEN);
         }
         String newPasswordHash = passwordHasher.hash(command.newPassword());
-        AuthUser user = transactions.execute(status -> storeResetPassword(userId, tokenHash, newPasswordHash, now));
+        // #994 review N5: an unverified account spends its invite here; that invite is locked before the account,
+        // in the order registration and verification take them, so neither waits on the other in a cycle.
+        UUID inviteFirst = current.emailVerified() ? null : current.registrationInviteId();
+        AuthUser user = transactions.execute(
+                status -> storeResetPassword(userId, inviteFirst, tokenHash, newPasswordHash, now));
         // The account's owner proved control of the mailbox and chose a new password: every client's
         // pair is cleared and the resetting client becomes known, so the owner can log in from it at
         // once, also while a distributed attack keeps the account's unknown clients waiting (CL-F15 v2).
@@ -904,7 +908,11 @@ public class AuthApplicationService {
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
     }
 
-    private AuthUser storeResetPassword(UUID userId, String tokenHash, String newPasswordHash, Instant now) {
+    private AuthUser storeResetPassword(UUID userId, UUID inviteFirst, String tokenHash, String newPasswordHash,
+                                        Instant now) {
+        if (inviteFirst != null) {
+            registrationInvites.lockById(inviteFirst);
+        }
         AuthUser user = authUsers.findByIdForUpdate(userId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.INVALID_RESET_TOKEN));
         PasswordResetToken resetToken = usableResetToken(tokenHash, now);

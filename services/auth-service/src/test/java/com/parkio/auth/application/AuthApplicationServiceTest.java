@@ -802,6 +802,30 @@ class AuthApplicationServiceTest {
         assertThat(verificationResendLimiter.released).containsExactly("moved@example.com");
     }
 
+    /**
+     * #994 review N5: registration and reset take the invite's row lock before the account's, in INVITE mode, so
+     * a registration with an account's own invite and that account's reset cannot deadlock.
+     */
+    @Test
+    void registrationAndResetLockTheInviteBeforeTheAccount() {
+        service = buildService(RegistrationMode.INVITE, false);
+        seedInvite("invite-order");
+        authUsers.lockLog = registrationInvites.lockLog;
+
+        registrationInvites.lockLog.clear();
+        service.register(new RegisterCommand("order@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-order"));
+        assertThat(registrationInvites.lockLog).containsSubsequence("invite", "user");
+        assertThat(registrationInvites.lockLog.indexOf("invite")).isLessThan(registrationInvites.lockLog.indexOf("user"));
+
+        service.forgotPassword(new ForgotPasswordCommand("order@example.com"));
+        registrationInvites.lockLog.clear();
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.tokenFor("order@example.com"), THIRD_PASSWORD));
+        assertThat(registrationInvites.lockLog).contains("invite", "user");
+        assertThat(registrationInvites.lockLog.indexOf("invite")).isLessThan(registrationInvites.lockLog.indexOf("user"));
+        assertThat(registrationInvites.spent(refreshTokenHasher.hash("invite-order"))).isTrue();
+    }
+
     private void seedInvite(String rawInvite) {
         registrationInvites.save(RegistrationInvite.issue(
                 refreshTokenHasher.hash(rawInvite), NOW.plus(Duration.ofDays(7)), NOW, "operator"));
@@ -2756,6 +2780,24 @@ class AuthApplicationServiceTest {
 
     private static final class FakeAuthUserRepository implements AuthUserRepository {
         private final Map<UUID, AuthUser> byId = new HashMap<>();
+        /** Where a test records row locks (N5); null records nothing. */
+        private List<String> lockLog;
+
+        @Override
+        public Optional<AuthUser> findByIdForUpdate(UUID id) {
+            if (lockLog != null) {
+                lockLog.add("user");
+            }
+            return findById(id);
+        }
+
+        @Override
+        public Optional<AuthUser> findByEmailForUpdate(String email) {
+            if (lockLog != null) {
+                lockLog.add("user");
+            }
+            return findByEmail(email);
+        }
 
         @Override
         public AuthUser save(AuthUser user) {

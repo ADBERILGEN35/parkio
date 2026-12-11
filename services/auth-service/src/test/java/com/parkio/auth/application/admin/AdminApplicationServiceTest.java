@@ -849,6 +849,10 @@ class AdminApplicationServiceTest {
 
     private static final class NoopRegistrationInviteRepository implements RegistrationInviteRepository {
         @Override
+        public void lockById(java.util.UUID inviteId) {
+        }
+
+        @Override
         public RegistrationInvite save(RegistrationInvite invite) {
             return invite;
         }
