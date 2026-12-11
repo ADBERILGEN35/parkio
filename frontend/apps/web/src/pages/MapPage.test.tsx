@@ -3298,6 +3298,39 @@ describe('MapPage searches where the user points the map', () => {
     expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
   });
 
+  it('takes the map for standing at a new search centre only by the stricter of two settles\' measures', async () => {
+    // WEBX-07 (WMAP-26): a settle before a search counts as the map standing at the new centre when
+    // it lay within the smaller of the two settles' distance thresholds. Here it lay 2 km off: near
+    // for the wide view it was measured in (3 km), far for the street view that follows (250 m).
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    locateAt(38.5, 27.2);
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+
+    await openSearchOptions(user);
+    await user.clear(screen.getByLabelText('Latitude'));
+    await user.type(screen.getByLabelText('Latitude'), '38.6');
+    await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.6,27.2'));
+    stubView.widthMeters = 20_000;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument(),
+    );
+
+    // The page settles the map there again, now at street zoom: the map on its way, not a move away.
+    stubView.widthMeters = 1_300;
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(screen.queryByRole('button', { name: 'Search this area' })).not.toBeInTheDocument();
+
+    // Once it has stood at the centre, the same move away counts.
+    await user.click(screen.getByRole('button', { name: 'stub-settle-at-center' }));
+    await user.click(screen.getByRole('button', { name: 'stub-settle-2km-away' }));
+    expect(await screen.findByRole('button', { name: 'Search this area' })).toBeInTheDocument();
+  });
+
   it('brings a result into view each time "show on map" is pressed in the list', async () => {
     const desktop = stubDesktopQuery(true);
     try {
