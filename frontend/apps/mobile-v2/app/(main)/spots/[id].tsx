@@ -180,6 +180,9 @@ export default function SpotDetailScreen() {
   const warning = spotCommunityWarning(spot);
   // The driver whose parking record claimed the spot: it stays open for them, with that record.
   const claimerRecordId = !isOwner ? (spot.parkingSessionId ?? null) : null;
+  // A failed read of the record says nothing about whether it ended (review N5).
+  const claimRecordUnknown =
+    claimerRecordId !== null && activeSession.isError && activeSession.data === undefined;
   const claimRecordActive =
     claimerRecordId !== null &&
     (activeSession.isPending || activeSession.data?.id === claimerRecordId);
@@ -332,7 +335,24 @@ export default function SpotDetailScreen() {
               <AppText variant="titleMd" testID="spot-claimed-by-viewer">
                 {t('spot.claimed.title')}
               </AppText>
-              {claimRecordActive ? (
+              {claimRecordUnknown ? (
+                <>
+                  <AppText
+                    variant="bodySm"
+                    color={colors.error}
+                    testID="spot-claimed-record-failed"
+                  >
+                    {t('spot.claimed.recordFailed')}
+                  </AppText>
+                  <Button
+                    label={t('common.retry')}
+                    variant="tonal"
+                    size="sm"
+                    icon="refresh"
+                    onPress={() => void activeSession.refetch()}
+                  />
+                </>
+              ) : claimRecordActive ? (
                 <>
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {t('spot.claimed.body')}

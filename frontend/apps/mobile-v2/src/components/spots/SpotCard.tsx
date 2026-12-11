@@ -124,7 +124,15 @@ export function SpotCard({
     return body;
   }
   return (
-    <PressableScale scaleTo={0.98} onPress={onPress} accessibilityRole="button" accessibilityLabel={spotTitle(spot, t)}>
+    <PressableScale
+      scaleTo={0.98}
+      onPress={onPress}
+      accessibilityRole="button"
+      // The pressable hides the rows from a screen reader, so the warning goes into its label.
+      accessibilityLabel={
+        warning ? `${spotTitle(spot, t)}, ${t(`spot.warning.${warning}`)}` : spotTitle(spot, t)
+      }
+    >
       {body}
     </PressableScale>
   );

@@ -57,6 +57,14 @@ describe('community warning on a listed spot', () => {
     getByText(/^\d{2}:\d{2}$/);
   });
 
+  // Review N7: the pressable card hides its rows from a screen reader, so the label names the doubt.
+  it('names the warning in the label of a card that opens the spot', () => {
+    const { getByLabelText } = renderWithProviders(
+      <SpotCard spot={makeSpot({ communityWarning: 'REPORTED_RISKY' })} photoUri={null} onPress={jest.fn()} />,
+    );
+    expect(getByLabelText(`Örnek sokak, ${tr['spot.warning.REPORTED_RISKY']}`)).toBeTruthy();
+  });
+
   it('keeps the card without a warning when the server sends none', () => {
     const { queryByTestId } = renderWithProviders(<SpotCard spot={makeSpot()} photoUri={null} />);
     expect(queryByTestId('spot-card-warning')).toBeNull();

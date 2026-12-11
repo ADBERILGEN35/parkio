@@ -6,9 +6,10 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockRecordId = '0b8f6c3a-0000-4000-8000-0000000000c1';
 const mockSpot = jest.fn<PublicSpot | undefined, []>();
-const mockActive = jest.fn<{ data: ParkingSessionResponse | null | undefined; isPending: boolean }, []>(
-  () => ({ data: null, isPending: false }),
-);
+const mockActive = jest.fn<
+  { data: ParkingSessionResponse | null | undefined; isPending: boolean; isError?: boolean; refetch?: () => void },
+  []
+>(() => ({ data: null, isPending: false }));
 const mockSpotOptions: { refetchInterval?: unknown }[] = [];
 const mockMySpotsOptions: { enabled?: boolean }[] = [];
 const mockActionProps: Record<string, unknown>[] = [];
@@ -200,6 +201,20 @@ describe('SpotDetailScreen for the driver who claimed the spot', () => {
     expect(queryByText('mock-active-session')).toBeNull();
     fireEvent.press(getByText(tr['spot.claimed.historyCta']));
     expect(mockPush).toHaveBeenCalledWith('/(main)/profile/parking-history');
+  });
+
+  // Review N5: a failed read of the record said it had ended.
+  it('says the record could not be checked, with a retry, when its read fails', () => {
+    const refetch = jest.fn();
+    mockSpot.mockReturnValue(claimed());
+    mockActive.mockReturnValue({ data: undefined, isPending: false, isError: true, refetch });
+    const { getByTestId, getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    expect(getByTestId('spot-claimed-record-failed')).toBeTruthy();
+    getByText(tr['spot.claimed.recordFailed']);
+    expect(queryByText(tr['spot.claimed.ended'])).toBeNull();
+    expect(queryByText(tr['spot.claimed.historyCta'])).toBeNull();
+    fireEvent.press(getByText(tr['common.retry']));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('stops polling the spot for its claimer', () => {
