@@ -24,6 +24,7 @@ import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -151,6 +152,33 @@ class MunicipalSourceMetricsTest {
         metrics.record(izum, complete, Duration.ZERO);
         assertThat(consecutiveIncompleteSnapshots(registry, izum)).isZero();
         assertThat(consecutiveIncompleteSnapshots(registry, "istanbul-ispark-parks")).isZero();
+    }
+
+    @Test
+    void anparkKonyaAndKayseriHaveSlaGaugesThatFollowTheirRuns() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MunicipalSourceHealthService healthService = mock(MunicipalSourceHealthService.class);
+        MunicipalSourceSlaPolicy.Evaluation healthy = evaluation(0, true, MunicipalSourceOperationalState.HEALTHY);
+        MunicipalSourceSlaPolicy.Evaluation failing = evaluation(2, true, MunicipalSourceOperationalState.DEGRADED);
+        when(healthService.izumSnapshot()).thenReturn(snapshot(IzumMunicipalParkingAdapter.SOURCE_KEY, healthy));
+        when(healthService.snapshot(anyString(), anyBoolean(), anyBoolean()))
+                .thenAnswer(inv -> snapshot(inv.getArgument(0), healthy));
+        MunicipalSourceMetrics metrics =
+                new MunicipalSourceMetrics(registry, healthService, new MunicipalSourceProperties());
+        metrics.registerGauges();
+        var failed = new MunicipalSyncResult(MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, "upstream_5xx", null);
+
+        for (String source : List.of("ankara-anpark-parks", "konya-bb-otopark-bilgileri", "kayseri-bb-otoparklar")) {
+            assertThat(registry.find("parkio.municipal.source.seconds_since_success")
+                    .tag("source_key", source).gauge()).as(source).isNotNull();
+            when(healthService.snapshot(eq(source), anyBoolean(), anyBoolean()))
+                    .thenReturn(snapshot(source, failing));
+
+            metrics.record(source, failed, Duration.ZERO);
+
+            assertThat(registry.find("parkio.municipal.source.consecutive_failures")
+                    .tag("source_key", source).gauge().value()).as(source).isEqualTo(2.0);
+        }
     }
 
     @Test

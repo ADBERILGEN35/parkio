@@ -37,7 +37,9 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OsmImportApplicationService {
@@ -52,6 +54,7 @@ public class OsmImportApplicationService {
     private final MunicipalFacilityIngestWriter ingestWriter;
     private final OsmDisplayLabelMetrics labelMetrics;
     private final Clock clock;
+    private final TransactionTemplate transactions;
 
     public OsmImportApplicationService(
             MunicipalSourceProperties properties,
@@ -62,7 +65,8 @@ public class OsmImportApplicationService {
             ObjectMapper objectMapper,
             MunicipalFacilityIngestWriter ingestWriter,
             OsmDisplayLabelMetrics labelMetrics,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.properties = properties;
         this.sources = sources;
         this.runs = runs;
@@ -72,9 +76,10 @@ public class OsmImportApplicationService {
         this.ingestWriter = ingestWriter;
         this.labelMetrics = labelMetrics;
         this.clock = clock;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional
     public OsmImportResult importFromConfiguredPath(boolean dryRun) {
         MunicipalSourceProperties.Osm osm = properties.getOsm();
         if (!properties.isEnabled() || !osm.isImportEnabled()) {
@@ -88,7 +93,12 @@ public class OsmImportApplicationService {
         return importPath(path, dryRun);
     }
 
-    @Transactional
+    /**
+     * Runs without a transaction of its own. The run row commits when it starts, each feature commits in its
+     * own short transaction, and the reconcile and the run's end follow in short transactions. An import-long
+     * transaction would sit idle while the file is read and parsed, which the database's idle-in-transaction
+     * guard ends, and a feature's writes would wait on rows that transaction had already changed.
+     */
     public OsmImportResult importPath(Path path, boolean dryRun) {
         Instant started = clock.instant();
         var source = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY);
@@ -138,7 +148,12 @@ public class OsmImportApplicationService {
                     rejectReasons.merge("access_not_publishable", 1, Integer::sum);
                     continue;
                 }
-                seen.add(feature.externalId());
+                if (!seen.add(feature.externalId())) {
+                    // A merged or hand-edited extract can list an element twice; its first copy was imported.
+                    rejected++;
+                    rejectReasons.merge("duplicate_feature", 1, Integer::sum);
+                    continue;
+                }
                 OsmDisplayLabelSelection label = OsmDisplayLabelPolicy.select(
                         labelPolicy, feature.externalId(), feature.allowlistedTags());
                 labelOutcomes.merge(label.outcome().metricOutcome(), 1, Integer::sum);
@@ -175,38 +190,38 @@ public class OsmImportApplicationService {
                         feature.access(),
                         metadata,
                         feature.rawRecordHash());
-                var upserted = ingestWriter.persistOsmFacility(
-                        source.id(), normalized, label.nameBearing(), started);
+                FeatureOutcome done = transactions.execute(status ->
+                        persistAndConflate(source.id(), feature, normalized, label.nameBearing(), started));
                 labelMetrics.record(label);
-                if (upserted.inserted()) {
+                if (done.persisted().inserted()) {
                     inserted++;
-                } else if (upserted.changed()) {
+                } else if (done.persisted().changed()) {
                     updated++;
                 } else {
                     unchanged++;
                     labelMetrics.recordUnchanged(labelPolicy);
                 }
-
-                if (properties.getOsm().isConflationEnabled()) {
-                    ConflationOutcome outcome = conflate(feature, upserted.facilityId(), dryRun, started);
-                    candidates += outcome.candidate() ? 1 : 0;
-                    autoMatched += outcome.auto() ? 1 : 0;
-                    reviewRequired += outcome.review() ? 1 : 0;
-                    rejectedMatches += outcome.rejected() ? 1 : 0;
-                    hardConflicts += outcome.hard() ? 1 : 0;
-                }
+                ConflationOutcome outcome = done.conflation();
+                candidates += outcome.candidate() ? 1 : 0;
+                autoMatched += outcome.auto() ? 1 : 0;
+                reviewRequired += outcome.review() ? 1 : 0;
+                rejectedMatches += outcome.rejected() ? 1 : 0;
+                hardConflicts += outcome.hard() ? 1 : 0;
             }
 
             int deactivated = 0;
             boolean completeSuccess = !dryRun;
-            if (!dryRun && completeSuccess) {
-                if (!runs.isRunning(runId.get())) {
+            if (!dryRun) {
+                Integer removed = transactions.execute(status -> runs.isRunning(runId.get())
+                        ? support.deactivateMissing(source.id(), seen, started)
+                        : null);
+                if (removed == null) {
                     log.warn("osm_import_ownership_lost sourceKey={} runId={} phase=before_reconcile",
                             OsmGeofabrikSourceKeys.SOURCE_KEY, runId.get());
                     return empty(MunicipalSyncRunStatus.FAILED, dryRun, path.getFileName().toString(), null,
                             "ownership_lost", "run ownership lost");
                 }
-                deactivated = support.deactivateMissing(source.id(), seen, started);
+                deactivated = removed;
             }
 
             Map<String, Object> report = new LinkedHashMap<>();
@@ -226,19 +241,25 @@ public class OsmImportApplicationService {
             MunicipalSyncResult syncResult = new MunicipalSyncResult(
                     MunicipalSyncRunStatus.SUCCESS,
                     features.size(), seen.size(), rejected, inserted, updated, unchanged, 0, null, null);
-            if (!runs.complete(runId.get(), clock.instant(), syncResult, null, sha)) {
+            Boolean completed = transactions.execute(status -> {
+                if (!runs.complete(runId.get(), clock.instant(), syncResult, null, sha)) {
+                    return false;
+                }
+                if (!dryRun) {
+                    sources.markSuccessful(source.id(), clock.instant());
+                }
+                support.saveImportRun(
+                        UUID.randomUUID(), runId.get(), path.getFileName().toString(),
+                        OsmGeofabrikSourceKeys.CANONICAL_URL, started, (long) bytes.length, sha,
+                        OsmGeofabrikSourceKeys.IMPORT_CONFIG_VERSION, clipVersion, dryRun, stats, clock.instant());
+                return true;
+            });
+            if (!Boolean.TRUE.equals(completed)) {
                 log.warn("osm_import_complete_ignored sourceKey={} runId={} reason=ownership_lost",
                         OsmGeofabrikSourceKeys.SOURCE_KEY, runId.get());
                 return empty(MunicipalSyncRunStatus.FAILED, dryRun, path.getFileName().toString(), sha,
                         "ownership_lost", "run ownership lost");
             }
-            if (!dryRun) {
-                sources.markSuccessful(source.id(), clock.instant());
-            }
-            support.saveImportRun(
-                    UUID.randomUUID(), runId.get(), path.getFileName().toString(),
-                    OsmGeofabrikSourceKeys.CANONICAL_URL, started, (long) bytes.length, sha,
-                    OsmGeofabrikSourceKeys.IMPORT_CONFIG_VERSION, clipVersion, dryRun, stats, clock.instant());
 
             log.info("osm_import_complete sourceKey={} extracted={} rejected={} inserted={} updated={} deactivated={} autoMatched={} review={}",
                     OsmGeofabrikSourceKeys.SOURCE_KEY, seen.size(), rejected, inserted, updated, deactivated, autoMatched, reviewRequired);
@@ -259,6 +280,27 @@ public class OsmImportApplicationService {
             }
             return empty(MunicipalSyncRunStatus.FAILED, dryRun, path.getFileName().toString(), null,
                     failed.errorCategory(), failed.errorSummary());
+        }
+    }
+
+    /**
+     * One feature's facility, link and provenance together with its conflation decision and any link move, in
+     * the caller's per-feature transaction, so a link this feature moves is committed before the next one.
+     */
+    private FeatureOutcome persistAndConflate(
+            UUID sourceId, OsmParkingFeature feature, NormalizedMunicipalFacility normalized,
+            boolean nameBearing, Instant now) {
+        MunicipalFacilityIngestWriter.FacilityPersistResult persisted =
+                ingestWriter.persistOsmFacility(sourceId, normalized, nameBearing, now);
+        if (!properties.getOsm().isConflationEnabled()) {
+            return new FeatureOutcome(persisted, ConflationOutcome.none());
+        }
+        try {
+            return new FeatureOutcome(persisted, conflate(feature, persisted.facilityId(), false, now));
+        } catch (RuntimeException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex.getMessage(), ex);
         }
     }
 
@@ -294,7 +336,11 @@ public class OsmImportApplicationService {
                     continue;
                 }
                 if (prior == ConflationDecision.MANUALLY_MATCHED || prior == ConflationDecision.AUTO_MATCHED) {
-                    if (!dryRun) {
+                    // A reviewer's match always moves the link; a stored automatic one only while auto-match is on,
+                    // as for a new automatic decision below.
+                    boolean moveLink = prior == ConflationDecision.MANUALLY_MATCHED
+                            || properties.getOsm().isAutoMatchEnabled();
+                    if (!dryRun && moveLink) {
                         support.reassignOsmLinkToFacility(
                                 sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id(),
                                 feature.externalId(), candidateFacility.facilityId(), now);
@@ -399,6 +445,10 @@ public class OsmImportApplicationService {
             return null;
         }
         return message.length() <= 1024 ? message : message.substring(0, 1024);
+    }
+
+    private record FeatureOutcome(
+            MunicipalFacilityIngestWriter.FacilityPersistResult persisted, ConflationOutcome conflation) {
     }
 
     private record ConflationOutcome(boolean candidate, boolean auto, boolean review, boolean rejected, boolean hard) {

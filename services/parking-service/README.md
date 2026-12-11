@@ -185,8 +185,11 @@ roadside parking only after an answer said `true`. `RoadsidePublishedHeaderFilte
 before the gateway check and before the query is read, so refusals and failures carry it
 too: the 401 for a request that skipped the gateway, the 400 `MALFORMED_REQUEST` for a
 missing or mistyped coordinate, the 400 `INVALID_REQUEST` for a refused query and a 500.
-The API gateway's own refusals (its 401 and 429) never reach parking-service and come
-without the header, which clients read as today's behaviour.
+The filter matches the path as Spring MVC routes it, so a spelling that reaches the list
+(an encoded letter such as `near%62y`, or a `;` parameter such as `nearby;x=1`) carries it as
+well. Answers the API gateway gives on its own never reach parking-service and come without
+the header: its 401 and 429, and a 5xx when parking-service cannot be reached. Clients read
+the header only on a 2xx and treat an absent header as today's behaviour.
 
 ## Spot review queue (#808)
 

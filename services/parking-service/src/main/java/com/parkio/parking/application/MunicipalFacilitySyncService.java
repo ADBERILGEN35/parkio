@@ -13,6 +13,7 @@ import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
@@ -46,6 +47,8 @@ public class MunicipalFacilitySyncService {
     private final MunicipalFacilityIngestWriter ingestWriter;
     private final OsmImportSupportRepository setReconciliation;
     private final Clock clock;
+    private final StableRejectedRecords stableRejected;
+    private final MunicipalSyncBackoff backoff = new MunicipalSyncBackoff();
 
     public MunicipalFacilitySyncService(
             List<MunicipalParkingSourceAdapter> adapters,
@@ -54,6 +57,18 @@ public class MunicipalFacilitySyncService {
             MunicipalFacilityIngestWriter ingestWriter,
             OsmImportSupportRepository setReconciliation,
             Clock clock) {
+        this(adapters, sources, runs, ingestWriter, setReconciliation, clock, StableRejectedRecords.defaults());
+    }
+
+    public MunicipalFacilitySyncService(
+            List<MunicipalParkingSourceAdapter> adapters,
+            MunicipalDataSourceRepository sources,
+            MunicipalSourceSyncRunRepository runs,
+            MunicipalFacilityIngestWriter ingestWriter,
+            OsmImportSupportRepository setReconciliation,
+            Clock clock,
+            StableRejectedRecords stableRejected) {
+        this.stableRejected = stableRejected;
         this.adapters = adapters.stream().collect(Collectors.toUnmodifiableMap(
                 MunicipalParkingSourceAdapter::sourceKey, Function.identity()));
         this.sources = sources;
@@ -68,6 +83,14 @@ public class MunicipalFacilitySyncService {
         if (adapter == null) throw new IllegalArgumentException("Unknown municipal source: " + sourceKey);
         MunicipalDataSourceRepository.Source source = sources.requireBySourceKey(sourceKey);
         Instant started = clock.instant();
+        var pause = backoff.active(sourceKey, started);
+        if (pause.isPresent()) {
+            // The provider turned the last run away (a 429, or a known refusal window): no request until then.
+            log.info("municipal_sync_skipped sourceKey={} reason=backoff errorCategory={} until={}",
+                    sourceKey, pause.get().category(), pause.get().until());
+            return result(MunicipalSyncRunStatus.SKIPPED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    pause.get().category(), "backing off until " + pause.get().until());
+        }
         var runId = runs.tryStart(source.id(), UUID.randomUUID().toString(), started);
         if (runId.isEmpty()) {
             log.info("municipal_sync_skipped sourceKey={} reason=concurrent_run", sourceKey);
@@ -138,7 +161,7 @@ public class MunicipalFacilitySyncService {
             }
 
             // Authoritative missing-set reconciliation only after a fully successful, non-empty feed.
-            int received = payload.size();
+            int received = adapter.receivedRecordCount(payload).orElse(payload.size());
             int accepted = normalized.size() - refused;
             int rejected = Math.max(0, received - accepted);
             // A feed with records of which none was stored has failed, unless the adapter left valid
@@ -211,6 +234,46 @@ public class MunicipalFacilitySyncService {
                 }
             }
 
+            if (reconciled) {
+                stableRejected.reset(sourceKey);
+            } else if (adapter.reconciliationMode() == ReconciliationMode.AUTHORITATIVE_FULL_SET
+                    && !incompleteSnapshotSkipped
+                    && seen.size() == accepted) {
+                // Decision D-P10: a list that rejects the same few records run after run is complete. Car
+                // parks absent from the whole list leave; a rejected record that still names a car park keeps it.
+                List<RejectedMunicipalRecord> rejectedRecords = adapter.rejectedRecords(payload);
+                if (stableRejected.observe(sourceKey, rejectedRecords, received)) {
+                    Set<String> listed = new HashSet<>(seen);
+                    for (RejectedMunicipalRecord record : rejectedRecords) {
+                        if (record.externalId() != null) {
+                            listed.add(record.externalId());
+                        }
+                    }
+                    long missing = previouslyActive.stream().filter(id -> !listed.contains(id)).count();
+                    // A list that suddenly shrinks keeps the safe behaviour: nothing leaves, and the run counts
+                    // as incomplete below. IZUM keeps its own rule that a smaller list never removes anything.
+                    boolean shrinks = IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)
+                            ? listed.size() < previouslyActive.size()
+                            : missing > previouslyActive.size() * LARGE_SHRINK_RATIO;
+                    if (shrinks) {
+                        log.warn("municipal_sync_skip_reconcile_stable_rejected_shrink sourceKey={} "
+                                        + "previouslyActive={} listed={} missing={}",
+                                sourceKey, previouslyActive.size(), listed.size(), missing);
+                    } else {
+                        if (!runs.isRunning(runId.get())) {
+                            log.warn("municipal_sync_ownership_lost sourceKey={} runId={} phase=before_reconcile",
+                                    sourceKey, runId.get());
+                            return ownershipLost();
+                        }
+                        reconciled = true;
+                        deactivated = setReconciliation.deactivateMissing(source.id(), listed, fetchedAt, true);
+                        log.info("municipal_sync_reconcile_stable_rejected_set sourceKey={} rejected={} "
+                                        + "received={} deactivated={}",
+                                sourceKey, rejectedRecords.size(), received, deactivated);
+                    }
+                }
+            }
+
             // An authoritative feed that could not reconcile (invalid rows make it untrustworthy) keeps
             // listing facilities that left it, run after run: every source says so in the log. An empty
             // feed has no row to distrust and is not reported.
@@ -230,6 +293,10 @@ public class MunicipalFacilitySyncService {
                 // (#246 review N2); otherwise one bad row in every short feed would hide the streak.
                 if (IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)
                         && accepted < previouslyActive.size()) {
+                    incompleteSnapshotSkipped = true;
+                } else if (!IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey) && received > 0) {
+                    // Every other provider's skipped reconciliation counts too (decision D-P10), so a list
+                    // that keeps removed car parks raises the incomplete-snapshot alert instead of staying silent.
                     incompleteSnapshotSkipped = true;
                 }
             }
@@ -276,6 +343,9 @@ public class MunicipalFacilitySyncService {
             }
             return result;
         } catch (RuntimeException failure) {
+            backoff.afterFailure(sourceKey, adapter, failure, clock.instant()).ifPresent(next ->
+                    log.info("municipal_sync_backoff sourceKey={} errorCategory={} until={}",
+                            sourceKey, next.category(), next.until()));
             return completeFailed(runId.get(), sourceKey, fingerprint, result(
                     MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     MunicipalSourceFailureClassifier.wireValue(failure), truncate(failure.getMessage())));

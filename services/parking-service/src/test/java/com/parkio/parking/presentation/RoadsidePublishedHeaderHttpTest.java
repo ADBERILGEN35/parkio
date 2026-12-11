@@ -10,11 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.parking.application.MunicipalFacilityQueryService;
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -105,6 +107,23 @@ abstract class RoadsidePublishedHeaderHttpTest {
         mockMvc.perform(throughTheGateway(NEARBY).param("lat", "38.42").param("lng", "27.14"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(header().string(HEADER, expected()));
+    }
+
+    /** Spring MVC routes these spellings to the list too: segments are decoded and {@code ;} parameters dropped. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "/api/v1/parking/facilities/near%62y",
+            "/api/v1/parking/facilities/%6Eearby",
+            "/api/v1/parking/facilities/nearby;x=1",
+            "/api/v1/parking/facilities;y=2/nearby"
+    })
+    void anotherSpellingOfTheListCarriesTheHeader(String rawPath) throws Exception {
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        mockMvc.perform(get(URI.create(rawPath + "?lat=38.42&lng=27.14")).header("X-Gateway-Auth", GATEWAY_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
                 .andExpect(header().string(HEADER, expected()));
     }
 

@@ -1,18 +1,24 @@
 package com.parkio.parking.infrastructure.persistence.municipal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
 
 import com.parkio.parking.application.IzelmanImportApplicationService;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.izelman.SourceAgeClassification;
 import com.parkio.parking.externalsource.izelman.TariffCurrentness;
+import com.parkio.parking.infrastructure.persistence.IzelmanImportRepositoryAdapter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -25,6 +31,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -51,6 +58,7 @@ class IzelmanImportPostgresIT {
     @Autowired IzelmanImportApplicationService importService;
     @Autowired JdbcTemplate jdbc;
     @Autowired Clock clock;
+    @MockitoSpyBean IzelmanImportRepositoryAdapter repository;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -116,6 +124,36 @@ class IzelmanImportPostgresIT {
     }
 
     @Test
+    void aCorrectedCoordinateKeepsTheFacilityAndItsId() throws Exception {
+        var first = importService.importConfigured(IzelmanSourceKeys.OPEN, false);
+        assertThat(first.inserted()).isEqualTo(1);
+        UUID facilityId = jdbc.queryForObject(
+                "SELECT id FROM municipal_parking_facilities WHERE primary_source_key=?",
+                UUID.class, IzelmanSourceKeys.OPEN);
+        // The same car park, its latitude corrected by about 4 m: its hashed id changes.
+        Path corrected = INPUT_DIR.resolve("corrected-open-facilities.csv");
+        Files.writeString(corrected, "OTOPARK_ADI;ILCE;MAHALLE;ADRES;YER_TARIFI;ACILIS_SAATI;KAPANIS_SAATI;"
+                + "KAPASITE;ENLEM;BOYLAM\r\n"
+                + "Uckuyular Acik Otoparki;Balcova;Inciralti;Deniz Sokak;near pier;00:00;23:00;120;38.401274;27.051234\r\n",
+                StandardCharsets.UTF_8);
+
+        var second = importService.importPath(IzelmanSourceKeys.OPEN, corrected, false);
+
+        assertThat(second.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(second.inserted()).isZero();
+        assertThat(second.deactivated()).isZero();
+        assertThat(jdbc.queryForList(
+                "SELECT id FROM municipal_parking_facilities WHERE primary_source_key=?",
+                UUID.class, IzelmanSourceKeys.OPEN)).containsExactly(facilityId);
+        assertThat(jdbc.queryForObject(
+                "SELECT active AND abs(latitude - 38.401274) < 1e-9 FROM municipal_parking_facilities WHERE id=?",
+                Boolean.class, facilityId)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_facility_source_links l "
+                        + "JOIN municipal_data_sources s ON s.id = l.source_id WHERE s.source_key=? AND l.active",
+                Integer.class, IzelmanSourceKeys.OPEN)).isEqualTo(1);
+    }
+
+    @Test
     void roadsideAndTariffImportPreserveUnknownSemantics() {
         var roadside = importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false);
         assertThat(roadside.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
@@ -178,6 +216,32 @@ class IzelmanImportPostgresIT {
         assertThat(bandsAfter).isEqualTo(bandsBefore);
         assertThat(facilitiesAfter).isEqualTo(facilitiesBefore);
         assertThat(current).isZero();
+    }
+
+    @Test
+    void aRowTheDatabaseRefusesIsRejectedAloneAndTheRunIsRecorded() throws Exception {
+        AtomicBoolean refuseNext = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (refuseNext.getAndSet(false)) {
+                // A real database error inside the row's write, as a refused value would raise.
+                jdbc.queryForObject("SELECT 1 / 0", Integer.class);
+            }
+            return invocation.callRealMethod();
+        }).when(repository).upsertRoadside(any(), any(), any(), any(), any(), anyBoolean());
+
+        var roadside = importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false);
+
+        assertThat(roadside.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(roadside.accepted()).isEqualTo(1);
+        // The second row repeats the first and is rejected as a duplicate in every run.
+        assertThat(roadside.rejected()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_roadside_segments", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM municipal_source_sync_runs r
+                JOIN municipal_data_sources s ON s.id = r.source_id
+                WHERE s.source_key = ? AND r.status = 'SUCCESS'
+                """, Integer.class, IzelmanSourceKeys.ROADSIDE)).isEqualTo(1);
     }
 
     @Test

@@ -8,8 +8,11 @@ import java.io.IOException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.server.RequestPath;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Puts {@value #HEADER} on every answer of {@value #PATH} (C28 item 4): {@code true} exactly when
@@ -28,6 +31,11 @@ public class RoadsidePublishedHeaderFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Parkio-Roadside-Published";
     static final String PATH = "/api/v1/parking/facilities/nearby";
+    /**
+     * Matched like Spring MVC routes a request: per decoded segment, without {@code ;} parameters. A raw URI
+     * comparison would let {@code near%62y} or {@code nearby;x=1} reach the list without the header.
+     */
+    private static final PathPattern ROUTE = PathPatternParser.defaultInstance.parse(PATH);
 
     private final ObjectProvider<RoadsideParkingController> roadside;
     private volatile Boolean published;
@@ -39,7 +47,8 @@ public class RoadsidePublishedHeaderFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !PATH.equals(request.getRequestURI());
+        RequestPath path = RequestPath.parse(request.getRequestURI(), request.getContextPath());
+        return !ROUTE.matches(path.pathWithinApplication());
     }
 
     @Override

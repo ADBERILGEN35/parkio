@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -59,6 +61,26 @@ class IzumMunicipalParkingAdapterBadRecordTest {
     }
 
     @Test
+    void aFirstRecordWithoutARequiredKeyIsRejectedAloneAndTheFeedIsRead() throws IOException {
+        ArrayNode payload = fixture();
+        int records = payload.size();
+        ((ObjectNode) payload.get(0)).remove("occupancy");
+
+        assertThat(adapter.validateContract(payload).fields()).contains("ufid", "lat", "lng", "occupancy");
+        assertThat(adapter.normalizeFacilities(payload, FETCHED_AT)).hasSize(records - 1);
+    }
+
+    @Test
+    void aValueThatCannotBeReadCostsThatRecordOnly() throws IOException {
+        ArrayNode payload = fixture();
+        int records = payload.size();
+        ((ObjectNode) payload.get(1)).put("lat", "n/a");
+
+        assertThat(adapter.normalizeFacilities(payload, FETCHED_AT)).hasSize(records - 1);
+        assertThat(adapter.normalizeOccupancy(payload, FETCHED_AT)).hasSize(records - 1);
+    }
+
+    @Test
     void aRecordPlacedOutsideTurkeyIsDropped() throws IOException {
         ArrayNode payload = fixture();
         int records = payload.size();
@@ -98,6 +120,20 @@ class IzumMunicipalParkingAdapterBadRecordTest {
         assertThat(log).contains("ufid=\"" + repeated + "\" reasons=ufid_repeated");
         // The id and the reason codes only: no other field of the record reaches the log.
         assertThat(log).doesNotContain(misplacedName);
+    }
+
+    @Test
+    void anUnreadableRecordIsRejectedUnderTheUfidItStillNames(CapturedOutput output) throws IOException {
+        ArrayNode payload = fixture();
+        String ufid = payload.get(1).get("ufid").asText();
+        ((ObjectNode) payload.get(1)).put("lat", "n/a");
+
+        adapter.normalizeOccupancy(payload, FETCHED_AT);
+
+        assertThat(adapter.rejectedRecords(payload)).containsExactly(
+                new RejectedMunicipalRecord(ufid, List.of(FeedRecords.RECORD_UNREADABLE)));
+        assertThat(rejected(FeedRecords.RECORD_UNREADABLE)).isEqualTo(1.0);
+        assertThat(output.getOut()).contains("ufid=\"" + ufid + "\" reasons=record_unreadable");
     }
 
     @Test

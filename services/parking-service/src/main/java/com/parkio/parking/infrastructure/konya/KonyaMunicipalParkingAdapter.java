@@ -8,13 +8,14 @@ import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
+import com.parkio.parking.externalsource.schema.FeedRecords;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.infrastructure.client.KonyaParkingClient;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -71,7 +72,7 @@ public class KonyaMunicipalParkingAdapter implements MunicipalParkingSourceAdapt
 
     @Override
     public SchemaFingerprint validateContract(JsonNode payload) {
-        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload);
+        SchemaFingerprint fingerprint = SchemaFingerprint.fromArray(payload, KonyaParkingClient.REQUIRED_FIELDS);
         if (!fingerprint.fields().containsAll(KonyaParkingClient.REQUIRED_FIELDS)) {
             throw new IllegalArgumentException("Konya contract missing required keys");
         }
@@ -92,16 +93,26 @@ public class KonyaMunicipalParkingAdapter implements MunicipalParkingSourceAdapt
         return result;
     }
 
+    /**
+     * Konya lists one row per bay and Parkio stores one facility per zone, so a run counts zones: every zone the
+     * rows name, plus each row that names none or cannot be read (those are the rejected ones). Counting rows
+     * would make every run a partial success.
+     */
+    @Override
+    public OptionalInt receivedRecordCount(JsonNode payload) {
+        List<KonyaParkingRecordDto> rows = records(payload);
+        long withoutZone = rows.stream()
+                .filter(row -> row == null || KonyaZoneAggregator.normalizeZoneName(row.bolgeadi()) == null)
+                .count();
+        return OptionalInt.of(zoneAggregator.aggregate(rows).logicalZoneCount() + (int) withoutZone);
+    }
+
     @Override
     public List<NormalizedMunicipalOccupancy> normalizeOccupancy(JsonNode payload, Instant fetchedAt) {
         return List.of();
     }
 
     private List<KonyaParkingRecordDto> records(JsonNode payload) {
-        try {
-            return objectMapper.readerForListOf(KonyaParkingRecordDto.class).readValue(payload);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid Konya payload", ex);
-        }
+        return FeedRecords.bindEach(objectMapper, payload, KonyaParkingRecordDto.class);
     }
 }

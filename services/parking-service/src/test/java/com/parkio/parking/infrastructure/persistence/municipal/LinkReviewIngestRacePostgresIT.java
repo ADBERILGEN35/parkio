@@ -1,0 +1,229 @@
+package com.parkio.parking.infrastructure.persistence.municipal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+
+import com.parkio.parking.application.LinkReviewApplicationService;
+import com.parkio.parking.application.MunicipalFacilityIngestWriter;
+import com.parkio.parking.application.port.MunicipalDataSourceRepository;
+import com.parkio.parking.application.port.MunicipalFacilityRepository;
+import com.parkio.parking.application.port.MunicipalSourceLinkRepository;
+import com.parkio.parking.application.port.RegistryPersistencePort;
+import com.parkio.parking.externalsource.MunicipalAccessClassification;
+import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
+import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
+import com.parkio.parking.infrastructure.osm.OsmGeofabrikSourceKeys;
+import com.parkio.parking.testsupport.PostgisTestImages;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * A reviewer accepts a link candidate while the sync of one of its records is writing that record, in either order.
+ * Both must complete, the record's link must end on the chosen facility with the other one superseded, and the sync
+ * must not add a facility of its own.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class LinkReviewIngestRacePostgresIT {
+
+    private static final String SYNCED_RECORD = "izum-race-1";
+    private static final String CHOSEN_RECORD = "osm-race-1";
+    private static final String ACCEPTED_FIRST_SYNCED = "izum-race-2";
+    private static final String ACCEPTED_FIRST_CHOSEN = "osm-race-2";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
+            .withDatabaseName("parkio_link_review_race_it")
+            .withUsername("parkio")
+            .withPassword("parkio");
+
+    @Autowired MunicipalFacilityIngestWriter ingestWriter;
+    @Autowired LinkReviewApplicationService review;
+    @Autowired MunicipalDataSourceRepository sources;
+    @Autowired MunicipalFacilityRepository facilities;
+    @Autowired JdbcTemplate jdbc;
+    @MockitoSpyBean MunicipalSourceLinkRepository links;
+    @MockitoSpyBean RegistryPersistencePort persistence;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("parkio.kafka.provision-topics", () -> "false");
+        registry.add("parkio.kafka.relay.enabled", () -> "false");
+        registry.add("parkio.kafka.moderation-consumer.enabled", () -> "false");
+        registry.add("parkio.kafka.ai-validation-consumer.enabled", () -> "false");
+        registry.add("parkio.lifecycle.parking-expiry.enabled", () -> "false");
+        registry.add("parkio.lifecycle.moderation-timeout.enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
+        registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
+        registry.add("parkio.municipal.enabled", () -> "true");
+        registry.add("parkio.municipal.registry.review-api-enabled", () -> "true");
+        registry.add("parkio.municipal.registry.reviewed-linking-enabled", () -> "true");
+    }
+
+    @Test
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    void anAcceptDuringTheSyncOfOneOfItsRecordsKeepsTheLinkOnTheChosenFacility() throws Exception {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID synced = seed(izumSource, record(SYNCED_RECORD, "Race Otopark", "hash-1"));
+        UUID chosen = seed(osmSource, record(CHOSEN_RECORD, "Race Otopark", "hash-osm"));
+        UUID candidate = candidate(synced, SYNCED_RECORD, chosen, CHOSEN_RECORD);
+
+        AtomicBoolean armed = new AtomicBoolean(true);
+        CountDownLatch ingestPaused = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            NormalizedMunicipalFacility facility = invocation.getArgument(2);
+            if (SYNCED_RECORD.equals(facility.externalId()) && armed.getAndSet(false)) {
+                ingestPaused.countDown();
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            }
+            return invocation.callRealMethod();
+        }).when(links).upsert(any(), any(), any(), any());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> ingest = pool.submit(() -> ingestWriter.persistLiveAdapterFacility(
+                    izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
+                    record(SYNCED_RECORD, "Race Otopark Updated", "hash-2"), null, Instant.now()));
+            assertThat(ingestPaused.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<?> accept = pool.submit(() -> review.accept(candidate, 0L, chosen, "reviewer"));
+            awaitASessionWaitingOnALock("the accept never waited on the sync's locks");
+            release.countDown();
+
+            ingest.get(30, TimeUnit.SECONDS);
+            accept.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT facility_id FROM municipal_facility_source_links "
+                + "WHERE source_id=? AND external_id=?", UUID.class, izumSource, SYNCED_RECORD)).isEqualTo(chosen);
+        assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
+                synced)).containsEntry("lifecycle_state", "SUPERSEDED").containsEntry("active", false);
+        assertThat(jdbc.queryForObject("SELECT review_state FROM municipal_link_candidates WHERE id=?",
+                String.class, candidate)).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    void aSyncThatWaitsForAnAcceptFollowsTheLinkWithoutANewFacility() throws Exception {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID synced = seed(izumSource, record(ACCEPTED_FIRST_SYNCED, "Race Otopark", "hash-1"));
+        UUID chosen = seed(osmSource, record(ACCEPTED_FIRST_CHOSEN, "Race Otopark", "hash-osm"));
+        UUID candidate = candidate(synced, ACCEPTED_FIRST_SYNCED, chosen, ACCEPTED_FIRST_CHOSEN);
+        int facilitiesBefore = facilityCount();
+
+        AtomicBoolean armed = new AtomicBoolean(true);
+        CountDownLatch acceptHoldsLinks = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            if (armed.getAndSet(false)) {
+                acceptHoldsLinks.countDown();
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            }
+            return result;
+        }).when(persistence).attachSourceLinksAndSupersede(any(), any(), any(), any());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        MunicipalFacilityIngestWriter.FacilityPersistResult persisted;
+        try {
+            Future<?> accept = pool.submit(() -> review.accept(candidate, 0L, chosen, "reviewer"));
+            assertThat(acceptHoldsLinks.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<MunicipalFacilityIngestWriter.FacilityPersistResult> ingest = pool.submit(() ->
+                    ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
+                            record(ACCEPTED_FIRST_SYNCED, "Race Otopark Updated", "hash-2"), null, Instant.now()));
+            awaitASessionWaitingOnALock("the sync never waited on the accept's locks");
+            release.countDown();
+
+            accept.get(30, TimeUnit.SECONDS);
+            persisted = ingest.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT facility_id FROM municipal_facility_source_links "
+                + "WHERE source_id=? AND external_id=?", UUID.class, izumSource, ACCEPTED_FIRST_SYNCED))
+                .isEqualTo(chosen);
+        assertThat(persisted.facilityId()).isEqualTo(chosen);
+        assertThat(persisted.inserted()).as("the waiting sync inserted a facility of its own").isFalse();
+        assertThat(facilityCount()).isEqualTo(facilitiesBefore);
+    }
+
+    private int facilityCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM municipal_parking_facilities", Integer.class);
+    }
+
+    private void awaitASessionWaitingOnALock(String failure) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity "
+                    + "WHERE datname = current_database() AND wait_event_type = 'Lock'", Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError(failure);
+    }
+
+    private UUID seed(UUID sourceId, NormalizedMunicipalFacility facility) {
+        Instant now = Instant.now();
+        UUID id = facilities.upsert(sourceId, facility, now).id();
+        links.upsert(id, sourceId, facility, now);
+        return id;
+    }
+
+    private UUID candidate(UUID synced, String syncedRecord, UUID chosen, String chosenRecord) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO municipal_link_candidates(
+                  id,facility_a_id,facility_b_id,source_key_a,external_id_a,source_key_b,external_id_b,
+                  source_family_pair,total_score,generated_at,source_version_a,source_version_b,
+                  algorithm_version,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,'IZUM_OSM',0.9,now(),'v1','v1','registry-link-candidate-v1',now(),now())
+                """, id, synced, chosen, IzumMunicipalParkingAdapter.SOURCE_KEY, syncedRecord,
+                OsmGeofabrikSourceKeys.SOURCE_KEY, chosenRecord);
+        return id;
+    }
+
+    private static NormalizedMunicipalFacility record(String externalId, String name, String hash) {
+        return new NormalizedMunicipalFacility(
+                externalId, "Izmir Belediyesi", MunicipalFacilityType.OFF_STREET, name, null,
+                38.4237, 27.1428, 100, MunicipalAccessClassification.PUBLIC, Map.of(), hash);
+    }
+}

@@ -44,6 +44,8 @@ class PublicGeocodingControllerTest {
     private static final Set<String> ENVELOPE_KEYS = Set.of("results", "degraded");
     private static final Set<String> RESULT_KEYS =
             Set.of("id", "displayName", "primary", "secondary", "lat", "lng");
+    /** Present only when the provider named it; released clients ignore it. */
+    private static final Set<String> OPTIONAL_RESULT_KEYS = Set.of("province");
 
     private GeocodingService service;
     private MockMvc mvc;
@@ -76,6 +78,21 @@ class PublicGeocodingControllerTest {
 
         assertExactPublicSerialization(result.getResponse().getContentAsString());
         verify(service).search("Alsancak", null, null);
+    }
+
+    @Test
+    void aResultCarriesItsProvinceWhenTheProviderGaveOne() throws Exception {
+        when(service.search(eq("Cesme"), eq(null), isNull())).thenReturn(answered(List.of(
+                new GeocodeResult("c1", "Çeşme, İzmir, Türkiye", "Çeşme", "Çeşme", 38.32, 26.30, "İzmir"),
+                new GeocodeResult("c2", "Somewhere", "Somewhere", "", 38.33, 26.31))));
+
+        MvcResult result = mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Cesme"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].province").value("İzmir"))
+                .andExpect(jsonPath("$.results[1].province").doesNotExist())
+                .andReturn();
+
+        assertExactPublicSerialization(result.getResponse().getContentAsString());
     }
 
     @Test
@@ -381,7 +398,9 @@ class PublicGeocodingControllerTest {
         assertThat(fieldNames(root)).containsExactlyInAnyOrderElementsOf(ENVELOPE_KEYS);
         assertThat(root.get("results").isArray()).isTrue();
         for (JsonNode item : root.get("results")) {
-            assertThat(fieldNames(item)).containsExactlyInAnyOrderElementsOf(RESULT_KEYS);
+            Set<String> names = fieldNames(item);
+            names.removeAll(OPTIONAL_RESULT_KEYS);
+            assertThat(names).containsExactlyInAnyOrderElementsOf(RESULT_KEYS);
         }
     }
 

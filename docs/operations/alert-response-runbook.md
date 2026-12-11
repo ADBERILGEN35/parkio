@@ -392,6 +392,23 @@ After `PARKIO_AI_VISION_PROVIDER` changes, ai-validation-service no longer expor
 
 The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-publishable-age`, as above.
 
+## GeocodingCircuitBreakerOpen
+
+The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address returns no suggestions; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
+
+Each failed search logs the cause's class name:
+
+```bash
+docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'geocoding provider unavailable'
+```
+
+- `Forbidden`: the provider blocks Parkio's User-Agent or the host address. Check `PARKIO_GEOCODING_USER_AGENT` names a contact the provider can reach; a block on the public server needs a request to its operators or another provider (an account with a geocoding provider, then `PARKIO_GEOCODING_BASE_URL`).
+- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server.
+- A timeout or a 5xx: a provider outage. The breaker tries again every 30s and closes once searches succeed.
+- `CallNotPermittedException` only: the open breaker turns searches away; the cause is in the lines from before it opened.
+
+Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`), so searches made before still answer.
+
 ## ParkioSpotReviewOverdue
 
 `parkio_parking_moderation_overdue_count` stayed above 0 for 10 minutes (#807). It counts spots still in `PENDING_VALIDATION` or `PENDING_REVIEW` more than 5 minutes past `max-publishable-age` (`PARKIO_MODERATION_MAX_PUBLISHABLE_AGE`, 30m from submission by default). parking-service counts them in its database, at most once a minute, whether or not the moderation timeout job runs. The job moves such spots to `REVIEW_FAILED` with reason `STALE_BEFORE_PUBLICATION`, oldest first, one batch (`PARKIO_MODERATION_TIMEOUT_BATCH_SIZE`, 100) per run (`PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS`, every minute). So the count holds only when:

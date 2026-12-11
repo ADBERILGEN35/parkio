@@ -976,6 +976,32 @@ groups:
           description: "More than half of the {{ $labels.provider }} vision validations in {{ $labels.service }} over the last day failed closed into PENDING_REVIEW (at least 3 validations; reused results left out). Refusals, truncated or malformed answers, media fetch failures and provider errors too few to open the breaker all end up here. Check parkio_ai_vision_fail_closed_total by reason and the 'Vision validation failed closed' WARN lines in the {{ $labels.service }} logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#aivisionfailclosedsharehigh"
 
+  # Address search (parking-service's geocoding instance, the public OpenStreetMap server by default). A
+  # failing provider turns every search into "no suggestions" and nothing errors visibly, so the breaker is
+  # the signal for a blocked User-Agent or address, a provider outage or a rate limit.
+  - name: parkio-geocoding
+    rules:
+      - alert: GeocodingCircuitBreakerOpen
+        # The geocoding breaker has not been closed for 10m while searches kept failing or being turned away.
+        # Open and half-open both count. Our own rate limiter or bulkhead turning a call away is ignored by
+        # the breaker and counts in neither series. A breaker that waits half-open for traffic after the
+        # provider recovered stays quiet.
+        expr: |
+          max by (service, name) (resilience4j_circuitbreaker_state{job="parkio-services",name="geocoding",state="closed"}) == 0
+            and on (service)
+          (
+            sum by (service) (increase(resilience4j_circuitbreaker_calls_seconds_count{job="parkio-services",name="geocoding",kind="failed"}[15m])) > 0
+              or
+            sum by (service) (increase(resilience4j_circuitbreaker_not_permitted_calls_total{job="parkio-services",name="geocoding"}[15m])) > 0
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Geocoding circuit breaker is not closed"
+          description: "The geocoding circuit breaker in {{ $labels.service }} has been open or half-open for 10m while searches kept failing. Address search returns no suggestions until the provider answers again. Check the 'geocoding provider unavailable' WARN lines in the {{ $labels.service }} logs: Forbidden points at a blocked User-Agent or address, TooManyRequests at the provider's rate limit, timeouts or 5xx at an outage."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#geocodingcircuitbreakeropen"
+
   # Alert delivery itself (U06, CL-F04). These alerts travel the same Prometheus -> Alertmanager ->
   # receiver path they watch. While the only integration is the failing one they show in the
   # Prometheus and Alertmanager UIs, not in the operator channel; see docs/operations/alerting.md.

@@ -119,6 +119,37 @@ class IzelmanMapperTest {
     }
 
     @Test
+    void aThousandsDotIsReadAsThousandsAndADecimalCommaAsDecimals() {
+        Map<String, String> row = new LinkedHashMap<>();
+        row.put("OTOPARK_ADI", "Konak Abone");
+        row.put("0-1 Saat", "1.500 TL");
+        row.put("2-4 saat", "12.500");
+        row.put("4-8 saat", "2,50");
+        var plan = new IzelmanTariffMapper().map(row,
+                Instant.parse("2024-09-02T00:00:00Z"), Instant.parse("2026-07-30T00:00:00Z"));
+        assertThat(plan.bands()).extracting(NormalizedTariffPlan.RateBand::amount)
+                .usingElementComparator(java.math.BigDecimal::compareTo)
+                .containsExactly(new java.math.BigDecimal("1500"), new java.math.BigDecimal("12500"),
+                        new java.math.BigDecimal("2.50"));
+    }
+
+    @Test
+    void aDotDecimalStaysADecimal() {
+        // Only one to three digits, then groups of exactly three after the dot, read as thousands.
+        Map<String, String> row = new LinkedHashMap<>();
+        row.put("OTOPARK_ADI", "Konak Abone");
+        row.put("0-1 Saat", "7.50");
+        row.put("2-4 saat", "1.5");
+        row.put("4-8 saat", "0.500");
+        var plan = new IzelmanTariffMapper().map(row,
+                Instant.parse("2024-09-02T00:00:00Z"), Instant.parse("2026-07-30T00:00:00Z"));
+        assertThat(plan.bands()).extracting(NormalizedTariffPlan.RateBand::amount)
+                .usingElementComparator(java.math.BigDecimal::compareTo)
+                .containsExactly(new java.math.BigDecimal("7.50"), new java.math.BigDecimal("1.5"),
+                        new java.math.BigDecimal("0.5"));
+    }
+
+    @Test
     void ambiguousTariffTextCountsAsTextualFallback() {
         Map<String, String> row = new LinkedHashMap<>();
         row.put("OTOPARK / FIYAT", "Ornek");

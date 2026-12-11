@@ -41,6 +41,7 @@ promtool test rules /etc/prometheus/tests/heartbeat.test.yml
 promtool test rules /etc/prometheus/tests/waitlist-slack-budget.test.yml
 promtool test rules /etc/prometheus/tests/smart-return.test.yml
 promtool test rules /etc/prometheus/tests/ai-vision.test.yml
+promtool test rules /etc/prometheus/tests/geocoding.test.yml
 promtool test rules /etc/prometheus/tests/spot-moderation.test.yml
 promtool test rules /etc/prometheus/tests/gamification-rejection-penalty.test.yml
 promtool test rules /etc/prometheus/tests/redis-memory.test.yml
