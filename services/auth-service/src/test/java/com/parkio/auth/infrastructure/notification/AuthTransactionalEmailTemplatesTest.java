@@ -69,7 +69,11 @@ class AuthTransactionalEmailTemplatesTest {
         assertThat(en.instruction()).contains("1 hour");
         assertThat(AuthTransactionalEmailTemplates.renderHtml(en)).contains(link.replace("&", "&amp;"));
         assertThat(AuthTransactionalEmailTemplates.renderText(en)).contains(link);
-        assertThat(tr.subject()).contains("şifre seçin");
+        assertThat(tr.subject()).contains("şifre belirleyin");
+        // #994 review N7: the wording of the Turkish body and button.
+        assertThat(tr.body()).contains("bir Parkio uygulama hesabı oluşturdu")
+                .contains("bir şifre belirleyene kadar hesapta şifre yok").doesNotContain("kaydı yaptı");
+        assertThat(tr.cta()).isEqualTo("Şifre belirle");
         assertThat(tr.instruction()).contains("1 saat");
         assertThat(AuthTransactionalEmailTemplates.renderText(tr)).contains(link);
     }

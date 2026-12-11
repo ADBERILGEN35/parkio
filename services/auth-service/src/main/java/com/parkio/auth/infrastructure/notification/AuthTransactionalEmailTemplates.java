@@ -92,12 +92,12 @@ final class AuthTransactionalEmailTemplates {
                     resetUrl);
         }
         return new Copy(
-                "Parkio kaydınızı tamamlayın: bir şifre seçin",
-                "Kaydınızı tamamlayın: bir şifre seçin",
+                "Parkio kaydınızı tamamlayın: bir şifre belirleyin",
+                "Kaydınızı tamamlayın: bir şifre belirleyin",
                 "Uygulama hesabı kaydı",
-                "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı kaydı yaptı. Hesabın güvenliği için bu e-posta kutusunun sahibi bir şifre seçene kadar hesabın şifresi yok.",
-                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre seçin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
-                "Şifre seç",
+                "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı oluşturdu. Hesabın güvenliği için bu e-posta kutusunun sahibi bir şifre belirleyene kadar hesapta şifre yok.",
+                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
+                "Şifre belirle",
                 "Ya da bu sayfayı açın:",
                 "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre seçilmeden kimse bu hesaba giriş yapamaz.",
                 "Parkio · parkio.dev · Yanıt: info@parkio.dev",
