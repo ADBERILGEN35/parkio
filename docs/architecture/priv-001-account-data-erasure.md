@@ -110,7 +110,9 @@ parkio-civo-prod on 2026-10-12 and passed the PRIV-001A production acceptance
 Each erase targets every copy of the user id in the participant's product tables:
 - Parking shadow ledger rows (trust, fraud, pending reward), the trust snapshot and
   their calibration copies are deleted, not rewritten to the sentinel (owner
-  decision D-C1); parking V50 deletes the rows earlier erasures had rewritten.
+  decision D-C1); parking V50 deletes the rows earlier erasures had rewritten,
+  and each parking shadow job run deletes those an older image writes after a
+  rollback, before it claims anything.
 - Sentinel rewrites never skip rows: moderation V14 exempts the sentinel from
   reporter and appellant uniqueness.
 

@@ -237,14 +237,16 @@ Separated version dimensions:
 
 Unknown policy and schema versions fail explicitly.
 
-The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims nothing new (every outcome has its v1 row); the next v1 update of a subject refolds its v1 rows.
+The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
 
-Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`, set aside after five runs). Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows and the snapshots (they are derived and rebuilt by the next update):
+Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`). The candidate `b8491e82` sets such an outcome aside after five failed runs (V46); the live image `e4bfef6a` has no attempts table and claims it again at every run, so those outcomes take part of every batch, and all of it once a batch of them fails. Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows and the snapshots (they are derived and rebuilt by the next update):
 
 ```sql
 DELETE FROM trust_ledger WHERE trust_policy_version = 'trust-policy-v2';
 DELETE FROM trust_snapshot;
 ```
+
+A rollback past this release also writes rows under the erased-user id again (D-C1): the older image ledgers the outcomes of erased owners' spots under it and moves later erasures' rows there. Nothing to run for them: after the roll forward the shadow jobs delete them at their next runs (section 30).
 
 ## 26. Metrics catalogue
 
@@ -298,7 +300,7 @@ Duplicates are intentionally separate from failures.
 
 ## 30. Retention/account-deletion review
 
-Current design keeps trust rows as internal historical audit keyed by internal UUIDs without foreign keys to user-service tables. At account erasure the user's trust ledger rows, trust snapshot and their calibration copies are deleted, not moved to the erased-user id (owner decision D-C1, PKTRUST-12), and outcomes of spots whose owner was erased are never claimed again (PKTRUST-11). Migration `V50__delete_shadow_rows_of_erased_users.sql` deletes the rows earlier erasures had moved to the erased-user id.
+Current design keeps trust rows as internal historical audit keyed by internal UUIDs without foreign keys to user-service tables. At account erasure the user's trust ledger rows, trust snapshot and their calibration copies are deleted, not moved to the erased-user id (owner decision D-C1, PKTRUST-12), and outcomes of spots whose owner was erased are never claimed again (PKTRUST-11). Migration `V50__delete_shadow_rows_of_erased_users.sql` deletes the rows earlier erasures had moved to the erased-user id. An image before this release, run after V50 (a rollback), writes such rows again: its erasure moves a later erasure's rows there and its claim ledgers the erased owners' outcomes under that id. V50 does not run again, so each run of the trust, fraud or reward shadow job starts with the same deletes, up to 500 rows per table with their calibration copies (`ErasedUserShadowRowsAdapter`). After a roll forward there is nothing to do; erasure is not retention, so there is no dry run.
 
 ## 31. Backward-compatibility proof
 
