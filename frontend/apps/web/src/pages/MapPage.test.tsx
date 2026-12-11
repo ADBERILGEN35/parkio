@@ -562,7 +562,7 @@ describe('MapPage', () => {
     });
   });
 
-  const aroundTheCentre = 'parking around the İzmir city centre is shown. You can search elsewhere.';
+  const aroundTheCentre = 'parking around the Izmir city centre is shown. You can search elsewhere.';
   it.each([
     ['refused', { code: 1 }, `Location permission was not granted, so ${aroundTheCentre}`],
     ['not found', { code: 2 }, `We could not determine your location, so ${aroundTheCentre}`],
@@ -592,7 +592,7 @@ describe('MapPage', () => {
     expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
     expect(searched).toEqual(['38.4237,27.1428']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
-    expect(screen.getByText('Near the İzmir city centre')).toBeInTheDocument();
+    expect(screen.getByText('Near the Izmir city centre')).toBeInTheDocument();
     // Manual search is still available.
     const user = userEvent.setup();
     await openSearchOptions(user);

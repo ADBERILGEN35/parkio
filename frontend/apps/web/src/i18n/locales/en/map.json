@@ -6,7 +6,7 @@
   "selectedMapPoint": "selected map point",
   "currentLocation": "your current location",
   "savedHome": "your saved home area",
-  "defaultCenter": "the İzmir city centre",
+  "defaultCenter": "the Izmir city centre",
   "smartReturnReady": "Showing parking near your saved home.",
   "smartReturnSetup": "Set up Smart Return in Profile to search near your saved home.",
   "smartReturnOpen": "Open Smart Return settings",
@@ -54,9 +54,9 @@
     "bothHiddenDescription": "Turn on Community spots or Municipal facilities to show markers and results again. Nearby data stays loaded."
   },
   "geoUnavailable": "Geolocation is not available in this browser. You can search manually.",
-  "geoDeniedDefaultCenter": "Location permission was not granted, so parking around the İzmir city centre is shown. You can search elsewhere.",
-  "geoFailedDefaultCenter": "We could not determine your location, so parking around the İzmir city centre is shown. You can search elsewhere.",
-  "geoUnavailableDefaultCenter": "Geolocation is not available in this browser, so parking around the İzmir city centre is shown. You can search elsewhere.",
+  "geoDeniedDefaultCenter": "Location permission was not granted, so parking around the Izmir city centre is shown. You can search elsewhere.",
+  "geoFailedDefaultCenter": "We could not determine your location, so parking around the Izmir city centre is shown. You can search elsewhere.",
+  "geoUnavailableDefaultCenter": "Geolocation is not available in this browser, so parking around the Izmir city centre is shown. You can search elsewhere.",
   "selectedSpotGone": "The spot you selected is no longer listed. It may have expired or been taken.",
   "geoDenied": "Location permission was not granted. You can search manually.",
   "geoFailed": "We could not determine your location. You can search manually.",
@@ -148,6 +148,7 @@
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",
     "parkingSpotNear": "Community parking spot near {{address}}, {{status}}",
+    "warned": "{{label}}. {{warning}}",
     "recentlyUpdated": "Recently updated",
     "freshness": "Freshness {{freshness}}"
   },
