@@ -15,7 +15,7 @@ export interface ListRowProps {
   danger?: boolean;
   /** `link` for a row that opens a page outside the app. */
   accessibilityRole?: 'button' | 'link';
-  /** What a screen reader says for the row; the label by default. */
+  /** What a screen reader says for the row; the label and the sublabel by default. */
   accessibilityLabel?: string;
 }
 
@@ -67,7 +67,8 @@ export function ListRow({
       scaleTo={0.98}
       onPress={onPress}
       accessibilityRole={accessibilityRole}
-      accessibilityLabel={accessibilityLabel ?? label}
+      // The sublabel is the row's current value ("Dil", "Türkçe"): say it too (MPROF-10).
+      accessibilityLabel={accessibilityLabel ?? (sublabel ? `${label}, ${sublabel}` : label)}
     >
       {content}
     </PressableScale>

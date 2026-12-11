@@ -97,7 +97,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
                 size={38}
                 variant="surface"
                 elevated
-                accessibilityLabel={`-${RETURN_STEP_MINUTES}`}
+                accessibilityLabel={t('smartReturn.stepEarlier', { minutes: RETURN_STEP_MINUTES })}
                 onPress={() => step(-RETURN_STEP_MINUTES)}
               />
               <AppText variant="countdownLg" tabular>
@@ -108,7 +108,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
                 size={38}
                 variant="surface"
                 elevated
-                accessibilityLabel={`+${RETURN_STEP_MINUTES}`}
+                accessibilityLabel={t('smartReturn.stepLater', { minutes: RETURN_STEP_MINUTES })}
                 onPress={() => step(RETURN_STEP_MINUTES)}
               />
             </View>

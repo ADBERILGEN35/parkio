@@ -17,6 +17,7 @@ import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { SmartReturnDistanceCard } from '@/features/smart-return/SmartReturnDistanceCard';
 import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
@@ -209,11 +210,11 @@ export default function SmartReturnScreen() {
               {t('smartReturn.returnTime')}
             </AppText>
             <View style={styles.timeRow}>
-              <IconButton icon="minus" size={38} variant="surface" elevated accessibilityLabel="-15" onPress={() => stepTime(-15)} />
+              <IconButton icon="minus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepEarlier', { minutes: 15 })} onPress={() => stepTime(-15)} />
               <AppText variant="countdownLg" tabular>
                 {timeLabel}
               </AppText>
-              <IconButton icon="plus" size={38} variant="surface" elevated accessibilityLabel="+15" onPress={() => stepTime(15)} />
+              <IconButton icon="plus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepLater', { minutes: 15 })} onPress={() => stepTime(15)} />
               <Button label={t('common.save')} size="sm" block={false} onPress={saveTime} />
             </View>
           </Card>
@@ -235,6 +236,9 @@ export default function SmartReturnScreen() {
               ))}
             </View>
           </Card>
+
+          {/* How far around home Smart Return looks (D-H1: the stored preferred radius). */}
+          <SmartReturnDistanceCard />
 
           {/* Privacy — in context, plain language. */}
           <Card tone={1} shadow={false} style={styles.privacyCard}>

@@ -5,6 +5,7 @@ import { ParkioApiError } from '@parkio/api-client';
 import { moderationActionsFor, type ModerationAppeal, type ModerationCase } from '@parkio/types';
 import ModerationCaseScreen from '../../../../app/(main)/moderation/[id]';
 import ModerationQueueScreen from '../../../../app/(main)/moderation/index';
+import { IOS_SHEET_DISMISS_MS } from '@/components/ui/OptionSheet';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -145,6 +146,17 @@ function renderScreen(ui: React.ReactElement) {
   );
 }
 
+/**
+ * Chooses an action in the open action sheet. On iOS, the platform of these tests, the confirm
+ * dialog opens once the sheet has faded out (MPROF-21).
+ */
+async function chooseAction(label: string) {
+  fireEvent.press(screen.getByLabelText(label));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, IOS_SHEET_DISMISS_MS));
+  });
+}
+
 const CONTENT_ACTIONS = ['Sorun yok — kapat', 'Paylaşımı reddet'];
 const ACCOUNT_ACTIONS = ['Güven puanı düşür', 'Puan düş', 'Kullanıcıyı askıya al', 'Hesabı geri aç'];
 
@@ -195,7 +207,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    await chooseAction('Sorun yok — kapat');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(await screen.findByText('Moderatör veya yönetici yetkisi gerekir')).toBeTruthy();
@@ -280,7 +292,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Kullanıcıyı askıya al'));
+    await chooseAction('Kullanıcıyı askıya al');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(
@@ -301,7 +313,7 @@ describe('moderation resolve actions by role', () => {
       resolutionAction: 'APPROVE',
       resolvedAt: '2026-06-11T10:00:00Z',
     });
-    fireEvent.press(screen.getByLabelText('Sorun yok — kapat'));
+    await chooseAction('Sorun yok — kapat');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(await screen.findByText('Sorun yok — kapatıldı')).toBeTruthy();
@@ -394,7 +406,7 @@ describe('moderation resolve actions by role', () => {
     renderScreen(<ModerationCaseScreen />);
 
     fireEvent.press(await screen.findByLabelText('Karar'));
-    fireEvent.press(screen.getByLabelText('Kullanıcıyı askıya al'));
+    await chooseAction('Kullanıcıyı askıya al');
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     await waitFor(() => expect(resolveModerationCase).toHaveBeenCalled());

@@ -47,6 +47,7 @@ jest.mock('@/services/pushNotifications', () => ({
   guardNotificationRoute: (route: string) => route,
   loadHandledNotificationTaps: async () => undefined,
   registerForPushNotifications: async () => null,
+  resumePushTokenRelease: async () => undefined,
 }));
 jest.mock('@/services/productAnalytics', () => ({
   initProductAnalytics: async () => undefined,

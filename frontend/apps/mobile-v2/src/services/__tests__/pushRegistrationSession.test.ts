@@ -115,16 +115,21 @@ describe('push registration across sessions', () => {
   });
 
   it('keeps the next account registration when the previous session refresh answers late', async () => {
-    let onTokenRefresh!: (token: { data: string }) => void;
-    mockAddPushTokenListener.mockImplementation((listener: (token: { data: string }) => void) => {
-      onTokenRefresh = listener;
-      return { remove: jest.fn() };
-    });
+    let onTokenRefresh!: (token: { type: string; data: string }) => void;
+    mockAddPushTokenListener.mockImplementation(
+      (listener: (token: { type: string; data: string }) => void) => {
+        onTokenRefresh = listener;
+        return { remove: jest.fn() };
+      },
+    );
     signIn('account-a');
     await registerForPushNotifications();
     const staleRefresh = deferred<{ id: string }>();
     mockRegisterDeviceToken.mockReturnValueOnce(staleRefresh.promise);
-    onTokenRefresh({ data: 'ExponentPushToken[rotated]' });
+    // The listener hands over the device's own token; Expo answers with the Expo token for it.
+    mockGetExpoPushTokenAsync.mockResolvedValueOnce({ data: 'ExponentPushToken[rotated]' });
+    onTokenRefresh({ type: 'ios', data: 'native-device-token-rotated' });
+    await waitFor(() => expect(mockRegisterDeviceToken).toHaveBeenCalledTimes(2));
 
     loseSession();
     signIn('account-b');
@@ -140,17 +145,22 @@ describe('push registration across sessions', () => {
   });
 
   it('keeps no token refresh that completes after its session ended', async () => {
-    let onTokenRefresh!: (token: { data: string }) => void;
-    mockAddPushTokenListener.mockImplementation((listener: (token: { data: string }) => void) => {
-      onTokenRefresh = listener;
-      return { remove: jest.fn() };
-    });
+    let onTokenRefresh!: (token: { type: string; data: string }) => void;
+    mockAddPushTokenListener.mockImplementation(
+      (listener: (token: { type: string; data: string }) => void) => {
+        onTokenRefresh = listener;
+        return { remove: jest.fn() };
+      },
+    );
     signIn('account-a');
     await registerForPushNotifications();
     const refreshed = deferred<{ id: string }>();
     mockRegisterDeviceToken.mockReturnValueOnce(refreshed.promise);
+    // The listener hands over the device's own token; Expo answers with the Expo token for it.
+    mockGetExpoPushTokenAsync.mockResolvedValueOnce({ data: 'ExponentPushToken[rotated]' });
 
-    onTokenRefresh({ data: 'ExponentPushToken[rotated]' });
+    onTokenRefresh({ type: 'ios', data: 'native-device-token-rotated' });
+    await waitFor(() => expect(mockRegisterDeviceToken).toHaveBeenCalledTimes(2));
     loseSession();
     refreshed.resolve({ id: 'backend-token-rotated' });
     // Let the refresh's completion run before the next account signs in.

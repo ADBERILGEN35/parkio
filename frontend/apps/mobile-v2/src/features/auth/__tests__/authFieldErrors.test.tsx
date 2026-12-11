@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { ConflictError, ValidationError } from '@parkio/api-client';
+import { stashPendingProfile } from '@/features/auth/pendingProfile';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import ForgotPasswordScreen from '../../../../app/(auth)/forgot-password';
@@ -98,6 +99,21 @@ describe('registration field errors', () => {
       fireEvent.press(screen.getByRole('button', { name: tr['auth.register.cta'] }));
     });
     expect(field(NAME).getByText(tr['auth.register.nameLength'])).toBeOnTheScreen();
+  });
+
+  // C22: user-service's rule on the name as typed, so a control character is never trimmed away.
+  it.each([
+    ['a tab inside it', 'Mob\tReg'],
+    ['a newline at its end', 'Mob Reg\n'],
+  ])('refuses a name with %s, with the field message, and registers nothing', async (_case, name) => {
+    await renderRegister();
+    fill({ name, email: 'driver@parkio.test', password: STRONG });
+    await submitRegistration();
+
+    expect(field(NAME).getByText('Görünen ad: bu değeri kontrol edin.')).toBeOnTheScreen();
+    expect(screen.queryByText(tr['auth.register.nameLength'])).toBeNull();
+    expect(mockRegister).not.toHaveBeenCalled();
+    expect(stashPendingProfile).not.toHaveBeenCalled();
   });
 
   it('marks every empty field at once', async () => {
