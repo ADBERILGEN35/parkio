@@ -10,6 +10,7 @@ import com.parkio.parking.infrastructure.persistence.entity.TrustSnapshotEntity;
 import com.parkio.parking.trust.TrustConfidence;
 import com.parkio.parking.trust.TrustDomain;
 import com.parkio.parking.trust.TrustEvaluation;
+import com.parkio.parking.trust.TrustGroupPrior;
 import com.parkio.parking.trust.TrustEvidence;
 import com.parkio.parking.trust.TrustLedgerEntry;
 import com.parkio.parking.trust.TrustScore;
@@ -225,6 +226,12 @@ public final class TrustPersistenceMapper {
         node.put("decisiveReason", evaluation.decisiveReason());
         node.put("trustPolicyVersion", evaluation.trustPolicyVersion());
         node.put("evaluatedAt", evaluation.evaluatedAt().toString());
+        if (!evaluation.groupPrior().equals(TrustGroupPrior.NONE)) {
+            // trust-policy-v2 only (D-C2); v1 rows keep their exact earlier JSON.
+            ObjectNode prior = node.putObject("groupPrior");
+            prior.put("signedWeight", evaluation.groupPrior().signedWeight());
+            prior.put("closed", evaluation.groupPrior().closed());
+        }
         return node;
     }
 
@@ -238,7 +245,15 @@ public final class TrustPersistenceMapper {
                 TrustEvaluation.Direction.valueOf(text(node, "direction")),
                 text(node, "decisiveReason"),
                 text(node, "trustPolicyVersion"),
-                Instant.parse(text(node, "evaluatedAt")));
+                Instant.parse(text(node, "evaluatedAt")),
+                readGroupPrior(node.get("groupPrior")));
+    }
+
+    private static TrustGroupPrior readGroupPrior(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return TrustGroupPrior.NONE;
+        }
+        return new TrustGroupPrior(node.path("signedWeight").asInt(), node.path("closed").asBoolean());
     }
 
     private static TrustSnapshotSchemaVersion readSchemaVersion(String value) {

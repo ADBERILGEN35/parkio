@@ -6,6 +6,13 @@ import java.util.Objects;
 public final class TrustPolicyConfig {
 
     public static final String POLICY_VERSION = "trust-policy-v1";
+
+    /**
+     * Owner decision D-C2 (PKTRUST-07): each spot counts once, by its latest evidence; a moderator's
+     * rejection is the last word of its spot. Same weights as v1. Selected with
+     * {@code parkio.lifecycle.trust-shadow.policy-version}.
+     */
+    public static final String POLICY_VERSION_V2 = "trust-policy-v2";
     public static final int BASIS_POINTS = 10_000;
 
     private final String policyVersion;
@@ -95,8 +102,21 @@ public final class TrustPolicyConfig {
     }
 
     public static TrustPolicyConfig referenceV1() {
+        return reference(POLICY_VERSION);
+    }
+
+    /** trust-policy-v2 changes what counts (one evidence per spot), not the weights. */
+    public static TrustPolicyConfig referenceV2() {
+        return reference(POLICY_VERSION_V2);
+    }
+
+    public static boolean isSupported(String policyVersion) {
+        return POLICY_VERSION.equals(policyVersion) || POLICY_VERSION_V2.equals(policyVersion);
+    }
+
+    private static TrustPolicyConfig reference(String policyVersion) {
         return new TrustPolicyConfig(
-                POLICY_VERSION,
+                policyVersion,
                 2_000,
                 2_000,
                 12_000,

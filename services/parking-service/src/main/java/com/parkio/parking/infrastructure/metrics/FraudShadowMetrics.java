@@ -77,6 +77,16 @@ public class FraudShadowMetrics implements FraudShadowObserverPort {
     }
 
     @Override
+    public void recordOutcomeUnreadable() {
+        registry.counter("parkio.parking.fraud.outcome.unreadable").increment();
+    }
+
+    @Override
+    public void recordOutcomeSetAside() {
+        registry.counter("parkio.parking.fraud.outcome.set_aside").increment();
+    }
+
+    @Override
     public void recordSchedulerCandidates(int count) {
         registry.summary("parkio.parking.fraud.scheduler.candidates").record(count);
     }

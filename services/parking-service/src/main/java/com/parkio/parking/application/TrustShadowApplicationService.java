@@ -5,14 +5,16 @@ import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.TrustSnapshotReadPort;
 import com.parkio.parking.application.port.TrustSnapshotWritePort;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
+import com.parkio.parking.application.trust.TrustShadowPolicy;
 import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
-import com.parkio.parking.trust.TrustDomain;
 import com.parkio.parking.trust.TrustEngine;
 import com.parkio.parking.trust.TrustEvaluation;
 import com.parkio.parking.trust.TrustEvaluationContext;
 import com.parkio.parking.trust.TrustEvidence;
+import com.parkio.parking.trust.TrustGroupPrior;
 import com.parkio.parking.trust.TrustLedgerEntry;
+import com.parkio.parking.trust.TrustLedgerFold;
 import com.parkio.parking.trust.TrustPolicyConfig;
 import com.parkio.parking.trust.TrustReplayer;
 import com.parkio.parking.trust.TrustSnapshot;
@@ -22,11 +24,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -36,20 +38,34 @@ public class TrustShadowApplicationService {
     private final TrustSnapshotWritePort snapshotWrites;
     private final TrustShadowObserverPort observer;
     private final Clock clock;
+    private final String policyVersion;
     private final TrustEngine engine = new TrustEngine();
     private final TrustReplayer replayer = new TrustReplayer();
 
+    @Autowired
+    public TrustShadowApplicationService(
+            TrustLedgerPort ledger,
+            TrustSnapshotReadPort snapshots,
+            TrustSnapshotWritePort snapshotWrites,
+            TrustShadowObserverPort observer,
+            Clock clock,
+            TrustShadowPolicy policy) {
+        this.ledger = Objects.requireNonNull(ledger, "ledger");
+        Objects.requireNonNull(snapshots, "snapshots");
+        this.snapshotWrites = Objects.requireNonNull(snapshotWrites, "snapshotWrites");
+        this.observer = Objects.requireNonNull(observer, "observer");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.policyVersion = Objects.requireNonNull(policy, "policy").version();
+    }
+
+    /** Under trust-policy-v1, the setting's default. */
     public TrustShadowApplicationService(
             TrustLedgerPort ledger,
             TrustSnapshotReadPort snapshots,
             TrustSnapshotWritePort snapshotWrites,
             TrustShadowObserverPort observer,
             Clock clock) {
-        this.ledger = Objects.requireNonNull(ledger, "ledger");
-        Objects.requireNonNull(snapshots, "snapshots");
-        this.snapshotWrites = Objects.requireNonNull(snapshotWrites, "snapshotWrites");
-        this.observer = Objects.requireNonNull(observer, "observer");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this(ledger, snapshots, snapshotWrites, observer, clock, new TrustShadowPolicy(TrustPolicyConfig.POLICY_VERSION));
     }
 
     public TrustShadowProcessingResult process(ValidatedOutcomeForTrust candidate) {
@@ -58,7 +74,8 @@ public class TrustShadowApplicationService {
         long started = System.nanoTime();
         TrustEvidence evidence = null;
         try {
-            evidence = ValidatedTrustEvidenceFactory.reporterEvidence(candidate.outcomeRecord(), candidate.reporterUserId());
+            evidence = ValidatedTrustEvidenceFactory.reporterEvidence(
+                    candidate.outcomeRecord(), candidate.reporterUserId(), policyVersion);
             observer.recordEvidenceProduced(evidence);
             if (evidence.eligibility() != TrustEvidence.Eligibility.ELIGIBLE) {
                 observer.recordEvidenceSkipped(evidence);
@@ -67,22 +84,24 @@ public class TrustShadowApplicationService {
             TrustEvidence accepted = evidence;
             TrustEvaluationContext context = new TrustEvaluationContext(
                     candidate.outcomeRecord().evaluatedAt(),
-                    TrustPolicyConfig.POLICY_VERSION,
+                    policyVersion,
                     TrustSnapshotSchemaVersion.V1);
-            TrustDomain domain = accepted.domain();
             UUID ledgerEntryId = deterministicId("trust-ledger|" + accepted.evidenceId());
-            List<TrustLedgerEntry> existing = ledger.findBySubject(accepted.subject()).stream()
-                    .filter(entry -> entry.domain() == domain)
-                    .sorted(TrustShadowApplicationService::compareEntries)
-                    .toList();
-            TrustSnapshot previous = foldBefore(accepted, context, ledgerEntryId, existing);
-            TrustEvaluation evaluation = engine.evaluate(previous, accepted, context);
+            // The subject's snapshot row is locked before anything is read, so no other update of the
+            // subject lands between this read and this write (PKDB-07). Without a row yet there is
+            // nothing to lock: two first updates then both insert one, and the second fails with
+            // SNAPSHOT_CONFLICT and runs again.
+            Optional<TrustSnapshot> locked = snapshotWrites.lock(accepted.subject(), accepted.domain());
+            Update update = followsEveryRow(locked, accepted, context)
+                    ? fromLockedSnapshot(locked.orElseThrow(), accepted, context)
+                    : refold(accepted, context, ledgerEntryId);
+            TrustEvaluation evaluation = update.evaluation();
             TrustLedgerEntry entry = new TrustLedgerEntry(
                     ledgerEntryId,
                     deterministicId("trust-evaluation|" + accepted.evidenceId()),
                     accepted.subject(),
                     accepted.domain(),
-                    TrustPolicyConfig.POLICY_VERSION,
+                    policyVersion,
                     TrustSnapshotSchemaVersion.V1,
                     accepted.attributionMappingVersion(),
                     accepted.sourceOutcomeRecordId(),
@@ -97,13 +116,10 @@ public class TrustShadowApplicationService {
                     evaluation.evaluatedAt(),
                     clock.instant(),
                     accepted,
-                    previous,
+                    evaluation.previousSnapshot(),
                     evaluation);
             ledger.append(entry);
-            snapshotWrites.replaceLocked(
-                    accepted.subject(),
-                    accepted.domain(),
-                    () -> foldAll(accepted, context, visibleLedger(accepted, entry)));
+            snapshotWrites.upsert(update.next());
             Duration duration = Duration.ofNanos(System.nanoTime() - started);
             observer.recordUpdateSuccess(evaluation, duration);
             var replay = replayer.replay(entry);
@@ -134,71 +150,62 @@ public class TrustShadowApplicationService {
         }
     }
 
+    /** The evaluation of the incoming evidence and the snapshot to store after it. */
+    private record Update(TrustEvaluation evaluation, TrustSnapshot next) {}
+
     /**
-     * Incremental apply requires evaluatedAt to be in canonical ledger order.
-     * Concurrent distinct evidence can persist a later row first; fold already-durable
-     * earlier rows as previous, then re-apply later rows so the projection matches replay.
+     * Whether the update can start from the locked snapshot (the normal case, as outcomes are claimed in
+     * evaluation order): the snapshot is of this policy version and ends at the latest ledger row of
+     * that version, and the evidence comes after that row. Anything else refolds the ledger.
      */
-    private List<TrustLedgerEntry> visibleLedger(TrustEvidence evidence, TrustLedgerEntry incoming) {
-        List<TrustLedgerEntry> durable = ledger.findBySubject(evidence.subject()).stream()
-                .filter(entry -> entry.domain() == evidence.domain())
+    private boolean followsEveryRow(
+            Optional<TrustSnapshot> locked, TrustEvidence evidence, TrustEvaluationContext context) {
+        if (locked.isEmpty() || !locked.get().trustPolicyVersion().equals(policyVersion)) {
+            return false;
+        }
+        Optional<Instant> latest = ledger.latestEvaluatedAt(evidence.subject(), evidence.domain(), policyVersion);
+        return latest.isPresent()
+                && latest.get().equals(locked.get().lastEvaluatedAt())
+                && context.evaluatedAt().isAfter(latest.get());
+    }
+
+    /** No read of the subject's ledger; under trust-policy-v2 only the rows of the evidence's spot. */
+    private Update fromLockedSnapshot(TrustSnapshot locked, TrustEvidence evidence, TrustEvaluationContext context) {
+        TrustGroupPrior prior = TrustPolicyConfig.POLICY_VERSION_V2.equals(policyVersion)
+                ? TrustLedgerFold.groupPrior(engine, ledger.findByGroup(
+                                evidence.subject(), evidence.domain(), policyVersion, evidence.evidenceGroupId())
+                        .stream()
+                        .sorted(TrustShadowApplicationService::compareEntries)
+                        .toList())
+                : TrustGroupPrior.NONE;
+        TrustEvaluation evaluation = engine.evaluate(locked, evidence, context, prior);
+        return new Update(evaluation, evaluation.resultingSnapshot());
+    }
+
+    /**
+     * Out-of-order evidence, a snapshot of another policy version, or none: one read of the version's
+     * rows, folded in canonical order. The rows before the evidence give its previous snapshot; the fold
+     * then goes on through the evidence and the rows after it, so concurrent distinct evidence persisted
+     * in either order ends in the snapshot a replay of the ledger gives.
+     */
+    private Update refold(TrustEvidence evidence, TrustEvaluationContext context, UUID ledgerEntryId) {
+        List<TrustLedgerEntry> rows = ledger.findBySubject(evidence.subject(), evidence.domain(), policyVersion)
+                .stream()
                 .sorted(TrustShadowApplicationService::compareEntries)
-                .collect(Collectors.toCollection(ArrayList::new));
-        if (durable.stream().noneMatch(entry -> entry.ledgerEntryId().equals(incoming.ledgerEntryId()))) {
-            durable.add(incoming);
-            durable.sort(TrustShadowApplicationService::compareEntries);
-        }
-        return List.copyOf(durable);
-    }
-
-    private TrustSnapshot foldAll(
-            TrustEvidence evidence,
-            TrustEvaluationContext incomingContext,
-            List<TrustLedgerEntry> ordered) {
-        if (ordered.isEmpty()) {
-            return engine.initialSnapshot(evidence.subject(), evidence.domain(), incomingContext);
-        }
-        TrustEvaluationContext initialContext = new TrustEvaluationContext(
-                ordered.get(0).evaluatedAt(),
-                ordered.get(0).trustPolicyVersion(),
-                ordered.get(0).snapshotSchemaVersion());
-        TrustSnapshot snapshot = engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext);
-        for (TrustLedgerEntry entry : ordered) {
-            snapshot = apply(snapshot, entry);
-        }
-        return snapshot;
-    }
-
-    private TrustSnapshot foldBefore(
-            TrustEvidence evidence,
-            TrustEvaluationContext incomingContext,
-            UUID incomingLedgerId,
-            List<TrustLedgerEntry> existing) {
-        List<TrustLedgerEntry> before = existing.stream()
-                .filter(entry -> compareCanonical(entry, incomingContext.evaluatedAt(), incomingLedgerId) < 0)
                 .toList();
-        TrustEvaluationContext initialContext = before.isEmpty()
-                ? incomingContext
-                : new TrustEvaluationContext(
-                        before.get(0).evaluatedAt(),
-                        before.get(0).trustPolicyVersion(),
-                        before.get(0).snapshotSchemaVersion());
-        TrustSnapshot snapshot = engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext);
-        for (TrustLedgerEntry entry : before) {
-            snapshot = apply(snapshot, entry);
-        }
-        return snapshot;
-    }
-
-    private TrustSnapshot apply(TrustSnapshot snapshot, TrustLedgerEntry entry) {
-        return engine.evaluate(
-                        snapshot,
-                        entry.evidence(),
-                        new TrustEvaluationContext(
-                                entry.evaluatedAt(),
-                                entry.trustPolicyVersion(),
-                                entry.snapshotSchemaVersion()))
-                .resultingSnapshot();
+        List<TrustLedgerEntry> before = rows.stream()
+                .filter(entry -> compareCanonical(entry, context.evaluatedAt(), ledgerEntryId) < 0)
+                .toList();
+        List<TrustLedgerEntry> after = rows.stream()
+                .filter(entry -> compareCanonical(entry, context.evaluatedAt(), ledgerEntryId) > 0)
+                .toList();
+        TrustEvaluationContext initialContext = before.isEmpty() ? context : TrustLedgerFold.contextOf(before.get(0));
+        TrustLedgerFold fold = new TrustLedgerFold(
+                engine, engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext));
+        before.forEach(fold::apply);
+        TrustEvaluation evaluation = fold.apply(evidence, context);
+        after.forEach(fold::apply);
+        return new Update(evaluation, fold.snapshot());
     }
 
     private static int compareEntries(TrustLedgerEntry left, TrustLedgerEntry right) {
@@ -227,4 +234,3 @@ public class TrustShadowApplicationService {
         return UUID.nameUUIDFromBytes(material.getBytes(StandardCharsets.UTF_8));
     }
 }
-
