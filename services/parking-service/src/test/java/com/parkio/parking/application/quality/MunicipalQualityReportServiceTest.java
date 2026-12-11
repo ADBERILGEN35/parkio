@@ -93,6 +93,24 @@ class MunicipalQualityReportServiceTest {
     // ---------------------------------------------------------------- overall report
 
     @Test
+    void theIzumSectionIsFoundByItsKeyWhateverTheOrderOfTheOccupancyList() {
+        OccupancyQualitySection ispark = section(MunicipalSourceIdentity.ISPARK);
+        OccupancyQualitySection izum = section(MunicipalSourceIdentity.IZUM);
+
+        assertThat(MunicipalQualityReportService.sectionOf(List.of(ispark, izum), MunicipalSourceIdentity.IZUM))
+                .isSameAs(izum);
+        assertThat(MunicipalQualityReportService.sectionOf(List.of(izum, ispark), MunicipalSourceIdentity.IZUM))
+                .isSameAs(izum);
+        assertThatThrownBy(() -> MunicipalQualityReportService.sectionOf(List.of(ispark), MunicipalSourceIdentity.IZUM))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private static OccupancyQualitySection section(String sourceKey) {
+        CoverageMetric none = CoverageMetric.of(0L, 0L);
+        return new OccupancyQualitySection(sourceKey, sourceKey, true, true, 300L, 900L, 0L, 0L, none, none, none, none);
+    }
+
+    @Test
     void overallReportCarriesPolicyVersionEveryConfiguredSourceAndTheSections() {
         MunicipalQualityReport report = service.overallReport();
 

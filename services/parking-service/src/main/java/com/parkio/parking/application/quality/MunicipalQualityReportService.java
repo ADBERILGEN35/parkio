@@ -76,7 +76,7 @@ public class MunicipalQualityReportService {
                 activeFacilities,
                 summaries,
                 osmSection(),
-                izumSection(occupancy.get(0)),
+                izumSection(sectionOf(occupancy, MunicipalSourceIdentity.IZUM)),
                 integrity(),
                 districtCoverage.assemble(generatedAt, izum.aging(), izum.stale()),
                 occupancy);
@@ -224,6 +224,14 @@ public class MunicipalQualityReportService {
                 CoverageMetric.of(freshness.aging(), activeFacilities),
                 CoverageMetric.of(freshness.stale(), activeFacilities),
                 CoverageMetric.of(freshness.availabilityExposed(), activeFacilities));
+    }
+
+    /** The section of one source, found by its key so that the order of the occupancy list does not matter. */
+    static OccupancyQualitySection sectionOf(List<OccupancyQualitySection> sections, String sourceKey) {
+        return sections.stream()
+                .filter(section -> section.sourceKey().equals(sourceKey))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("no occupancy section for " + sourceKey));
     }
 
     /** The İZUM section keeps its earlier shape for readers of {@code izum}. */
