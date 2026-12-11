@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   LayoutAnimation,
   Platform,
@@ -30,6 +30,26 @@ export interface MapAreaStatusSheetProps {
   onShare: () => void;
   /** Android Back collapses the expanded sheet; false while the map is not on screen. */
   closeOnBack?: boolean;
+  /** Closed by the user for this area (MMAP-18); see useAreaStatusDismissal. Own state when absent. */
+  dismissed?: boolean;
+  onDismiss?: () => void;
+}
+
+/**
+ * MMAP-18: closing the sheet hides it for the area it explained, not for the rest of the session.
+ * A new search centre brings it back, collapsed. The screen reads `dismissed` too, so the locate
+ * button only sits above the sheet while the sheet is there.
+ */
+export function useAreaStatusDismissal(areaKey: string | null) {
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  const dismissed = areaKey !== null && dismissedFor === areaKey;
+  const dismiss = useCallback(() => setDismissedFor(areaKey), [areaKey]);
+  return { dismissed, dismiss };
+}
+
+/** The search centre as the key a dismissal is kept for (about a metre apart). */
+export function areaStatusKey(center: { lat: number; lng: number } | null): string | null {
+  return center ? `${center.lat.toFixed(5)},${center.lng.toFixed(5)}` : null;
 }
 
 /**
@@ -43,13 +63,16 @@ export function MapAreaStatusSheet({
   lastRefreshedAt,
   onShare,
   closeOnBack = true,
+  dismissed: dismissedProp,
+  onDismiss,
 }: MapAreaStatusSheetProps) {
   const theme = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedHere, setDismissedHere] = useState(false);
+  const dismissed = dismissedProp ?? dismissedHere;
   useCloseOnBack(visible && !dismissed && expanded && closeOnBack, () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpanded(false);
@@ -83,13 +106,16 @@ export function MapAreaStatusSheet({
 
   const dismiss = () => {
     animate();
-    setDismissed(true);
+    setExpanded(false);
+    if (onDismiss) onDismiss();
+    else setDismissedHere(true);
   };
 
   return (
     <View
       style={[styles.host, { bottom: Math.max(insets.bottom, 8) + 8 }]}
       pointerEvents="box-none"
+      testID="map-area-status-sheet"
     >
       <Glass
         radius={20}

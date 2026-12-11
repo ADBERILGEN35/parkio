@@ -11,7 +11,7 @@ import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
 import { useT } from '@/i18n/LocaleProvider';
-import { placeFullText, placeSecondaryLine } from '@/lib/placeText';
+import { placeRows } from '@/lib/placeText';
 import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -84,7 +84,8 @@ export function PublicMapSearchOverlay({
   const searching = trimmedLive.length >= 3;
   const rateLimited = searching && isPublicSearchRateLimited(places.error);
   const transportError = searching && places.isError && !rateLimited;
-  const results = searching ? (places.data ?? []) : [];
+  // Repeated provider hits are one row (VM-N3).
+  const results = searching ? placeRows(places.data ?? []) : [];
 
   const inputValue =
     focused || query.length > 0
@@ -191,12 +192,12 @@ export function PublicMapSearchOverlay({
 
           {results.length > 0 ? (
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
-              {results.map((place) => (
+              {results.map(({ place, line }) => (
                 <Pressable
                   key={place.id}
                   onPress={() => pick(place)}
                   accessibilityRole="button"
-                  accessibilityLabel={placeFullText(place)}
+                  accessibilityLabel={[place.primary.trim(), line].filter(Boolean).join(', ')}
                   style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
                 >
                   <MaterialCommunityIcons
@@ -208,9 +209,9 @@ export function PublicMapSearchOverlay({
                     <AppText variant="bodyMd" numberOfLines={1}>
                       {place.primary}
                     </AppText>
-                    {placeSecondaryLine(place) ? (
+                    {line ? (
                       <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                        {placeSecondaryLine(place)}
+                        {line}
                       </AppText>
                     ) : null}
                   </View>

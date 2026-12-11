@@ -9,7 +9,9 @@ const mockSearchPlaces = jest.fn();
 
 jest.mock('@/services/api', () => ({
   publicGeocodingApi: {
-    searchPlaces: (...args: unknown[]) => mockSearchPlaces(...args),
+    searchPlacesResponse: async (...args: unknown[]) => ({
+      results: await mockSearchPlaces(...args),
+    }),
   },
 }));
 

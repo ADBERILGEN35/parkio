@@ -1,7 +1,6 @@
 package com.parkio.parking.infrastructure.metrics;
 
 import com.parkio.parking.domain.ParkingSpotStatus;
-import com.parkio.parking.infrastructure.persistence.jpa.ParkingSpotJpaRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
@@ -10,17 +9,18 @@ import org.springframework.stereotype.Component;
  * Parking-spot lifecycle gauges exported at {@code /actuator/prometheus}:
  * {@code parkio.parking.{active,verified,suspicious,expired}.count}.
  *
- * <p>Each gauge issues one cheap COUNT query per scrape (15s locally). The expiry job
+ * <p>The gauges read {@link ParkingSpotStatusCounts}: one count per status at most once a minute,
+ * shared with the moderation gauges, not one query per gauge per scrape. The expiry job
  * additionally exposes the {@code parkio.parking.expiry.job.expired.count} counter
  * (see {@code ParkingExpiryJob}).
  */
 @Component
 public class ParkingSpotMetrics {
 
-    private final ParkingSpotJpaRepository spots;
+    private final ParkingSpotStatusCounts counts;
 
-    public ParkingSpotMetrics(ParkingSpotJpaRepository spots, MeterRegistry registry) {
-        this.spots = spots;
+    public ParkingSpotMetrics(ParkingSpotStatusCounts counts, MeterRegistry registry) {
+        this.counts = counts;
         register(registry, "parkio.parking.active.count", ParkingSpotStatus.ACTIVE,
                 "Parking spots currently ACTIVE");
         register(registry, "parkio.parking.verified.count", ParkingSpotStatus.VERIFIED,
@@ -32,7 +32,7 @@ public class ParkingSpotMetrics {
     }
 
     private void register(MeterRegistry registry, String name, ParkingSpotStatus status, String description) {
-        Gauge.builder(name, this, m -> m.spots.countByStatus(status))
+        Gauge.builder(name, this, m -> m.counts.count(status))
                 .description(description)
                 .register(registry);
     }

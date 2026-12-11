@@ -112,3 +112,40 @@ describe('SpotActions ownership beyond the my-spots list', () => {
     expect(getMySpot).not.toHaveBeenCalled();
   });
 });
+
+/** C28 item 2: the spot answer's owner flag spares the reads of the caller's own spots. */
+describe('SpotActions with the owner flag from the spot answer', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  function renderWithFlag(viewerOwnsSpot: boolean | null) {
+    renderWithProviders(
+      <QueryClientProvider client={createMobileQueryClient()}>
+        <ToastProvider>
+          <SpotActions spotId={OLD_SPOT_ID} variant="bar" viewerOwnsSpot={viewerOwnsSpot} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('offers the actions without reading the own spots when the flag is false', async () => {
+    renderWithFlag(false);
+    expect(await screen.findByText(tr['spot.verify'])).toBeOnTheScreen();
+    expect(getMySpots).not.toHaveBeenCalled();
+    expect(getMySpot).not.toHaveBeenCalled();
+  });
+
+  it('shows the owner view when the flag is true, even for a spot past the newest 200', async () => {
+    getMySpots.mockResolvedValue(FULL_LIST.slice(0, 3));
+    getMySpot.mockResolvedValue(ownSpot(OLD_SPOT_ID));
+    renderWithFlag(true);
+    expect(await screen.findByText(tr['spot.ownSpotNote'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['spot.verify'])).not.toBeOnTheScreen();
+  });
+
+  it('reads as before when the flag is null', async () => {
+    getMySpots.mockResolvedValue(FULL_LIST.slice(0, 3));
+    renderWithFlag(null);
+    expect(await screen.findByText(tr['spot.verify'])).toBeOnTheScreen();
+    expect(getMySpots).toHaveBeenCalled();
+  });
+});

@@ -99,6 +99,13 @@ class MunicipalOccupancyBatchQueryIT {
         }
 
         @Override
+        public Map<UUID, Snapshot> latestRecordedForFacilitiesAndSourceKey(
+                Collection<UUID> facilityIds, String sourceKey) {
+            BATCH_SOURCE_CALLS.incrementAndGet();
+            return delegate.latestRecordedForFacilitiesAndSourceKey(facilityIds, sourceKey);
+        }
+
+        @Override
         public Optional<Snapshot> latestForSource(UUID sourceId) {
             return delegate.latestForSource(sourceId);
         }

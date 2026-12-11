@@ -12,16 +12,33 @@ export type SpotOwnership = 'own' | 'notOwn' | 'unknown';
  * every spot, and a missing one is not the caller's. A failed read counts as "not own": the server
  * refuses a verify, claim or report of one's own spot, and a failing read must not take those
  * actions away from everybody else's spots.
+ *
+ * `viewerOwnsSpot` is the spot answer's own say: `false` settles it without a read, `true` makes it
+ * the caller's before the reads answer (they still load the owner's record). Null, from a request
+ * without a user or an older answer, and absent (an older server) find out as above.
  */
-export function useOwnSpot(spotId: string | null | undefined): {
+export function useOwnSpot(
+  spotId: string | null | undefined,
+  viewerOwnsSpot?: boolean | null,
+): {
   ownership: SpotOwnership;
   ownSpot: Spot | null;
   refetch: () => void;
 } {
-  const mySpots = useQuery({ ...mySpotsQueryOptions(), staleTime: 30_000 });
-  const listed = spotId ? (mySpots.data?.find((candidate) => candidate.id === spotId) ?? null) : null;
+  const notOwnBySpot = viewerOwnsSpot === false;
+  const ownBySpot = viewerOwnsSpot === true;
+  const mySpots = useQuery({ ...mySpotsQueryOptions(), staleTime: 30_000, enabled: !notOwnBySpot });
+  const listed =
+    spotId && !notOwnBySpot
+      ? (mySpots.data?.find((candidate) => candidate.id === spotId) ?? null)
+      : null;
   const listIsCapped = (mySpots.data?.length ?? 0) >= MY_SPOTS_LIMIT;
-  const readAlone = Boolean(spotId) && mySpots.data !== undefined && listed === null && listIsCapped;
+  const readAlone =
+    Boolean(spotId) &&
+    !notOwnBySpot &&
+    mySpots.data !== undefined &&
+    listed === null &&
+    (listIsCapped || ownBySpot);
   const single = useQuery({
     ...ownSpotQueryOptions(spotId ?? ''),
     enabled: readAlone,
@@ -30,13 +47,18 @@ export function useOwnSpot(spotId: string | null | undefined): {
   const refetchList = mySpots.refetch;
   const refetchSingle = single.refetch;
   const refetch = useCallback(() => {
+    if (notOwnBySpot) return;
     void refetchList();
     if (readAlone) void refetchSingle();
-  }, [readAlone, refetchList, refetchSingle]);
+  }, [notOwnBySpot, readAlone, refetchList, refetchSingle]);
 
   const ownSpot = listed ?? (readAlone ? (single.data ?? null) : null);
   let ownership: SpotOwnership;
-  if (!spotId || ownSpot !== null) {
+  if (notOwnBySpot) {
+    ownership = 'notOwn';
+  } else if (ownBySpot) {
+    ownership = 'own';
+  } else if (!spotId || ownSpot !== null) {
     ownership = ownSpot !== null ? 'own' : 'notOwn';
   } else if (mySpots.data === undefined) {
     ownership = mySpots.isPending && mySpots.fetchStatus === 'fetching' ? 'unknown' : 'notOwn';

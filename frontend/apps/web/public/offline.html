@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="tr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0050cb" />
-    <title>Parkio — Offline</title>
+    <title>Parkio — Çevrimdışı</title>
     <style>
       body {
         margin: 0;
@@ -28,20 +28,52 @@
         margin: 0 0 12px;
         font-size: 28px;
       }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
       p {
         margin: 0;
         line-height: 1.5;
         color: #424656;
       }
+      a {
+        display: inline-block;
+        margin-top: 16px;
+        padding: 10px 20px;
+        border-radius: 999px;
+        background: #0050cb;
+        color: white;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a:focus-visible {
+        outline: 3px solid #0b1c30;
+        outline-offset: 2px;
+      }
+      section {
+        margin-top: 24px;
+        padding-top: 24px;
+        border-top: 1px solid #c2c6d8;
+      }
     </style>
   </head>
   <body>
     <main>
-      <h1>Parkio is offline</h1>
+      <h1>Parkio çevrimdışı</h1>
       <p>
-        The app shell is available, but live map data and account actions need a network
-        connection. Reconnect and reload Parkio to continue.
+        Harita ve hesap işlemleri için internet bağlantısı gerekiyor. Bağlantınız geri gelince
+        sayfayı yenileyin.
       </p>
+      <a href="">Yenile</a>
+      <section lang="en">
+        <h2>Parkio is offline</h2>
+        <p>
+          The map and account actions need an internet connection. Reload the page once you are
+          back online.
+        </p>
+        <a href="">Reload</a>
+      </section>
     </main>
   </body>
 </html>

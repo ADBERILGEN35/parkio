@@ -219,6 +219,36 @@ class ModerationActionsKafkaConsumerTest {
         verify(ack, org.mockito.Mockito.times(2)).acknowledge();
     }
 
+    @Test
+    void acknowledgesTheRecordOnlyAfterTheTransactionCommits() throws Exception {
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            consumer.onMessage(record(UUID.randomUUID(), UUID.randomUUID()), "UserRestored", null, ack);
+
+            verify(ack, never()).acknowledge();
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+            verify(ack).acknowledge();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void aTransactionThatFailsAtCommitLeavesTheRecordUnacknowledged() throws Exception {
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            consumer.onMessage(record(UUID.randomUUID(), UUID.randomUUID()), "UserRestored", null, ack);
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(
+                            org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            verify(ack, never()).acknowledge();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     private ConsumerRecord<String, String> record(UUID eventId, UUID spotId) throws Exception {
         return record(eventId, spotId, null);
     }

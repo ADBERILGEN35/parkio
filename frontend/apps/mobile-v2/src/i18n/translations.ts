@@ -460,6 +460,11 @@ export const tr = {
   'spot.pendingReview.title': 'İncelemede',
   'spot.pendingReview.body': 'Moderatör onayı bekleniyor. Onaylanınca haritada görünecek.',
   'spot.suspicious.body': 'Topluluk bu yer hakkında olumsuz sinyal verdi — dikkatli olun.',
+  'spot.warning.MAYBE_TAKEN': 'Bir sürücü bu yerin dolu olabileceğini bildirdi.',
+  'spot.warning.REPORTED_RISKY':
+    'Bir sürücü bu yerle ilgili bir sorun bildirdi. Park etmeden önce kontrol edin.',
+  'spot.warningShort.MAYBE_TAKEN': 'Dolu olabilir',
+  'spot.warningShort.REPORTED_RISKY': 'Sorun bildirildi',
   'spot.filled.body': 'Bu yer alındı.',
   'spot.expired.body': 'Bu paylaşımın süresi doldu.',
   'spot.rejected.title': 'Paylaşım reddedildi',
@@ -540,6 +545,10 @@ export const tr = {
   'spot.invalidLink': 'Bu bağlantı geçersiz.',
   'spot.verifySheet.title': 'Bu yer şu an nasıl?',
   'spot.verifySheet.hint': 'Gördüğünüzü bildirin — sinyali herkes için güçlendirir.',
+  'spot.verifySheet.reportEffect':
+    '"Dolu" ya da bir sorun bildirirseniz yer uyarıyla gösterilir; başka bir sürücü de bildirirse haritadan kalkar.',
+  'spot.verifySheet.reportEffectWarned':
+    'Bu yeri bir sürücü zaten bildirdi. "Dolu" ya da bir sorun bildirirseniz yer haritadan kalkar; "Müsait" yeri yeniden onaylar.',
   'spot.ownSpotNote':
     'Bu park yerini siz paylaştınız. Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız.',
   'spot.verifyResult.AVAILABLE': 'Müsait',
@@ -557,6 +566,9 @@ export const tr = {
   'spot.claimed.body':
     'Park oturumunuz başladı. Arabanızın yerini haritada görebilir, ayrılırken oturumu bitirebilirsiniz.',
   'spot.claimed.cta': 'Haritaya dön',
+  'spot.claimed.ended': 'Bu park kaydınız sona erdi; park geçmişinizde görebilirsiniz.',
+  'spot.claimed.historyCta': 'Park geçmişi',
+  'spot.claimed.recordFailed': 'Park kaydınızın durumu alınamadı.',
   'spot.report.title': 'Neden bildiriyorsunuz?',
   'spot.report.descriptionLabel': 'Açıklama (isteğe bağlı)',
   'spot.report.descriptionPlaceholder': 'Kısaca ne gördüğünüzü yazın…',
@@ -795,6 +807,14 @@ export const tr = {
   'notifications.message.spotClaimUndone.body':
     'Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.',
   'notifications.message.spotClaimUndone.points': 'Bu alım için kazandığınız {points} puan geri alındı.',
+  'notifications.message.appealAcceptedNotRestored.title': 'İtiraz güncellemesi',
+  'notifications.message.appealAcceptedNotRestored.body':
+    'İtirazınız kabul edildi ve askıya alma kararı geri alındı.',
+  'notifications.message.appealAcceptedNotRestored.pointsBack': '{points} puanınız iade edildi.',
+  'notifications.message.appealAcceptedNotRestored.trustBack':
+    'Güven puanınız {previousScore} değerinden {newScore} değerine yükseldi.',
+  'notifications.message.appealAcceptedNotRestored.laterSuspension':
+    'Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.',
 
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
@@ -959,6 +979,9 @@ export const tr = {
   'savedPlaces.failed': 'İşlem tamamlanamadı. Lütfen tekrar deneyin.',
   'savedPlaces.loading': 'Yükleniyor…',
   'savedPlaces.loadFailed': 'Kayıtlı yerler yüklenemedi.',
+  'savedPlaces.favouritesLoadFailed': 'Favori yerleriniz yüklenemedi.',
+  'savedPlaces.favouriteParkingLoadFailed': 'Favori otoparklarınız yüklenemedi.',
+  'savedPlaces.recentsLoadFailed': 'Son yerleriniz yüklenemedi.',
   'savedPlaces.retry': 'Tekrar deneyin',
   'savedPlaces.clear': 'Temizleyin',
   'savedPlaces.cancel': 'Vazgeçin',
@@ -1171,6 +1194,14 @@ export const tr = {
   'parkingSession.cancel.busy': 'İptal ediliyor…',
   'parkingSession.cancel.confirmTitle': 'Park oturumu iptal edilsin mi?',
   'parkingSession.cancel.confirmBody': 'Yanlışlıkla başlattıysanız iptal edebilirsiniz. Bu işlem geri alınamaz.',
+  'parkingSession.cancel.confirmBodyUndo':
+    'Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.',
+  'parkingSession.cancel.confirmBodyStaysTaken':
+    'Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.',
+  'parkingSession.cancel.spotReopened': 'Park kaydı iptal edildi. Park yeri yeniden açıldı.',
+  'parkingSession.cancel.spotStaysTaken': 'Park kaydı iptal edildi. Park yeri dolu kaldı.',
+  'parkingSession.claimUndo.until':
+    'Yanlışlıkla mı işaretlediniz? {time} saatine kadar iptal ederseniz park yeri yeniden açılır.',
   'parkingSession.cancel.confirmCta': 'İptal et',
   'parkingSession.cancel.ambiguousTitle': 'İptal belirsiz',
   'parkingSession.cancel.ambiguousBody': 'İptal isteği belirsiz kaldı. Tekrar deneyin.',
@@ -1287,6 +1318,7 @@ export const tr = {
   'assistant.clearDestination': 'Hedefi temizle',
   'assistant.partialInventory': 'Bazı park kaynakları şu anda kullanılamıyor.',
   'assistant.recommendError': 'Park önerileri yüklenemedi.',
+  'assistant.refreshFailed': 'Park önerileri yenilenemedi; son liste gösteriliyor.',
   'assistant.emptyTitle': 'Bu hedefin yakınında uygun park seçeneği bulunamadı.',
   'assistant.emptyDescription': 'Farklı bir hedef deneyin veya haritada yakındaki keşfe dönün.',
   'assistant.rankRecommended': 'Önerilen',
@@ -1302,6 +1334,13 @@ export const tr = {
   'assistant.reasons.inventoryDegraded': 'Bazı veriler sınırlı',
   'assistant.reasons.favourite': 'Favorilerinizde',
   'assistant.reasons.highConfidence': 'Güvenilir kaynak',
+  'assistant.titleFallback.community': 'Topluluk park yeri',
+  'assistant.titleFallback.municipal': 'Belediye otoparkı',
+  'assistant.titleFallback.onStreet': 'Cadde üstü otopark',
+  'assistant.titleFallback.offStreet': 'Otopark',
+  'assistant.communityStatus.active': 'Aktif',
+  'assistant.communityStatus.verified': 'Doğrulandı',
+  'assistant.communityStatus.suspicious': 'Topluluk uyarısı var',
   'assistant.destinationMarkerA11y': 'Hedef: {label}',
   'assistant.quickActions.groupLabel': 'Hızlı işlemler',
   'assistant.quickActions.home': 'Ev',
@@ -1737,6 +1776,10 @@ export const en: Record<TranslationKey, string> = {
   'spot.pendingReview.title': 'In review',
   'spot.pendingReview.body': 'Waiting for moderator approval. It goes live once approved.',
   'spot.suspicious.body': 'The community flagged concerns about this spot — be careful.',
+  'spot.warning.MAYBE_TAKEN': 'A driver reported that this spot may be taken.',
+  'spot.warning.REPORTED_RISKY': 'A driver reported a problem with this spot. Check before you park.',
+  'spot.warningShort.MAYBE_TAKEN': 'May be taken',
+  'spot.warningShort.REPORTED_RISKY': 'Problem reported',
   'spot.filled.body': 'This spot was taken.',
   'spot.expired.body': 'This listing expired.',
   'spot.rejected.title': 'Submission rejected',
@@ -1819,6 +1862,10 @@ export const en: Record<TranslationKey, string> = {
   'spot.invalidLink': 'This link is not valid.',
   'spot.verifySheet.title': 'How is this spot right now?',
   'spot.verifySheet.hint': 'Report what you see — it strengthens the signal for everyone.',
+  'spot.verifySheet.reportEffect':
+    'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+  'spot.verifySheet.reportEffectWarned':
+    'A driver has already reported this spot. If you report "Filled" or a problem, it leaves the map; "Available" confirms it again.',
   'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
   'spot.verifyResult.AVAILABLE': 'Available',
   'spot.verifyResult.FILLED': 'Filled',
@@ -1835,6 +1882,9 @@ export const en: Record<TranslationKey, string> = {
   'spot.claimed.body':
     'Your parking session has started. You can find your car on the map and end the session when you leave.',
   'spot.claimed.cta': 'Back to map',
+  'spot.claimed.ended': 'This parking record of yours has ended; you can see it in your parking history.',
+  'spot.claimed.historyCta': 'Parking history',
+  'spot.claimed.recordFailed': "Couldn't check your parking record.",
   'spot.report.title': 'Why are you reporting?',
   'spot.report.descriptionLabel': 'Description (optional)',
   'spot.report.descriptionPlaceholder': 'Briefly describe what you saw…',
@@ -2062,6 +2112,14 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotClaimUndone.body':
     'The driver who claimed your spot took the claim back, so your spot is listed again.',
   'notifications.message.spotClaimUndone.points': 'The {points} points you earned for that claim were taken back.',
+  'notifications.message.appealAcceptedNotRestored.title': 'Appeal update',
+  'notifications.message.appealAcceptedNotRestored.body':
+    'Your appeal was accepted and the suspension decision was reversed.',
+  'notifications.message.appealAcceptedNotRestored.pointsBack': '{points} points were given back.',
+  'notifications.message.appealAcceptedNotRestored.trustBack':
+    'Your trust score went up from {previousScore} to {newScore}.',
+  'notifications.message.appealAcceptedNotRestored.laterSuspension':
+    'If a later decision has suspended your account, that suspension stays in force.',
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',
@@ -2217,6 +2275,9 @@ export const en: Record<TranslationKey, string> = {
   'savedPlaces.failed': "Couldn't finish that. Please try again.",
   'savedPlaces.loading': 'Loading…',
   'savedPlaces.loadFailed': "Couldn't load your saved places.",
+  'savedPlaces.favouritesLoadFailed': "Couldn't load your favourite places.",
+  'savedPlaces.favouriteParkingLoadFailed': "Couldn't load your favourite parking.",
+  'savedPlaces.recentsLoadFailed': "Couldn't load your recent places.",
   'savedPlaces.retry': 'Try again',
   'savedPlaces.clear': 'Clear',
   'savedPlaces.cancel': 'Cancel',
@@ -2423,6 +2484,13 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.cancel.busy': 'Cancelling…',
   'parkingSession.cancel.confirmTitle': 'Cancel parking session?',
   'parkingSession.cancel.confirmBody': 'Cancel if you started by mistake. This cannot be undone.',
+  'parkingSession.cancel.confirmBodyUndo':
+    'If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.',
+  'parkingSession.cancel.confirmBodyStaysTaken':
+    'Your parking record is cancelled; the spot stays taken and does not open again.',
+  'parkingSession.cancel.spotReopened': 'Parking record cancelled. The spot is open again.',
+  'parkingSession.cancel.spotStaysTaken': 'Parking record cancelled. The spot stays taken.',
+  'parkingSession.claimUndo.until': 'Marked it by mistake? Cancel before {time} and the spot opens again.',
   'parkingSession.cancel.confirmCta': 'Cancel session',
   'parkingSession.cancel.ambiguousTitle': 'Cancel unclear',
   'parkingSession.cancel.ambiguousBody': 'Cancellation may still finish. Retry safely.',
@@ -2540,6 +2608,7 @@ export const en: Record<TranslationKey, string> = {
   'assistant.clearDestination': 'Clear destination',
   'assistant.partialInventory': 'Some parking sources are temporarily unavailable.',
   'assistant.recommendError': 'Could not load parking recommendations.',
+  'assistant.refreshFailed': 'Could not refresh the parking recommendations; showing the last list.',
   'assistant.emptyTitle': 'No suitable parking options near this destination.',
   'assistant.emptyDescription': 'Try another destination or return to nearby map discovery.',
   'assistant.rankRecommended': 'Recommended',
@@ -2555,6 +2624,13 @@ export const en: Record<TranslationKey, string> = {
   'assistant.reasons.inventoryDegraded': 'Some data limited',
   'assistant.reasons.favourite': 'In your favourites',
   'assistant.reasons.highConfidence': 'Trusted source',
+  'assistant.titleFallback.community': 'Community parking spot',
+  'assistant.titleFallback.municipal': 'Municipal facility',
+  'assistant.titleFallback.onStreet': 'On-street car park',
+  'assistant.titleFallback.offStreet': 'Car park',
+  'assistant.communityStatus.active': 'Active',
+  'assistant.communityStatus.verified': 'Verified',
+  'assistant.communityStatus.suspicious': 'Community warning',
   'assistant.destinationMarkerA11y': 'Destination: {label}',
   'assistant.quickActions.groupLabel': 'Quick actions',
   'assistant.quickActions.home': 'Home',

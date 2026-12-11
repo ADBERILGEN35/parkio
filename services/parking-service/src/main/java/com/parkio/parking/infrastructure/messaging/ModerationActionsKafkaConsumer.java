@@ -127,7 +127,7 @@ public class ModerationActionsKafkaConsumer {
             } else {
                 log.debug("Ignoring unsupported event type {} on {}", eventType, TOPIC);
             }
-            ack.acknowledge();
+            AcknowledgeAfterCommit.acknowledge(ack);
         } finally {
             MDC.remove("correlationId");
         }

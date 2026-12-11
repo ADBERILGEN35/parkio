@@ -9,13 +9,18 @@ const mockPublicExplore = jest.fn();
 
 jest.mock('@/services/api', () => ({
   publicGeocodingApi: {
-    searchPlaces: (...args: unknown[]) => mockPublicGeocode(...args),
+    searchPlacesResponse: async (...args: unknown[]) => ({
+      results: await mockPublicGeocode(...args),
+    }),
   },
   publicExploreApi: {
     list: (...args: unknown[]) => mockPublicExplore(...args),
   },
   geocodingApi: {
     searchPlaces: jest.fn(() => {
+      throw new Error('PRIVATE geocoding must not be called anonymously');
+    }),
+    searchPlacesResponse: jest.fn(() => {
       throw new Error('PRIVATE geocoding must not be called anonymously');
     }),
   },
@@ -73,6 +78,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
     ]);
     mockPublicExplore.mockResolvedValue(envelope);
     jest.mocked(geocodingApi.searchPlaces).mockClear();
+    jest.mocked(geocodingApi.searchPlacesResponse).mockClear();
     jest.mocked(parkingApi.getNearbyMunicipalFacilities).mockClear();
     jest.mocked(parkingApi.getNearbySpots).mockClear();
     jest.mocked(parkingApi.getMunicipalFacility).mockClear();
@@ -96,6 +102,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
     );
     expect(results[0]?.primary).toBe('Alsancak');
     expect(geocodingApi.searchPlaces).not.toHaveBeenCalled();
+    expect(geocodingApi.searchPlacesResponse).not.toHaveBeenCalled();
     expect(placesApi.listSavedPlaces).not.toHaveBeenCalled();
   });
 
@@ -103,6 +110,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
     expect(publicPlaceSearchQueryOptions('Al').enabled).toBe(false);
     expect(mockPublicGeocode).not.toHaveBeenCalled();
     expect(geocodingApi.searchPlaces).not.toHaveBeenCalled();
+    expect(geocodingApi.searchPlacesResponse).not.toHaveBeenCalled();
   });
 
   it('destination explore refetch stays on public facilities contract', async () => {

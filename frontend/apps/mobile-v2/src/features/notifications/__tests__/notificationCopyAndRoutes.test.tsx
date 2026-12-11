@@ -399,3 +399,60 @@ describe('decision notices in the app language', () => {
     expect(copy(type, metadata, en)).toEqual({ title: 'Stored title', body: 'Stored body.' });
   });
 });
+
+/** #987: an accepted suspension appeal that lifted nothing; this build showed the stored text only. */
+describe('appealAcceptedNotRestored', () => {
+  const facts = { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted', points: '5', previousScore: '40', newScore: '45' };
+  const storedEn = {
+    title: 'Appeal update',
+    body: 'Your appeal was accepted and the suspension decision was reversed. 5 points were given back. Your trust score went up from 40 to 45. If a later decision has suspended your account, that suspension stays in force.',
+  };
+
+  it('words it in English as the server does', () => {
+    const en: Translator = (key, params) => interpolate(translations.en[key] ?? key, params);
+    expect(localizeNotification(notification({ title: 'x', body: 'y', metadata: facts }), en)).toEqual(storedEn);
+    expect(
+      localizeNotification(
+        notification({ title: 'x', body: 'y', metadata: { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted' } }),
+        en,
+      ),
+    ).toEqual({
+      title: 'Appeal update',
+      body: 'Your appeal was accepted and the suspension decision was reversed. If a later decision has suspended your account, that suspension stays in force.',
+    });
+  });
+
+  it('renders a notice stored in English again in Turkish, under Moderation, and opens the reports', async () => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({ ...storedEn, metadata: { ...facts, deeplink: '/reports' } }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    expect(
+      await screen.findByText(
+        'İtirazınız kabul edildi ve askıya alma kararı geri alındı. 5 puanınız iade edildi. Güven puanınız 40 değerinden 45 değerine yükseldi. Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(storedEn.body)).toBeNull();
+    fireEvent.press(screen.getByText('Moderasyon'));
+    fireEvent.press(await screen.findByLabelText('İtiraz güncellemesi'));
+    expect(mockPush).toHaveBeenCalledWith('/(main)/reports');
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['unreadable points', { points: 'many' }],
+    ['a new score without the old one', { previousScore: '', newScore: '45' }],
+  ])('keeps the server text with %s', async (_case, extra) => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({
+        title: 'Server title',
+        body: 'Server body.',
+        metadata: { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted', ...extra },
+      }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    expect(await screen.findByText('Server title')).toBeTruthy();
+    expect(screen.getByText('Server body.')).toBeTruthy();
+  });
+});
