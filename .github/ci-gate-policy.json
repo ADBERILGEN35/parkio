@@ -1,6 +1,6 @@
 {
-  "description": "Policy for scripts/ci/ci_gate.py. The required checks come from the workflows' pull_request triggers; this file only adds the jobs that skip by design and the log lines that prove tests ran. An entry naming a workflow or job that no longer exists fails the gate.",
-  "ignore_workflows": ["ci-gate.yml"],
+  "description": "Policy for scripts/ci/ci_gate.py. The required checks come from the workflows' pull_request triggers; this file only adds the workflows the gate does not wait for (itself, and evidence runs that are not merge checks: web-map-engines.yml), the jobs that skip by design and the log lines that prove tests ran. An entry naming a workflow or job that no longer exists fails the gate.",
+  "ignore_workflows": ["ci-gate.yml", "web-map-engines.yml"],
   "allowed_skips": [
     {"workflow": "invite-production-deploy.yml", "job": "Non-deploy production runner acceptance", "reason": "runs only on a workflow_dispatch from api"},
     {"workflow": "invite-production-deploy.yml", "job": "Migrate legacy workspace bind mounts", "reason": "runs only on a workflow_dispatch from api"},

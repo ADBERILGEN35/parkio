@@ -27,6 +27,34 @@ globalThis.Request = class Request extends OriginalRequest {
   }
 } as typeof OriginalRequest;
 
+/**
+ * jsdom has no Worker. A map asks first whether the browser can start the map's module worker
+ * (components/map/maplibreSetup.ts); this stand-in answers as a browser that can: it reads the
+ * worker's `type` option and starts nothing. A test of a browser that cannot stubs `Worker` itself.
+ */
+if (typeof globalThis.Worker === 'undefined') {
+  globalThis.Worker = class TestWorker extends EventTarget {
+    constructor(_url: string | URL, options?: WorkerOptions) {
+      super();
+      void options?.type;
+    }
+    postMessage() {}
+    terminate() {}
+  } as unknown as typeof Worker;
+}
+
+/**
+ * jsdom has no WebGL either. A map also asks whether the browser gives it a WebGL 2 context
+ * (maplibreSetup.ts); this stand-in answers as a browser that does, with a context without
+ * extensions. Every other kind of context is jsdom's. A test of a browser without WebGL 2 stubs
+ * `getContext` itself.
+ */
+const jsdomGetContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, ...args: unknown[]) {
+  if (args[0] === 'webgl2') return { getExtension: () => null } as unknown as WebGL2RenderingContext;
+  return Reflect.apply(jsdomGetContext, this, args) as RenderingContext | null;
+} as typeof HTMLCanvasElement.prototype.getContext;
+
 beforeAll(async () => {
   // Keep English strings in assertions (readable); app default remains Turkish.
   await initI18n('en');

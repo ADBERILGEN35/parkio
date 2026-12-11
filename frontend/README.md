@@ -83,6 +83,35 @@ pnpm lint        # ESLint across packages that define it
 pnpm test        # Vitest across packages that define it
 ```
 
+## Supported browsers
+
+The web app supports **Chromium 93, Safari 15.4 and Firefox 114** and newer (Chrome, Edge,
+Samsung Internet and other Chromium browsers by their Chromium version; Safari on iOS and iPadOS
+by its Safari version).
+
+- MapLibre 6 draws with WebGL 2 and uses `Object.hasOwn`: Chromium 93, Safari 15.4, Firefox 92.
+- The map's worker is a module worker that imports the code it shares with the map library
+  (`apps/web/vite-plugins/mapWorker.ts`): Chromium 80, Safari 15, Firefox 114.
+
+Browsers below that floor are not supported. Two cases are checked, because MapLibre would leave
+its map empty there without a word:
+
+- a browser that cannot start a module worker, such as Firefox 92 to 113;
+- a browser that gives the map no WebGL 2 context, such as a supported browser with WebGL turned off
+  or a GPU that it refuses.
+
+Each map first asks (`mapUnsupportedReason` in `apps/web/src/components/map/maplibreSetup.ts`). Such
+a browser is told that the map could not load: the Map and Explore pages keep their lists and the
+locate button, and a spot's map and the location picker show their own box with a retry. Chromium 80
+to 92 and Safari 15 to 15.3, without `Object.hasOwn`, are not checked.
+
+The built map is checked in Chromium, Firefox and WebKit by
+`.github/workflows/web-map-engines.yml` (`pnpm --filter @parkio/web e2e:map-engines` after a
+production build; see `apps/web/playwright.map-engines.config.ts`). Firefox runs there under a
+virtual display with software WebGL. Where it still gives no WebGL 2 on the runner, which has no GPU,
+the run checks its "could not load" notice and that its module worker check said yes, and says that
+Firefox's drawing, worker and tiles are not proven: without a map nothing starts the worker.
+
 ## Design system
 
 The visual foundation implements the **Parkio V2** tokens documented in

@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import { Button, Icon, Input } from '@parkio/ui';
-import { profileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
+import { createProfileUpdateSchema, type ProfileUpdateFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
@@ -96,6 +96,8 @@ function ProfileForm({ profile }: { profile: Profile }) {
     }),
     [profile.displayName, profile.phoneNumber, profile.city],
   );
+  // C22: a new name follows the server rule; the stored one passes as it is, even one saved before it.
+  const schema = useMemo(() => createProfileUpdateSchema(profile.displayName), [profile.displayName]);
 
   const {
     register,
@@ -106,7 +108,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
     setError,
     formState: { errors, isDirty },
   } = useForm<ProfileUpdateFormValues>({
-    resolver: zodResolver(profileUpdateSchema),
+    resolver: zodResolver(schema),
     defaultValues: serverValues,
   });
 
@@ -131,7 +133,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const phoneHintId = useId();
   const nameError = fieldErrorMessage(t, errors.displayName, {
     label: t('profile.displayName'),
-    issues: { custom: 'validation:displayName.min', too_big: 'validation:displayName.max' },
+    issues: {
+      // A control character: the sentence the registration form shows for it (C22).
+      custom: 'validation:field.invalid',
+      too_small: 'validation:displayName.min',
+      too_big: 'validation:displayName.max',
+    },
   });
   const phoneError = fieldErrorMessage(t, errors.phoneNumber, {
     label: t('profile.phoneNumber'),

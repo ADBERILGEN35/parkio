@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { profileUpdateSchema, preferencesUpdateSchema } from '@parkio/validation';
+import { createProfileUpdateSchema, preferencesUpdateSchema } from '@parkio/validation';
 import i18n from '@/i18n';
 import { withLocale } from '@/test/utils';
 import { TRANSLATED_ERROR, fieldErrorMessage } from './fieldErrorMessage';
@@ -15,7 +15,7 @@ describe('fieldErrorMessage', () => {
   it('describes a too long phone number in Turkish, never with the schema\'s English text', async () => {
     await withLocale('tr');
     const error = issueOf(
-      profileUpdateSchema.safeParse({ displayName: 'Ada', phoneNumber: '1'.repeat(33), city: '' }),
+      createProfileUpdateSchema('Ada').safeParse({ displayName: 'Ada', phoneNumber: '1'.repeat(33), city: '' }),
       'phoneNumber',
     );
 
@@ -42,14 +42,14 @@ describe('fieldErrorMessage', () => {
   it('uses the field\'s own key for an issue it names, and a translated fallback for the rest', async () => {
     await withLocale('en');
     const error = issueOf(
-      profileUpdateSchema.safeParse({ displayName: 'A', phoneNumber: '', city: '' }),
+      createProfileUpdateSchema('Ada').safeParse({ displayName: 'A', phoneNumber: '', city: '' }),
       'displayName',
     );
 
     expect(
       fieldErrorMessage(i18n.t, error, {
         label: 'Display name',
-        issues: { custom: 'validation:displayName.min' },
+        issues: { too_small: 'validation:displayName.min' },
       }),
     ).toBe('Enter your name (at least 2 characters)');
     expect(fieldErrorMessage(i18n.t, error, { label: 'Display name' })).toBe(
