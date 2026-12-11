@@ -10,6 +10,9 @@ package com.parkio.parking.application.geocoding;
  *   <li>{@code displayName} — full human-readable address.</li>
  *   <li>{@code primary} — short label (place/street name or first address segment).</li>
  *   <li>{@code secondary} — e.g. "Konak, İzmir"; empty when unavailable.</li>
+ *   <li>{@code province} — the province (il) the place lies in, e.g. "İzmir" for a result in Çeşme, whose
+ *       secondary names only the town; {@code null} when the provider gives none. It may repeat the city in
+ *       {@code secondary}.</li>
  * </ul>
  */
 public record GeocodeResult(
@@ -18,5 +21,11 @@ public record GeocodeResult(
         String primary,
         String secondary,
         double lat,
-        double lng) {
+        double lng,
+        String province) {
+
+    /** A candidate without a province. */
+    public GeocodeResult(String id, String displayName, String primary, String secondary, double lat, double lng) {
+        this(id, displayName, primary, secondary, lat, lng, null);
+    }
 }
