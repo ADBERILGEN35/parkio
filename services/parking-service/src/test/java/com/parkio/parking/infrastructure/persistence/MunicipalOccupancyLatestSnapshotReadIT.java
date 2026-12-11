@@ -45,6 +45,7 @@ class MunicipalOccupancyLatestSnapshotReadIT {
             .withPassword("parkio");
 
     @Autowired MunicipalOccupancySnapshotRepositoryAdapter snapshots;
+    @Autowired MunicipalQualityReportQueryAdapter qualityReport;
     @Autowired JdbcClient jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -189,6 +190,81 @@ class MunicipalOccupancyLatestSnapshotReadIT {
         assertThat(snapshotScans(latestOfSource)).singleElement().asString()
                 .contains("Index Scan Backward using uq_municipal_occupancy_snapshots_dedupe")
                 .containsPattern("\\(actual rows=1 loops=" + asked.size() + "\\)");
+    }
+
+    /**
+     * The operator quality report buckets the newest İZUM snapshot of every active facility, and the
+     * district projection reads it too. Both read one snapshot per facility that has one, not the
+     * stored history, and the buckets equal those of a full {@code DISTINCT ON} scan.
+     */
+    @Test
+    void qualityReportReadsOneSnapshotPerActiveFacilityAndMatchesAFullScan() {
+        List<UUID> live = new ArrayList<>();
+        List<UUID> aging = new ArrayList<>();
+        List<UUID> stale = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            Instant newest = switch (i % 3) {
+                case 0 -> NEWEST.minusSeconds(3_600);
+                case 1 -> NEWEST.minusSeconds(600);
+                default -> NEWEST;
+            };
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true), newest, i);
+            (i % 3 == 0 ? stale : i % 3 == 1 ? aging : live).add(facility);
+        }
+        UUID inactive = insertFacility(FACILITIES + 1);
+        seedHistory(insertLink(inactive, MunicipalSourceIdentity.IZUM, "izum-inactive", true), NEWEST, 7);
+        jdbc.sql("UPDATE municipal_parking_facilities SET active = false WHERE id = :id")
+                .param("id", inactive).update();
+        seedLinkedFacilitiesWithoutSnapshots(5_000);
+        jdbc.sql("ANALYZE municipal_parking_facilities").update();
+        analyze();
+        Instant now = NEWEST.plusSeconds(60);
+
+        var buckets = measure(() -> qualityReport.countIzumFreshnessBuckets(300, 900, now));
+        var projections = measure(() -> qualityReport.listActiveFacilityProjections(10_000, 300, 900, now));
+
+        Map<String, Long> fullScan = jdbc.sql("""
+                WITH latest AS (
+                    SELECT DISTINCT ON (o.facility_id)
+                           o.facility_id, o.fetched_at, o.available_spaces, o.occupancy_status
+                    FROM municipal_occupancy_snapshots o
+                    JOIN municipal_data_sources s ON s.id = o.source_id
+                    JOIN municipal_parking_facilities f ON f.id = o.facility_id AND f.active = TRUE
+                    WHERE s.source_key = :izumKey
+                    ORDER BY o.facility_id, o.fetched_at DESC
+                )
+                SELECT
+                    count(*) FILTER (WHERE fetched_at >= :agingCutoff) AS live,
+                    count(*) FILTER (WHERE fetched_at < :agingCutoff AND fetched_at >= :staleCutoff) AS aging,
+                    count(*) FILTER (WHERE fetched_at < :staleCutoff) AS stale,
+                    count(*) FILTER (WHERE fetched_at >= :staleCutoff AND available_spaces IS NOT NULL
+                                       AND occupancy_status <> 'UNAVAILABLE') AS exposed,
+                    count(*) AS total
+                FROM latest
+                """)
+                .param("izumKey", MunicipalSourceIdentity.IZUM)
+                .param("agingCutoff", Timestamp.from(now.minusSeconds(300)))
+                .param("staleCutoff", Timestamp.from(now.minusSeconds(900)))
+                .query((rs, row) -> Map.of(
+                        "live", rs.getLong("live"), "aging", rs.getLong("aging"), "stale", rs.getLong("stale"),
+                        "exposed", rs.getLong("exposed"), "total", rs.getLong("total")))
+                .single();
+        assertThat(buckets.result().live()).isEqualTo(live.size()).isEqualTo(fullScan.get("live"));
+        assertThat(buckets.result().aging()).isEqualTo(aging.size()).isEqualTo(fullScan.get("aging"));
+        assertThat(buckets.result().stale()).isEqualTo(stale.size()).isEqualTo(fullScan.get("stale"));
+        assertThat(buckets.result().total()).isEqualTo(FACILITIES).isEqualTo(fullScan.get("total"));
+        assertThat(buckets.result().availabilityExposed())
+                .isEqualTo(live.size() + aging.size()).isEqualTo(fullScan.get("exposed"));
+        assertThat(projections.result()).hasSize(FACILITIES + 5_000);
+        assertThat(projections.result()).filteredOn(p -> p.izumAvailabilityExposed())
+                .hasSize(live.size() + aging.size());
+        assertThat(buckets.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots each", FACILITIES, HISTORY)
+                .isLessThanOrEqualTo(FACILITIES);
+        assertThat(projections.snapshotRowsRead())
+                .as("snapshot rows read by the district projection")
+                .isLessThanOrEqualTo(FACILITIES);
     }
 
     private List<String> explain(String sql, List<UUID> facilityIds, String sourceKey) {

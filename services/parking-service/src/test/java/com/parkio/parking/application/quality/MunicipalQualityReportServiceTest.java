@@ -53,6 +53,7 @@ class MunicipalQualityReportServiceTest {
     private static final Instant NOW = Instant.parse("2026-08-03T10:00:00Z");
     private static final UUID OSM_SOURCE_ID = UUID.fromString("22222222-2222-2222-2222-222222222201");
     private static final UUID IZUM_SOURCE_ID = UUID.fromString("a1111111-1111-4111-8111-111111111101");
+    private static final UUID ISPARK_SOURCE_ID = UUID.fromString("a1111111-1111-4111-8111-111111111134");
     private static final List<String> FORBIDDEN_COMPONENTS = List.of(
             "qualityscore", "trustscore", "readinessscore", "linkingreadiness", "productionready");
 
@@ -92,16 +93,24 @@ class MunicipalQualityReportServiceTest {
     // ---------------------------------------------------------------- overall report
 
     @Test
-    void overallReportCarriesPolicyVersionBothSourcesAndBothSections() {
+    void overallReportCarriesPolicyVersionEveryConfiguredSourceAndTheSections() {
         MunicipalQualityReport report = service.overallReport();
 
         assertThat(report.policyVersion()).isEqualTo(MunicipalQualityReportPolicy.POLICY_VERSION);
         assertThat(report.generatedAt()).isEqualTo(NOW);
         assertThat(report.activeFacilities()).isEqualTo(10L);
         assertThat(report.sources()).extracting(SourceQualitySummary::sourceKey)
-                .containsExactly(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM);
+                .containsExactly(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM,
+                        MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.ANPARK,
+                        MunicipalSourceIdentity.KONYA, MunicipalSourceIdentity.KAYSERI);
         assertThat(report.sources()).extracting(SourceQualitySummary::sourceFamily)
-                .containsExactly(MunicipalSourceIdentity.FAMILY_OSM, MunicipalSourceIdentity.FAMILY_IZUM);
+                .containsExactly(MunicipalSourceIdentity.FAMILY_OSM, MunicipalSourceIdentity.FAMILY_IZUM,
+                        MunicipalSourceIdentity.FAMILY_ISPARK, MunicipalSourceIdentity.FAMILY_ANPARK,
+                        MunicipalSourceIdentity.FAMILY_KONYA, MunicipalSourceIdentity.FAMILY_KAYSERI);
+        assertThat(report.occupancy()).extracting(OccupancyQualitySection::sourceKey)
+                .containsExactly(MunicipalSourceIdentity.IZUM, MunicipalSourceIdentity.ISPARK,
+                        MunicipalSourceIdentity.ANPARK, MunicipalSourceIdentity.KONYA,
+                        MunicipalSourceIdentity.KAYSERI);
         assertThat(report.osm()).isNotNull();
         assertThat(report.izum()).isNotNull();
         assertThat(report.integrity()).isNotNull();
@@ -209,20 +218,62 @@ class MunicipalQualityReportServiceTest {
         assertThat(report.izum().enabled()).isTrue();
         assertThat(report.izum().schedulerEnabled()).isFalse();
 
-        verify(queries).countIzumFreshnessBuckets(300L, 900L, NOW);
+        verify(queries).countOccupancyFreshnessBuckets(MunicipalSourceIdentity.IZUM, 300L, 900L, NOW);
     }
 
     @Test
-    void izumSectionFallsBackToZeroThresholdsWhenTheSourceRowIsMissing() {
+    void izumSectionAndDistrictCoverageUseTheSameDefaultsWhenTheSourceRowIsMissing() {
         when(sources.findBySourceKey(MunicipalSourceIdentity.IZUM)).thenReturn(Optional.empty());
-        when(queries.countIzumFreshnessBuckets(0L, 0L, NOW)).thenReturn(
-                new MunicipalQualityReportQueryPort.IzumFreshness(0L, 0L, 0L, 0L, 0L));
+        when(queries.countOccupancyFreshnessBuckets(MunicipalSourceIdentity.IZUM, 300L, 900L, NOW)).thenReturn(
+                new MunicipalQualityReportQueryPort.OccupancyFreshness(0L, 0L, 0L, 0L, 0L));
 
         IzumQualitySection izum = service.overallReport().izum();
 
-        assertThat(izum.agingAfterSeconds()).isZero();
-        assertThat(izum.staleAfterSeconds()).isZero();
+        assertThat(izum.agingAfterSeconds()).isEqualTo(300L);
+        assertThat(izum.staleAfterSeconds()).isEqualTo(900L);
         assertThat(izum.facilitiesWithOccupancy()).isZero();
+        verify(districtCoverage).assemble(NOW, 300L, 900L);
+    }
+
+    @Test
+    void aStaleIsparkFeedShowsInItsOwnSectionWithItsOwnThresholds() {
+        properties.getIspark().setEnabled(true);
+        properties.getIspark().setSchedulerEnabled(true);
+        when(sources.findBySourceKey(MunicipalSourceIdentity.ISPARK)).thenReturn(Optional.of(
+                source(ISPARK_SOURCE_ID, MunicipalSourceIdentity.ISPARK, 120L, 600L)));
+        when(queries.countActiveFacilitiesBySourceKey(MunicipalSourceIdentity.ISPARK)).thenReturn(5L);
+        when(queries.countOccupancyFreshnessBuckets(MunicipalSourceIdentity.ISPARK, 120L, 600L, NOW))
+                .thenReturn(new MunicipalQualityReportQueryPort.OccupancyFreshness(0L, 0L, 5L, 0L, 5L));
+
+        MunicipalQualityReport report = service.overallReport();
+
+        OccupancyQualitySection ispark = report.occupancy().get(1);
+        assertThat(ispark.sourceKey()).isEqualTo(MunicipalSourceIdentity.ISPARK);
+        assertThat(ispark.sourceFamily()).isEqualTo(MunicipalSourceIdentity.FAMILY_ISPARK);
+        assertThat(ispark.enabled()).isTrue();
+        assertThat(ispark.schedulerEnabled()).isTrue();
+        assertThat(ispark.agingAfterSeconds()).isEqualTo(120L);
+        assertThat(ispark.staleAfterSeconds()).isEqualTo(600L);
+        assertThat(ispark.staleCoverage()).isEqualTo(new CoverageMetric(5L, 5L, 100.0d));
+        assertThat(ispark.liveCoverage()).isEqualTo(new CoverageMetric(0L, 5L, 0.0d));
+        SourceQualitySummary summary = report.sources().get(2);
+        assertThat(summary.sourceKey()).isEqualTo(MunicipalSourceIdentity.ISPARK);
+        assertThat(summary.activeFacilities()).isEqualTo(5L);
+        // The summary's switches come from the health snapshot, asked with İSPARK's own switches.
+        verify(healthService).snapshot(MunicipalSourceIdentity.ISPARK, true, true);
+    }
+
+    @Test
+    void everyOccupancyFeedHasASourceDetail() {
+        for (String sourceKey : List.of(MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.ANPARK,
+                MunicipalSourceIdentity.KONYA, MunicipalSourceIdentity.KAYSERI)) {
+            SourceQualityDetail detail = service.sourceReport(sourceKey, null);
+
+            assertThat(detail.summary().sourceKey()).isEqualTo(sourceKey);
+            assertThat(detail.occupancy().sourceKey()).isEqualTo(sourceKey);
+            assertThat(detail.osm()).isNull();
+            assertThat(detail.izum()).isNull();
+        }
     }
 
     @Test
@@ -293,6 +344,7 @@ class MunicipalQualityReportServiceTest {
         assertThat(detail.summary().sourceKey()).isEqualTo(MunicipalSourceIdentity.OSM);
         assertThat(detail.osm()).isNotNull();
         assertThat(detail.izum()).isNull();
+        assertThat(detail.occupancy()).isNull();
     }
 
     @Test
@@ -301,6 +353,7 @@ class MunicipalQualityReportServiceTest {
 
         assertThat(detail.summary().sourceKey()).isEqualTo(MunicipalSourceIdentity.IZUM);
         assertThat(detail.izum()).isNotNull();
+        assertThat(detail.occupancy().sourceKey()).isEqualTo(MunicipalSourceIdentity.IZUM);
         assertThat(detail.osm()).isNull();
     }
 
@@ -548,6 +601,7 @@ class MunicipalQualityReportServiceTest {
                 SourceQualitySummary.class,
                 OsmQualitySection.class,
                 IzumQualitySection.class,
+                OccupancyQualitySection.class,
                 IntegrityGuardrails.class,
                 CoverageMetric.class,
                 ProvenanceFieldCoverage.class,
@@ -636,12 +690,12 @@ class MunicipalQualityReportServiceTest {
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Boolean> enabled = ArgumentCaptor.forClass(Boolean.class);
         ArgumentCaptor<Boolean> scheduler = ArgumentCaptor.forClass(Boolean.class);
-        verify(healthService, times(2)).snapshot(keys.capture(), enabled.capture(), scheduler.capture());
+        verify(healthService, times(MunicipalQualityReportPolicy.REPORTED_SOURCE_KEYS.size()))
+                .snapshot(keys.capture(), enabled.capture(), scheduler.capture());
 
-        assertThat(keys.getAllValues())
-                .containsExactly(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM);
-        assertThat(enabled.getAllValues()).containsExactly(true, true);
-        assertThat(scheduler.getAllValues()).containsExactly(false, false);
+        assertThat(keys.getAllValues()).containsExactlyElementsOf(MunicipalQualityReportPolicy.REPORTED_SOURCE_KEYS);
+        assertThat(enabled.getAllValues().subList(0, 2)).containsExactly(true, true);
+        assertThat(scheduler.getAllValues().subList(0, 2)).containsExactly(false, false);
     }
 
     @Test
@@ -720,6 +774,8 @@ class MunicipalQualityReportServiceTest {
     }
 
     private void stubHealth() {
+        when(healthService.snapshot(anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(izumDegradedSnapshot());
         when(healthService.snapshot(eq(MunicipalSourceIdentity.OSM), anyBoolean(), anyBoolean()))
                 .thenReturn(osmHealthyUnavailableSnapshot());
         when(healthService.snapshot(eq(MunicipalSourceIdentity.IZUM), anyBoolean(), anyBoolean()))
@@ -754,8 +810,10 @@ class MunicipalQualityReportServiceTest {
         when(queries.latestOsmImportQualityReportJson()).thenReturn(Optional.empty());
         when(queries.integrityCounts()).thenReturn(
                 new MunicipalQualityReportQueryPort.IntegrityCounts(0, 0, 3, 2, 1, 4, 5, 6, 2, 0));
-        when(queries.countIzumFreshnessBuckets(anyLong(), anyLong(), any()))
-                .thenReturn(new MunicipalQualityReportQueryPort.IzumFreshness(2L, 1L, 1L, 3L, 4L));
+        when(queries.countOccupancyFreshnessBuckets(anyString(), anyLong(), anyLong(), any()))
+                .thenReturn(new MunicipalQualityReportQueryPort.OccupancyFreshness(0L, 0L, 0L, 0L, 0L));
+        when(queries.countOccupancyFreshnessBuckets(eq(MunicipalSourceIdentity.IZUM), anyLong(), anyLong(), any()))
+                .thenReturn(new MunicipalQualityReportQueryPort.OccupancyFreshness(2L, 1L, 1L, 3L, 4L));
     }
 
     private void stubEmptyRegistry() {
@@ -768,8 +826,8 @@ class MunicipalQualityReportServiceTest {
         when(queries.staleNameMismatchCount()).thenReturn(0L);
         when(queries.labelOutcomeHistogram()).thenReturn(List.of());
         when(queries.provenanceCoverageBySource(anyString())).thenReturn(List.of());
-        when(queries.countIzumFreshnessBuckets(anyLong(), anyLong(), any()))
-                .thenReturn(new MunicipalQualityReportQueryPort.IzumFreshness(0L, 0L, 0L, 0L, 0L));
+        when(queries.countOccupancyFreshnessBuckets(anyString(), anyLong(), anyLong(), any()))
+                .thenReturn(new MunicipalQualityReportQueryPort.OccupancyFreshness(0L, 0L, 0L, 0L, 0L));
     }
 
     private static MunicipalDataSourceRepository.Source source(

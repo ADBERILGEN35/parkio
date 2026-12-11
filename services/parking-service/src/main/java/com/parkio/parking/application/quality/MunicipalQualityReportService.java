@@ -63,21 +63,23 @@ public class MunicipalQualityReportService {
     public MunicipalQualityReport overallReport() {
         Instant generatedAt = clock.instant();
         long activeFacilities = queries.countActiveFacilities();
-        Optional<MunicipalDataSourceRepository.Source> izum =
-                sources.findBySourceKey(MunicipalSourceIdentity.IZUM);
-        long aging = izum.map(MunicipalDataSourceRepository.Source::agingAfterSeconds).orElse(300L);
-        long stale = izum.map(MunicipalDataSourceRepository.Source::staleAfterSeconds).orElse(900L);
+        Thresholds izum = thresholds(MunicipalSourceIdentity.IZUM);
+        List<SourceQualitySummary> summaries = MunicipalQualityReportPolicy.REPORTED_SOURCE_KEYS.stream()
+                .map(sourceKey -> summary(sourceKey, activeFacilities))
+                .toList();
+        List<OccupancyQualitySection> occupancy = MunicipalQualityReportPolicy.OCCUPANCY_SOURCE_KEYS.stream()
+                .map(sourceKey -> occupancySection(sourceKey, generatedAt))
+                .toList();
         return new MunicipalQualityReport(
                 MunicipalQualityReportPolicy.POLICY_VERSION,
                 generatedAt,
                 activeFacilities,
-                List.of(
-                        summary(MunicipalSourceIdentity.OSM, activeFacilities),
-                        summary(MunicipalSourceIdentity.IZUM, activeFacilities)),
+                summaries,
                 osmSection(),
-                izumSection(generatedAt),
+                izumSection(occupancy.get(0)),
                 integrity(),
-                districtCoverage.assemble(generatedAt, aging, stale));
+                districtCoverage.assemble(generatedAt, izum.aging(), izum.stale()),
+                occupancy);
     }
 
     public SourceQualityDetail sourceReport(String sourceKey, Integer limit) {
@@ -88,14 +90,16 @@ public class MunicipalQualityReportService {
         Instant generatedAt = clock.instant();
         long activeFacilities = queries.countActiveFacilities();
         boolean osm = MunicipalSourceIdentity.isOsm(sourceKey);
+        OccupancyQualitySection occupancy = osm ? null : occupancySection(sourceKey, generatedAt);
         return new SourceQualityDetail(
                 MunicipalQualityReportPolicy.POLICY_VERSION,
                 generatedAt,
                 summary(sourceKey, activeFacilities),
                 osm ? osmSection() : null,
-                osm ? null : izumSection(generatedAt),
+                MunicipalSourceIdentity.isIzum(sourceKey) ? izumSection(occupancy) : null,
                 resolvedLimit,
-                recentRuns(sourceKey, resolvedLimit));
+                recentRuns(sourceKey, resolvedLimit),
+                occupancy);
     }
 
     private int resolveLimit(Integer limit) {
@@ -112,14 +116,9 @@ public class MunicipalQualityReportService {
 
     private SourceQualitySummary summary(String sourceKey, long totalActiveFacilities) {
         boolean osm = MunicipalSourceIdentity.isOsm(sourceKey);
-        // OSM stays "on" for ops when publication or import is enabled (hosted-beta leave-on
-        // keeps import=false while publication=true). İZUM uses the source enable flag.
-        boolean sourceEnabled = osm
-                ? (properties.getOsm().isImportEnabled() || properties.getOsm().isPublicationEnabled())
-                : properties.getIzum().isEnabled();
-        boolean schedulerEnabled = osm
-                ? properties.getOsm().isSchedulerEnabled()
-                : properties.getIzum().isSchedulerEnabled();
+        Switches switches = switches(sourceKey);
+        boolean sourceEnabled = switches.sourceEnabled();
+        boolean schedulerEnabled = switches.schedulerEnabled();
         boolean publicationEnabled = osm
                 ? properties.getOsm().isPublicationEnabled()
                 : true;
@@ -206,25 +205,81 @@ public class MunicipalQualityReportService {
         return Map.copyOf(outcomes);
     }
 
-    private IzumQualitySection izumSection(Instant now) {
-        Optional<MunicipalDataSourceRepository.Source> source =
-                sources.findBySourceKey(MunicipalSourceIdentity.IZUM);
-        long aging = source.map(MunicipalDataSourceRepository.Source::agingAfterSeconds).orElse(0L);
-        long stale = source.map(MunicipalDataSourceRepository.Source::staleAfterSeconds).orElse(0L);
-        long activeFacilities = queries.countActiveFacilitiesBySourceKey(MunicipalSourceIdentity.IZUM);
-        MunicipalQualityReportQueryPort.IzumFreshness freshness =
-                queries.countIzumFreshnessBuckets(aging, stale, now);
-        return new IzumQualitySection(
-                properties.getIzum().isEnabled(),
-                properties.getIzum().isSchedulerEnabled(),
-                aging,
-                stale,
+    private OccupancyQualitySection occupancySection(String sourceKey, Instant now) {
+        Thresholds thresholds = thresholds(sourceKey);
+        Switches switches = switches(sourceKey);
+        long activeFacilities = queries.countActiveFacilitiesBySourceKey(sourceKey);
+        MunicipalQualityReportQueryPort.OccupancyFreshness freshness =
+                queries.countOccupancyFreshnessBuckets(sourceKey, thresholds.aging(), thresholds.stale(), now);
+        return new OccupancyQualitySection(
+                sourceKey,
+                MunicipalSourceIdentity.familyOf(sourceKey),
+                switches.sourceEnabled(),
+                switches.schedulerEnabled(),
+                thresholds.aging(),
+                thresholds.stale(),
                 activeFacilities,
                 freshness.total(),
                 CoverageMetric.of(freshness.live(), activeFacilities),
                 CoverageMetric.of(freshness.aging(), activeFacilities),
                 CoverageMetric.of(freshness.stale(), activeFacilities),
                 CoverageMetric.of(freshness.availabilityExposed(), activeFacilities));
+    }
+
+    /** The İZUM section keeps its earlier shape for readers of {@code izum}. */
+    private static IzumQualitySection izumSection(OccupancyQualitySection izum) {
+        return new IzumQualitySection(
+                izum.enabled(),
+                izum.schedulerEnabled(),
+                izum.agingAfterSeconds(),
+                izum.staleAfterSeconds(),
+                izum.activeFacilities(),
+                izum.facilitiesWithOccupancy(),
+                izum.liveCoverage(),
+                izum.agingCoverage(),
+                izum.staleCoverage(),
+                izum.availabilityExposedCoverage());
+    }
+
+    private record Thresholds(long aging, long stale) {}
+
+    /**
+     * A source's freshness thresholds come from its registry row, as public freshness does. Without a
+     * row, every part of the report uses the same defaults (the İZUM section used to compute with 0 and 0
+     * while district coverage used 300 and 900).
+     */
+    private Thresholds thresholds(String sourceKey) {
+        Optional<MunicipalDataSourceRepository.Source> source = sources.findBySourceKey(sourceKey);
+        return new Thresholds(
+                source.map(MunicipalDataSourceRepository.Source::agingAfterSeconds)
+                        .orElse(MunicipalQualityReportPolicy.DEFAULT_AGING_AFTER_SECONDS),
+                source.map(MunicipalDataSourceRepository.Source::staleAfterSeconds)
+                        .orElse(MunicipalQualityReportPolicy.DEFAULT_STALE_AFTER_SECONDS));
+    }
+
+    private record Switches(boolean sourceEnabled, boolean schedulerEnabled) {}
+
+    /**
+     * OSM stays "on" for ops when publication or import is enabled (hosted-beta leave-on keeps
+     * import=false while publication=true). A live feed uses its own enable and scheduler flags.
+     */
+    private Switches switches(String sourceKey) {
+        String family = MunicipalSourceIdentity.familyOf(sourceKey);
+        return switch (family) {
+            case MunicipalSourceIdentity.FAMILY_OSM -> new Switches(
+                    properties.getOsm().isImportEnabled() || properties.getOsm().isPublicationEnabled(),
+                    properties.getOsm().isSchedulerEnabled());
+            case MunicipalSourceIdentity.FAMILY_ISPARK -> new Switches(
+                    properties.getIspark().isEnabled(), properties.getIspark().isSchedulerEnabled());
+            case MunicipalSourceIdentity.FAMILY_ANPARK -> new Switches(
+                    properties.getAnpark().isEnabled(), properties.getAnpark().isSchedulerEnabled());
+            case MunicipalSourceIdentity.FAMILY_KONYA -> new Switches(
+                    properties.getKonya().isEnabled(), properties.getKonya().isSchedulerEnabled());
+            case MunicipalSourceIdentity.FAMILY_KAYSERI -> new Switches(
+                    properties.getKayseri().isEnabled(), properties.getKayseri().isSchedulerEnabled());
+            default -> new Switches(
+                    properties.getIzum().isEnabled(), properties.getIzum().isSchedulerEnabled());
+        };
     }
 
     private IntegrityGuardrails integrity() {

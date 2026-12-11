@@ -22,6 +22,7 @@ import com.parkio.parking.application.quality.CoverageMetric;
 import com.parkio.parking.application.quality.DistrictCoverageSection;
 import com.parkio.parking.application.quality.IntegrityGuardrails;
 import com.parkio.parking.application.quality.IzumQualitySection;
+import com.parkio.parking.application.quality.OccupancyQualitySection;
 import com.parkio.parking.application.quality.MunicipalQualityReport;
 import com.parkio.parking.application.quality.MunicipalQualityReportService;
 import com.parkio.parking.application.quality.NormalizedQualityReport;
@@ -127,6 +128,8 @@ class MunicipalQualityReportControllerTest {
                 .andExpect(jsonPath("$.osm.occupancySnapshotCount").value(0))
                 .andExpect(jsonPath("$.osm.labelOutcomes.real_name_selected").value(2))
                 .andExpect(jsonPath("$.izum.facilitiesWithOccupancy").value(4))
+                .andExpect(jsonPath("$.occupancy[1].sourceKey").value(MunicipalSourceIdentity.ISPARK))
+                .andExpect(jsonPath("$.occupancy[1].staleAfterSeconds").value(900))
                 .andExpect(jsonPath("$.integrity.duplicateSourceLinkGroups").value(0));
 
         assertCounter(MunicipalQualityReportMetrics.TYPE_OVERALL,
@@ -398,7 +401,9 @@ class MunicipalQualityReportControllerTest {
                 osmSection(6L),
                 izumSection(4L),
                 new IntegrityGuardrails(0, 0, 3, 2, 1, 0, 5, 4, 2, 0),
-                districtCoverageSection());
+                districtCoverageSection(),
+                List.of(occupancySection(MunicipalSourceIdentity.IZUM, 4L),
+                        occupancySection(MunicipalSourceIdentity.ISPARK, 0L)));
     }
 
     private static MunicipalQualityReport emptyRegistryReport() {
@@ -411,7 +416,8 @@ class MunicipalQualityReportControllerTest {
                 osmSection(0L),
                 izumSection(0L),
                 new IntegrityGuardrails(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-                districtCoverageSection());
+                districtCoverageSection(),
+                List.of(occupancySection(MunicipalSourceIdentity.IZUM, 0L)));
     }
 
     private static DistrictCoverageSection districtCoverageSection() {
@@ -429,7 +435,8 @@ class MunicipalQualityReportControllerTest {
                 List.of(
                         new RecentSyncRunSummary("SUCCESS", null, NOW.minusSeconds(120), NOW.minusSeconds(110)),
                         new RecentSyncRunSummary("FAILED", "read_timeout",
-                                NOW.minusSeconds(300), NOW.minusSeconds(290))));
+                                NOW.minusSeconds(300), NOW.minusSeconds(290))),
+                null);
     }
 
     private static SourceQualityDetail izumDetail(int limit) {
@@ -440,7 +447,24 @@ class MunicipalQualityReportControllerTest {
                 null,
                 izumSection(4L),
                 limit,
-                List.of(new RecentSyncRunSummary("SUCCESS", null, NOW.minusSeconds(60), NOW.minusSeconds(59))));
+                List.of(new RecentSyncRunSummary("SUCCESS", null, NOW.minusSeconds(60), NOW.minusSeconds(59))),
+                occupancySection(MunicipalSourceIdentity.IZUM, 4L));
+    }
+
+    private static OccupancyQualitySection occupancySection(String sourceKey, long facilities) {
+        return new OccupancyQualitySection(
+                sourceKey,
+                MunicipalSourceIdentity.familyOf(sourceKey),
+                true,
+                false,
+                300L,
+                900L,
+                facilities,
+                facilities,
+                CoverageMetric.of(2L, facilities),
+                CoverageMetric.of(1L, facilities),
+                CoverageMetric.of(1L, facilities),
+                CoverageMetric.of(3L, facilities));
     }
 
     private static SourceQualitySummary summary(String sourceKey, long facilities, long total) {
