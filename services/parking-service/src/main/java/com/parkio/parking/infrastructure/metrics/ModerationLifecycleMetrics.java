@@ -84,6 +84,7 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
 
     private final MeterRegistry registry;
     private final ParkingSpotJpaRepository spots;
+    private final ParkingSpotStatusCounts counts;
     private final Clock clock;
     private final ModerationPolicy moderationPolicy;
     private final Counter expiredBeforeApprovedCounter;
@@ -94,9 +95,11 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
     private long lastOverdueCount;
 
     public ModerationLifecycleMetrics(
-            MeterRegistry registry, ParkingSpotJpaRepository spots, Clock clock, ModerationPolicy moderationPolicy) {
+            MeterRegistry registry, ParkingSpotJpaRepository spots, ParkingSpotStatusCounts counts, Clock clock,
+            ModerationPolicy moderationPolicy) {
         this.registry = registry;
         this.spots = spots;
+        this.counts = counts;
         this.clock = clock;
         this.moderationPolicy = moderationPolicy;
         this.expiredBeforeApprovedCounter = Counter.builder("parkio.parking.expired_before_approved.count")
@@ -110,13 +113,14 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
                 .description("Elapsed spots the expiry job could not expire and left as they were")
                 .register(registry);
 
+        // The status counts come from one cached read shared with ParkingSpotMetrics.
         Gauge.builder("parkio.parking.moderation.pending.count", this,
-                        m -> m.spots.countByStatus(ParkingSpotStatus.PENDING_VALIDATION)
-                                + m.spots.countByStatus(ParkingSpotStatus.PENDING_REVIEW))
+                        m -> m.counts.count(ParkingSpotStatus.PENDING_VALIDATION)
+                                + m.counts.count(ParkingSpotStatus.PENDING_REVIEW))
                 .description("Spots currently awaiting a moderation verdict")
                 .register(registry);
         Gauge.builder("parkio.parking.moderation.pending_review.count", this,
-                        m -> m.spots.countByStatus(ParkingSpotStatus.PENDING_REVIEW))
+                        m -> m.counts.count(ParkingSpotStatus.PENDING_REVIEW))
                 .description("Spots currently awaiting a human moderation decision")
                 .register(registry);
         Gauge.builder("parkio.parking.moderation.pending.oldest.seconds", this,
@@ -129,11 +133,11 @@ public class ModerationLifecycleMetrics implements ModerationMetricsPort {
                         + "m past max-publishable-age, which the moderation timeout job should already have failed")
                 .register(registry);
         Gauge.builder("parkio.parking.moderation.review_failed.count", this,
-                        m -> m.spots.countByStatus(ParkingSpotStatus.REVIEW_FAILED))
+                        m -> m.counts.count(ParkingSpotStatus.REVIEW_FAILED))
                 .description("Spots in the terminal REVIEW_FAILED state")
                 .register(registry);
         Gauge.builder("parkio.parking.expired_before_approved.total", this,
-                        m -> m.spots.countByStatusAndActivatedAtIsNull(ParkingSpotStatus.EXPIRED))
+                        m -> m.counts.expiredNeverActivated())
                 .description("Stored spots expired without ever being published — must stay 0")
                 .register(registry);
     }
