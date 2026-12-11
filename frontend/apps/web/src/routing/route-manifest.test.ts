@@ -367,6 +367,26 @@ describe('route graph invariants', () => {
     expect(validateRouteManifest(ROUTE_MANIFEST)).toEqual([]);
   });
 
+  it.each(['access', 'bootstrap', 'lifecycle', 'role'] as const)(
+    'refuses %s: inherit on a route below the root, which only the root may declare (WEBX-05)',
+    (policy) => {
+      const manifest = replaceRoute(ROUTE_IDS.MAP, { [policy]: 'inherit' } as Partial<RouteManifestEntry>);
+
+      expect(validateRouteManifest(manifest)).toContainEqual({
+        code: 'inherit-below-root',
+        routeId: ROUTE_IDS.MAP,
+        detail: `Route '${ROUTE_IDS.MAP}' inherits ${policy}; only the root may inherit a policy.`,
+      });
+    },
+  );
+
+  it('lets the root inherit every policy', () => {
+    const root = ROUTE_MANIFEST.find((entry) => entry.parentId === null)!;
+
+    expect([root.access, root.bootstrap, root.lifecycle, root.role]).toEqual(['inherit', 'inherit', 'inherit', 'inherit']);
+    expect(violationCodes(ROUTE_MANIFEST)).not.toContain('inherit-below-root');
+  });
+
   it('rejects duplicate route IDs', () => {
     const duplicate = {
       ...ROUTE_MANIFEST.find((entry) => entry.id === ROUTE_IDS.MAP)!,

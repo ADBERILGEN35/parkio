@@ -653,7 +653,8 @@ public class ModerationApplicationService {
      * {@code parkio.moderation.appeal.reversal-enabled=false}), and a suspension that is the one in
      * force on this service's record is lifted through {@code UserRestored} with the case id (D-A5).
      * An older suspension's appeal accepted while a newer one is in force, or after the account was
-     * restored, lifts nothing: the account stays as it is. Reserved to
+     * restored, lifts nothing: the account stays as it is. {@code AppealResolved} says which
+     * ({@code accountRestored}, C3 amendment "Appeal outcome"), from the same check. Reserved to
      * ADMIN: resolving an appeal is the binding reversal of a moderation sanction and
      * can restore a suspended account, so it is an account-level (ADMIN) action, not a
      * moderator content decision. {@code callerIsAdmin} is re-checked here (defense in
@@ -686,28 +687,32 @@ public class ModerationApplicationService {
         Instant now = clock.instant();
         appeal.resolve(accepted, adminId, note, now);
         appeals.save(appeal);
+        Optional<ModerationCase> appealed = appeal.isAccepted() ? cases.findById(appeal.caseId()) : Optional.empty();
+        // The ids the events name for the appellant and an account case's target: the sentinel once erased (D-P7).
         UUID appellant = publishedUserId(appeal.appealUserId());
-        outbox.append(AppealResolvedEvent.of(appeal, appellant, now));
-
-        if (appeal.isAccepted()) {
-            cases.findById(appeal.caseId()).ifPresent(reversed -> {
-                UUID reversedTarget = reversed.targetType() == ModerationTargetType.USER
-                        ? publishedUserId(reversed.targetId()) : reversed.targetId();
-                // An appeal is stored only against a decision that cost its appellant something.
-                if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
-                    outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, appellant, reversedTarget,
-                            now));
-                }
-                // An erased account has no suspension left to lift (D-P7).
-                if (reversed.targetType() == ModerationTargetType.USER
+        UUID reversedTarget = appealed.map(reversed -> reversed.targetType() == ModerationTargetType.USER
+                ? publishedUserId(reversed.targetId()) : reversed.targetId()).orElse(null);
+        // D-A5: only the suspension in force is lifted. AppealResolved says whether it was, from this one check,
+        // exactly when UserRestored with the case id goes out below (C3 amendment "Appeal outcome"). An erased
+        // account has no suspension left to lift (D-P7).
+        boolean restoresAccount = appealed
+                .filter(reversed -> reversed.targetType() == ModerationTargetType.USER
                         && reversed.resolutionAction() == ModerationAction.SUSPEND_USER
                         && !AccountErasureHandler.ERASED_USER_SENTINEL.equals(reversedTarget)
-                        && isSuspensionInForce(reversed)) {
-                    outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
-                            reversed.reason().name()));
-                }
-            });
-        }
+                        && isSuspensionInForce(reversed))
+                .isPresent();
+        outbox.append(AppealResolvedEvent.of(appeal, appellant, restoresAccount, now));
+
+        appealed.ifPresent(reversed -> {
+            // An appeal is stored only against a decision that cost its appellant something.
+            if (appealSettings.reversalEnabled() && reversed.resolutionAction() != null) {
+                outbox.append(ModerationDecisionReversedEvent.of(appeal, reversed, appellant, reversedTarget, now));
+            }
+            if (restoresAccount) {
+                outbox.append(UserRestoredEvent.of(reversed.id(), reversed.targetId(), adminId, now,
+                        reversed.reason().name()));
+            }
+        });
         return appeal;
     }
 

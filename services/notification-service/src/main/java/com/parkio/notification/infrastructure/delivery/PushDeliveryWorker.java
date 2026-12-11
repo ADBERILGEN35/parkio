@@ -291,11 +291,14 @@ public class PushDeliveryWorker {
         }
         // Unknown acceptance must not create another delivery. FAILED + this reason
         // means unresolved outcome, not proof that the provider rejected the message.
-        // A token or notification that is gone does not come back, so retrying those only delays the FAILED state.
+        // A token or notification that is gone does not come back, and a message too big is as big at every retry,
+        // so retrying those only delays the FAILED state. PROVIDER_REJECTED stays retried: it is mostly
+        // MessageRateExceeded, which Expo asks senders to retry with backoff.
         boolean terminal = ExpoPushNotificationSender.FAILURE_OUTCOME_UNKNOWN.equals(reason)
                 || REASON_MISSING_DEVICE_TOKEN.equals(reason)
                 || REASON_NOTIFICATION_NOT_FOUND.equals(reason)
                 || ExpoPushNotificationSender.FAILURE_CONFIGURATION.equals(reason)
+                || ExpoPushNotificationSender.FAILURE_MESSAGE_TOO_BIG.equals(reason)
                 || ExpoPushNotificationSender.FAILURE_INVALID_DEVICE_TOKEN.equals(reason);
         boolean willRetry = !terminal && attempt.attemptCount() + 1 < maxAttempts;
         attempt.recordFailure(reason, terminal ? 1 : maxAttempts, baseBackoff, clock.instant());

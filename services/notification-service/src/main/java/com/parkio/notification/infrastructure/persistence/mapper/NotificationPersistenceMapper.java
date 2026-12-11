@@ -41,12 +41,12 @@ public final class NotificationPersistenceMapper {
 
     public static DeviceToken toDomain(DeviceTokenEntity e) {
         return new DeviceToken(e.getId(), e.getUserId(), e.getToken(), e.getPlatform(), e.isActive(),
-                e.getCreatedAt(), e.getUpdatedAt(), e.getVersion());
+                e.getCreatedAt(), e.getUpdatedAt(), e.getVersion(), e.getSessionId());
     }
 
     public static DeviceTokenEntity toEntity(DeviceToken t) {
         return new DeviceTokenEntity(t.id(), t.userId(), t.token(), t.platform(), t.active(),
-                t.createdAt(), t.updatedAt(), t.version());
+                t.createdAt(), t.updatedAt(), t.version(), t.sessionId());
     }
 
     public static NotificationPreference toDomain(NotificationPreferenceEntity e) {
@@ -77,7 +77,7 @@ public final class NotificationPersistenceMapper {
                 a.attemptedAt(), a.nextAttemptAt(), a.createdAt(), a.updatedAt(), a.version());
     }
 
-    private static Map<String, String> readMetadata(String raw) {
+    public static Map<String, String> readMetadata(String raw) {
         if (raw == null || raw.isBlank()) {
             return Map.of();
         }

@@ -154,7 +154,10 @@ the case's reason code, never its free text),
 `parkio.moderation.appeal.reversal-enabled=false`). Accepting an appeal against the
 `SUSPEND_USER` case in force (of the account's `SUSPEND_USER` and `RESTORE_USER` cases,
 admin-panel suspensions included, the one decided last) also emits `UserRestoredEvent` with
-the case id; an older suspension's appeal emits none (D-A5). A `RESTORE_USER` decision emits
+the case id; an older suspension's appeal emits none (D-A5). `AppealResolvedEvent` says which
+(`accountRestored`, C3 amendment "Appeal outcome"): `true` exactly when that `UserRestoredEvent`
+goes out in the same transaction, from the same check; `false` for an accepted appeal that lifts
+nothing and for a rejected one. A `RESTORE_USER` decision emits
 `UserRestoredEvent` with the all-zero case id: it lifts the suspension in force whatever
 decision set it.
 
