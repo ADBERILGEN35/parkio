@@ -145,7 +145,7 @@ export function MorningPromptModal({
                 size={38}
                 variant="surface"
                 elevated
-                accessibilityLabel="-15"
+                accessibilityLabel={t('smartReturn.stepEarlier', { minutes: 15 })}
                 onPress={() => step(-15)}
               />
               <AppText variant="countdownLg" tabular>
@@ -156,7 +156,7 @@ export function MorningPromptModal({
                 size={38}
                 variant="surface"
                 elevated
-                accessibilityLabel="+15"
+                accessibilityLabel={t('smartReturn.stepLater', { minutes: 15 })}
                 onPress={() => step(15)}
               />
             </View>

@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/LocaleProvider';
 import { retrySessionRestore, signOut } from '@/services/auth';
+import { releasePushTokenOnDevice } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -64,7 +65,9 @@ export default function SessionRestoreScreen() {
           onPress={async () => {
             setSigningOut(true);
             try {
-              await signOut();
+              // No session here to deactivate this device's push token on the server with, so the
+              // device gives it up itself; otherwise the account's pushes keep arriving (MAUTH-12).
+              await Promise.all([releasePushTokenOnDevice(), signOut()]);
             } finally {
               setSigningOut(false);
             }

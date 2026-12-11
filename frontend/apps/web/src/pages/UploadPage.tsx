@@ -158,6 +158,27 @@ function detailsAtFault(error: unknown): boolean {
   );
 }
 
+/** Refusals of the photo's state, not of the details: still in the security scan, or gone. */
+const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDIA_UNAVAILABLE']);
+
+/**
+ * A 422 answer to the spot's creation that refuses what was entered (D-X2, WSHARE-30). The page's
+ * box is its one message: the box sits by the details and names what was refused, so no toast
+ * repeats it. The box is scrolled into view instead (its panel is an alert, so it is announced),
+ * which a small screen would otherwise leave below the fold. Only the creation's answers count, so
+ * with the photo kept: a 422 on the upload refuses the photo (media-service's INVALID_IMAGE,
+ * IMAGE_TOO_SMALL, MEDIA_INFECTED) and keeps its toast, as every other failure does.
+ */
+function refusedDetails(error: unknown, photoKept: boolean): boolean {
+  return (
+    photoKept &&
+    isParkioApiError(error) &&
+    error.status === 422 &&
+    !PHOTO_STATE_CODES.has(error.code) &&
+    detailsAtFault(error)
+  );
+}
+
 /** The photo upload ran out of time or lost the connection: nothing says the server refused it. */
 function isStalledUpload(error: unknown): boolean {
   return isParkioSdkError(error) && (error.kind === 'timeout' || error.kind === 'network');
@@ -245,6 +266,16 @@ export function UploadPage() {
   const [uploadedMedia, setUploadedMedia] = useState<UploadMediaResponse | null>(null);
   const [phase, setPhase] = useState<SubmitPhase>('idle');
   const [submitError, setSubmitError] = useState<unknown>(null);
+  // Counts the tries. Each refusal is a box of its own (keyed by the try), scrolled into view and
+  // announced again, also when it repeats the last one: a quick second answer can reach the page in
+  // the same render as the clearing of the first, so the error alone would not change.
+  const [submitTry, setSubmitTry] = useState(0);
+  const submitErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusedDetails(submitError, uploadedMedia !== null)) {
+      submitErrorRef.current?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [submitError, submitTry, uploadedMedia]);
   const [createdSpot, setCreatedSpot] = useState<Spot | null>(null);
   // Human-readable label for the current pin source (place name or map point).
   const [locationLabel, setLocationLabel] = useState<string | null>(null);
@@ -492,6 +523,7 @@ export function UploadPage() {
 
   const submitCreate = handleSubmit(async (formValues) => {
     setSubmitError(null);
+    setSubmitTry((count) => count + 1);
 
     if (!uploadedMedia && !preparedPhoto) {
       if (!file) setFileError(t('upload.choosePhoto'));
@@ -499,8 +531,8 @@ export function UploadPage() {
       return;
     }
 
+    let media = uploadedMedia;
     try {
-      let media = uploadedMedia;
       if (!media) {
         setPhase('uploading');
         const controller = new AbortController();
@@ -543,8 +575,9 @@ export function UploadPage() {
         return;
       }
       setSubmitError(error);
-      // One message per failure: the page names it, the toast only adds "check the details".
-      if (detailsAtFault(error)) showError(t('upload.createErrorRetry'));
+      // One message per failure: the page names it, the toast only adds "check the details". A
+      // refused-details answer has the box alone (refusedDetails).
+      if (detailsAtFault(error) && !refusedDetails(error, media !== null)) showError(t('upload.createErrorRetry'));
     } finally {
       setPhase('idle');
     }
@@ -907,7 +940,12 @@ export function UploadPage() {
             />
 
             {submitError !== null ? (
-              <div className="mt-md flex flex-col gap-sm">
+              <div
+                key={submitTry}
+                ref={submitErrorRef}
+                data-testid="upload-submit-error"
+                className="mt-md flex flex-col gap-sm"
+              >
                 {uploadedMedia === null && isStalledUpload(submitError) ? (
                   <ErrorMessage message={t('upload.uploadTimedOut')} />
                 ) : (
