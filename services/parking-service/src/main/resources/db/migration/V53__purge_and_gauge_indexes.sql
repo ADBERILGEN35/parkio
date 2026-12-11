@@ -1,9 +1,10 @@
 -- Indexes for the hourly transport purge and for the spot gauges. No rows change here.
 --
 -- The inbox purge deletes the oldest processed rows; with only the primary key it read and sorted the
--- whole table every run. The outbox purge deletes the oldest published rows and the dead-letter purge
--- the oldest acknowledged dead letters, both by created_at; the only older index leads with published
--- and is ordered by occurred_at. The acknowledged dead-letter index also serves that gauge's count. The
+-- whole table every run. The outbox purge deletes the oldest published rows by created_at, and the
+-- dead-letter purge the acknowledged dead letters acknowledged longest ago (by created_at when a row has
+-- no acknowledgement time); the only older index leads with published and is ordered by occurred_at.
+-- The acknowledged dead-letter index also serves that gauge's count. The
 -- last index serves the invariant gauge of spots that expired without ever being published, which must
 -- stay at zero rows, so the index stays empty while the count no longer reads every expired spot.
 --
@@ -22,8 +23,8 @@ CREATE INDEX IF NOT EXISTS idx_outbox_events_published_created
     ON outbox_events (created_at)
     WHERE published = true;
 
-CREATE INDEX IF NOT EXISTS idx_outbox_events_acknowledged_deadletter_created
-    ON outbox_events (created_at)
+CREATE INDEX IF NOT EXISTS idx_outbox_events_acknowledged_deadletter_age
+    ON outbox_events ((COALESCE(acknowledged_at, created_at)))
     WHERE dead_lettered = true AND acknowledged_deadletter = true;
 
 CREATE INDEX IF NOT EXISTS idx_parking_spots_expired_never_activated

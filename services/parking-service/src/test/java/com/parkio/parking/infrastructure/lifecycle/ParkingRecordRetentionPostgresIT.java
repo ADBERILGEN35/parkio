@@ -131,6 +131,19 @@ class ParkingRecordRetentionPostgresIT {
                 .doesNotContain(acknowledged);
     }
 
+    /** A dead letter ages from its acknowledgement: one created long ago but acknowledged lately stays. */
+    @Test
+    void anAcknowledgedDeadLetterAgesFromItsAcknowledgement() {
+        UUID acknowledgedLongAgo = insertOutbox(daysAgo(60), false, true, true, daysAgo(40));
+        UUID acknowledgedLately = insertOutbox(daysAgo(60), false, true, true, daysAgo(5));
+        UUID flaggedWithoutTime = insertOutbox(daysAgo(40), false, true, true, null);
+        UUID recentWithoutTime = insertOutbox(daysAgo(5), false, true, true, null);
+
+        assertThat(job(real(), real()).run("outbox-deadletter-retention")).isEqualTo(2);
+        assertThat(ids("outbox_events")).containsExactlyInAnyOrder(acknowledgedLately, recentWithoutTime)
+                .doesNotContain(acknowledgedLongAgo, flaggedWithoutTime);
+    }
+
     @Test
     void decisionAuditRowsGoAfterAYearByDefault() {
         UUID spot = insertSpot();
@@ -248,13 +261,18 @@ class ParkingRecordRetentionPostgresIT {
 
     private static UUID insertOutbox(Timestamp createdAt, boolean published, boolean deadLettered,
                                      boolean acknowledged) {
+        return insertOutbox(createdAt, published, deadLettered, acknowledged, acknowledged ? createdAt : null);
+    }
+
+    private static UUID insertOutbox(Timestamp createdAt, boolean published, boolean deadLettered,
+                                     boolean acknowledged, Timestamp acknowledgedAt) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, occurred_at,
-                    published, created_at, dead_lettered, acknowledged_deadletter, event_id)
-                VALUES (?, 'ParkingSpot', ?, 'ParkingSpotCreated', '{}', ?, ?, ?, ?, ?, ?)
+                    published, created_at, dead_lettered, acknowledged_deadletter, acknowledged_at, event_id)
+                VALUES (?, 'ParkingSpot', ?, 'ParkingSpotCreated', '{}', ?, ?, ?, ?, ?, ?, ?)
                 """, id, UUID.randomUUID(), createdAt, published, createdAt, deadLettered, acknowledged,
-                UUID.randomUUID());
+                acknowledgedAt, UUID.randomUUID());
         return id;
     }
 

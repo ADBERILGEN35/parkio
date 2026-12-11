@@ -32,7 +32,9 @@ import org.springframework.stereotype.Component;
  *       source's newest run and its newest successful run are kept whatever their age, so the health
  *       and quality reports still show when a stopped feed last ran and last succeeded.</li>
  *   <li>{@code outbox-deadletter-retention}: dead-lettered outbox events an operator acknowledged (the
- *       transport purge deletes only published events). Their recovery audit rows stay.</li>
+ *       transport purge deletes only published events), aged from the acknowledgement: an event the
+ *       operator acknowledged yesterday stays its full period, however old it is. A row flagged without
+ *       an acknowledgement time ages from its creation. Their recovery audit rows stay.</li>
  *   <li>{@code decision-audit-retention}: decision audit rows by evaluation time.</li>
  *   <li>{@code calibration-retention}: readiness assessments, then the calibration reports no
  *       remaining assessment refers to, then calibration observations, by the time each was stored.</li>
@@ -69,7 +71,8 @@ public class ParkingRecordRetentionJob {
             """, "started_at");
 
     static final Target ACKNOWLEDGED_DEADLETTERS = new Target("outbox_events",
-            "dead_lettered = true AND acknowledged_deadletter = true AND created_at < ?", "created_at");
+            "dead_lettered = true AND acknowledged_deadletter = true AND COALESCE(acknowledged_at, created_at) < ?",
+            "COALESCE(acknowledged_at, created_at)");
 
     static final Target DECISION_AUDIT = new Target("decision_audit", "evaluated_at < ?", "evaluated_at");
 
