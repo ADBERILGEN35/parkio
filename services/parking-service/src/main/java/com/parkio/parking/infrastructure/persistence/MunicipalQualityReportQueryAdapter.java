@@ -240,6 +240,9 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
      * {@code idx_municipal_occupancy_snapshots_source_facility_fetched}. PostgreSQL has no skip scan, so
      * {@code DISTINCT ON (facility_id)} over the source's snapshots read every stored reading to keep one.
      * Facilities without a snapshot of the source drop out of the CROSS JOIN, as they did before.
+     * Two readings can share the newest fetch time (the snapshot key is link, time and record hash): the
+     * higher id wins, so a repeated report gives the same answer. The tie-breaker costs one more index
+     * entry per facility, read to see that no other reading shares the newest time.
      */
     static final String OCCUPANCY_FRESHNESS_SQL = """
             SELECT
@@ -257,7 +260,7 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
                 FROM municipal_occupancy_snapshots o
                 WHERE o.source_id = (SELECT s.id FROM municipal_data_sources s WHERE s.source_key = :sourceKey)
                   AND o.facility_id = f.id
-                ORDER BY o.fetched_at DESC
+                ORDER BY o.fetched_at DESC, o.id DESC
                 LIMIT 1
             ) latest
             WHERE f.active = TRUE
@@ -312,7 +315,7 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
                 .list();
     }
 
-    /** The İZUM reading of each listed facility is its newest one, one index probe per facility (as above). */
+    /** The İZUM reading of each listed facility is its newest one, one index probe per facility and the same tie-breaker (as above). */
     static final String ACTIVE_FACILITY_PROJECTIONS_SQL = """
                 WITH osm AS (
                     SELECT DISTINCT ON (l.facility_id)
@@ -357,7 +360,7 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
                     FROM municipal_occupancy_snapshots o
                     WHERE o.source_id = (SELECT d.id FROM municipal_data_sources d WHERE d.source_key = :izumKey)
                       AND o.facility_id = f.id
-                    ORDER BY o.fetched_at DESC
+                    ORDER BY o.fetched_at DESC, o.id DESC
                     LIMIT 1
                 ) izum_latest ON TRUE
                 LEFT JOIN prov ON prov.facility_id = f.id

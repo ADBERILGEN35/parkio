@@ -259,12 +259,41 @@ class MunicipalOccupancyLatestSnapshotReadIT {
         assertThat(projections.result()).hasSize(FACILITIES + 5_000);
         assertThat(projections.result()).filteredOn(p -> p.izumAvailabilityExposed())
                 .hasSize(live.size() + aging.size());
+        // Two per facility: the newest reading and the one after it, which the tie-breaker reads to see
+        // that no other reading shares the newest time.
         assertThat(buckets.snapshotRowsRead())
                 .as("snapshot rows read for %d facilities holding %d snapshots each", FACILITIES, HISTORY)
-                .isLessThanOrEqualTo(FACILITIES);
+                .isLessThanOrEqualTo(2L * FACILITIES);
         assertThat(projections.snapshotRowsRead())
                 .as("snapshot rows read by the district projection")
-                .isLessThanOrEqualTo(FACILITIES);
+                .isLessThanOrEqualTo(2L * FACILITIES);
+    }
+
+    /**
+     * Two readings of a facility can share the newest fetch time. The report takes the one with the
+     * higher id; here the lower id is stored first, so the index order alone would return it.
+     */
+    @Test
+    void qualityReportBreaksATieOnTheNewestFetchTimeByTheHigherId() {
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            UUID link = insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true);
+            seedHistory(link, NEWEST.minusSeconds(120), i);
+            insertSnapshot(link, UUID.fromString("00000000-0000-4000-8000-%012d".formatted(i)),
+                    NEWEST, null, "UNAVAILABLE", "tie-lower-id");
+            insertSnapshot(link, UUID.fromString("ffffffff-0000-4000-8000-%012d".formatted(i)),
+                    NEWEST, 5, "LIVE", "tie-higher-id");
+        }
+        analyze();
+        Instant now = NEWEST.plusSeconds(60);
+
+        var buckets = qualityReport.countIzumFreshnessBuckets(300, 900, now);
+        var projections = qualityReport.listActiveFacilityProjections(10_000, 300, 900, now);
+
+        assertThat(buckets.live()).isEqualTo(FACILITIES);
+        assertThat(buckets.availabilityExposed()).isEqualTo(FACILITIES);
+        assertThat(projections).hasSize(FACILITIES)
+                .allMatch(p -> p.izumAvailabilityExposed(), "the higher id's reading is exposed");
     }
 
     private List<String> explain(String sql, List<UUID> facilityIds, String sourceKey) {
@@ -369,6 +398,30 @@ class MunicipalOccupancyLatestSnapshotReadIT {
                 CROSS JOIN municipal_data_sources s
                 WHERE s.source_key = :sourceKey AND f.display_name LIKE 'Other %'
                 """).param("sourceKey", MunicipalSourceIdentity.OSM).update();
+    }
+
+    /** One snapshot through the link, in the run of an existing snapshot of that link. */
+    private void insertSnapshot(UUID linkId, UUID id, Instant fetchedAt, Integer available, String status,
+                                String hash) {
+        jdbc.sql("""
+                INSERT INTO municipal_occupancy_snapshots(
+                  id, facility_id, source_id, source_link_id, sync_run_id, source_observed_at, fetched_at,
+                  timestamp_provenance, capacity_total, occupied_spaces, available_spaces,
+                  occupancy_status, raw_record_hash, created_at)
+                SELECT :id, l.facility_id, l.source_id, l.id,
+                       (SELECT o.sync_run_id FROM municipal_occupancy_snapshots o WHERE o.source_link_id = l.id LIMIT 1),
+                       NULL, CAST(:fetchedAt AS timestamptz), 'FETCH', 1000, NULL, CAST(:available AS integer),
+                       :status, :hash, now()
+                FROM municipal_facility_source_links l
+                WHERE l.id = :link
+                """)
+                .param("id", id)
+                .param("fetchedAt", Timestamp.from(fetchedAt))
+                .param("available", available)
+                .param("status", status)
+                .param("hash", hash)
+                .param("link", linkId)
+                .update();
     }
 
     /**
