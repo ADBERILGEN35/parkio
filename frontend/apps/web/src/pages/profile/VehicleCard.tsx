@@ -1,7 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { VEHICLE_TYPES, type VehicleType, type VehicleProfile } from '@parkio/types';
 import { Button, Icon, Input, LoadingState, SoftBadge, cn } from '@parkio/ui';
-import { normalizePlate, vehicleUpsertSchema, type VehicleUpsertFormValues } from '@parkio/validation';
+import {
+  canonicalPlate,
+  isValidPlate,
+  vehicleUpsertSchema,
+  type VehicleUpsertFormValues,
+} from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
@@ -12,7 +17,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
-import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 import { useFollowServerValues } from './useFollowServerValues';
 
@@ -46,10 +51,10 @@ export function VehicleCard() {
   );
 }
 
-/** What user-service stores: the plate through the shared rule (Java trim, root-locale upper case). */
+/** What user-service stores: the plate upper-cased without spaces, - and . (C15), text trimmed. */
 function normalizeVehicleValue(key: string, value: unknown): unknown {
   if (typeof value !== 'string') return value;
-  return key === 'plate' ? normalizePlate(value) : value.trim();
+  return key === 'plate' ? canonicalPlate(value) : value.trim();
 }
 
 function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
@@ -76,6 +81,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
     reset,
     getValues,
     setValue,
+    setError,
     formState: { errors, isDirty },
   } = useForm<VehicleUpsertFormValues>({
     resolver: zodResolver(vehicleUpsertSchema),
@@ -93,11 +99,18 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   const selectedType = watch('vehicleType');
   const truckNoteId = useId();
 
-  // PUT replaces the whole vehicle profile; empty fields clear the stored value.
+  // PUT replaces the whole vehicle profile; empty fields clear the stored value. C15: only a changed
+  // plate is checked, and it is sent in its stored form; an unchanged one goes back as stored, so a
+  // plate saved before the rule never blocks changing the type.
   const onSubmit = handleSubmit((values) => {
+    const plateChanged = canonicalPlate(values.plate) !== canonicalPlate(serverValues.plate);
+    if (plateChanged && !isValidPlate(values.plate)) {
+      setError('plate', { type: TRANSLATED_ERROR, message: t('vehicle.plateInvalid') });
+      return;
+    }
     mutation.mutate({
       vehicleType: values.vehicleType || null,
-      plate: values.plate || null,
+      plate: plateChanged ? canonicalPlate(values.plate) || null : vehicle.plate,
     });
   });
 

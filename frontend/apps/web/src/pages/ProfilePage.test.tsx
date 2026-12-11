@@ -551,7 +551,127 @@ describe('ProfilePage', () => {
     await user.type(await screen.findByLabelText('Phone number'), '+90 555 111 22 33');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
-    await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '+90 555 111 22 33' }]));
+    // In the form user-service stores it (C15): separators removed.
+    await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '+905551112233' }]));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone number')).toHaveValue('+905551112233');
+  });
+
+  it('refuses a changed phone number that breaks the rule, in Turkish, and sends nothing', async () => {
+    await withLocale('tr');
+    useProfileHandlers();
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(profile);
+      }),
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredLocale: 'tr' }),
+      ),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
+    await user.type(phone, '0532-ABC');
+    await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
+
+    const message = 'Geçerli bir telefon numarası girin: başta isteğe bağlı + ve 8–15 rakam.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(phone).toHaveAccessibleDescription(
+      `Başta isteğe bağlı + ve 8–15 rakam. Boşluk, -, ., ( ve ) yok sayılır. ${message}`,
+    );
+    expect(bodies).toEqual([]);
+  });
+
+  it('saves other fields while a phone number stored before the rule stays as it is', async () => {
+    useProfileHandlers();
+    const stored: Profile = { ...profile, phoneNumber: 'call after six' };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(`${API_BASE}/users/me`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me`, async ({ request }) => {
+        const body = (await request.json()) as Partial<Profile>;
+        bodies.push(body);
+        return HttpResponse.json({ ...stored, ...body });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    const city = await screen.findByLabelText('City');
+    await user.clear(city);
+    await user.type(city, 'Ankara');
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ city: 'Ankara' }]));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+
+  it('follows a newer phone number over an untouched one stored before the rule', async () => {
+    useProfileHandlers();
+    let stored: Profile = { ...profile, phoneNumber: 'call after six' };
+    server.use(http.get(`${API_BASE}/users/me`, () => HttpResponse.json(stored)));
+    renderProfile();
+
+    expect(await screen.findByLabelText('Phone number')).toHaveValue('call after six');
+    // The phone app saves a new number; this tab refetches.
+    stored = { ...stored, phoneNumber: '+905550000099' };
+    await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
+
+    await waitFor(() => expect(screen.getByLabelText('Phone number')).toHaveValue('+905550000099'));
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+
+  it('refuses a changed plate that breaks the rule and sends a valid one in its stored form', async () => {
+    useProfileHandlers();
+    const bodies: VehicleProfile[] = [];
+    server.use(
+      http.put(`${API_BASE}/users/me/vehicle`, async ({ request }) => {
+        const body = (await request.json()) as VehicleProfile;
+        bodies.push(body);
+        return HttpResponse.json(body);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    const plate = await screen.findByLabelText(/Plate/);
+    expect(plate).toHaveAccessibleDescription('2 to 10 letters or digits. Spaces, - and . are ignored.');
+    await user.type(plate, '3');
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+    expect(await screen.findByText('Enter a valid plate: 2 to 10 letters or digits.')).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await user.clear(plate);
+    await user.type(plate, '35 abc-12');
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ vehicleType: null, plate: '35ABC12' }]));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+
+  it('keeps a plate stored before the rule when only the vehicle type changes', async () => {
+    const storedVehicle: VehicleProfile = { vehicleType: null, plate: '34 ABC 1234567' };
+    useProfileHandlers(storedVehicle);
+    const bodies: VehicleProfile[] = [];
+    server.use(
+      http.put(`${API_BASE}/users/me/vehicle`, async ({ request }) => {
+        const body = (await request.json()) as VehicleProfile;
+        bodies.push(body);
+        return HttpResponse.json(body);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('tab', { name: 'Vehicle' }));
+    await user.click(await screen.findByRole('radio', { name: /Sedan/ }));
+    await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+
+    await waitFor(() => expect(bodies).toEqual([{ vehicleType: 'SEDAN', plate: '34 ABC 1234567' }]));
   });
 
   it('keeps the vehicle form and the typed plate when a background refresh fails', async () => {
@@ -762,9 +882,7 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
-    expect(phone).toHaveAccessibleDescription(
-      'İsteğe bağlı, en fazla 32 karakter. Yazdığınız gibi kaydedilir; baştaki ve sondaki boşluklar silinir.',
-    );
+    expect(phone).toHaveAccessibleDescription('Başta isteğe bağlı + ve 8–15 rakam. Boşluk, -, ., ( ve ) yok sayılır.');
     await user.type(phone, '1'.repeat(33));
     await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
     expect(await screen.findByText('Telefon numarası en fazla 32 karakter olabilir')).toBeInTheDocument();

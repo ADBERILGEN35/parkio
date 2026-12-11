@@ -38,7 +38,13 @@ export function useFollowServerValues<T extends FieldValues>(
     for (const key of Object.keys(serverValues)) {
       const mine = current[key];
       const stored = normalize(key, mine);
-      if (sameValue(stored, before[key]) || sameValue(stored, serverValues[key])) continue;
+      // Both sides in the stored form, so a value stored before a format rule still counts as itself.
+      if (
+        sameValue(stored, normalize(key, before[key])) ||
+        sameValue(stored, normalize(key, serverValues[key]))
+      ) {
+        continue;
+      }
       setValue(key as Path<T>, mine as PathValue<T, Path<T>>, { shouldDirty: true });
     }
   }, [getValues, normalize, reset, serverValues, setValue]);
