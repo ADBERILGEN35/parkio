@@ -25,6 +25,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 class MunicipalFacilityControllerProvenanceTest {
 
@@ -41,7 +42,8 @@ class MunicipalFacilityControllerProvenanceTest {
                 new ProvenancePublicationMetrics(new SimpleMeterRegistry()));
 
         List<MunicipalFacilityResponse> responses =
-                new MunicipalFacilityController(query, publication).nearby(38.4, 27.1, null, null, null);
+                new MunicipalFacilityController(query, publication)
+                        .nearby(38.4, 27.1, null, null, null, new MockHttpServletResponse());
 
         assertThat(responses).extracting(MunicipalFacilityResponse::id)
                 .containsExactlyElementsOf(views.stream().map(FacilityView::id).toList());
