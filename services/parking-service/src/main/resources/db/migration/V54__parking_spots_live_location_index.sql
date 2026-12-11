@@ -5,9 +5,10 @@
 -- the other spatial reads. No rows change here.
 --
 -- The predicate is written the way the search writes its status filter, an IN list of ACTIVE and
--- VERIFIED OR a SUSPICIOUS arm: PostgreSQL proves an OR filter against an OR predicate arm by arm, so a
--- single IN list of the three statuses would not match the form of the search that lists SUSPICIOUS
--- spots (nor its generic prepared plan).
+-- VERIFIED OR a SUSPICIOUS arm. A single IN list of the three statuses would still serve that search
+-- in a bitmap scan, which matches each arm of its OR filter on its own, but PostgreSQL could not prove
+-- the whole filter against it: the search that lists SUSPICIOUS spots (and its generic prepared plan)
+-- could not walk it nearest-first, the ordered scan that stops after one page on a wide radius.
 --
 -- Plain CREATE INDEX, as V47: the build reads parking_spots once and blocks writes to it meanwhile;
 -- the index itself is small (live spots only). lock_timeout as in V53.
