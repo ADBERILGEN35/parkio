@@ -184,6 +184,7 @@ export type RouteManifestViolationCode =
   | 'missing-parent'
   | 'parent-cycle'
   | 'invalid-root'
+  | 'inherit-below-root'
   | 'multiple-catch-all'
   | 'invalid-path'
   | 'invalid-index'
@@ -1325,6 +1326,9 @@ function canonicalPathPattern(path: string): string {
   return canonical.length > 0 ? canonical : '/';
 }
 
+/** The policies whose value may be `inherit`, on the root alone. */
+const INHERITABLE_POLICIES = ['access', 'bootstrap', 'lifecycle', 'role'] as const;
+
 export function validateRouteManifest(
   manifest: readonly RouteManifestEntry[],
 ): readonly RouteManifestViolation[] {
@@ -1482,6 +1486,19 @@ export function validateRouteManifest(
           `Route '${entry.id}' cannot redirect to itself.`,
         );
       }
+    }
+
+    // Only the root inherits (WEBX-05): below it, a route declares each policy itself. Code that reads
+    // one route's policy, such as the start-up preload's choice of protected pages, would take an
+    // inherited access for "not protected".
+    const inherited = INHERITABLE_POLICIES.filter((policy) => entry[policy] === 'inherit');
+    if (entry.parentId !== null && inherited.length > 0) {
+      addViolation(
+        violations,
+        'inherit-below-root',
+        entry.id,
+        `Route '${entry.id}' inherits ${inherited.join(', ')}; only the root may inherit a policy.`,
+      );
     }
 
     if (

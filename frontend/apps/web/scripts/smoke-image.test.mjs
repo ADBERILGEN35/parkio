@@ -23,6 +23,15 @@ function fixtureSource(scenario) {
   return `import { injected } from "./env.js";globalThis.__fixture=injected;${bootstrap};`;
 }
 
+/** The Explore page's app: it starts, never starts, or replaces the page with an error screen. */
+function fixtureExploreSource(scenario) {
+  if (scenario === 'explore-not-started') return '';
+  const page = scenario === 'explore-error-screen'
+    ? '<main role="alert"><h1>Something went wrong</h1></main>'
+    : '<div data-testid="public-explore-product"><main><h1>Explore</h1></main></div>';
+  return `document.getElementById("root").innerHTML=${JSON.stringify(page)};`;
+}
+
 function fixtureEnvSource(scenario) {
   const appEnv = scenario === 'wrong-app-env' ? 'development' : 'hosted-beta';
   const env = {
@@ -107,10 +116,13 @@ function buildFixtureImage(scenario) {
   );
   writeFileSync(join(publicDir, 'assets', 'app.js'), fixtureSource(scenario));
   writeFileSync(join(publicDir, 'assets', 'env.js'), fixtureEnvSource(scenario));
+  // Like the real page: start-up markup in #root, replaced by the app's own page when it starts.
   writeFileSync(
     join(publicDir, 'explore', 'index.html'),
-    '<!doctype html><html><body><div id="root"><main>Public parking explore</main></div></body></html>',
+    '<!doctype html><html><body><div id="root"><section><h1>Public parking explore</h1><p>Loading</p></section></div>' +
+      '<script type="module" src="/assets/explore.js"></script></body></html>',
   );
+  writeFileSync(join(publicDir, 'assets', 'explore.js'), fixtureExploreSource(scenario));
   if (scenario === 'unmounted-route') {
     writeFileSync(
       join(publicDir, 'map-unmounted.html'),
@@ -174,6 +186,30 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
         assert.match(output, expected);
         if (scenario === 'valid') {
           assert.match(output, /csp=enforced/);
+        }
+        assert.doesNotMatch(output, new RegExp(placeholder));
+      });
+    }
+
+    // The routes after sign-in run only with the external calls mocked. Explore must show its own
+    // page: its start-up markup alone, or an error screen in its place, is not the page (WEBX-02).
+    for (const [scenario, failure] of [
+      ['valid', null],
+      ['explore-not-started', /\/explore did not show its page \(\[data-testid="public-explore-product"\]\)/],
+      ['explore-error-screen', /\/explore did not show its page \(\[data-testid="public-explore-product"\]\)/],
+    ]) {
+      await t.test(`mocked routes: ${scenario}`, () => {
+        const image = buildFixtureImage(scenario);
+        const result = runSmoke(image, port++, { mockExternal: true });
+        const output = `${result.stdout}${result.stderr}`;
+        if (failure) {
+          assert.notEqual(result.status, 0, output);
+          assert.match(output, failure);
+          assert.doesNotMatch(output, /smoke-image: OK/);
+        } else {
+          assert.equal(result.status, 0, output);
+          assert.match(output, /smoke-image: OK/);
+          assert.match(output, /\/explore/);
         }
         assert.doesNotMatch(output, new RegExp(placeholder));
       });

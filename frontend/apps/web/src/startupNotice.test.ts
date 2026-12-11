@@ -91,6 +91,35 @@ describe('static start-up notice', () => {
     expect(reload.getAttribute('href')).toBe('');
   });
 
+  it.each([
+    ['index.html', '#root:empty + .startup-notice'],
+    ['explore/index.html', '#root .startup-notice'],
+  ])('says in both languages, without a script, that Parkio needs JavaScript in %s (WEBX-04)', (path, place) => {
+    const page = readPage(path);
+    const lines = page.querySelectorAll('body noscript p');
+
+    expect([...lines].map((line) => [line.getAttribute('lang'), text(line)])).toEqual([
+      ['tr', "Parkio'nun çalışması için JavaScript gerekir. Tarayıcınızın ayarlarından açın, ardından sayfayı yeniden yükleyin."],
+      ['en', "Parkio needs JavaScript. Turn it on in your browser's settings, then reload the page."],
+    ]);
+    // Without a script the start-up notice would ask to wait or to reload: a rule that only applies
+    // then takes it out of the layout. Same selector as the rule that shows it, and later, so it wins.
+    const styles = page.querySelectorAll('head style');
+    const noScriptStyle = page.querySelector('head noscript style');
+    expect(noScriptStyle).not.toBeNull();
+    expect(styles[styles.length - 1]).toBe(noScriptStyle);
+    const rule = /([^{}]+)\{([^{}]*)\}/.exec(noScriptStyle?.textContent ?? '');
+    expect(rule?.[1]?.trim()).toBe(place);
+    expect(rule?.[1]?.trim()).toBe(revealSelector(page));
+    expect(rule?.[2]?.replace(/\s+/g, '')).toBe('display:none;');
+  });
+
+  it('keeps the no-script line of the Explore page out of search snippets', () => {
+    const line = readPage('explore/index.html').querySelector('body noscript div');
+
+    expect(line?.hasAttribute('data-nosnippet')).toBe(true);
+  });
+
   // The web image's policy and the edge's.
   it.each(['frontend/apps/web/nginx.conf', 'docker/caddy/Caddyfile'])('has its style block allowed by the policy in %s', (file) => {
     // The notice is styled, shown and delayed by a style block in the page. A policy without
