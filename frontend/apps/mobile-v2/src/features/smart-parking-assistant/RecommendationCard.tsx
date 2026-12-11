@@ -2,10 +2,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   occupancyPresentationKind,
+  recommendationCommunityStatusKey,
+  recommendationReasonKey,
+  recommendationTitleKey,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
-import type { ParkingCandidate, RecommendationReasonCode } from '@parkio/types';
+import type { ParkingCandidate } from '@parkio/types';
 import { municipalParkTarget } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -16,10 +19,7 @@ import type { TranslationKey } from '@/i18n/translations';
 import { formatDistance } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import {
-  MAX_VISIBLE_REASONS,
-  RECOMMENDATION_REASON_I18N,
-} from './recommendationPresentation';
+import { MAX_VISIBLE_REASONS } from './recommendationPresentation';
 
 export type RecommendationCardProps = {
   candidate: ParkingCandidate;
@@ -64,10 +64,20 @@ export function RecommendationCard({
   const stillLive = occupancyKind === 'live' || occupancyKind === 'aging';
   const reasons = (candidate.reasons ?? [])
     .map((r) => r.code)
-    .filter((code): code is RecommendationReasonCode => Boolean(code))
     // The server ranked a live reading; once it is out of date there is no live occupancy to cite.
     .filter((code) => code !== 'LIVE_AVAILABILITY' || !isMunicipal || stillLive)
+    // A code this build does not know shows nothing rather than its key (shared keys, PKG-09).
+    .map((code) => recommendationReasonKey(code))
+    .filter((key): key is string => key !== null)
     .slice(0, MAX_VISIBLE_REASONS);
+  // The server names an unnamed place with an English placeholder: show it in the user's language.
+  const titleKey = recommendationTitleKey(candidate);
+  const title = titleKey ? t(titleKey as TranslationKey) : candidate.title;
+  const communityStatusKey =
+    candidate.channel === 'COMMUNITY_SPOT'
+      ? recommendationCommunityStatusKey(availability?.communityStatus)
+      : null;
+  const communityStatus = communityStatusKey ? t(communityStatusKey as TranslationKey) : null;
 
   const channelLabel = isMunicipal
     ? t('assistant.channelMunicipal')
@@ -92,14 +102,15 @@ export function RecommendationCard({
         ? t('map.municipal.availableOnly', { available: availability.availableSpaces })
         : null;
 
-  const reasonText = reasons.map((code) => t(RECOMMENDATION_REASON_I18N[code])).join(', ');
+  const reasonText = reasons.map((key) => t(key as TranslationKey)).join(', ');
   const a11y = [
     rank,
     full,
-    candidate.title,
+    title,
     channelLabel,
     formatDistance(candidate.distanceMeters, locale),
     fresh,
+    communityStatus,
     spaces,
     reasonText,
   ]
@@ -112,7 +123,7 @@ export function RecommendationCard({
     const outcome = await parkHere.start({
       latitude: candidate.latitude,
       longitude: candidate.longitude,
-      target: municipalParkTarget(candidate.refId, candidate.title),
+      target: municipalParkTarget(candidate.refId, title),
       originSurface: 'recommendation',
     });
     if (outcome.status === 'busy') return;
@@ -158,12 +169,13 @@ export function RecommendationCard({
           </AppText>
         </View>
         <AppText variant="titleMd" numberOfLines={2}>
-          {candidate.title}
+          {title}
         </AppText>
         <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={2}>
           {[
             formatDistance(candidate.distanceMeters, locale),
             fresh,
+            communityStatus,
             spaces,
             candidate.sourceLabel,
           ]

@@ -47,6 +47,15 @@ public interface MunicipalOccupancySnapshotRepository {
     Map<UUID, Snapshot> latestForFacilitiesAndSourceKey(
             java.util.Collection<UUID> facilityIds, String sourceKey);
 
+    /**
+     * {@link #latestForFacilityAndSourceKey} for many facilities in one query: for each, the newest
+     * snapshot stored for that facility from that source through a link that is still active. It differs
+     * from {@link #latestForFacilitiesAndSourceKey} only after a link was moved to another facility: this
+     * read keeps each facility's own readings, that one follows the link and its earlier readings.
+     */
+    Map<UUID, Snapshot> latestRecordedForFacilitiesAndSourceKey(
+            java.util.Collection<UUID> facilityIds, String sourceKey);
+
 
     /** Latest occupancy observation for a municipal source (by {@code fetched_at}). */
     Optional<Snapshot> latestForSource(UUID sourceId);

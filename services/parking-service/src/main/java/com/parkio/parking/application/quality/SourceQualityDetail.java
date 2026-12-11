@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Single-source detail. Exactly one of {@code osm} / {@code izum} is populated,
- * matching the requested source family.
+ * Single-source detail. OSM fills {@code osm}; a live occupancy feed fills {@code occupancy}, and
+ * İZUM also {@code izum} (its earlier shape).
  */
 public record SourceQualityDetail(
         String policyVersion,
@@ -14,4 +14,5 @@ public record SourceQualityDetail(
         OsmQualitySection osm,
         IzumQualitySection izum,
         int recentRunLimit,
-        List<RecentSyncRunSummary> recentRuns) {}
+        List<RecentSyncRunSummary> recentRuns,
+        OccupancyQualitySection occupancy) {}

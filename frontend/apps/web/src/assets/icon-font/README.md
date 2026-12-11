@@ -18,6 +18,11 @@ that only arrive at run time can be added as arguments: `node scripts/icon-font/
 
 The script uses only Node's built-in modules (`scripts/icon-font/subset.ts`).
 
+There is no filled state. The source is a static cut (outlined, weight 400) with no variation
+axes and no filled glyphs, so `font-variation-settings` changes nothing and the stylesheet sets
+none (WX-18); the `filled` prop of `Icon` draws the outlined glyph. Filled icons would need filled
+glyphs from another source font in this subset, at the cost of their bytes in the start-up font.
+
 The source package is pinned to an exact version in `package.json`, because `iconFont.test.ts`
 rebuilds the subset and compares it byte for byte with the committed file.
 

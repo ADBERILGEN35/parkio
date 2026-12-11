@@ -3,8 +3,9 @@
 
 Reused from the U03/U04 release package (22/22 on 2026-09-28). Exercises unpublished
 auth-service and gateway-service images together on the stack in docker-compose.yml next to
-this file: privileged-token revocation (at once after a change the gateway relays, within the
-configured epoch-cache bound, fixture PT3S, after one it does not), fail-closed epoch lookups,
+this file: privileged-token revocation at once after a role removal or a revoke-all the gateway
+relays, the configured epoch-cache bound (fixture PT3S) after a change it does not relay (the
+direct bootstrap, seen with that account's earlier ordinary token), fail-closed epoch lookups,
 direct-ingress protection and single-session revocation. Synthetic accounts and isolated
 databases only. Not a production test.
 

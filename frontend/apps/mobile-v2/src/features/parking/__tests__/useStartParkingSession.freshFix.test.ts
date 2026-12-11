@@ -279,4 +279,69 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
     expect(secondKey).toBe(firstKey);
     expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
   });
+
+  // MSHARE-09: a "Tekrar dene" an hour later started the session at the old street.
+  describe('an unclear attempt older than two minutes', () => {
+    const LATER = NOW + 3 * 60_000;
+    const STREET_B = { latitude: 41.07, longitude: 29.07 };
+
+    async function leaveUnclear() {
+      Location.getLastKnownPositionAsync.mockResolvedValue(null);
+      Location.getCurrentPositionAsync.mockResolvedValueOnce(fix(CAR, 8, 0));
+      startMock.mockRejectedValueOnce(new NetworkError('lost'));
+      const rendered = renderStart(staleMapLocation());
+      await act(async () => {
+        await rendered.result.current.start();
+      });
+      expect(rendered.result.current.phase).toBe('ambiguous');
+      jest.setSystemTime(LATER);
+      Location.getCurrentPositionAsync.mockResolvedValue({ coords: { ...STREET_B, accuracy: 8 }, timestamp: LATER });
+      return rendered;
+    }
+
+    it('takes a new fix under a new key when no session was started', async () => {
+      const { result } = await leaveUnclear();
+      startMock.mockResolvedValueOnce({ ...sessionFixture, latitude: STREET_B.latitude, longitude: STREET_B.longitude });
+
+      await act(async () => {
+        await result.current.retry();
+      });
+
+      expect(startMock).toHaveBeenCalledTimes(2);
+      const [[, firstKey], [secondBody, secondKey]] = startMock.mock.calls;
+      expect(secondBody).toEqual(STREET_B);
+      expect(secondKey).not.toBe(firstKey);
+      expect(result.current.phase).toBe('idle');
+    });
+
+    it('does not send it again when it did start the session', async () => {
+      const { result } = await leaveUnclear();
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(sessionFixture);
+
+      await act(async () => {
+        await result.current.retry();
+      });
+
+      expect(startMock).toHaveBeenCalledTimes(1);
+      expect(result.current.phase).toBe('idle');
+      expect(result.current.attemptKey).toBeNull();
+    });
+
+    it('still resends the same place under the same key within two minutes', async () => {
+      Location.getLastKnownPositionAsync.mockResolvedValue(null);
+      Location.getCurrentPositionAsync.mockResolvedValueOnce(fix(CAR, 8, 0));
+      startMock.mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValueOnce(sessionFixture);
+      const { result } = renderStart(staleMapLocation());
+      await act(async () => {
+        await result.current.start();
+      });
+      jest.setSystemTime(NOW + 90_000);
+      await act(async () => {
+        await result.current.retry();
+      });
+      const [[, firstKey], [secondBody, secondKey]] = startMock.mock.calls;
+      expect(secondBody).toEqual(CAR);
+      expect(secondKey).toBe(firstKey);
+    });
+  });
 });

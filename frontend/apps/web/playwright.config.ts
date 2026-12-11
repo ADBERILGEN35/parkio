@@ -22,12 +22,12 @@ const OWNERSHIP_ACCEPTANCE = /pending-profile-ownership\.spec\.ts/;
 // CL-F21 auth-link language acceptance: same arrangement, its own project for CI.
 const LINK_LOCALE_ACCEPTANCE = /auth-link-locale\.spec\.ts/;
 // Specs that need a server of their own, so they run from their own configs: marketing-site
-// (playwright.marketing.config.ts), service-worker-upgrade (playwright.sw-upgrade.config.ts),
+// (playwright.marketing.config.ts), service-worker-upgrade and -build (playwright.sw-upgrade.config.ts),
 // y04a-product-analytics (playwright.y04a.config.ts) and web-muni-09-accessibility
 // (playwright.muni09.config.ts, municipal discovery on).
 const OWN_SERVER_SPECS = [
   /marketing-site\.spec\.ts/,
-  /service-worker-upgrade\.spec\.ts/,
+  /service-worker-(upgrade|build)\.spec\.ts/,
   /y04a-product-analytics\.spec\.ts/,
   /web-muni-09-accessibility\.spec\.ts/,
   /map-unavailable\.spec\.ts/,

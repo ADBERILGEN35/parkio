@@ -17,6 +17,8 @@ interface ImportMetaEnv {
   readonly VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED?: 'true' | 'false';
   /** WP-SPA-08 web Smart Parking Assistant. Explicit `'true'` only; default off. */
   readonly VITE_SMART_PARKING_ASSISTANT_ENABLED?: 'true' | 'false';
+  /** D-F2 service worker: `on` in the web image (Dockerfile); unset means `off` (src/pwa/registerServiceWorker.ts). */
+  readonly VITE_SERVICE_WORKER_MODE?: 'on' | 'off' | 'unregister';
 }
 
 interface ImportMeta {

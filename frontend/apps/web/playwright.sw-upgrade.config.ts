@@ -1,12 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * CL-F39.3 service-worker upgrade acceptance (`e2e/service-worker-upgrade.spec.ts`). The spec
- * serves two synthetic releases from its own local server, so no web server is configured.
+ * Service-worker acceptance. CL-F39.3 (`e2e/service-worker-upgrade.spec.ts`): synthetic releases,
+ * the D-F2 kill switch among them. D-F2 (`e2e/service-worker-build.spec.ts`): the app built with
+ * VITE_SERVICE_WORKER_MODE=on, which that spec builds itself. Each spec serves its releases from
+ * its own local server, so no web server is configured.
  */
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /service-worker-upgrade\.spec\.ts/,
+  testMatch: /service-worker-(upgrade|build)\.spec\.ts/,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

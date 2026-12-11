@@ -1,7 +1,7 @@
 import { BackHandler } from 'react-native';
 import { act, fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { MapAreaStatusSheet } from '../MapAreaStatusSheet';
+import { areaStatusKey, MapAreaStatusSheet, useAreaStatusDismissal } from '../MapAreaStatusSheet';
 
 describe('MapAreaStatusSheet', () => {
   it('renders collapsed initially with empty copy and share CTA', () => {
@@ -120,5 +120,48 @@ describe('MapAreaStatusSheet', () => {
       />,
     );
     expect(queryByText('Bu bölgede henüz güncel boş yer bildirimi yok.')).toBeNull();
+  });
+});
+
+/** MMAP-18: one close used to hide the sheet for every empty area for the rest of the session. */
+describe('MapAreaStatusSheet closed for one area', () => {
+  const EMPTY = 'Bu bölgede henüz güncel boş yer bildirimi yok.';
+
+  function Harness({ center }: { center: { lat: number; lng: number } | null }) {
+    const status = useAreaStatusDismissal(areaStatusKey(center));
+    return (
+      <MapAreaStatusSheet
+        visible
+        radiusLabel={null}
+        level={null}
+        lastRefreshedAt={null}
+        onShare={() => undefined}
+        dismissed={status.dismissed}
+        onDismiss={status.dismiss}
+      />
+    );
+  }
+
+  it('stays closed for the same centre and comes back, collapsed, for a new one', () => {
+    const first = { lat: 38.41, lng: 27.12 };
+    const { getByLabelText, getAllByLabelText, queryByText, getByText, rerender } = renderWithProviders(
+      <Harness center={first} />,
+    );
+    fireEvent.press(getAllByLabelText('Genişlet')[0]);
+    fireEvent.press(getByLabelText('Kapat'));
+    expect(queryByText(EMPTY)).toBeNull();
+
+    rerender(<Harness center={{ ...first }} />);
+    expect(queryByText(EMPTY)).toBeNull();
+
+    rerender(<Harness center={{ lat: 38.45, lng: 27.18 }} />);
+    expect(getByText(EMPTY)).toBeTruthy();
+    expect(queryByText('Bölge durumu')).toBeNull();
+  });
+
+  it('keys an area by its centre to about a metre', () => {
+    expect(areaStatusKey(null)).toBeNull();
+    expect(areaStatusKey({ lat: 38.410001, lng: 27.12 })).toBe(areaStatusKey({ lat: 38.41, lng: 27.120002 }));
+    expect(areaStatusKey({ lat: 38.41, lng: 27.12 })).not.toBe(areaStatusKey({ lat: 38.4102, lng: 27.12 }));
   });
 });

@@ -8,7 +8,7 @@ import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useT } from '@/i18n/LocaleProvider';
-import { placeFullText, placeSecondaryLine } from '@/lib/placeText';
+import { placeRows, placeSecondaryLine } from '@/lib/placeText';
 import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
@@ -80,7 +80,10 @@ export function MapSearchOverlay({
     if (!showPanel) onPanelSpaceChange?.(0);
   }, [showPanel, onPanelSpaceChange]);
   const showingRecent = query.trim().length < 3;
-  const results = showingRecent ? recent : (places.data ?? []);
+  // Repeated provider hits are one row (VM-N3); recent picks are already one each.
+  const results = showingRecent
+    ? recent.map((place) => ({ place, line: placeSecondaryLine(place) }))
+    : placeRows(places.data ?? []);
   // Only a successful empty answer is "no results" (#683): a failure says what went wrong.
   const searchState = showingRecent ? 'ready' : discoveryLoadState(places);
   const searchFailed = searchState !== 'ready' && searchState !== 'loading';
@@ -200,12 +203,12 @@ export function MapSearchOverlay({
               </View>
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
-                {results.map((place) => (
+                {results.map(({ place, line }) => (
                   <Pressable
                     key={place.id}
                     onPress={() => pick(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={placeFullText(place)}
+                    accessibilityLabel={[place.primary.trim(), line].filter(Boolean).join(', ')}
                     style={({ pressed }) => [styles.resultRow, pressed && { opacity: 0.6 }]}
                   >
                     <MaterialCommunityIcons
@@ -217,9 +220,9 @@ export function MapSearchOverlay({
                       <AppText variant="bodyMd" numberOfLines={1}>
                         {place.primary}
                       </AppText>
-                      {placeSecondaryLine(place) ? (
+                      {line ? (
                         <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                          {placeSecondaryLine(place)}
+                          {line}
                         </AppText>
                       ) : null}
                     </View>

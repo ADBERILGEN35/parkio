@@ -66,6 +66,27 @@ export function localizeNotification(notification: AppNotification, t: Translato
         body: `${decidedBy} ${reason}`,
       };
     }
+    case 'appealAcceptedNotRestored': {
+      // An accepted suspension appeal that lifted nothing (C3 "Appeal outcome", D-A5): the
+      // decision is reversed, a later suspension stands. Points and trust join once given back.
+      const { points, previousScore, newScore } = meta;
+      if (points !== undefined && !POINTS.test(points)) return stored;
+      if (newScore !== undefined && (!SCORE.test(previousScore ?? '') || !SCORE.test(newScore))) {
+        return stored;
+      }
+      const sentences = [t('notifications.message.appealAcceptedNotRestored.body')];
+      if (points) sentences.push(t('notifications.message.appealAcceptedNotRestored.pointsBack', { points }));
+      if (newScore) {
+        sentences.push(
+          t('notifications.message.appealAcceptedNotRestored.trustBack', { previousScore, newScore }),
+        );
+      }
+      sentences.push(t('notifications.message.appealAcceptedNotRestored.laterSuspension'));
+      return {
+        title: t('notifications.message.appealAcceptedNotRestored.title'),
+        body: sentences.join(' '),
+      };
+    }
     default:
       return stored;
   }
