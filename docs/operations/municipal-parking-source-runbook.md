@@ -345,6 +345,13 @@ parking-service finishes the run and records it. Judge a manual sync by its run 
 Do not resend after a 504: while the first run is still `RUNNING`, a second request returns
 `status=SKIPPED` with `errorCategory=concurrent_run`. Scheduled runs do not pass the gateway.
 
+**A paused source skips manual syncs too.** After a 429 a source pauses for its `Retry-After` (cut to
+1h; 10 min without one), and after a connect timeout inside a known İSPARK refusal window it tries
+again every 15 min, never past the window's end. Until then every run of that source, a manual one
+included, returns `status=SKIPPED` with `errorCategory` `rate_limited` or `connect_timeout`, writes no
+run record and logs `municipal_sync_skipped sourceKey=... reason=backoff`; `municipal_sync_backoff`
+names the end of the pause. The pause is kept in memory: restarting parking-service ends it.
+
 ## Scheduler
 
 Enable only after soak:
