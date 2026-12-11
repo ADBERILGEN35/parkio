@@ -55,8 +55,9 @@ function renderScreen() {
 }
 
 /**
- * #666: the "Bildirimler" switch writes user-service's notificationsEnabled, which
- * notification-service reads before every push: the one on/off source for push.
+ * #666: the switch writes user-service's notificationsEnabled, which notification-service reads
+ * before every push: the one on/off source for push. D-H6: it is named for what it stops ("Anlık
+ * bildirimler"); the in-app list, the record of decisions and appeals, is never switched off.
  */
 describe('notifications switch', () => {
   beforeEach(() => {
@@ -69,17 +70,19 @@ describe('notifications switch', () => {
   it('turning it off saves notificationsEnabled: false', async () => {
     renderScreen();
 
-    fireEvent.press(await screen.findByLabelText('Bildirimler'));
+    fireEvent.press(await screen.findByLabelText('Anlık bildirimler'));
 
     await waitFor(() => expect(updateMyPreferences).toHaveBeenCalledWith({ notificationsEnabled: false }));
   });
 
-  it('says it stops every push notification, Smart Return included', async () => {
+  it('says it stops every push notification, Smart Return included, and never the in-app list', async () => {
     renderScreen();
 
+    expect(await screen.findByText('Anlık bildirimler')).toBeTruthy();
+    expect(screen.queryByText('Bildirimler')).toBeNull();
     expect(
-      await screen.findByText(
-        'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur.',
+      screen.getByText(
+        'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Uygulamadaki bildirim listesi her zaman açık kalır.',
       ),
     ).toBeTruthy();
   });

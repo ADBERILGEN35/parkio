@@ -48,8 +48,14 @@ export function ConfirmModal({
       <View style={styles.host}>
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
           <Pressable
+            testID="confirm-scrim"
             style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.scrim }]}
             onPress={loading ? undefined : onCancel}
+            // A tap target only: TalkBack ignores accessibilityViewIsModal and would stop on an unnamed
+            // control that cancels; the cancel button is the way out for a screen reader (MPROF-10).
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
           />
         </Animated.View>
         <Animated.View

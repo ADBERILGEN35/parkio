@@ -211,7 +211,7 @@ function StandingCard({
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.metric}>
+    <View style={styles.metric} accessible accessibilityLabel={`${label}, ${value}`}>
       <AppText variant="titleMd" tabular numberOfLines={1}>
         {value}
       </AppText>
@@ -220,6 +220,15 @@ function Metric({ label, value }: { label: string; value: string }) {
       </AppText>
     </View>
   );
+}
+
+/**
+ * One sentence for a place on the board, with the level and the points named: a screen reader
+ * otherwise stops on "4", the initials, the name, "Sv 3" and a bare "120" (MPROF-10).
+ */
+function placeLabel(t: ReturnType<typeof useT>, entry: LeaderboardEntry, name: string, unranked = false): string {
+  const params = { name, level: entry.currentLevel, points: entry.totalPoints };
+  return unranked ? t('leaderboard.rowUnranked', params) : t('leaderboard.row', { ...params, rank: entry.rank });
 }
 
 function TopContributors({
@@ -272,17 +281,19 @@ function TopContributors({
       <View style={styles.twoGrid}>
         {entries.map((entry, index) => (
           <Card key={entry.userId} tone={index === 0 ? 3 : 2} padding={12} shadow={false} style={styles.twoCard}>
-            <MaterialCommunityIcons name="medal" size={18} color={MEDAL_COLORS[index]} />
-            <Avatar name={nameOf(entry)} size={40} />
-            <AppText variant="bodySm" numberOfLines={1}>
-              {truncateDisplayName(nameOf(entry))}
-            </AppText>
-            <AppText variant="titleMd" tabular>
-              {entry.totalPoints}
-            </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('common.levelShort')} {entry.currentLevel}
-            </AppText>
+            <View accessible accessibilityLabel={placeLabel(t, entry, nameOf(entry))} style={styles.placeContent}>
+              <MaterialCommunityIcons name="medal" size={18} color={MEDAL_COLORS[index]} />
+              <Avatar name={nameOf(entry)} size={40} />
+              <AppText variant="bodySm" numberOfLines={1}>
+                {truncateDisplayName(nameOf(entry))}
+              </AppText>
+              <AppText variant="titleMd" tabular>
+                {entry.totalPoints}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('common.levelShort')} {entry.currentLevel}
+              </AppText>
+            </View>
           </Card>
         ))}
       </View>
@@ -305,17 +316,19 @@ function TopContributors({
             shadow={false}
             style={[styles.podiumSlot, isFirst && styles.podiumFirst]}
           >
-            <MaterialCommunityIcons name="medal" size={20} color={MEDAL_COLORS[podiumIndex]} />
-            <Avatar name={nameOf(entry)} size={isFirst ? 52 : 40} />
-            <AppText variant="bodySm" numberOfLines={1} style={styles.podiumName}>
-              {truncateDisplayName(nameOf(entry))}
-            </AppText>
-            <AppText variant="titleMd" tabular>
-              {entry.totalPoints}
-            </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('common.levelShort')} {entry.currentLevel}
-            </AppText>
+            <View accessible accessibilityLabel={placeLabel(t, entry, nameOf(entry))} style={styles.placeContent}>
+              <MaterialCommunityIcons name="medal" size={20} color={MEDAL_COLORS[podiumIndex]} />
+              <Avatar name={nameOf(entry)} size={isFirst ? 52 : 40} />
+              <AppText variant="bodySm" numberOfLines={1} style={styles.podiumName}>
+                {truncateDisplayName(nameOf(entry))}
+              </AppText>
+              <AppText variant="titleMd" tabular>
+                {entry.totalPoints}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('common.levelShort')} {entry.currentLevel}
+              </AppText>
+            </View>
           </Card>
         );
       })}
@@ -373,6 +386,8 @@ function LeaderboardRow({
   const { colors } = theme;
   return (
     <View
+      accessible
+      accessibilityLabel={placeLabel(t, entry, name, unranked)}
       style={[
         styles.row,
         {
@@ -424,6 +439,7 @@ const styles = StyleSheet.create({
   podiumSlot: { flex: 1, alignItems: 'center', gap: 4 },
   podiumFirst: { paddingVertical: 18 },
   podiumName: { maxWidth: '100%' },
+  placeContent: { alignSelf: 'stretch', alignItems: 'center', gap: 4 },
   howCard: { gap: 10 },
   howRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   howPoints: { width: 40 },

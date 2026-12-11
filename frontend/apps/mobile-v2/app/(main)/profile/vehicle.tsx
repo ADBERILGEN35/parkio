@@ -3,7 +3,7 @@ import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
-import { normalizePlate, PLATE_MAX_LENGTH } from '@parkio/validation';
+import { canonicalPlate, isValidPlate, PLATE_MAX_LENGTH } from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,14 @@ const VEHICLE_ICONS: Record<VehicleType, React.ComponentProps<typeof Chip>['icon
   VAN: 'van-utility',
   TRUCK: 'truck-outline',
 };
+
+/**
+ * Whether the plate in the field differs from `stored` as user-service compares plates (C15): in the
+ * normalised form on both sides, so a plate stored before the rule and typed again is no change.
+ */
+function plateChanged(typed: string, stored: string | null | undefined): boolean {
+  return canonicalPlate(typed) !== canonicalPlate(stored ?? '');
+}
 
 export default function VehicleScreen() {
   const theme = useTheme();
@@ -53,7 +61,7 @@ export default function VehicleScreen() {
     loaded.current = stored;
     setType((current) => (before === null || current === before.vehicleType ? stored.vehicleType : current));
     setPlate((current) =>
-      before === null || normalizePlate(current) === normalizePlate(before.plate) ? stored.plate : current,
+      before === null || !plateChanged(current, before.plate) ? stored.plate : current,
     );
   }, [vehicle.data]);
 
@@ -61,14 +69,15 @@ export default function VehicleScreen() {
     // `sentPlate`: the plate as typed when Save was pressed.
     mutationFn: (_sentPlate: string) => {
       // The request replaces the whole vehicle: a field the user did not touch takes the latest
-      // stored value, so a change made elsewhere is not written back with an older one.
+      // stored value, so a change made elsewhere is not written back with an older one. An untouched
+      // plate goes back as stored, which the server accepts even when it was stored before the rule.
       const before = loaded.current;
       const latest = queryClient.getQueryData<VehicleProfile>(meKeys.vehicle());
       const typeTouched = before === null || type !== before.vehicleType;
-      const plateTouched = before === null || normalizePlate(plate) !== normalizePlate(before.plate);
+      const plateTouched = before === null || plateChanged(plate, before.plate);
       return usersApi.upsertMyVehicle({
         vehicleType: typeTouched || !latest ? type : latest.vehicleType,
-        plate: plateTouched || !latest ? normalizePlate(plate) || null : latest.plate,
+        plate: plateTouched || !latest ? canonicalPlate(plate) || null : latest.plate,
       });
     },
     onSuccess: (updated, sentPlate) => {
@@ -145,14 +154,17 @@ export default function VehicleScreen() {
               setPlateError(null);
             }}
             maxLength={PLATE_MAX_LENGTH}
+            helper={t('profile.vehicle.plateRule')}
             error={plateError}
           />
           <Button
             label={t('common.save')}
             onPress={() => {
-              // user-service counts the stored, upper-cased form, which can be longer than the typed one.
-              if (normalizePlate(plate).length > PLATE_MAX_LENGTH) {
-                setPlateError(t('profile.vehicle.plateTooLong', { max: PLATE_MAX_LENGTH }));
+              // Only a plate the user changed is checked: one stored before the rule is sent back as stored.
+              // The check is on the upper-cased form, which can be longer than the typed one ("ß").
+              const before = loaded.current;
+              if ((before === null || plateChanged(plate, before.plate)) && !isValidPlate(plate)) {
+                setPlateError(t('profile.vehicle.plateInvalid'));
                 return;
               }
               save.mutate(plate);

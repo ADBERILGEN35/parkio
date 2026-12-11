@@ -88,4 +88,8 @@ overrides:
   'ws@8': '^8.23.0'
 
 patchedDependencies:
+  # Backport of expo/expo#54431 (released in expo-notifications 59.0.0): the iOS
+  # setRegistrationInfoAsync takes null, so setAutoServerRegistrationEnabledAsync(false) resolves
+  # instead of rejecting (MAUTH-12 device release). Drop it with the upgrade to 59.
+  'expo-notifications@56.0.26': 'patches/expo-notifications@56.0.26.patch'
   'query-string@7.1.3': 'patches/query-string@7.1.3.patch'

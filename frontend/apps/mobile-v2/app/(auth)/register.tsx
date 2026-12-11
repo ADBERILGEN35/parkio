@@ -1,7 +1,14 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInput } from 'react-native';
 import { Link, useRouter } from 'expo-router';
-import { isStrongPassword, isWithinPasswordByteLimit, registerSchema } from '@parkio/validation';
+import {
+  hasControlCharacter,
+  isStrongPassword,
+  isValidDisplayName,
+  isWithinPasswordByteLimit,
+  registerSchema,
+  stripDisplayName,
+} from '@parkio/validation';
 import { appConfig } from '@/config/env';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
@@ -69,15 +76,22 @@ export default function RegisterScreen() {
     setFormError(null);
     setConsentError(false);
 
-    const trimmedName = displayName.trim();
+    // The name as user-service stores it, so the checked name is the one sent.
+    const strippedName = stripDisplayName(displayName);
     const parsed = registerSchema.safeParse({ email: email.trim(), password });
     const invalidPaths = new Set(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]));
-    // Every field is checked at once; the rules are the server's (name: user-service, 2-50).
+    // Every field is checked at once; the rules are the server's. Name (C22): user-service's rule on the
+    // name as typed, so a control character anywhere is refused, never trimmed away; else 2-50 stripped.
     const nextErrors: Partial<Record<FormField, FieldError>> = {};
-    if (trimmedName.length === 0) {
+    if (displayName.trim().length === 0) {
       nextErrors.displayName = { message: t('common.requiredField'), traceId: null };
-    } else if (trimmedName.length < 2 || trimmedName.length > 50) {
-      nextErrors.displayName = { message: t('auth.register.nameLength'), traceId: null };
+    } else if (!isValidDisplayName(displayName)) {
+      nextErrors.displayName = {
+        message: hasControlCharacter(displayName)
+          ? t('common.error.fieldInvalid', { label: t('profile.account.displayName') })
+          : t('auth.register.nameLength'),
+        traceId: null,
+      };
     }
     if (email.trim().length === 0) {
       nextErrors.email = { message: t('common.requiredField'), traceId: null };
@@ -108,7 +122,7 @@ export default function RegisterScreen() {
       // Display name is applied via PATCH /users/me after the first login
       // (registration alone cannot authenticate — email must be verified).
       rememberAuthEmail(parsed.data.email);
-      await stashPendingProfile({ email: parsed.data.email, displayName: trimmedName });
+      await stashPendingProfile({ email: parsed.data.email, displayName: strippedName });
       trackProductEvent('auth_signup_api_succeeded');
       router.replace({ pathname: '/(auth)/check-email', params: { email: parsed.data.email } });
     } catch (raw) {

@@ -99,20 +99,33 @@ export default function ProfileScreen() {
             </AppText>
           </Card>
           <Card tone={1} shadow={false} padding={12} style={styles.statTile}>
-            <AppText variant="headlineMd" tabular>
-              {stats.data?.currentLevel ?? '—'}
-            </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('profile.stats.level')}
-            </AppText>
+            {/* One stop per tile, with its name: "Seviye 3", not "3" then "Seviye" (MPROF-10). */}
+            <View
+              accessible
+              accessibilityLabel={stats.data ? `${t('profile.stats.level')} ${stats.data.currentLevel}` : undefined}
+              style={styles.statTileContent}
+            >
+              <AppText variant="headlineMd" tabular>
+                {stats.data?.currentLevel ?? '—'}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('profile.stats.level')}
+              </AppText>
+            </View>
           </Card>
           <Card tone={1} shadow={false} padding={12} style={styles.statTile}>
-            <AppText variant="headlineMd" tabular>
-              {stats.data?.totalPoints ?? '—'}
-            </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('profile.stats.points')}
-            </AppText>
+            <View
+              accessible
+              accessibilityLabel={stats.data ? `${stats.data.totalPoints} ${t('common.points')}` : undefined}
+              style={styles.statTileContent}
+            >
+              <AppText variant="headlineMd" tabular>
+                {stats.data?.totalPoints ?? '—'}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('profile.stats.points')}
+              </AppText>
+            </View>
           </Card>
         </View>
 
@@ -245,5 +258,6 @@ const styles = StyleSheet.create({
   heroLabels: { flex: 1, gap: 2 },
   statsRow: { flexDirection: 'row', gap: 8 },
   statTile: { flex: 1, alignItems: 'center', gap: 6, justifyContent: 'center' },
+  statTileContent: { alignSelf: 'stretch', alignItems: 'center', gap: 6 },
   menuCard: { gap: 2 },
 });

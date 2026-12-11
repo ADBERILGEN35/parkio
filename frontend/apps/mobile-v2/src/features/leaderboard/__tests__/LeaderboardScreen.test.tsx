@@ -91,4 +91,33 @@ describe('LeaderboardScreen', () => {
     expect((await findAllByText('+5')).length).toBeGreaterThanOrEqual(2);
     expect(await findByText('+20')).toBeTruthy();
   });
+
+  // MPROF-10: a screen reader hears each place as one sentence with its unit, not five bare stops.
+  it('a row reads rank, name, level and points in one label', async () => {
+    getLeaderboard.mockResolvedValue([
+      entry({ userId: 'a', rank: 1, totalPoints: 90, currentLevel: 3 }),
+      entry({ userId: 'b', rank: 2, totalPoints: 40, currentLevel: 2 }),
+      entry({ userId: 'me', rank: 3, totalPoints: 30 }),
+      entry({ userId: 'd', rank: 4, totalPoints: 5 }),
+    ]);
+    const { findByLabelText, getByLabelText } = renderWithProviders(<LeaderboardScreen />);
+
+    expect(await findByLabelText('4. sıra, Sürücü D, Seviye 1, 5 puan')).toBeTruthy();
+    expect(getByLabelText('1. sıra, Sürücü A, Seviye 3, 90 puan')).toBeTruthy();
+    expect(getByLabelText('3. sıra, Siz, Seviye 1, 30 puan')).toBeTruthy();
+    expect(getByLabelText('Sıra, #3')).toBeTruthy();
+    expect(getByLabelText('Toplam, 30 puan')).toBeTruthy();
+    expect(await findByLabelText('Seviye ilerlemesi')).toBeTruthy();
+  });
+
+  it('reads the own row outside the board as not ranked', async () => {
+    getLeaderboard.mockResolvedValue([
+      entry({ userId: 'a', rank: 1, totalPoints: 90 }),
+      entry({ userId: 'b', rank: 2, totalPoints: 40 }),
+    ]);
+    const { findByLabelText, getByLabelText } = renderWithProviders(<LeaderboardScreen />);
+
+    expect(await findByLabelText('Siz, sıralamada değil, Seviye 1, 30 puan')).toBeTruthy();
+    expect(getByLabelText('2. sıra, Sürücü B, Seviye 1, 40 puan')).toBeTruthy();
+  });
 });

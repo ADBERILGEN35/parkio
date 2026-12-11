@@ -101,12 +101,21 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
     expect(today().getByText('Bugün araçla mı çıktınız?')).toBeTruthy();
     fireEvent.press(today().getByText('Evet, dönüşü planla'));
     expect(today().getByText('18:30')).toBeTruthy();
-    fireEvent.press(today().getByLabelText('+15'));
+    fireEvent.press(today().getByLabelText('15 dakika geç'));
     fireEvent.press(today().getByText('Dönüş saatini kaydet'));
 
     await waitFor(() => expect(today().getByText('Akıllı Dönüş 18:45')).toBeTruthy());
     expect(usersApi.smartReturnLeftByCar).toHaveBeenCalledWith({ expectedReturnAt: todayAt(18, 45) });
     expect(today().getByText('Saati değiştir')).toBeTruthy();
+  });
+
+  // MPROF-10: the steppers say what they do, not "-15" and "+15".
+  it('names the time steppers of the default return time', async () => {
+    const { view } = await renderToday(settings());
+
+    expect(view.getByLabelText('15 dakika erken')).toBeTruthy();
+    expect(view.getByLabelText('15 dakika geç')).toBeTruthy();
+    expect(view.queryByLabelText('-15')).toBeNull();
   });
 
   it('answers "not by car"', async () => {
@@ -126,7 +135,7 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
 
     expect(today().getByText('Akıllı Dönüş 18:30')).toBeTruthy();
     fireEvent.press(today().getByText('Saati değiştir'));
-    fireEvent.press(today().getByLabelText('+15'));
+    fireEvent.press(today().getByLabelText('15 dakika geç'));
     fireEvent.press(today().getByText('Dönüş saatini kaydet'));
 
     await waitFor(() => expect(today().getByText('Akıllı Dönüş 18:45')).toBeTruthy());

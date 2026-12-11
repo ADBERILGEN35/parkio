@@ -66,6 +66,8 @@ export interface MockApi {
   unavailable: Set<string>;
   /** Calls answered after a delay, in milliseconds. */
   delays: Map<string, number>;
+  /** Calls answered with this status and JSON body instead of their mock, until removed. */
+  answers: Map<string, { status: number; body: unknown }>;
   signedIn: Persona | null;
   /** The anonymous Explore discovery answer. */
   exploreDiscovery: unknown;
@@ -129,6 +131,7 @@ export async function installMockApi(
     dropOnce: new Set(),
     unavailable: new Set(),
     delays: new Map(),
+    answers: new Map(),
     signedIn: options.signedIn ?? null,
     exploreDiscovery: {
       facilities: [EXPLORE_FACILITY],
@@ -164,6 +167,8 @@ export async function installMockApi(
     if (api.unavailable.has(call)) {
       return json({ code: 'SERVICE_UNAVAILABLE', message: 'Synthetic outage', traceId: 'cxf11' }, 503);
     }
+    const answer = api.answers.get(call);
+    if (answer) return json(answer.body, answer.status);
     const persona = api.signedIn;
 
     if (method === 'POST' && apiPath === '/auth/refresh-token') {

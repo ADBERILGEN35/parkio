@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { AppText } from './AppText';
+import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface TrustRingProps {
@@ -35,13 +36,19 @@ export function trustBandOf(score: number): 'UNTRUSTED' | 'LOW_TRUST' | 'MEDIUM_
 /** Circular 0–100 trust gauge with the score centered (brief §7.9). */
 export function TrustRing({ score, size = 64, strokeWidth = 5, showScore = true }: TrustRingProps) {
   const theme = useTheme();
+  const t = useT();
   const clamped = Math.min(100, Math.max(0, score));
   const color = trustBandColor(clamped, theme.mode === 'dark');
   const r = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * r;
 
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    <View
+      // One stop that names the number: "Güven puanı 72 / 100", not a bare "72" (MPROF-10).
+      accessible
+      accessibilityLabel={t('trust.ring', { score: Math.round(clamped) })}
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+    >
       <Svg width={size} height={size} style={{ position: 'absolute' }}>
         <Circle
           cx={size / 2}

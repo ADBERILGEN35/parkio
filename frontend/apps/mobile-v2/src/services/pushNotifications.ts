@@ -1,12 +1,14 @@
 import type * as NotificationsTypes from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import NetInfo from '@react-native-community/netinfo';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
+import type { ParkioLocale } from '@/i18n/translations';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
-import { readJson, writeJson } from '@/services/jsonStore';
+import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 /**
@@ -79,13 +81,27 @@ let attemptInFlight: { sessionEpoch: number; promise: Promise<PushRegistration |
 export const PUSH_UNREGISTER_LIMIT_MS = 5_000;
 
 /**
- * A token sent to the server without a confirmed id: the POST failed, or its answer was lost after
- * the server stored it. Sign-out registers it again to learn the id and deactivate it.
+ * A token the server may hold without an id this process keeps: the POST failed, its answer was
+ * lost after the server stored it, or the registration was dropped to be made again because Expo
+ * could not be told about a replaced device token. Sign-out registers it again to learn the id and
+ * deactivate it.
  */
 let unconfirmed: { token: string; sessionEpoch: number } | null = null;
 
 /** Failed attempts of one session, so retries back off instead of running on every foreground. */
 let failures: { sessionEpoch: number; count: number; lastAt: number } | null = null;
+
+/**
+ * A release of this device's push token still to be done (MAUTH-12), kept across restarts. See
+ * {@link releasePushTokenOnDevice}.
+ */
+const DEVICE_RELEASE_KEY = 'push-device-release';
+/** The device release running now. A registration waits for it before it asks for a token. */
+let releaseInFlight: Promise<void> | null = null;
+/** Stops watching for the moments to try a pending device release again. */
+let stopReleaseWatch: (() => void) | null = null;
+/** Bumped when a pending device release ends, so that an older attempt or read changes nothing. */
+let releaseGeneration = 0;
 
 export const PUSH_RETRY_BASE_MS = 30_000;
 const PUSH_RETRY_MAX_MS = 15 * 60_000;
@@ -132,6 +148,16 @@ export async function dismissDeliveredNotifications(): Promise<void> {
 }
 
 /**
+ * Android channel of every push that asks for no action now (D-P23, C29): importance LOW, so no
+ * sound and no pop-up, still in the notification list. Urgent pushes (Smart Return, parking-session
+ * reminders) stay on `default`. The server names the channel of each push.
+ */
+export const QUIET_CHANNEL_ID = 'quiet';
+const QUIET_CHANNEL_NAMES: Record<ParkioLocale, string> = { tr: 'Parkio (sessiz)', en: 'Parkio (silent)' };
+/** Where LocaleProvider keeps the app's language choice; Turkish when there is none. */
+const LOCALE_STORE_KEY = 'locale';
+
+/**
  * Show notifications while foregrounded (banner, no sound). The tray is cleared when a session
  * ends by watchAccountLeaves() in features/auth/perUserState.
  */
@@ -150,6 +176,19 @@ export function configureForegroundHandling(): void {
       name: 'Parkio',
       importance: Notifications.AndroidImportance.DEFAULT,
     });
+    // Named in the app's language at start; a language changed later shows at the next start.
+    const notifications = Notifications;
+    void readJson<ParkioLocale>(LOCALE_STORE_KEY)
+      .then((locale) =>
+        notifications.setNotificationChannelAsync(QUIET_CHANNEL_ID, {
+          name: QUIET_CHANNEL_NAMES[locale === 'en' ? 'en' : 'tr'],
+          importance: notifications.AndroidImportance.LOW,
+        }),
+      )
+      .catch((error: unknown) => {
+        // A push sent on `quiet` then shows on expo-notifications' fallback channel.
+        console.warn('[push] quiet channel setup failed', error instanceof Error ? error.message : 'error');
+      });
   }
 }
 
@@ -232,6 +271,8 @@ async function attemptRegistration(
         : false;
     if (!granted) return null;
 
+    // A device release still running (MAUTH-12) must not give up the token asked for here.
+    if (releaseInFlight) await withinPushLimit(releaseInFlight);
     // Throws inside Expo Go on Android (no FCM) — fails soft with a log.
     const expoToken = await Notifications.getExpoPushTokenAsync();
     // The session ended during the permission or token step: send nothing. Without a session the
@@ -264,23 +305,38 @@ async function attemptRegistration(
       if (state.sessionEpoch !== sessionEpoch) forgetRegistration();
     });
 
-    // Token refresh: re-register the new token; the backend upserts by token.
+    // Token refresh: the push service replaced this device's token. The listener hands over the
+    // platform's own token, but the server sends through Expo and must hold the Expo push token:
+    // asking Expo for it with the new device token also points the Expo token at that device token.
+    // The backend upserts by token, so only an Expo token that changed is registered again.
     tokenRefreshSubscription?.remove();
-    tokenRefreshSubscription = Notifications.addPushTokenListener((next) => {
-      if (typeof next.data === 'string' && next.data !== registration?.token) {
-        const nextToken = next.data;
-        void registerTokenWithBackend(nextToken).then((id) => {
+    tokenRefreshSubscription = Notifications.addPushTokenListener((devicePushToken) => {
+      void Notifications.getExpoPushTokenAsync({ devicePushToken }).then(
+        (expoToken) => {
+          if (!registration || !sameSession() || expoToken.data === registration.token) return;
+          const nextToken = expoToken.data;
+          void registerTokenWithBackend(nextToken).then((id) => {
+            if (!registration || !sameSession()) return;
+            if (id) {
+              registration = { ...registration, token: nextToken, backendTokenId: id };
+            } else {
+              // Not confirmed: register again on a later attempt, and deactivate it at sign-out.
+              registration = null;
+              unconfirmed = { token: nextToken, sessionEpoch };
+              recordFailure(sessionEpoch);
+            }
+          });
+        },
+        () => {
+          // Expo was not told about the new device token and still sends to the replaced one:
+          // register again on a later attempt, which asks Expo anew; until then sign-out learns
+          // the registered token's id again to deactivate it.
           if (!registration || !sameSession()) return;
-          if (id) {
-            registration = { ...registration, token: nextToken, backendTokenId: id };
-          } else {
-            // Not confirmed: register again on a later attempt, and deactivate it at sign-out.
-            registration = null;
-            unconfirmed = { token: nextToken, sessionEpoch };
-            recordFailure(sessionEpoch);
-          }
-        });
-      }
+          unconfirmed = { token: registration.token, sessionEpoch };
+          registration = null;
+          recordFailure(sessionEpoch);
+        },
+      );
     });
     return registration;
   } catch (error) {
@@ -360,6 +416,139 @@ async function deactivateThisSessionsToken(
     await notificationsApi.deactivateDeviceToken(backendTokenId);
   } catch (error) {
     console.warn('[push] token deactivation failed', error);
+  }
+}
+
+/**
+ * Gives this device's push token up at the push service (MAUTH-12), for a sign-out that cannot
+ * deactivate it on the server: the sign-out on the session-restore screen has no session to send
+ * the deactivation with, and no registration of this run to name. Without it the device keeps
+ * receiving the signed-out account's pushes. Once the push service refuses the token, the
+ * server's next send to it comes back as DeviceNotRegistered and the server deactivates it; the
+ * next sign-in gets a token again and registers it for that account.
+ *
+ * iOS gives the token up on the device at once. Android asks Firebase, which needs the network: a
+ * release that fails, or whose automatic re-registration could not be turned off, stays pending,
+ * also across a restart ({@link resumePushTokenRelease}). It is tried again when the connection
+ * comes back while nobody is signed in, until it works or a session begins (whose registration
+ * takes the token over). While the automatic registration is still on, a start may register the
+ * device again before the retry runs. The caller waits at most {@link PUSH_UNREGISTER_LIMIT_MS};
+ * fails soft.
+ */
+export async function releasePushTokenOnDevice(): Promise<void> {
+  if (!Notifications) return;
+  // Stored before the attempt, so that a restart in between still finishes it.
+  const stored = writeJson(DEVICE_RELEASE_KEY, true);
+  watchPendingRelease();
+  const attempt = attemptDeviceRelease();
+  await stored;
+  await withinPushLimit(attempt);
+}
+
+/**
+ * Takes up a device release that an earlier run could not finish (MAUTH-12): tried once nobody is
+ * signed in, given up when the start restores a session. Call once at start.
+ */
+export async function resumePushTokenRelease(): Promise<void> {
+  if (!Notifications) return;
+  const generation = releaseGeneration;
+  const pending = (await readJson<unknown>(DEVICE_RELEASE_KEY)) === true;
+  // A release that ended or started in this run meanwhile is the one that counts.
+  if (!pending || generation !== releaseGeneration || stopReleaseWatch) return;
+  const { status } = useAuthStore.getState();
+  if (status === 'authenticated') {
+    endPendingRelease();
+    return;
+  }
+  watchPendingRelease();
+  if (status === 'anonymous') void attemptDeviceRelease();
+}
+
+/**
+ * While a device release is pending: tries it again when the app is signed out and when the
+ * connection comes back while nobody is signed in, and gives it up once a session begins, since
+ * that session's registration takes the token over (a release after it would end its pushes).
+ */
+function watchPendingRelease(): void {
+  if (stopReleaseWatch) return;
+  let wasConnected: boolean | null = null;
+  const stopNetInfo = NetInfo.addEventListener((state) => {
+    if (state.isConnected === null) return;
+    // NetInfo reports the current state at once on subscribing: only a change to online counts.
+    const reconnected = state.isConnected && wasConnected === false;
+    wasConnected = state.isConnected;
+    if (reconnected && useAuthStore.getState().status === 'anonymous') {
+      void attemptDeviceRelease();
+    }
+  });
+  const stopAuthWatch = useAuthStore.subscribe((state, previous) => {
+    if (state.status === previous.status) return;
+    if (state.status === 'authenticated') endPendingRelease();
+    else if (state.status === 'anonymous') void attemptDeviceRelease();
+  });
+  stopReleaseWatch = () => {
+    stopNetInfo();
+    stopAuthWatch();
+  };
+}
+
+function attemptDeviceRelease(): Promise<void> {
+  if (!Notifications) return Promise.resolve();
+  if (releaseInFlight) return releaseInFlight;
+  const notifications = Notifications;
+  const generation = releaseGeneration;
+  const attempt: Promise<void> = (async () => {
+    try {
+      // First: while expo-notifications' automatic server registration is on (getExpoPushTokenAsync
+      // turns it on), it registers the device again at the next start and points the Expo token at
+      // it, which would undo the release. The next sign-in's registration turns it on again.
+      // expo-notifications 56 rejects this on iOS (fixed upstream by expo/expo#54431, patched in
+      // frontend/patches): should it fail, the token is still given up, and the release stays
+      // pending so that turning it off is tried again.
+      const autoRegistrationOff = await notifications.setAutoServerRegistrationEnabledAsync(false).then(
+        () => true,
+        (error: unknown) => {
+          console.warn(
+            '[push] automatic push registration could not be turned off',
+            error instanceof Error ? error.message : 'error',
+          );
+          return false;
+        },
+      );
+      await notifications.unregisterForNotificationsAsync();
+      if (autoRegistrationOff && generation === releaseGeneration) endPendingRelease();
+    } catch (error) {
+      // Android without a connection: tried again when it comes back (watchPendingRelease).
+      console.warn(
+        '[push] device token release failed',
+        error instanceof Error ? error.message : 'error',
+      );
+    }
+  })().finally(() => {
+    if (releaseInFlight === attempt) releaseInFlight = null;
+  });
+  releaseInFlight = attempt;
+  return attempt;
+}
+
+/** No device release is pending any more: it was done, or a session took the token over. */
+function endPendingRelease(): void {
+  releaseGeneration += 1;
+  stopReleaseWatch?.();
+  stopReleaseWatch = null;
+  void removeJson(DEVICE_RELEASE_KEY);
+}
+
+/** Settles when `work` does, or after {@link PUSH_UNREGISTER_LIMIT_MS}, whichever is first. */
+async function withinPushLimit(work: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const limit = new Promise<void>((settle) => {
+    timer = setTimeout(settle, PUSH_UNREGISTER_LIMIT_MS);
+  });
+  try {
+    await Promise.race([work, limit]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

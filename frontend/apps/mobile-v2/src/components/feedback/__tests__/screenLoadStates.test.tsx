@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { queryScreenState } from '@/components/feedback/QueryFailureState';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { useAuthStore } from '@/state/authStore';
@@ -154,7 +155,7 @@ describe('error branch of each screen (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
-    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
+    expect(screen.queryByText(tr['reports.penalties.empty'])).toBeNull();
     expect(screen.getByLabelText(RETRY)).toBeTruthy();
   });
 
@@ -255,7 +256,7 @@ describe('offline start (#677)', () => {
     fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
-    expect(screen.queryByText(/Hesabınız hakkında verilmiş bir karar yok/)).toBeNull();
+    expect(screen.queryByText(tr['reports.penalties.empty'])).toBeNull();
   });
 
   it('my spots show offline instead of "no spots yet"', async () => {
