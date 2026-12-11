@@ -112,6 +112,7 @@ import {
   isValidMunicipalRadiusMeters,
 } from '@/lib/municipalDiscoveryRadius';
 import {
+  ROADSIDE_MAX_RADIUS_METERS,
   isIzelmanRoadsideFacility,
   roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
@@ -468,7 +469,7 @@ export function MapPage({
     return {
       lat: params.lat,
       lng: params.lng,
-      radiusMeters: Math.min(municipalRadiusMeters, 5_000),
+      radiusMeters: Math.min(municipalRadiusMeters, ROADSIDE_MAX_RADIUS_METERS),
       limit: 50,
     };
   }, [municipalRadiusMeters, params]);
@@ -583,10 +584,14 @@ export function MapPage({
     [spotsWithDistance, selectedId],
   );
 
+  // Roadside rows join the facility list and never stand in for it: while the facility list
+  // failed, the map shows no more than the list does.
+  const roadsideRows =
+    roadsidePublished && municipalSearch.data !== undefined ? roadsideSearch.data : undefined;
   const municipalFacilities = useMemo(() => {
     if (!municipalDiscoveryEnabled) return [];
     const facilities = municipalSearch.data ?? [];
-    const roadside = (roadsidePublished ? roadsideSearch.data ?? [] : [])
+    const roadside = (roadsideRows ?? [])
       .map(toMunicipalFacilityFromRoadside)
       .filter((facility) => isValidLatLng(facility.latitude, facility.longitude));
     if (roadside.length === 0) return facilities;
@@ -597,13 +602,28 @@ export function MapPage({
       seen.add(segment.id);
       merged.push(segment);
     }
-    return merged;
-  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsidePublished, roadsideSearch.data]);
+    if (!searchCenter) return merged;
+    // One list in distance order: roadside rows are not all farther away than the facilities.
+    const distance = new Map(
+      merged.map((row) => [
+        row.id,
+        haversineMeters(searchCenter, { lat: row.latitude, lng: row.longitude }),
+      ]),
+    );
+    return merged.sort((a, b) => distance.get(a.id)! - distance.get(b.id)!);
+  }, [municipalDiscoveryEnabled, municipalSearch.data, roadsideRows, searchCenter]);
   /** Facility API hit the limit — radius continuation must change radiusMeters. */
   const municipalFacilityResultsCapped = Boolean(
     municipalParams?.limit != null
       && (municipalSearch.data?.length ?? 0) >= municipalParams.limit,
   );
+  /** The roadside answer hit its own limit, whatever the facility count. */
+  const roadsideResultsCapped = Boolean(
+    roadsideParams?.limit != null && (roadsideRows?.length ?? 0) >= roadsideParams.limit,
+  );
+  /** Roadside rows come from 5 km at most, also when facilities come from a wider radius. */
+  const roadsideRadiusLimited =
+    roadsideRows !== undefined && municipalRadiusMeters > ROADSIDE_MAX_RADIUS_METERS;
   const municipalSourceLabels = useMemo(
     () => availableMunicipalSourceLabels(municipalFacilities),
     [municipalFacilities],
@@ -1352,6 +1372,8 @@ export function MapPage({
           facilities={visibleMunicipalFacilities}
           totalCount={municipalFacilities.length}
           resultsCapped={municipalFacilityResultsCapped}
+          roadsideCappedAt={roadsideResultsCapped ? roadsideParams?.limit : undefined}
+          roadsideRadiusMeters={roadsideRadiusLimited ? ROADSIDE_MAX_RADIUS_METERS : undefined}
           filters={municipalFilters}
           onFiltersChange={setMunicipalFilters}
           availableSourceLabels={municipalSourceLabels}

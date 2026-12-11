@@ -3707,4 +3707,106 @@ describe('MapPage asks for roadside rows only where the server publishes them', 
       'İZELMAN roadside',
     ]);
   });
+
+  function kerbs(count: number) {
+    return Array.from({ length: count }, (_, index) => ({
+      ...kerb,
+      id: `seg-${index}`,
+      displayName: `Kerb ${index}`,
+      latitude: 38.4202 + index * 0.0001,
+    }));
+  }
+
+  it('counts and sums up every listed row, and names each list that was cut at its own limit', async () => {
+    // 50 facilities, under their limit of 100, and 50 roadside rows, at theirs.
+    serveFacilities(
+      'true',
+      Array.from({ length: 50 }, (_, index) =>
+        makeMunicipalFacility({
+          id: `fac-${index}`,
+          displayName: `Lot ${index}`,
+          latitude: 38.43 + index * 0.0001,
+          longitude: 27.14,
+        }),
+      ),
+    );
+    server.use(http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json(kerbs(50))));
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Kerb 0', '100');
+    expect(screen.getByTestId('municipal-facility-count')).toHaveTextContent('100 facilities');
+    expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(/^100 facilities ·/);
+    // The facilities were not cut, so the list does not say they were.
+    expect(screen.queryByTestId('municipal-results-capped')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-roadside-capped')).toHaveTextContent(
+      'Showing the nearest 50 roadside parking areas.',
+    );
+  });
+
+  it('lists facilities and roadside rows together by distance from the search centre', async () => {
+    serveFacilities('true', [
+      makeMunicipalFacility({ id: 'fac-far', displayName: 'Far Lot', latitude: 38.43, longitude: 27.14 }),
+    ]);
+    server.use(
+      http.get(`${API_BASE}/parking/roadside/nearby`, () =>
+        HttpResponse.json([{ ...kerb, displayName: 'Near Kerb', latitude: 38.4201 }]),
+      ),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    await expectMunicipalFacilityLoaded('Near Kerb', '2');
+    const rows = within(screen.getByTestId('municipal-facility-list')).getAllByTestId(
+      'municipal-facility-result',
+    );
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Near Kerb'),
+      expect.stringContaining('Far Lot'),
+    ]);
+  });
+
+  it('says that roadside rows come only from 5 km when the facility radius is wider', async () => {
+    serveFacilities('true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    const user = userEvent.setup();
+    await expectMunicipalFacilityLoaded('Kerb Row', '2');
+    expect(screen.queryByTestId('municipal-roadside-radius')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId('municipal-radius-select'), '10000');
+    expect(await screen.findByTestId('municipal-roadside-radius')).toHaveTextContent(
+      'Roadside parking areas are shown within 5 km only.',
+    );
+    expect(roadsideLatitudes.length).toBeGreaterThan(0);
+  });
+
+  it('shows no roadside marker on the map while the facility list itself failed', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      ),
+    );
+    // A tab that already knows roadside rows are published asks for them at once.
+    sessionStorage.setItem('parkio.roadsidePublished', 'true');
+    const roadsideLatitudes = serveRoadside();
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+
+    expect(await screen.findByTestId('municipal-facility-error')).toBeInTheDocument();
+    expect(roadsideLatitudes).toEqual(['38.42']);
+    await waitFor(() =>
+      expect(
+        runtime.queryClient
+          .getQueriesData({ queryKey: parkingKeys.roadsideNearbyRoot() })
+          .some(([, rows]) => Array.isArray(rows) && rows.length === 1),
+      ).toBe(true),
+    );
+    expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('0');
+  });
 });

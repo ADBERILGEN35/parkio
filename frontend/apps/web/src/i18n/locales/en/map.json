@@ -173,6 +173,8 @@
     "resultsOf": "{{visible}} of {{total}} facilities",
     "resultsCount": "{{count}} facilities",
     "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
+    "roadsideCapped": "Showing the nearest {{limit}} roadside parking areas. Tighten the search to reach the others.",
+    "roadsideRadius": "Roadside parking areas are shown within {{radius}} only.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}",
     "filterResultsAria": "Filter municipal facilities",
     "filterStateAria": "{{count}} municipal facilities shown after filters",

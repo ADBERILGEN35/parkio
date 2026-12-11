@@ -70,6 +70,9 @@ export function resetRoadsidePublicationForTests(): void {
   }
 }
 
+/** The roadside nearby API answers within 5 km at most, whatever the facility radius. */
+export const ROADSIDE_MAX_RADIUS_METERS = 5_000;
+
 /** True when a municipal-shaped row is an İZELMAN roadside projection. */
 export function isIzelmanRoadsideFacility(
   facility: Pick<MunicipalFacility, 'sourceLabel'>,
