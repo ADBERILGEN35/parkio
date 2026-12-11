@@ -11,7 +11,6 @@ import com.parkio.parking.infrastructure.persistence.entity.ErasedUserTombstoneE
 import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -124,15 +123,33 @@ public class AccountErasureHandler {
                         + "version = version + 1 WHERE owner_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("DELETE FROM idempotency_records WHERE user_id = ?", authUserId);
-        // The shadow ledgers also serialize the subject into their JSON columns (evidence,
-        // snapshots, evaluations, contributions); rewrite it there too, so no copy of the user id
-        // survives an anonymized row.
-        anonymizeSubject("trust_ledger", "subject_id", authUserId,
-                "evidence_json", "previous_snapshot_json", "evaluation_json");
-        anonymizeTrustSnapshot(authUserId);
-        anonymizeSubject("fraud_evaluation_ledger", "subject_id", authUserId, "evaluation_snapshot_json");
-        anonymizeSubject("pending_reward_ledger", "reward_subject_id", authUserId,
-                "contribution_json", "evaluation_json");
+        deleteShadowRows(authUserId);
+    }
+
+    /**
+     * Deletes the user's rows in the trust, fraud and reward shadow ledgers, the trust snapshot and
+     * the calibration copies of the trust and fraud evaluations (owner decision D-C1). They are not
+     * moved to {@link #ERASED_USER_SENTINEL}: their ids are name-based UUIDs of strings holding the
+     * user id, so anyone with a candidate id could recompute them and find the rows again. The rows
+     * are derived shadow data that nothing user-facing reads. The calibration copies go first: they
+     * are found through the evaluation ids of the ledger rows deleted after them. The outcomes of
+     * the user's spots stay, under the sentinel, and no shadow job claims them again.
+     */
+    private void deleteShadowRows(UUID authUserId) {
+        jdbc.update("""
+                DELETE FROM calibration_observation
+                WHERE engine_type = 'TRUST'
+                  AND source_evaluation_id IN (SELECT evaluation_id FROM trust_ledger WHERE subject_id = ?)
+                """, authUserId);
+        jdbc.update("""
+                DELETE FROM calibration_observation
+                WHERE engine_type = 'FRAUD'
+                  AND source_evaluation_id IN (SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?)
+                """, authUserId);
+        jdbc.update("DELETE FROM trust_ledger WHERE subject_id = ?", authUserId);
+        jdbc.update("DELETE FROM trust_snapshot WHERE subject_id = ?", authUserId);
+        jdbc.update("DELETE FROM fraud_evaluation_ledger WHERE subject_id = ?", authUserId);
+        jdbc.update("DELETE FROM pending_reward_ledger WHERE reward_subject_id = ?", authUserId);
     }
 
     /**
@@ -188,51 +205,6 @@ public class AccountErasureHandler {
                            + interval '1 microsecond'
                     FROM parking_spots s WHERE s.id = ?
                     """, UUID.randomUUID(), previous.name(), ended.name(), REASON_OWNER_ERASED, spotId);
-        }
-    }
-
-    private void anonymizeSubject(String table, String column, UUID authUserId, String... jsonColumns) {
-        StringBuilder sql = new StringBuilder("UPDATE " + table + " SET " + column + " = ?");
-        List<Object> args = new ArrayList<>(List.of(ERASED_USER_SENTINEL));
-        for (String json : jsonColumns) {
-            sql.append(", ").append(json).append(" = replace(").append(json).append(", ?, ?)");
-            args.add(authUserId.toString());
-            args.add(ERASED_USER_SENTINEL.toString());
-        }
-        sql.append(" WHERE ").append(column).append(" = ?");
-        args.add(authUserId);
-        jdbc.update(sql.toString(), args.toArray());
-    }
-
-    /**
-     * Moves the user's trust snapshots to the sentinel. A snapshot's id is derived from its
-     * subject ({@code TrustPersistenceMapper}), so the row is re-keyed to the sentinel-derived id
-     * and its JSON rewritten; where the sentinel already holds a snapshot for that type and
-     * domain, the user's row is deleted instead.
-     */
-    private void anonymizeTrustSnapshot(UUID authUserId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, subject_type, trust_domain FROM trust_snapshot WHERE subject_id = ?", authUserId);
-        for (Map<String, Object> row : rows) {
-            String subjectType = (String) row.get("subject_type");
-            String trustDomain = (String) row.get("trust_domain");
-            UUID sentinelSnapshotId = UUID.nameUUIDFromBytes(
-                    ("trust-snapshot|" + subjectType + "|" + ERASED_USER_SENTINEL + "|" + trustDomain)
-                            .getBytes(StandardCharsets.UTF_8));
-            int moved = jdbc.update("""
-                    UPDATE trust_snapshot
-                    SET id = ?, subject_id = ?, snapshot_json = replace(snapshot_json, ?, ?)
-                    WHERE id = ?
-                      AND NOT EXISTS (
-                          SELECT 1 FROM trust_snapshot other
-                          WHERE other.subject_type = ? AND other.trust_domain = ? AND other.subject_id = ?
-                      )
-                    """, sentinelSnapshotId, ERASED_USER_SENTINEL, authUserId.toString(),
-                    ERASED_USER_SENTINEL.toString(), row.get("id"), subjectType, trustDomain,
-                    ERASED_USER_SENTINEL);
-            if (moved == 0) {
-                jdbc.update("DELETE FROM trust_snapshot WHERE id = ?", row.get("id"));
-            }
         }
     }
 }

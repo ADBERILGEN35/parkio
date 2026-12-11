@@ -142,6 +142,45 @@ class PublicExploreQueryServiceTest {
     }
 
     @Test
+    void aPageReadsItsOccupancyInOneBatchPerPublishingSource() {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        UUID izumA = UUID.fromString("00000000-0000-0000-0000-000000000011");
+        UUID izumB = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        UUID ispark = UUID.fromString("00000000-0000-0000-0000-000000000013");
+        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, BOTH_KEYS)).thenReturn(3L);
+        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, BOTH_KEYS))
+                .thenReturn(List.of(
+                        facility(izumA, 40.9901, 29.0291, MunicipalSourceIdentity.IZUM),
+                        facility(ispark, 40.9903, 29.0292, MunicipalSourceIdentity.ISPARK, "{\"isOpen\":1}"),
+                        facility(izumB, 40.9902, 29.0293, MunicipalSourceIdentity.IZUM)));
+        when(snapshots.latestRecordedForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.IZUM)))
+                .thenReturn(java.util.Map.of(izumB, new MunicipalOccupancySnapshotRepository.Snapshot(
+                        100, 20, 50, NOW.minusSeconds(5), 5L, true)));
+        when(snapshots.latestRecordedForFacilitiesAndSourceKey(any(), eq(MunicipalSourceIdentity.ISPARK)))
+                .thenReturn(java.util.Map.of(ispark, new MunicipalOccupancySnapshotRepository.Snapshot(
+                        200, 40, 80, NOW.minusSeconds(5), 5L, true)));
+
+        var result = new PublicExploreQueryService(facilities, snapshots, mock(RoadsideDiscoveryQueryPort.class),
+                enabledFamilies("IZUM", "ISPARK"), Clock.fixed(NOW, ZoneOffset.UTC))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(40.99, 29.03, null, null));
+
+        var byId = result.facilities().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        PublicExploreQueryService.FacilityView::id,
+                        java.util.function.Function.identity()));
+        assertThat(byId.get(izumB).availableSpaces()).isEqualTo(50);
+        assertThat(byId.get(ispark).availableSpaces()).isEqualTo(80);
+        assertThat(byId.get(izumA).availableSpaces()).isNull();
+        assertThat(byId.get(izumA).availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
+        verify(snapshots).latestRecordedForFacilitiesAndSourceKey(
+                List.of(izumA, izumB), MunicipalSourceIdentity.IZUM);
+        verify(snapshots).latestRecordedForFacilitiesAndSourceKey(List.of(ispark), MunicipalSourceIdentity.ISPARK);
+        verify(snapshots, never()).latestForFacilityAndSourceKey(any(), any());
+        verify(snapshots, never()).latestForFacilitiesAndSourceKey(any(), any());
+    }
+
+    @Test
     void ingestionEnabledDoesNotImplyPublicationWithoutAllowlist() {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
@@ -589,7 +628,29 @@ class PublicExploreQueryServiceTest {
             MunicipalOccupancySnapshotRepository snapshots,
             RoadsideDiscoveryQueryPort roadside,
             PublicExploreProperties properties) {
+        answerBatchFromSingleStubs(snapshots);
         return new PublicExploreQueryService(
                 facilities, snapshots, roadside, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /**
+     * The service reads a page's occupancy in one batch per source; answer each batch from the
+     * single-facility stubs of the test, as {@code MunicipalFacilityQueryServiceTest} does.
+     */
+    private static void answerBatchFromSingleStubs(MunicipalOccupancySnapshotRepository snapshots) {
+        if (!org.mockito.Mockito.mockingDetails(snapshots).isMock()) {
+            return;
+        }
+        org.mockito.Mockito.lenient().doAnswer(inv -> {
+            java.util.Collection<UUID> ids = inv.getArgument(0);
+            String key = inv.getArgument(1);
+            java.util.Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> out = new java.util.HashMap<>();
+            for (UUID id : ids) {
+                Optional.ofNullable(snapshots.latestForFacilityAndSourceKey(id, key))
+                        .orElseGet(Optional::empty)
+                        .ifPresent(snapshot -> out.put(id, snapshot));
+            }
+            return out;
+        }).when(snapshots).latestRecordedForFacilitiesAndSourceKey(any(), any());
     }
 }

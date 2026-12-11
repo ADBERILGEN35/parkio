@@ -1,5 +1,6 @@
 package com.parkio.parking.application.port;
 
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -26,7 +27,7 @@ public interface MunicipalQualityReportQueryPort {
             long osmOccupancySnapshots) {}
 
     /** Latest-snapshot-per-facility freshness classification plus exposed-availability count. */
-    record IzumFreshness(long live, long aging, long stale, long availabilityExposed, long total) {}
+    record OccupancyFreshness(long live, long aging, long stale, long availabilityExposed, long total) {}
 
     long countActiveFacilities();
 
@@ -52,7 +53,16 @@ public interface MunicipalQualityReportQueryPort {
 
     Optional<String> latestOsmImportQualityReportJson();
 
-    IzumFreshness countIzumFreshnessBuckets(long agingSeconds, long staleSeconds, Instant now);
+    /**
+     * Buckets the newest snapshot of {@code sourceKey} for every active facility that has one. The
+     * read is one index probe per active facility, so its cost does not grow with stored history.
+     */
+    OccupancyFreshness countOccupancyFreshnessBuckets(
+            String sourceKey, long agingSeconds, long staleSeconds, Instant now);
+
+    default OccupancyFreshness countIzumFreshnessBuckets(long agingSeconds, long staleSeconds, Instant now) {
+        return countOccupancyFreshnessBuckets(MunicipalSourceIdentity.IZUM, agingSeconds, staleSeconds, now);
+    }
 
     /**
      * Bounded active-facility projection for district assignment. Returns at most

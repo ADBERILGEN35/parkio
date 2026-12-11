@@ -1,5 +1,6 @@
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { ParkingStatus } from '@parkio/types';
+import { isCommunityWarning } from '@parkio/types';
+import type { CommunityWarning, ParkingStatus, PublicSpot } from '@parkio/types';
 import type { Theme } from '@/theme/tokens';
 
 type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -54,4 +55,26 @@ export function statusVisual(status: ParkingStatus, theme: Theme): StatusVisual 
 /** Marker/ring tone for map + cards; live statuses track freshness separately. */
 export function isLiveStatus(status: ParkingStatus): boolean {
   return status === 'ACTIVE' || status === 'VERIFIED';
+}
+
+/**
+ * The doubt one other driver reported about a listed spot (a second report removes it), or null:
+ * none, a value this build does not know, or an older server.
+ */
+export function spotCommunityWarning(
+  spot: Pick<PublicSpot, 'communityWarning'>,
+): CommunityWarning | null {
+  return isCommunityWarning(spot.communityWarning) ? spot.communityWarning : null;
+}
+
+/**
+ * Listed for other drivers, with its lifetime running: a live spot, or a suspicious one the server
+ * still lists because only one driver reported it (it then says so with a warning). A suspicious
+ * spot without a warning stays closed, as an older server hides it.
+ */
+export function isOpenSpot(spot: Pick<PublicSpot, 'status' | 'communityWarning'>): boolean {
+  return (
+    isLiveStatus(spot.status) ||
+    (spot.status === 'SUSPICIOUS' && spotCommunityWarning(spot) !== null)
+  );
 }

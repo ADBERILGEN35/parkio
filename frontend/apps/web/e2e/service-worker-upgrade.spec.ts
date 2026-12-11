@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { UNREGISTER_WORKER } from '../vite-plugins/serviceWorkerVersion';
 
 /**
  * CL-F39.3 browser acceptance: the real public/sw.js in Chromium across two releases served from
  * one origin, with real Cache Storage and worker lifecycle. Each release is the app shell from
  * public/ plus a synthetic hashed bundle; its sw.js has the version placeholder replaced the way
  * the production build does. A worker without the placeholder is the same file in every release.
+ * A third release is an `unregister` build (D-F2 kill switch): its bundle registers nothing and its
+ * sw.js is the worker that removes itself. The built app itself: service-worker-build.spec.ts.
  */
 
 const publicDir = resolve(dirname(fileURLToPath(import.meta.url)), '../public');
@@ -29,8 +32,11 @@ interface Release {
   bundle: string;
 }
 
-/** Writes one release: the shell files the worker precaches, a hashed bundle and a stamped worker. */
-function writeRelease(parent: string, name: string, version: string): Release {
+/**
+ * Writes one release: the shell files, a hashed bundle and a stamped worker; or, for a kill switch
+ * release, a bundle that registers nothing and the self-removing worker.
+ */
+function writeRelease(parent: string, name: string, version: string, killSwitch = false): Release {
   const root = join(parent, name);
   const bundle = `app-${name}${version.slice(0, 6)}.js`;
   mkdirSync(join(root, 'assets'), { recursive: true });
@@ -43,7 +49,7 @@ function writeRelease(parent: string, name: string, version: string): Release {
   writeFileSync(
     join(root, 'assets', bundle),
     `document.getElementById('release').textContent = ${JSON.stringify(name)};\n` +
-      "navigator.serviceWorker.register('/sw.js');\n",
+      (killSwitch ? '' : "navigator.serviceWorker.register('/sw.js');\n"),
   );
   writeFileSync(
     join(root, 'index.html'),
@@ -52,7 +58,9 @@ function writeRelease(parent: string, name: string, version: string): Release {
   );
   writeFileSync(
     join(root, 'sw.js'),
-    readFileSync(join(publicDir, 'sw.js'), 'utf8').replaceAll('__PARKIO_SW_VERSION__', version),
+    killSwitch
+      ? UNREGISTER_WORKER
+      : readFileSync(join(publicDir, 'sw.js'), 'utf8').replaceAll('__PARKIO_SW_VERSION__', version),
   );
   return { root, name, bundle };
 }
@@ -98,11 +106,13 @@ let server: ReleaseServer;
 let origin: string;
 let releaseA: Release;
 let releaseB: Release;
+let releaseC: Release;
 
 test.beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'parkio-sw-upgrade-'));
   releaseA = writeRelease(tmp, 'A', 'a1a1a1a1a1a1a1a1');
   releaseB = writeRelease(tmp, 'B', 'b2b2b2b2b2b2b2b2');
+  releaseC = writeRelease(tmp, 'C', 'c3c3c3c3c3c3c3c3', true);
   server = new ReleaseServer();
   origin = await server.start();
 });
@@ -153,10 +163,6 @@ async function deploy(page: Page, release: Release) {
   });
 }
 
-async function fetchText(page: Page, path: string) {
-  return page.evaluate(async (target) => (await fetch(target, { cache: 'no-store' })).text(), path);
-}
-
 test('only the current release stays cached after an upgrade', async ({ page }) => {
   await visit(page, releaseA);
   await page.reload(); // the bundle is now requested through the worker
@@ -182,13 +188,20 @@ test('serves the offline shell after an upgrade', async ({ page }) => {
   await expect(page).toHaveTitle(offlineTitle);
 });
 
-test('fetches a changed manifest from the network and keeps it for offline use', async ({ page }) => {
+test('an unregister release removes the worker and its caches at the next update (D-F2 kill switch)', async ({
+  page,
+}) => {
   await visit(page, releaseA);
-  const changed = JSON.stringify({ name: 'Parkio', release: 'A', revised: true });
-  writeFileSync(join(releaseA.root, 'manifest.webmanifest'), changed);
+  await page.reload();
+  await expect.poll(async () => (await cacheState(page)).paths).toContain(`/assets/${releaseA.bundle}`);
 
-  expect(await fetchText(page, '/manifest.webmanifest')).toBe(changed);
+  expect(await deploy(page, releaseC)).toBe('activated');
 
-  server.down = true;
-  expect(await fetchText(page, '/manifest.webmanifest')).toBe(changed);
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length))
+    .toBe(0);
+  expect((await cacheState(page)).names).toEqual([]);
+  await page.reload();
+  await expect(page.locator('#release')).toHaveText('C');
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
 });

@@ -33,7 +33,7 @@ public final class ReporterFraudFeatureFactory {
                 aggregate.confirmedCorrectCount(),
                 aggregate.unknownCount(),
                 aggregate.expiredWithoutEvidenceCount(),
-                FraudAggregationVersion.V1);
+                FraudAggregationVersion.CURRENT);
     }
 
     public static Instant windowStartFor(OutcomeHistoryRecord trigger, Instant evaluatedAt) {

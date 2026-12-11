@@ -34,6 +34,10 @@ ARG VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=false
 ARG VITE_SMART_PARKING_ASSISTANT_ENABLED=false
 ARG VITE_PUBLIC_EXPLORE_ENABLED=false
 ARG VITE_REGISTRATION_MODE=closed
+# D-F2: the web image registers the service worker (on). The undo is a release built with
+# `unregister`: the bundle and /sw.js then remove the worker and its caches. `off` registers
+# nothing. The image smoke check expects `on` (scripts/smoke-image.mjs --service-worker-mode).
+ARG VITE_SERVICE_WORKER_MODE=on
 # Optional post-build verify-bundle-env contracts (release / municipal-on candidates).
 ARG VERIFY_REQUIRE_PUBLIC_EXPLORE=
 ARG VERIFY_REQUIRE_MUNICIPAL=
@@ -49,6 +53,7 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     VITE_SMART_PARKING_ASSISTANT_ENABLED=$VITE_SMART_PARKING_ASSISTANT_ENABLED \
     VITE_PUBLIC_EXPLORE_ENABLED=$VITE_PUBLIC_EXPLORE_ENABLED \
     VITE_REGISTRATION_MODE=$VITE_REGISTRATION_MODE \
+    VITE_SERVICE_WORKER_MODE=$VITE_SERVICE_WORKER_MODE \
     VERIFY_REQUIRE_PUBLIC_EXPLORE=$VERIFY_REQUIRE_PUBLIC_EXPLORE \
     VERIFY_REQUIRE_MUNICIPAL=$VERIFY_REQUIRE_MUNICIPAL
 

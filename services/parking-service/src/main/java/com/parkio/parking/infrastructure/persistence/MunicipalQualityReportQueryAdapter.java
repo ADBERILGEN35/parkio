@@ -17,9 +17,10 @@ import org.springframework.stereotype.Repository;
  *
  * <p>Query complexity: every statement is a bounded aggregate. Facility/link counts use
  * {@code idx_municipal_parking_facilities_active} plus the
- * {@code uq_municipal_facility_source_links_source_ext} / facility indexes. İZUM freshness
- * uses {@code DISTINCT ON (facility_id)} over
- * {@code idx_municipal_occupancy_snapshots_facility_fetched}. Import-report lookup is a
+ * {@code uq_municipal_facility_source_links_source_ext} / facility indexes. Occupancy freshness
+ * reads the newest snapshot of each active facility with one {@code LIMIT 1} probe on
+ * {@code idx_municipal_occupancy_snapshots_source_facility_fetched}, however long the history
+ * is (the snapshot table gains a row per facility per sync run). Import-report lookup is a
  * {@code LIMIT 1} on {@code idx_municipal_source_sync_runs_source_started}. Duplicate
  * guardrails are full {@code GROUP BY ... HAVING} scans over the link and provenance tables,
  * which are small relative to occupancy history.
@@ -234,35 +235,47 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
                 .optional();
     }
 
+    /**
+     * The newest snapshot of one source for each active facility: a top-1 probe per facility on
+     * {@code idx_municipal_occupancy_snapshots_source_facility_fetched}. PostgreSQL has no skip scan, so
+     * {@code DISTINCT ON (facility_id)} over the source's snapshots read every stored reading to keep one.
+     * Facilities without a snapshot of the source drop out of the CROSS JOIN, as they did before.
+     * Two readings can share the newest fetch time (the snapshot key is link, time and record hash): the
+     * higher id wins, so a repeated report gives the same answer. The tie-breaker costs one more index
+     * entry per facility, read to see that no other reading shares the newest time.
+     */
+    static final String OCCUPANCY_FRESHNESS_SQL = """
+            SELECT
+                count(*) FILTER (WHERE latest.fetched_at >= :agingCutoff)::bigint AS live,
+                count(*) FILTER (WHERE latest.fetched_at < :agingCutoff
+                                   AND latest.fetched_at >= :staleCutoff)::bigint AS aging,
+                count(*) FILTER (WHERE latest.fetched_at < :staleCutoff)::bigint AS stale,
+                count(*) FILTER (WHERE latest.fetched_at >= :staleCutoff
+                                   AND latest.available_spaces IS NOT NULL
+                                   AND latest.occupancy_status <> 'UNAVAILABLE')::bigint AS availability_exposed,
+                count(*)::bigint AS total
+            FROM municipal_parking_facilities f
+            CROSS JOIN LATERAL (
+                SELECT o.fetched_at, o.available_spaces, o.occupancy_status
+                FROM municipal_occupancy_snapshots o
+                WHERE o.source_id = (SELECT s.id FROM municipal_data_sources s WHERE s.source_key = :sourceKey)
+                  AND o.facility_id = f.id
+                ORDER BY o.fetched_at DESC, o.id DESC
+                LIMIT 1
+            ) latest
+            WHERE f.active = TRUE
+            """;
+
     @Override
-    public IzumFreshness countIzumFreshnessBuckets(long agingSeconds, long staleSeconds, Instant now) {
+    public OccupancyFreshness countOccupancyFreshnessBuckets(
+            String sourceKey, long agingSeconds, long staleSeconds, Instant now) {
         Instant agingCutoff = now.minusSeconds(Math.max(0, agingSeconds));
         Instant staleCutoff = now.minusSeconds(Math.max(0, staleSeconds));
-        return jdbc.sql("""
-                WITH latest AS (
-                    SELECT DISTINCT ON (o.facility_id)
-                           o.facility_id, o.fetched_at, o.available_spaces, o.occupancy_status
-                    FROM municipal_occupancy_snapshots o
-                    JOIN municipal_data_sources s ON s.id = o.source_id
-                    JOIN municipal_parking_facilities f ON f.id = o.facility_id AND f.active = TRUE
-                    WHERE s.source_key = :izumKey
-                    ORDER BY o.facility_id, o.fetched_at DESC
-                )
-                SELECT
-                    count(*) FILTER (WHERE fetched_at >= :agingCutoff)::bigint AS live,
-                    count(*) FILTER (WHERE fetched_at < :agingCutoff
-                                       AND fetched_at >= :staleCutoff)::bigint AS aging,
-                    count(*) FILTER (WHERE fetched_at < :staleCutoff)::bigint AS stale,
-                    count(*) FILTER (WHERE fetched_at >= :staleCutoff
-                                       AND available_spaces IS NOT NULL
-                                       AND occupancy_status <> 'UNAVAILABLE')::bigint AS availability_exposed,
-                    count(*)::bigint AS total
-                FROM latest
-                """)
-                .param("izumKey", MunicipalSourceIdentity.IZUM)
+        return jdbc.sql(OCCUPANCY_FRESHNESS_SQL)
+                .param("sourceKey", sourceKey)
                 .param("agingCutoff", Timestamp.from(agingCutoff))
                 .param("staleCutoff", Timestamp.from(staleCutoff))
-                .query((rs, row) -> new IzumFreshness(
+                .query((rs, row) -> new OccupancyFreshness(
                         rs.getLong("live"),
                         rs.getLong("aging"),
                         rs.getLong("stale"),
@@ -280,59 +293,7 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
         String realName = OsmDisplayLabelOutcome.REAL_NAME_SELECTED.metricOutcome();
         String localized = OsmDisplayLabelOutcome.LOCALIZED_NAME_SELECTED.metricOutcome();
         String neutral = OsmDisplayLabelOutcome.NEUTRAL_FALLBACK.metricOutcome();
-        return jdbc.sql("""
-                WITH osm AS (
-                    SELECT DISTINCT ON (l.facility_id)
-                           l.facility_id,
-                           CASE
-                             WHEN left(btrim(l.source_metadata_json), 1) = '{'
-                               THEN (l.source_metadata_json::json ->> 'labelOutcome')
-                             ELSE NULL
-                           END AS label_outcome
-                    FROM municipal_facility_source_links l
-                    JOIN municipal_data_sources d ON d.id = l.source_id
-                    WHERE l.active = TRUE AND d.source_key = :osmKey
-                    ORDER BY l.facility_id
-                ),
-                izum AS (
-                    SELECT DISTINCT l.facility_id
-                    FROM municipal_facility_source_links l
-                    JOIN municipal_data_sources d ON d.id = l.source_id
-                    WHERE l.active = TRUE AND d.source_key = :izumKey
-                ),
-                izum_latest AS (
-                    SELECT DISTINCT ON (o.facility_id)
-                           o.facility_id, o.fetched_at, o.available_spaces, o.occupancy_status
-                    FROM municipal_occupancy_snapshots o
-                    JOIN municipal_data_sources d ON d.id = o.source_id
-                    WHERE d.source_key = :izumKey
-                    ORDER BY o.facility_id, o.fetched_at DESC
-                ),
-                prov AS (
-                    SELECT DISTINCT p.facility_id
-                    FROM municipal_facility_field_provenance p
-                    WHERE p.field_name IN (:fields)
-                )
-                SELECT f.id,
-                       f.latitude,
-                       f.longitude,
-                       (osm.facility_id IS NOT NULL) AS osm_linked,
-                       (izum.facility_id IS NOT NULL) AS izum_linked,
-                       (izum_latest.fetched_at >= :staleCutoff
-                          AND izum_latest.available_spaces IS NOT NULL
-                          AND izum_latest.occupancy_status <> 'UNAVAILABLE') AS izum_exposed,
-                       (osm.label_outcome IN (:realName, :localized)) AS osm_real_name,
-                       (osm.label_outcome = :neutral) AS osm_neutral,
-                       (prov.facility_id IS NOT NULL) AS provenance_covered
-                FROM municipal_parking_facilities f
-                LEFT JOIN osm ON osm.facility_id = f.id
-                LEFT JOIN izum ON izum.facility_id = f.id
-                LEFT JOIN izum_latest ON izum_latest.facility_id = f.id
-                LEFT JOIN prov ON prov.facility_id = f.id
-                WHERE f.active = TRUE
-                ORDER BY f.id
-                LIMIT :limit
-                """)
+        return jdbc.sql(ACTIVE_FACILITY_PROJECTIONS_SQL)
                 .param("osmKey", MunicipalSourceIdentity.OSM)
                 .param("izumKey", MunicipalSourceIdentity.IZUM)
                 .param("fields", MunicipalQualityReportPolicy.PROVENANCE_FIELD_ORDER)
@@ -353,6 +314,60 @@ public class MunicipalQualityReportQueryAdapter implements MunicipalQualityRepor
                         rs.getBoolean("provenance_covered")))
                 .list();
     }
+
+    /** The İZUM reading of each listed facility is its newest one, one index probe per facility and the same tie-breaker (as above). */
+    static final String ACTIVE_FACILITY_PROJECTIONS_SQL = """
+                WITH osm AS (
+                    SELECT DISTINCT ON (l.facility_id)
+                           l.facility_id,
+                           CASE
+                             WHEN left(btrim(l.source_metadata_json), 1) = '{'
+                               THEN (l.source_metadata_json::json ->> 'labelOutcome')
+                             ELSE NULL
+                           END AS label_outcome
+                    FROM municipal_facility_source_links l
+                    JOIN municipal_data_sources d ON d.id = l.source_id
+                    WHERE l.active = TRUE AND d.source_key = :osmKey
+                    ORDER BY l.facility_id
+                ),
+                izum AS (
+                    SELECT DISTINCT l.facility_id
+                    FROM municipal_facility_source_links l
+                    JOIN municipal_data_sources d ON d.id = l.source_id
+                    WHERE l.active = TRUE AND d.source_key = :izumKey
+                ),
+                prov AS (
+                    SELECT DISTINCT p.facility_id
+                    FROM municipal_facility_field_provenance p
+                    WHERE p.field_name IN (:fields)
+                )
+                SELECT f.id,
+                       f.latitude,
+                       f.longitude,
+                       (osm.facility_id IS NOT NULL) AS osm_linked,
+                       (izum.facility_id IS NOT NULL) AS izum_linked,
+                       (izum_latest.fetched_at >= :staleCutoff
+                          AND izum_latest.available_spaces IS NOT NULL
+                          AND izum_latest.occupancy_status <> 'UNAVAILABLE') AS izum_exposed,
+                       (osm.label_outcome IN (:realName, :localized)) AS osm_real_name,
+                       (osm.label_outcome = :neutral) AS osm_neutral,
+                       (prov.facility_id IS NOT NULL) AS provenance_covered
+                FROM municipal_parking_facilities f
+                LEFT JOIN osm ON osm.facility_id = f.id
+                LEFT JOIN izum ON izum.facility_id = f.id
+                LEFT JOIN LATERAL (
+                    SELECT o.fetched_at, o.available_spaces, o.occupancy_status
+                    FROM municipal_occupancy_snapshots o
+                    WHERE o.source_id = (SELECT d.id FROM municipal_data_sources d WHERE d.source_key = :izumKey)
+                      AND o.facility_id = f.id
+                    ORDER BY o.fetched_at DESC, o.id DESC
+                    LIMIT 1
+                ) izum_latest ON TRUE
+                LEFT JOIN prov ON prov.facility_id = f.id
+                WHERE f.active = TRUE
+                ORDER BY f.id
+                LIMIT :limit
+                """;
 
     private static long single(Long value) {
         return value == null ? 0L : value;

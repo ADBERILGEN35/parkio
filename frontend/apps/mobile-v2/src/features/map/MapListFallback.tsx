@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/Button';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
-import { formatDistance } from '@/lib/time';
+import { useNowTick } from '@/components/spots/FreshnessRing';
+import { isOpenSpot, spotCommunityWarning } from '@/components/spots/statusVisuals';
+import { formatDistance, formatShortDuration, remainingMs } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   discoveryFailureCopyKey,
@@ -74,10 +76,27 @@ export function MapListFallback({
   const t = useT();
   const { locale } = useLocale();
   const { colors } = useTheme();
+  // Minutes are enough for "time left" in a row; the map's rings tick, the list does not need to.
+  const now = useNowTick(60_000);
 
   const distanceTo = (point: LatLng): number | null =>
     distanceFrom ? haversineMeters(distanceFrom, point) : null;
   const line = (parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
+  // The server orders by distance from the search centre; the rows show the distance from the
+  // user, so they are ordered by that (rows without a distance keep their order, last).
+  const byShownDistance = <T,>(items: readonly T[], point: (item: T) => LatLng) =>
+    items
+      .map((item, index) => ({ item, index, distance: distanceTo(point(item)) }))
+      .sort(
+        (a, b) =>
+          (a.distance ?? Number.POSITIVE_INFINITY) - (b.distance ?? Number.POSITIVE_INFINITY) ||
+          a.index - b.index,
+      );
+  const facilityRows = byShownDistance(facilities, (facility) => ({
+    lat: facility.latitude,
+    lng: facility.longitude,
+  }));
+  const spotRows = byShownDistance(spots, (spot) => ({ lat: spot.latitude, lng: spot.longitude }));
   const layerStates = [viewLimited ? null : communityState, municipalState].filter(
     (state): state is DiscoveryLoadState => state != null,
   );
@@ -152,13 +171,24 @@ export function MapListFallback({
             <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
               {t('map.list.municipalSection')}
             </AppText>
-            {facilities.map((facility) => {
+            {facilityRows.map(({ item: facility, distance }) => {
               const presented = presentMunicipalFacility(facility, freshnessClock);
-              const distance = distanceTo({ lat: facility.latitude, lng: facility.longitude });
               const title = presented.displayName?.trim() || t('map.municipal.unnamed');
+              // Only a current reading (live or aging) may give a count, as on the facility sheet.
+              const current = presented.occupancyKind === 'live' || presented.occupancyKind === 'aging';
+              const spaces =
+                !current || presented.availableSpaces == null
+                  ? null
+                  : presented.capacityTotal != null
+                    ? t('map.municipal.spacesAvailable', {
+                        available: presented.availableSpaces,
+                        capacity: presented.capacityTotal,
+                      })
+                    : t('map.municipal.availableOnly', { available: presented.availableSpaces });
               const subtitle = line([
                 distance != null ? formatDistance(distance, locale) : null,
                 t(OCCUPANCY_KEYS[presented.occupancyKind]),
+                spaces,
                 presented.accessClassification
                   ? t(`map.municipal.access.${presented.accessClassification}`)
                   : null,
@@ -196,12 +226,19 @@ export function MapListFallback({
             <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
               {t('map.list.communitySection')}
             </AppText>
-            {spots.map((spot) => {
-              const distance = distanceTo({ lat: spot.latitude, lng: spot.longitude });
+            {spotRows.map(({ item: spot, distance }) => {
               const title = spot.addressText?.trim() || t('map.community.markerA11y');
+              const warning = spotCommunityWarning(spot);
+              const timeLeft =
+                isOpenSpot(spot) && spot.expiresAt
+                  ? t('spot.remaining', {
+                      time: formatShortDuration(remainingMs(spot.expiresAt, now), locale),
+                    })
+                  : null;
               const subtitle = line([
                 distance != null ? formatDistance(distance, locale) : null,
-                t(`status.${spot.status}`),
+                warning ? t(`spot.warningShort.${warning}`) : t(`status.${spot.status}`),
+                timeLeft,
               ]);
               return (
                 <Pressable

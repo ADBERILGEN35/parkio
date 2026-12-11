@@ -241,6 +241,8 @@ This is created in `ValidatedRewardContributionFactory.reporterContribution` and
 
 The worker drains durable outcome history rather than request payloads or legacy parking events.
 
+Failed runs are counted per outcome in `reward_shadow_outcome_attempts` (V51, PKDB-12): an outcome this build cannot read (`OUTCOME_READ_FAILURE`) or whose evaluation fails is set aside for a day after five failed runs in a row, so it no longer holds up the outcomes behind it. The ledger insert uses `ON CONFLICT DO NOTHING` and checks the update count, so a duplicate leaves the row transaction usable.
+
 ## 23. Failure isolation
 
 Reward shadow runs asynchronously after outcome history append. Failures therefore do not roll back:
@@ -330,7 +332,7 @@ Duplicates are isolated from failures. Eligible ratio uses produced contribution
 
 `pending_reward_ledger` references `outcome_history` and `parking_spots`, but not cross-service user tables.
 This preserves internal audit linkage while avoiding cross-service cascading deletes.
-User erasure/pseudonymization policy for internal UUID-linked audit rows remains a product/legal follow-up.
+At account erasure the user's pending reward ledger rows are deleted, not moved to the erased-user id (owner decision D-C1), and outcomes of spots whose owner was erased are never claimed again.
 
 ## 33. PostgreSQL verification
 

@@ -8,6 +8,7 @@ import com.parkio.parking.testsupport.PostgisTestImages;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +46,7 @@ class MunicipalOccupancyLatestSnapshotReadIT {
             .withPassword("parkio");
 
     @Autowired MunicipalOccupancySnapshotRepositoryAdapter snapshots;
+    @Autowired MunicipalQualityReportQueryAdapter qualityReport;
     @Autowired JdbcClient jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -147,6 +149,55 @@ class MunicipalOccupancyLatestSnapshotReadIT {
                 .isLessThanOrEqualTo(asked.size());
     }
 
+    /**
+     * A link moved to another facility keeps the readings it stored for the first one. The public explore
+     * batch picks what the single read picks: each facility's own newest reading through a link that is
+     * still active. The link-following batch of the signed-in list answers differently here.
+     */
+    @Test
+    void latestRecordedForFacilitiesAndSourceKeyPicksWhatTheSingleReadPicksAfterALinkMoved() {
+        String ispark = MunicipalSourceIdentity.ISPARK;
+        List<UUID> asked = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, ispark, "ispark-" + i, true), NEWEST, i);
+            asked.add(facility);
+        }
+        UUID movedFrom = insertFacility(100);
+        UUID movedTo = insertFacility(101);
+        UUID moved = insertLink(movedFrom, ispark, "ispark-moved", true);
+        seedHistory(moved, NEWEST, 100);
+        jdbc.sql("UPDATE municipal_facility_source_links SET facility_id = :to WHERE id = :id")
+                .param("to", movedTo).param("id", moved).update();
+        UUID inactiveLink = insertFacility(102);
+        seedHistory(insertLink(inactiveLink, ispark, "ispark-102", false), NEWEST, 102);
+        analyze();
+        asked.addAll(List.of(movedFrom, movedTo, UUID.randomUUID()));
+        List<UUID> all = new ArrayList<>(asked);
+        all.add(inactiveLink);
+
+        Map<UUID, Snapshot> single = new HashMap<>();
+        for (UUID id : all) {
+            snapshots.latestForFacilityAndSourceKey(id, ispark).ifPresent(snapshot -> single.put(id, snapshot));
+        }
+
+        assertThat(single).containsKey(movedFrom).doesNotContainKeys(movedTo, inactiveLink);
+        assertThat(single.get(movedFrom).availableSpaces()).isEqualTo(100);
+        assertThat(snapshots.latestRecordedForFacilitiesAndSourceKey(all, ispark)).isEqualTo(single);
+        assertThat(snapshots.latestForFacilitiesAndSourceKey(all, ispark))
+                .as("the link-following batch the explore page read before")
+                .doesNotContainKey(movedFrom)
+                .containsKey(movedTo);
+        // A facility whose only link of the source is inactive costs its whole history, as the single read
+        // does; the others one row each.
+        Measured<Map<UUID, Snapshot>> read =
+                measure(() -> snapshots.latestRecordedForFacilitiesAndSourceKey(asked, ispark));
+        assertThat(read.result()).hasSize(FACILITIES + 1);
+        assertThat(read.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots each", asked.size(), HISTORY)
+                .isLessThanOrEqualTo(asked.size());
+    }
+
     @Test
     void anInactiveSourceHasNoLatestSnapshots() {
         UUID facility = insertFacility(1);
@@ -189,6 +240,110 @@ class MunicipalOccupancyLatestSnapshotReadIT {
         assertThat(snapshotScans(latestOfSource)).singleElement().asString()
                 .contains("Index Scan Backward using uq_municipal_occupancy_snapshots_dedupe")
                 .containsPattern("\\(actual rows=1 loops=" + asked.size() + "\\)");
+    }
+
+    /**
+     * The operator quality report buckets the newest İZUM snapshot of every active facility, and the
+     * district projection reads it too. Both read one snapshot per facility that has one, not the
+     * stored history, and the buckets equal those of a full {@code DISTINCT ON} scan.
+     */
+    @Test
+    void qualityReportReadsOneSnapshotPerActiveFacilityAndMatchesAFullScan() {
+        List<UUID> live = new ArrayList<>();
+        List<UUID> aging = new ArrayList<>();
+        List<UUID> stale = new ArrayList<>();
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            Instant newest = switch (i % 3) {
+                case 0 -> NEWEST.minusSeconds(3_600);
+                case 1 -> NEWEST.minusSeconds(600);
+                default -> NEWEST;
+            };
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true), newest, i);
+            (i % 3 == 0 ? stale : i % 3 == 1 ? aging : live).add(facility);
+        }
+        UUID inactive = insertFacility(FACILITIES + 1);
+        seedHistory(insertLink(inactive, MunicipalSourceIdentity.IZUM, "izum-inactive", true), NEWEST, 7);
+        jdbc.sql("UPDATE municipal_parking_facilities SET active = false WHERE id = :id")
+                .param("id", inactive).update();
+        seedLinkedFacilitiesWithoutSnapshots(5_000);
+        jdbc.sql("ANALYZE municipal_parking_facilities").update();
+        analyze();
+        Instant now = NEWEST.plusSeconds(60);
+
+        var buckets = measure(() -> qualityReport.countIzumFreshnessBuckets(300, 900, now));
+        var projections = measure(() -> qualityReport.listActiveFacilityProjections(10_000, 300, 900, now));
+
+        Map<String, Long> fullScan = jdbc.sql("""
+                WITH latest AS (
+                    SELECT DISTINCT ON (o.facility_id)
+                           o.facility_id, o.fetched_at, o.available_spaces, o.occupancy_status
+                    FROM municipal_occupancy_snapshots o
+                    JOIN municipal_data_sources s ON s.id = o.source_id
+                    JOIN municipal_parking_facilities f ON f.id = o.facility_id AND f.active = TRUE
+                    WHERE s.source_key = :izumKey
+                    ORDER BY o.facility_id, o.fetched_at DESC
+                )
+                SELECT
+                    count(*) FILTER (WHERE fetched_at >= :agingCutoff) AS live,
+                    count(*) FILTER (WHERE fetched_at < :agingCutoff AND fetched_at >= :staleCutoff) AS aging,
+                    count(*) FILTER (WHERE fetched_at < :staleCutoff) AS stale,
+                    count(*) FILTER (WHERE fetched_at >= :staleCutoff AND available_spaces IS NOT NULL
+                                       AND occupancy_status <> 'UNAVAILABLE') AS exposed,
+                    count(*) AS total
+                FROM latest
+                """)
+                .param("izumKey", MunicipalSourceIdentity.IZUM)
+                .param("agingCutoff", Timestamp.from(now.minusSeconds(300)))
+                .param("staleCutoff", Timestamp.from(now.minusSeconds(900)))
+                .query((rs, row) -> Map.of(
+                        "live", rs.getLong("live"), "aging", rs.getLong("aging"), "stale", rs.getLong("stale"),
+                        "exposed", rs.getLong("exposed"), "total", rs.getLong("total")))
+                .single();
+        assertThat(buckets.result().live()).isEqualTo(live.size()).isEqualTo(fullScan.get("live"));
+        assertThat(buckets.result().aging()).isEqualTo(aging.size()).isEqualTo(fullScan.get("aging"));
+        assertThat(buckets.result().stale()).isEqualTo(stale.size()).isEqualTo(fullScan.get("stale"));
+        assertThat(buckets.result().total()).isEqualTo(FACILITIES).isEqualTo(fullScan.get("total"));
+        assertThat(buckets.result().availabilityExposed())
+                .isEqualTo(live.size() + aging.size()).isEqualTo(fullScan.get("exposed"));
+        assertThat(projections.result()).hasSize(FACILITIES + 5_000);
+        assertThat(projections.result()).filteredOn(p -> p.izumAvailabilityExposed())
+                .hasSize(live.size() + aging.size());
+        // Two per facility: the newest reading and the one after it, which the tie-breaker reads to see
+        // that no other reading shares the newest time.
+        assertThat(buckets.snapshotRowsRead())
+                .as("snapshot rows read for %d facilities holding %d snapshots each", FACILITIES, HISTORY)
+                .isLessThanOrEqualTo(2L * FACILITIES);
+        assertThat(projections.snapshotRowsRead())
+                .as("snapshot rows read by the district projection")
+                .isLessThanOrEqualTo(2L * FACILITIES);
+    }
+
+    /**
+     * Two readings of a facility can share the newest fetch time. The report takes the one with the
+     * higher id; here the lower id is stored first, so the index order alone would return it.
+     */
+    @Test
+    void qualityReportBreaksATieOnTheNewestFetchTimeByTheHigherId() {
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            UUID link = insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i, true);
+            seedHistory(link, NEWEST.minusSeconds(120), i);
+            insertSnapshot(link, UUID.fromString("00000000-0000-4000-8000-%012d".formatted(i)),
+                    NEWEST, null, "UNAVAILABLE", "tie-lower-id");
+            insertSnapshot(link, UUID.fromString("ffffffff-0000-4000-8000-%012d".formatted(i)),
+                    NEWEST, 5, "LIVE", "tie-higher-id");
+        }
+        analyze();
+        Instant now = NEWEST.plusSeconds(60);
+
+        var buckets = qualityReport.countIzumFreshnessBuckets(300, 900, now);
+        var projections = qualityReport.listActiveFacilityProjections(10_000, 300, 900, now);
+
+        assertThat(buckets.live()).isEqualTo(FACILITIES);
+        assertThat(buckets.availabilityExposed()).isEqualTo(FACILITIES);
+        assertThat(projections).hasSize(FACILITIES)
+                .allMatch(p -> p.izumAvailabilityExposed(), "the higher id's reading is exposed");
     }
 
     private List<String> explain(String sql, List<UUID> facilityIds, String sourceKey) {
@@ -293,6 +448,30 @@ class MunicipalOccupancyLatestSnapshotReadIT {
                 CROSS JOIN municipal_data_sources s
                 WHERE s.source_key = :sourceKey AND f.display_name LIKE 'Other %'
                 """).param("sourceKey", MunicipalSourceIdentity.OSM).update();
+    }
+
+    /** One snapshot through the link, in the run of an existing snapshot of that link. */
+    private void insertSnapshot(UUID linkId, UUID id, Instant fetchedAt, Integer available, String status,
+                                String hash) {
+        jdbc.sql("""
+                INSERT INTO municipal_occupancy_snapshots(
+                  id, facility_id, source_id, source_link_id, sync_run_id, source_observed_at, fetched_at,
+                  timestamp_provenance, capacity_total, occupied_spaces, available_spaces,
+                  occupancy_status, raw_record_hash, created_at)
+                SELECT :id, l.facility_id, l.source_id, l.id,
+                       (SELECT o.sync_run_id FROM municipal_occupancy_snapshots o WHERE o.source_link_id = l.id LIMIT 1),
+                       NULL, CAST(:fetchedAt AS timestamptz), 'FETCH', 1000, NULL, CAST(:available AS integer),
+                       :status, :hash, now()
+                FROM municipal_facility_source_links l
+                WHERE l.id = :link
+                """)
+                .param("id", id)
+                .param("fetchedAt", Timestamp.from(fetchedAt))
+                .param("available", available)
+                .param("status", status)
+                .param("hash", hash)
+                .param("link", linkId)
+                .update();
     }
 
     /**

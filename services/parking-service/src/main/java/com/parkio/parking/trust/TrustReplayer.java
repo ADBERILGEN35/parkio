@@ -13,7 +13,8 @@ public final class TrustReplayer {
                 entry.evaluatedAt(),
                 entry.trustPolicyVersion(),
                 entry.snapshotSchemaVersion());
-        TrustEvaluation replayed = engine.evaluate(entry.previousSnapshot(), entry.evidence(), context);
+        TrustEvaluation replayed = engine.evaluate(
+                entry.previousSnapshot(), entry.evidence(), context, entry.evaluation().groupPrior());
         return new TrustReplayComparison(entry, replayed, replayed.equals(entry.evaluation()));
     }
 }

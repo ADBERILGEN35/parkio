@@ -16,7 +16,10 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
-import { publicExploreQueryOptions } from '@/data/query-options/publicExplore';
+import {
+  OPEN_DISCOVERY_REFRESH_MS,
+  publicExploreQueryOptions,
+} from '@/data/query-options/publicExplore';
 import { AuthGate } from '@/features/auth/AuthGate';
 import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
@@ -133,6 +136,8 @@ export function PublicExploreScreen() {
       limit: PUBLIC_EXPLORE_LIMIT,
     }),
     enabled: !serverOff,
+    // Read the counts again while Explore is on screen (MMAP-13); not behind a pushed screen.
+    refetchInterval: focused ? OPEN_DISCOVERY_REFRESH_MS : false,
   });
   const serverOffNow = exploreQuery.data === undefined && isPublicExploreOffError(exploreQuery.error);
   if (serverOffNow && !serverOff) {

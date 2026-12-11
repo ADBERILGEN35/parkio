@@ -154,6 +154,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
         PublicExploreProperties props = new PublicExploreProperties();
         props.setEnabled(true);
         props.setAllowedSourceFamilies(List.of("ISPARK"));
+        answerBatchFromSingleStubs(snapshots);
         PublicExploreQueryService service = new PublicExploreQueryService(
                 facilities,
                 snapshots,
@@ -178,5 +179,20 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
 
     private static java.util.List<?> jsonList(String body, String path) {
         return JsonPath.read(body, path);
+    }
+
+    /** The service reads a page's occupancy in one batch per source; answer it from the single stubs. */
+    private static void answerBatchFromSingleStubs(MunicipalOccupancySnapshotRepository snapshots) {
+        org.mockito.Mockito.lenient().doAnswer(inv -> {
+            java.util.Collection<UUID> ids = inv.getArgument(0);
+            String key = inv.getArgument(1);
+            java.util.Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> out = new java.util.HashMap<>();
+            for (UUID id : ids) {
+                Optional.ofNullable(snapshots.latestForFacilityAndSourceKey(id, key))
+                        .orElseGet(Optional::empty)
+                        .ifPresent(snapshot -> out.put(id, snapshot));
+            }
+            return out;
+        }).when(snapshots).latestRecordedForFacilitiesAndSourceKey(any(), any());
     }
 }

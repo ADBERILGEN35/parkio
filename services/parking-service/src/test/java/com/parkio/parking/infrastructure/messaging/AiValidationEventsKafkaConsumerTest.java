@@ -110,6 +110,40 @@ class AiValidationEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    @Test
+    void acknowledgesTheRecordOnlyAfterTheTransactionCommits() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            consumer.onMessage(record(eventId, "SomethingElse", objectMapper.createObjectNode()),
+                    "SomethingElse", null, ack);
+
+            verify(ack, never()).acknowledge();
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+            verify(ack).acknowledge();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void aTransactionThatFailsAtCommitLeavesTheRecordUnacknowledged() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            consumer.onMessage(record(eventId, "SomethingElse", objectMapper.createObjectNode()),
+                    "SomethingElse", null, ack);
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(sync -> sync.afterCompletion(
+                            org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            verify(ack, never()).acknowledge();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     private ConsumerRecord<String, String> record(UUID eventId, String eventType, ObjectNode payload)
             throws Exception {
         ObjectNode envelope = objectMapper.createObjectNode();

@@ -9,6 +9,7 @@ import com.parkio.parking.application.quality.IzumQualitySection;
 import com.parkio.parking.application.quality.MunicipalQualityReport;
 import com.parkio.parking.application.quality.MunicipalQualityReportService;
 import com.parkio.parking.application.quality.NormalizedQualityReport;
+import com.parkio.parking.application.quality.OccupancyQualitySection;
 import com.parkio.parking.application.quality.OsmQualitySection;
 import com.parkio.parking.application.quality.ProvenanceFieldCoverage;
 import com.parkio.parking.application.quality.RecentSyncRunSummary;
@@ -140,13 +141,14 @@ class MunicipalQualityReportPostgresIT {
     // ------------------------------------------------------------------ overall shape
 
     @Test
-    void overallReportCountsActiveFacilitiesAcrossBothSupportedSources() {
+    void overallReportCountsActiveFacilitiesAcrossEveryReportedSource() {
         MunicipalQualityReport report = service.overallReport();
 
         assertThat(report.policyVersion()).isEqualTo(MunicipalQualityReportPolicy.POLICY_VERSION);
         assertThat(report.activeFacilities()).isEqualTo(ACTIVE_FACILITIES);
         assertThat(report.sources()).extracting(SourceQualitySummary::sourceKey)
-                .containsExactly(MunicipalSourceIdentity.OSM, MunicipalSourceIdentity.IZUM);
+                .containsExactlyElementsOf(MunicipalQualityReportPolicy.REPORTED_SOURCE_KEYS);
+        assertThat(summary(report, MunicipalSourceIdentity.ISPARK).activeFacilities()).isZero();
 
         SourceQualitySummary osm = summary(report, MunicipalSourceIdentity.OSM);
         assertThat(osm.activeFacilities()).isEqualTo(ACTIVE_OSM_FACILITIES);
@@ -294,6 +296,39 @@ class MunicipalQualityReportPostgresIT {
         assertThat(izum.staleCoverage()).isEqualTo(new CoverageMetric(1L, 4L, 25.0d));
         // The stale facility is excluded and the null-availability facility is not "exposed".
         assertThat(izum.availabilityExposedCoverage()).isEqualTo(new CoverageMetric(2L, 4L, 50.0d));
+    }
+
+    @Test
+    void aStaleIsparkFeedShowsInItsOwnOccupancySection() {
+        UUID fresh = UUID.fromString("00000000-0000-0000-0000-000000009331");
+        UUID stale = UUID.fromString("00000000-0000-0000-0000-000000009332");
+        insertFacility(fresh, "ISPARK Fresh Lot", 41.0100, 28.9700, true);
+        insertFacility(stale, "ISPARK Stale Lot", 41.0110, 28.9710, true);
+        insertLink(fresh, MunicipalSourceIdentity.ISPARK, "ispark-1", "{}");
+        insertLink(stale, MunicipalSourceIdentity.ISPARK, "ispark-2", "{}");
+        insertCompletedRun(MunicipalSourceIdentity.ISPARK, "SUCCESS", null, seededAt.minusSeconds(20));
+        UUID run = latestRunId(MunicipalSourceIdentity.ISPARK);
+        insertOccupancy(MunicipalSourceIdentity.ISPARK, stale, run, seededAt.minusSeconds(9000), 3, "ispark-stale-old");
+        insertOccupancy(MunicipalSourceIdentity.ISPARK, stale, run, seededAt.minusSeconds(7200), 4, "ispark-stale");
+        insertOccupancy(MunicipalSourceIdentity.ISPARK, fresh, run, seededAt.minusSeconds(20), 9, "ispark-fresh");
+
+        MunicipalQualityReport report = service.overallReport();
+
+        OccupancyQualitySection ispark = report.occupancy().stream()
+                .filter(section -> section.sourceKey().equals(MunicipalSourceIdentity.ISPARK))
+                .findFirst().orElseThrow();
+        // Flyway seeds istanbul-ispark-parks with aging=300s and stale=900s, like İZUM.
+        assertThat(ispark.agingAfterSeconds()).isEqualTo(300L);
+        assertThat(ispark.staleAfterSeconds()).isEqualTo(900L);
+        assertThat(ispark.activeFacilities()).isEqualTo(2L);
+        assertThat(ispark.facilitiesWithOccupancy()).isEqualTo(2L);
+        assertThat(ispark.liveCoverage()).isEqualTo(new CoverageMetric(1L, 2L, 50.0d));
+        assertThat(ispark.staleCoverage()).isEqualTo(new CoverageMetric(1L, 2L, 50.0d));
+        assertThat(ispark.availabilityExposedCoverage()).isEqualTo(new CoverageMetric(1L, 2L, 50.0d));
+        assertThat(summary(report, MunicipalSourceIdentity.ISPARK).activeFacilities()).isEqualTo(2L);
+        // The İZUM section is unchanged by another source's readings.
+        assertThat(report.izum().facilitiesWithOccupancy()).isEqualTo(ACTIVE_IZUM_FACILITIES);
+        assertThat(service.sourceReport(MunicipalSourceIdentity.ISPARK, null).occupancy()).isEqualTo(ispark);
     }
 
     // ------------------------------------------------------------------ provenance coverage
@@ -776,6 +811,11 @@ class MunicipalQualityReportPostgresIT {
 
     private void insertOccupancy(
             UUID facilityId, UUID syncRunId, Instant fetchedAt, Integer availableSpaces, String hash) {
+        insertOccupancy(MunicipalSourceIdentity.IZUM, facilityId, syncRunId, fetchedAt, availableSpaces, hash);
+    }
+
+    private void insertOccupancy(String sourceKey,
+            UUID facilityId, UUID syncRunId, Instant fetchedAt, Integer availableSpaces, String hash) {
         jdbc.sql("""
                 INSERT INTO municipal_occupancy_snapshots (
                     id,facility_id,source_id,source_link_id,sync_run_id,source_observed_at,fetched_at,
@@ -794,7 +834,7 @@ class MunicipalQualityReportPostgresIT {
                 .param("fetchedAt", Timestamp.from(fetchedAt))
                 .param("available", availableSpaces)
                 .param("hash", hash)
-                .param("sourceKey", MunicipalSourceIdentity.IZUM)
+                .param("sourceKey", sourceKey)
                 .update();
     }
 

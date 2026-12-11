@@ -56,7 +56,7 @@ class ModerationLifecycleMetricsTest {
                     Instant cutoff = invocation.getArgument(1);
                     return pendingCreatedAt.stream().filter(createdAt -> !createdAt.isAfter(cutoff)).count();
                 });
-        metrics = new ModerationLifecycleMetrics(registry, spots, clock, POLICY);
+        metrics = new ModerationLifecycleMetrics(registry, spots, mock(ParkingSpotStatusCounts.class), clock, POLICY);
     }
 
     @Test

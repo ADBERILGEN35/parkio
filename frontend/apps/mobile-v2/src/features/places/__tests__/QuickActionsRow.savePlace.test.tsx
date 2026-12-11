@@ -115,4 +115,24 @@ describe('QuickActionsRow saving home and work', () => {
     expect(await screen.findByText('Kaydedilemedi. Lütfen tekrar deneyin.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId('place-picker')).toBeNull());
   });
+  // MMAP-20 (d): a second tap before the first answer used to save twice.
+  it('saves once for two quick taps on the same pick', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mockUpsertHome.mockImplementation(() => new Promise((r) => (resolve = r)));
+    renderWithProviders(
+      <QuickActionsRow
+        enabled
+        onSelectDestination={jest.fn()}
+        onParkedCar={jest.fn()}
+        onSelectFavouriteParking={jest.fn()}
+      />,
+    );
+    fireEvent.press(screen.getByText('Ev ekle'));
+    fireEvent.press(screen.getByText('pick place'));
+    fireEvent.press(screen.getByText('pick place'));
+    await waitFor(() => expect(mockUpsertHome).toHaveBeenCalled());
+    resolve({ id: 'h1' });
+    expect(await screen.findByText('Ev adresiniz kaydedildi.')).toBeTruthy();
+    expect(mockUpsertHome).toHaveBeenCalledTimes(1);
+  });
 });

@@ -239,3 +239,49 @@ describe('SpotActions', () => {
 function reportBody(code: string) {
   return { code, message: 'refused', traceId: 'trace-test', timestamp: '2026-12-09T10:00:00Z' };
 }
+
+/** D-H2 / D-B1 (C6, C4): what the claim answer and a report do to the spot. */
+describe('SpotActions claim answer and report effect', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (parkingApi.getMySpots as jest.Mock).mockResolvedValue([]);
+  });
+
+  it('hands the claim answer to the screen, so it can show the claimer view', async () => {
+    getActive.mockResolvedValue(null);
+    const answer = { id: SPOT_ID, status: 'FILLED', parkingSessionId: session().id };
+    claimSpot.mockResolvedValue(answer);
+    const onClaimed = renderActions();
+    fireEvent.press(await screen.findByText('Park ettim'));
+    fireEvent.press(screen.getByText('Buraya park ettim'));
+    await waitFor(() => expect(onClaimed).toHaveBeenCalledWith(answer));
+  });
+
+  it('says in the verify sheet that a report puts a warning on the spot', async () => {
+    renderWithProviders(
+      <QueryClientProvider client={createMobileQueryClient()}>
+        <ToastProvider>
+          <SpotActions spotId={SPOT_ID} variant="bar" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.press(await screen.findByText('Doğrula'));
+    expect(
+      screen.getByText(`${tr['spot.verifySheet.hint']} ${tr['spot.verifySheet.reportEffect']}`),
+    ).toBeTruthy();
+  });
+
+  it('says a second report takes a warned spot off the map', async () => {
+    renderWithProviders(
+      <QueryClientProvider client={createMobileQueryClient()}>
+        <ToastProvider>
+          <SpotActions spotId={SPOT_ID} variant="bar" communityWarning="MAYBE_TAKEN" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.press(await screen.findByText('Doğrula'));
+    expect(
+      screen.getByText(`${tr['spot.verifySheet.hint']} ${tr['spot.verifySheet.reportEffectWarned']}`),
+    ).toBeTruthy();
+  });
+});
