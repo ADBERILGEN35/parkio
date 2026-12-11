@@ -208,12 +208,17 @@ test.describe('floating parts at 360x740', () => {
     await expect(page.getByRole('link', { name: 'View spot details' })).toBeVisible();
     await expect(page.getByTestId('map-search-this-area')).toBeVisible();
     await expect(page.getByRole('button', { name: /Start a parking session/ })).toBeVisible();
-    expect(await coveredParts(page, MAP_PARTS), 'pill and cards').toEqual([]);
+    // Every tile request is refused, so the tile notice comes too, in the top overlay: each check
+    // below waits for it rather than catching it only when it came in time.
+    const tileNotice = page.getByTestId('map-tile-degraded-notice');
+    await expect(tileNotice).toBeVisible({ timeout: 15_000 });
+    expect(await coveredParts(page, MAP_PARTS), 'pill, tile notice and cards').toEqual([]);
 
     // Without a location permission "I parked" answers with a toast.
     await page.getByRole('button', { name: /Start a parking session/ }).click();
     await expect(page.locator('[data-sonner-toast]')).toBeVisible();
     await toastSettled(page);
+    await expect(tileNotice).toBeVisible();
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
 
     // WEBX-03: the banner takes its room at the top in the commit that shows it, and the overlay moves
@@ -225,6 +230,7 @@ test.describe('floating parts at 360x740', () => {
     });
     await goOffline(page);
     await expect(page.getByTestId('offline-banner')).toBeVisible();
+    await expect(tileNotice).toBeVisible();
     expect(await controlsUnderBanner(page), 'offline').toEqual([]);
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast, before the observers answer').toEqual([]);
 
@@ -232,6 +238,7 @@ test.describe('floating parts at 360x740', () => {
       (window as Window & { __releaseResizeObservers?: () => void }).__releaseResizeObservers?.();
     });
     await toastSettled(page);
+    await expect(tileNotice).toBeVisible();
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
   });
 
