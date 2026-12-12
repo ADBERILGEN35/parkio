@@ -115,15 +115,17 @@ accepted without a person; `ModerationDecisionPolicy`, thresholds under
 
 | Model answer | Condition | Decision | Parking outcome |
 | --- | --- | --- | --- |
-| clearly not a parking scene, or an unusable frame | confidence ≥ 0.95 (`clearly-irrelevant-reject-confidence`, `unusable-image-reject-confidence`) | AUTO_REJECT | FAILED → REJECTED |
-| clearly restricted place (reason `CLEARLY_RESTRICTED_AREA` or legality `RESTRICTED`) | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
-| `LIKELY_PARKING`, also when the photo is dark or the legality is unclear | confidence ≥ 0.45 (`parking-context-accept-confidence`) | AUTO_ACCEPT | PASSED → ACTIVE |
-| any other dark, blurry or unusable frame | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
-| other parking (or parking-related) context, also when only the legality is unclear | context confidence ≥ 0.45 and irrelevance < 0.25 | AUTO_ACCEPT | PASSED → ACTIVE |
+| `NOT_A_PARKING_SPOT`: clearly not a parking scene, or a dark, blurry or unusable frame | confidence ≥ 0.95 (`clearly-irrelevant-reject-confidence`, `unusable-image-reject-confidence`) | AUTO_REJECT | FAILED → REJECTED |
+| clearly restricted place (reason `CLEARLY_RESTRICTED_AREA` or legality `RESTRICTED`), or an unusable frame (`UNUSABLE_IMAGE`) | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| `LIKELY_PARKING`, also when the photo is dark or blurry or the legality is unclear | confidence ≥ 0.45 (`parking-context-accept-confidence`) | AUTO_ACCEPT | PASSED → ACTIVE |
+| `UNCERTAIN` about a dark or blurry photo (the prompt asks for that at night) | confidence ≥ 0.45; region `FREE` or fit `FITS`/`TIGHT`; none of `BLOCKED`, `TOO_SMALL`, `BLOCKING_TARGET` | AUTO_ACCEPT | PASSED → ACTIVE |
+| any other dark or blurry photo | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| `UNCERTAIN` only about the legality (`LEGALITY_UNCERTAIN`), or with reason `OTHER` | confidence ≥ 0.45 | AUTO_ACCEPT | PASSED → ACTIVE |
+| `UNCERTAIN` or `NOT_A_PARKING_SPOT` with a reason that names a possible space (`CLEAR_USABLE_SPACE`, `POSSIBLE_SPACE_*`, `NEARBY_BARRIER_NOT_BLOCKING_TARGET`, `WHOLE_IMAGE_NO_REGION`) | any confidence | AUTO_ACCEPT | PASSED → ACTIVE |
 | anything else | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
 
 - The check **may publish** a spot, and **may refuse** a photo only when it is clearly not a
-  parking scene or unusable, at confidence 0.95 or more. Only what is neither goes to a person.
+  parking scene or unusable, at confidence 0.95 or more. The review rows above go to a person.
 - An unclear legality does not stop a spot: a street photo rarely proves it, the sharer states
   the legal status in the form, and other users can report the spot.
 - A spot that nobody reviews within 30 minutes of sharing ends as `REVIEW_FAILED`

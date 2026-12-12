@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.ModerationDecision;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * Recall-first decision policy: spam/unrelated → reject at high confidence;
- * plausible parking/road context → accept; quality/legality ambiguity → review.
+ * parking scene or plausible parking/road context → accept, also when it is dark or the
+ * legality is unclear; restricted places and the rest → review.
  */
 class ModerationDecisionPolicyTest {
 
@@ -148,15 +150,51 @@ class ModerationDecisionPolicyTest {
     }
 
     @Test
-    void onlyLegalityUnclearAutoAccepts() {
-        assertDecision("UNCERTAIN", 0.50, "LEGALITY_UNCERTAIN", "UNCERTAIN", "UNCERTAIN", "UNCERTAIN",
+    void onlyLegalityUnclearAutoAcceptsFromTheConfidenceFloor() {
+        assertDecision("UNCERTAIN", 0.45, "LEGALITY_UNCERTAIN", "UNCERTAIN", "UNCERTAIN", "UNCERTAIN",
+                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+        assertDecision("UNCERTAIN", 0.44, "LEGALITY_UNCERTAIN", "UNCERTAIN", "UNCERTAIN", "UNCERTAIN",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+    }
+
+    @Test
+    void darkOrBlurryParkingSceneAutoAccepts() {
+        for (String reason : List.of("IMAGE_TOO_DARK", "IMAGE_TOO_BLURRY", "TOO_DARK_OR_BLURRY")) {
+            assertDecision("LIKELY_PARKING", 0.45, reason, "FREE", "FITS", "OK",
+                    ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+        }
+    }
+
+    @Test
+    void unsureNightPhotoWithAVisibleFreeSpaceAutoAccepts() {
+        assertDecision("UNCERTAIN", 0.62, "IMAGE_TOO_DARK", "FREE", "UNCERTAIN", "UNCERTAIN",
+                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+        assertDecision("UNCERTAIN", 0.45, "TOO_DARK_OR_BLURRY", "UNCERTAIN", "TIGHT", "OK",
                 ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
     }
 
     @Test
-    void parkingSceneAtNightAutoAccepts() {
-        assertDecision("LIKELY_PARKING", 0.60, "IMAGE_TOO_DARK", "FREE", "FITS", "OK",
-                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+    void unsureNightPhotoWithoutAFreeSpaceStaysManualReview() {
+        assertDecision("UNCERTAIN", 0.90, "IMAGE_TOO_DARK", "BLOCKED", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.90, "IMAGE_TOO_DARK", "FREE", "TOO_SMALL", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.90, "IMAGE_TOO_DARK", null, null, null,
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.44, "IMAGE_TOO_DARK", "FREE", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.90, "IMAGE_TOO_DARK", "FREE", "FITS", "RESTRICTED",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("NOT_A_PARKING_SPOT", 0.90, "IMAGE_TOO_DARK", "FREE", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+    }
+
+    @Test
+    void unusableFrameStaysManualReview() {
+        assertDecision("LIKELY_PARKING", 0.95, "UNUSABLE_IMAGE", "FREE", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.95, "UNUSABLE_IMAGE", "FREE", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
     }
 
     @Test

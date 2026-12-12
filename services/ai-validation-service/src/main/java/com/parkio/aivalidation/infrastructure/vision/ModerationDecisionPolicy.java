@@ -163,10 +163,13 @@ public final class ModerationDecisionPolicy {
      * <ol>
      *   <li>{@link ModerationDecision#AUTO_REJECT} only for extremely high-confidence
      *       spam / unusable frames</li>
-     *   <li>{@link ModerationDecision#MANUAL_REVIEW} when the place looks clearly restricted</li>
-     *   <li>{@link ModerationDecision#AUTO_ACCEPT} when the model sees a parking scene, also at
-     *       night</li>
-     *   <li>{@link ModerationDecision#MANUAL_REVIEW} for other dark or blurry frames</li>
+     *   <li>{@link ModerationDecision#MANUAL_REVIEW} when the place looks clearly restricted or
+     *       the frame is unusable</li>
+     *   <li>{@link ModerationDecision#AUTO_ACCEPT} when the model sees a parking scene, also in a
+     *       dark or blurry frame</li>
+     *   <li>dark or blurry frames the model is unsure about: {@link ModerationDecision#AUTO_ACCEPT}
+     *       when its assessments still show a free space, else
+     *       {@link ModerationDecision#MANUAL_REVIEW}</li>
      *   <li>{@link ModerationDecision#AUTO_ACCEPT} when parking or road context is
      *       plausible — certainty about open space, vehicle fit or legality is <em>not</em>
      *       required</li>
@@ -187,7 +190,7 @@ public final class ModerationDecisionPolicy {
 
         // Never auto-publish a place that looks restricted. An unclear legality is not enough: a
         // street photo rarely proves it, and the sharer states the legal status in the form.
-        if (clearlyRestricted) {
+        if (clearlyRestricted || "UNUSABLE_IMAGE".equals(reasonCode)) {
             return ModerationDecision.MANUAL_REVIEW;
         }
 
@@ -201,9 +204,14 @@ public final class ModerationDecisionPolicy {
             return ModerationDecision.AUTO_ACCEPT;
         }
 
-        // Blurry / dark frames in which the model does not see a parking scene stay in review.
+        // The prompt asks for UNCERTAIN at night, so the verdict alone says little about a dark or
+        // blurry frame: accept it when the assessments still show a free space, else review.
         if (unusableReason) {
-            return ModerationDecision.MANUAL_REVIEW;
+            return "UNCERTAIN".equals(analysis.verdict())
+                    && modelConfidence >= acceptFloor
+                    && showsFreeSpace(analysis)
+                    ? ModerationDecision.AUTO_ACCEPT
+                    : ModerationDecision.MANUAL_REVIEW;
         }
 
         // Uncertain / soft parking-context reasons with enough context confidence → accept.
@@ -273,13 +281,24 @@ public final class ModerationDecisionPolicy {
         return "FREE".equals(region) || "UNCERTAIN".equals(region);
     }
 
+    /** The assessments name a free or vehicle-sized space and none of them rules it out. */
+    private static boolean showsFreeSpace(VisionProviderClient.VisionAnalysis analysis) {
+        String region = nullToEmpty(analysis.claimedRegionAssessment()).toUpperCase(Locale.ROOT);
+        String fit = nullToEmpty(analysis.vehicleFitEstimate()).toUpperCase(Locale.ROOT);
+        String obstruction = nullToEmpty(analysis.obstructionAssessment()).toUpperCase(Locale.ROOT);
+        return ("FREE".equals(region) || "FITS".equals(fit) || "TIGHT".equals(fit))
+                && !"BLOCKED".equals(region)
+                && !"TOO_SMALL".equals(fit)
+                && !"BLOCKING_TARGET".equals(obstruction);
+    }
+
     private static double confidenceForAccept(VisionProviderClient.VisionAnalysis analysis, double confidence) {
         if ("LIKELY_PARKING".equals(analysis.verdict())) {
             return confidence;
         }
         String reason = normalizeReason(analysis.reasonCode());
-        // Opaque OTHER stays inconclusive unless raw confidence clears the accept floor.
-        if ("OTHER".equals(reason)) {
+        // Opaque OTHER and an unclear legality count only with their raw confidence.
+        if ("OTHER".equals(reason) || "LEGALITY_UNCERTAIN".equals(reason)) {
             return confidence;
         }
         // Soft floor so named parking-context reasons under UNCERTAIN / soft reject can accept.
