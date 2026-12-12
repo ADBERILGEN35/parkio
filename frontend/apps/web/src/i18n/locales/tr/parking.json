@@ -186,7 +186,8 @@
     "createCta": "Park yeri paylaş",
     "cardTitle": "Paylaştığım yerler",
     "shareFirst": "İlk park yerinizi paylaşın",
-    "seeReason": "Gerekçeyi gör"
+    "seeReason": "Gerekçeyi gör",
+    "expiredNote": "Kabul edildi ve haritada yayınlandı; yayını sona erdi."
   },
   "reports": {
     "title": "Raporlarım",
