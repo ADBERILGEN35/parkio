@@ -100,8 +100,8 @@ The written specs name a slate/emerald/amber/rose status system; the *implemente
 | Active / current session | `#0066FF` | `primary` / `primary-container` |
 | Verified / success | `#059669` / `#10B981` | `secondary` (text+`/10` bg badge) |
 | Suspicious / warning / in-review | `#D97706` / `#F59E0B` | `tertiary` (text) + `tertiary-container/20` (bg) |
-| Filled / inactive / pending | `#94A3B8` | `on-surface-variant` text + `/10` bg, or `surface-variant` bg |
-| Expired / urgent / rejected | `#EF4444` / `#991B1B` | `error` (text+`/10` bg) or solid `error` |
+| Filled / expired / inactive / pending | `#94A3B8` | `on-surface-variant` text + `/10` bg, or `surface-variant` bg |
+| Urgent / rejected | `#EF4444` / `#991B1B` | `error` (text+`/10` bg) or solid `error` |
 
 #### Hard-coded one-off colors (exist in the HTML, not tokenized)
 

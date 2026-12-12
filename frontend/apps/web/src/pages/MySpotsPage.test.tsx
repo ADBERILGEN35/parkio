@@ -159,8 +159,8 @@ describe('MySpotsPage', () => {
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
 
     const [expired, rejected] = await screen.findAllByRole('listitem');
-    expect(expired).toHaveTextContent('Accepted and shown on the map; its listing has ended.');
-    expect(rejected).not.toHaveTextContent(/shown on the map/);
+    expect(expired).toHaveTextContent('Shown on the map; its listing has ended.');
+    expect(rejected).not.toHaveTextContent(/shown on the map/i);
     expect(getSpotStatusVisual('EXPIRED').className).toBe(getSpotStatusVisual('FILLED').className);
     expect(getSpotStatusVisual('EXPIRED').className).not.toMatch(/error/);
     expect(getSpotStatusVisual('REJECTED').className).toMatch(/error/);
