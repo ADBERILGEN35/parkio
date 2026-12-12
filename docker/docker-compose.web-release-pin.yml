@@ -1,16 +1,16 @@
 # Parkio hosted-beta web release pin.
-# Current pin: source/OCI e4bfef6a35e9a21b0335cf27d56ac2489e9609e9; candidate run 47936017842; publish run 48077087834.
-# Record (digest kind, config digest, rollback): docs/releases/pin-evidence-web-e4bfef6a35e9.md.
+# Current pin: source/OCI 69232b0e780e419651a9502a3bf960524053db76; candidate run 48882260528; publish run 48949636568.
+# Record (digest kind, config digest, rollback): docs/releases/pin-evidence-web-69232b0e780e.md.
 # Digest kind: platform manifest linux/amd64 (pin=@sha256 manifest digest; image id=config digest).
 # Recreate with PARKIO_WEB_EXPECTED_MAP_KEY_FINGERPRINT matching the baked key.
 # Applied last in docker/compose.production.files via scripts/parkio-prod-compose.sh.
 #
 # Practical digest update: change ONLY the services.web.image line below.
-# pin record web: source/OCI e4bfef6a35e9a21b0335cf27d56ac2489e9609e9; candidate run 47936017842; publish run 48077087834; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/web@sha256:20bdd1bfdd9d92af6fab2e29eedc9d95a0c49382f39baf50a16ca95e76ebb8ea; config=sha256:5ef61f10981a67e67186d04968b0e3775335e0471824113d6e2ffbbaf9279a29); rollback ghcr.io/adberilgen35/parkio/web@sha256:5312ab412ad31b8670857ceb82e5cf8b473870b730359573ec1e009a9e2aefd9 (previous pin, source 55cd9d16); not attested (candidate-publish.yml attests *-service images only)
+# pin record web: source/OCI 69232b0e780e419651a9502a3bf960524053db76; candidate run 48882260528; publish run 48949636568; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/web@sha256:fd920187a7a89afa528995fe59257cda5da5624c2f171264732f77c2e8f890ba; config=sha256:7695fa6ed1f0752fdee336af4ac89b214fb0fc6f69b9b91565f841c4830ef790); rollback ghcr.io/adberilgen35/parkio/web@sha256:20bdd1bfdd9d92af6fab2e29eedc9d95a0c49382f39baf50a16ca95e76ebb8ea (previous pin, source e4bfef6a); not attested (candidate-publish.yml attests *-service images only)
 
 name: parkio
 
 services:
   web:
-    image: ghcr.io/adberilgen35/parkio/web@sha256:20bdd1bfdd9d92af6fab2e29eedc9d95a0c49382f39baf50a16ca95e76ebb8ea
+    image: ghcr.io/adberilgen35/parkio/web@sha256:fd920187a7a89afa528995fe59257cda5da5624c2f171264732f77c2e8f890ba
     pull_policy: never

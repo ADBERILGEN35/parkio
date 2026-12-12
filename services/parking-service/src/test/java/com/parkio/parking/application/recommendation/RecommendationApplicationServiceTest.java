@@ -333,6 +333,7 @@ class RecommendationApplicationServiceTest {
         int cap = RecommendationApplicationService.DEFAULT_CHANNEL_MAX_IN_FLIGHT;
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch capReached = new CountDownLatch(cap);
+        CountDownLatch municipalAsked = new CountDownLatch(cap);
         AtomicInteger inFlight = new AtomicInteger();
         AtomicInteger maxInFlight = new AtomicInteger();
         ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
@@ -359,15 +360,21 @@ class RecommendationApplicationServiceTest {
                 }
                 return List.of();
             });
-            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(
-                    facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
-                            MunicipalOccupancyFreshness.LIVE, 5, 40)));
+            when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenAnswer(invocation -> {
+                municipalAsked.countDown();
+                return List.of(facility("cccccccc-cccc-cccc-cccc-cccccccccccc", "C", 38.4501, 27.2001,
+                        MunicipalOccupancyFreshness.LIVE, 5, 40));
+            });
 
             List<Future<RecommendationResult>> stuck = new java.util.ArrayList<>();
             for (int i = 0; i < cap; i++) {
                 stuck.add(threads.submit(() -> bounded.recommend(query(true, true, 10))));
             }
             assertTrue(capReached.await(5, TimeUnit.SECONDS));
+            // Only the community work may stay stuck: a municipal task of those requests that still runs holds
+            // one of the municipal permits, and the next request would then be refused on both channels.
+            assertTrue(municipalAsked.await(5, TimeUnit.SECONDS));
+            awaitAllPermitsFree(bounded, ParkingCandidateChannel.MUNICIPAL_FACILITY, cap);
 
             long started = System.nanoTime();
             RecommendationResult overCap = assertTimeoutPreemptively(
@@ -383,18 +390,22 @@ class RecommendationApplicationServiceTest {
             assertEquals(cap, maxInFlight.get());
 
             release.countDown();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT) < cap
-                    && System.nanoTime() < deadline) {
-                Thread.onSpinWait();
-            }
-            assertEquals(cap, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+            awaitAllPermitsFree(bounded, ParkingCandidateChannel.COMMUNITY_SPOT, cap);
             when(community.searchNearby(any())).thenReturn(List.of());
             assertEquals(InventoryChannelStatus.EMPTY, bounded.recommend(query(true, true, 10)).communityStatus());
         } finally {
             release.countDown();
             threads.shutdownNow();
         }
+    }
+
+    private static void awaitAllPermitsFree(
+            RecommendationApplicationService service, ParkingCandidateChannel channel, int cap) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (service.availablePermits(channel) < cap && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertEquals(cap, service.availablePermits(channel));
     }
 
     @Test
