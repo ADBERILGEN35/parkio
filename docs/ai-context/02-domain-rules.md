@@ -210,12 +210,15 @@ Penalized/suspended users are excluded from public ranking.
 - `REVIEW_FAILED` is the platform's failure, not a penalty: no points or Trust Score
   are lost, and the owner sees why and may share the spot again.
 
-## Automatic photo check (owner decision 2026-12-10, D-B4)
+## Automatic photo check (owner decisions 2026-12-10, D-B4, and 2026-12-12)
 
-- `ai-validation-service` checks each shared photo. The check **may publish** a spot.
+- `ai-validation-service` checks each shared photo. A photo in which it sees a parking
+  place is **published without a person**, also when the legality is unclear, or at night
+  as long as a free space is visible.
 - It **may refuse** a photo only when it is clearly not a parking scene or unusable,
   at confidence 0.95 or more _(tunable, `parkio.ai.vision.decision.*`)_.
-- Everything uncertain goes to a **person** (moderation review). Nobody reviewing
+- A clearly restricted place, a dark or blurry photo without a visible free space, and a
+  photo it cannot judge go to a **person** (moderation review). Nobody reviewing
   within 30 minutes ends the spot as `REVIEW_FAILED` (see above).
 - An automatic refusal is **never a sanction**: no points, no Trust Score change,
   nothing recorded against the user; the owner is told to share again with a new
