@@ -56,25 +56,28 @@ function MySpotItem({ spot }: { spot: Spot }) {
   // A list item, so the surrounding <ul> keeps its list semantics (WCAG 1.3.1, CL-F30).
   return (
     <li>
-      <SpotResultCard spot={spot} compact showOwnerMetrics note={<UnpublishedNote spot={spot} />} />
+      <SpotResultCard spot={spot} compact showOwnerMetrics note={<OutcomeNote spot={spot} />} />
     </li>
   );
 }
 
 /**
- * Why a spot was not published, in one line, by the spot page's rules: a code with a catalogue
- * sentence gets it, any other code the neutral sentence. Without the decision in the list, a link
- * to the spot page that shows it.
+ * What became of a spot, in one line. Why it was not published, by the spot page's rules: a code
+ * with a catalogue sentence gets it, any other code the neutral sentence, and without the decision
+ * in the list a link to the spot page that shows it. An expired spot was published, which its
+ * badge does not tell.
  */
-function UnpublishedNote({ spot }: { spot: Spot }) {
+function OutcomeNote({ spot }: { spot: Spot }) {
   const { t } = useTranslation('parking');
   const code = spot.rejection?.code;
   const text =
     spot.status === 'REVIEW_FAILED'
       ? t('spotDetail.reviewFailedBody')
-      : spot.status !== 'REJECTED' || !spot.rejection
-        ? null
-        : t(isKnownRejectionCode(code) ? `rejection.codes.${code}` : 'rejection.codes.UNKNOWN');
+      : spot.status === 'EXPIRED'
+        ? t('mySpots.expiredNote')
+        : spot.status !== 'REJECTED' || !spot.rejection
+          ? null
+          : t(isKnownRejectionCode(code) ? `rejection.codes.${code}` : 'rejection.codes.UNKNOWN');
   if (text) return <p className="m-0 mt-xs text-body-md text-on-surface-variant">{text}</p>;
   if (spot.status !== 'REJECTED') return null;
   return (

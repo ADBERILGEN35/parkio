@@ -43,7 +43,12 @@ export function statusVisual(status: ParkingStatus, theme: Theme): StatusVisual 
         bg: dark ? '#FFFFFF14' : '#E5EEFF',
       };
     case 'EXPIRED':
-      return { icon: 'timer-off-outline', fg: c.error, bg: dark ? '#3A0E0C' : '#BA1A1A1A' };
+      // Neutral like FILLED: a published spot whose time ran out is a normal end, not a refusal.
+      return {
+        icon: 'timer-off-outline',
+        fg: c.onSurfaceVariant,
+        bg: dark ? '#FFFFFF14' : '#E5EEFF',
+      };
     case 'REJECTED':
       return { icon: 'close-circle-outline', fg: c.error, bg: dark ? '#3A0E0C' : '#BA1A1A1A' };
     case 'REVIEW_FAILED':

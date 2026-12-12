@@ -1,4 +1,5 @@
 import type { Spot } from '@parkio/types';
+import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
 import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +149,21 @@ describe('MySpotsPage', () => {
 
     expect(await screen.findByRole('link', { name: 'See the reason' })).toHaveAttribute('href', `/spots/${spot.id}`);
     expect(screen.getByText(/not reviewed in time/i)).toBeInTheDocument();
+  });
+
+  it('says that an expired spot was published, and does not show it like a refused one', async () => {
+    useMySpotsHandlers([
+      { ...spot, status: 'EXPIRED' },
+      { ...spot, id: `${spot.id.slice(0, -1)}6`, addressText: '6 Dock Lane', status: 'REJECTED', expiresAt: null },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const [expired, rejected] = await screen.findAllByRole('listitem');
+    expect(expired).toHaveTextContent('Accepted and shown on the map; its listing has ended.');
+    expect(rejected).not.toHaveTextContent(/shown on the map/);
+    expect(getSpotStatusVisual('EXPIRED').className).toBe(getSpotStatusVisual('FILLED').className);
+    expect(getSpotStatusVisual('EXPIRED').className).not.toMatch(/error/);
+    expect(getSpotStatusVisual('REJECTED').className).toMatch(/error/);
   });
 
   it('lists each shared spot as a list item', async () => {

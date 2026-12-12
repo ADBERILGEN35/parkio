@@ -186,7 +186,8 @@
     "createCta": "Share a spot",
     "cardTitle": "Spots I shared",
     "shareFirst": "Share your first spot",
-    "seeReason": "See the reason"
+    "seeReason": "See the reason",
+    "expiredNote": "Accepted and shown on the map; its listing has ended."
   },
   "reports": {
     "title": "My reports",
