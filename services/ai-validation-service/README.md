@@ -23,9 +23,9 @@ This service follows clean architecture. Source lives under
 ## Responsibilities
 
 ai-validation-service owns the **automatic photo check** results (results, findings,
-vehicle-fit estimates). Its rule (ai-context/02, owner decision D-B4): the check may publish
-a spot, refuses a photo only when it is clearly not a parking scene or unusable (confidence
-≥ 0.95), and sends everything uncertain to a person; a spot nobody reviews within 30 minutes
+vehicle-fit estimates). Its rule (ai-context/02, owner decision D-B4): the check publishes a
+photo of a parking place, refuses a photo only when it is clearly not a parking scene or
+unusable (confidence ≥ 0.95), and sends the rest to a person; a spot nobody reviews within 30 minutes
 ends as `REVIEW_FAILED`. An automatic refusal is never a sanction (no points, no Trust Score,
 nothing recorded against the user; the owner is told to share again with a new photo). It
 never bans a user or mutates parking, media, moderation, user or gamification data

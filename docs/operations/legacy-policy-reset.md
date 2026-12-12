@@ -28,7 +28,9 @@ Idempotency: rows with `rejection_reason_code = LEGACY_POLICY_RESET` are skipped
 
 1. Deploy schema `V27__parking_spot_rejection_metadata.sql` and application code that writes
    `last_ai_policy_version` / rejection metadata.
-2. Confirm new submissions use policy `2026-07-photo-policy-v3-recall`.
+2. Confirm new submissions use policy `2026-07-photo-policy-v3-recall`. Since 2026-12-12 they
+   use `2026-12-photo-policy-v4-parking-accept`: with the v3 target (the default) this reset
+   would reject every open spot accepted under v4, so do **not** execute it any more.
 3. Do **not** run against hosted-beta until unit/integration tests pass and an operator
    explicitly chooses to execute.
 

@@ -51,8 +51,8 @@ Read this **before** writing any code in Parkio.
 
 - No modular monolith; services stay independent.
 - No shared domain module; no cross-service DB access.
-- The automatic photo check may publish a spot and may refuse only a clearly
-  irrelevant or unusable photo (confidence ≥ 0.95); everything uncertain goes to a
-  person, and an automatic refusal is never a sanction or a ban (`02`, D-B4).
+- The automatic photo check publishes a photo of a parking place and may refuse only a
+  clearly irrelevant or unusable photo (confidence ≥ 0.95); the rest goes to a person,
+  and an automatic refusal is never a sanction or a ban (`02`, D-B4).
 - Don't implement business logic that wasn't requested, and don't modify scaffolding
   conventions unless the task is explicitly about them.

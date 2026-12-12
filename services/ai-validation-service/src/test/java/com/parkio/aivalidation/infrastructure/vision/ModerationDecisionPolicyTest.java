@@ -142,6 +142,40 @@ class ModerationDecisionPolicyTest {
     }
 
     @Test
+    void parkingSceneWithUnclearLegalityAutoAccepts() {
+        assertDecision("LIKELY_PARKING", 0.72, "LEGALITY_UNCERTAIN", "FREE", "FITS", "UNCERTAIN",
+                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+    }
+
+    @Test
+    void onlyLegalityUnclearAutoAccepts() {
+        assertDecision("UNCERTAIN", 0.50, "LEGALITY_UNCERTAIN", "UNCERTAIN", "UNCERTAIN", "UNCERTAIN",
+                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+    }
+
+    @Test
+    void parkingSceneAtNightAutoAccepts() {
+        assertDecision("LIKELY_PARKING", 0.60, "IMAGE_TOO_DARK", "FREE", "FITS", "OK",
+                ModerationDecision.AUTO_ACCEPT, ContentRiskClassifier.Verdict.LIKELY_PARKING, null);
+    }
+
+    @Test
+    void darkSceneTheModelIsNotSureAboutStaysManualReview() {
+        assertDecision("LIKELY_PARKING", 0.44, "IMAGE_TOO_DARK", "FREE", "FITS", "OK",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+    }
+
+    @Test
+    void clearlyRestrictedAreaStaysManualReview() {
+        assertDecision("LIKELY_PARKING", 0.95, "CLEARLY_RESTRICTED_AREA", "FREE", "FITS", "UNCERTAIN",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("LIKELY_PARKING", 0.95, "CLEAR_USABLE_SPACE", "FREE", "FITS", "RESTRICTED",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+        assertDecision("UNCERTAIN", 0.80, "LEGALITY_UNCERTAIN", "FREE", "FITS", "RESTRICTED",
+                ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN, null);
+    }
+
+    @Test
     void opaqueHardRejectWithoutParkingSignalsStaysManualReview() {
         assertDecision("NOT_A_PARKING_SPOT", 0.99, "OTHER",
                 null, null, ModerationDecision.MANUAL_REVIEW, ContentRiskClassifier.Verdict.UNCERTAIN,
@@ -184,6 +218,20 @@ class ModerationDecisionPolicyTest {
             ModerationDecision expectedDecision,
             ContentRiskClassifier.Verdict expectedVerdict,
             String expectedRejectionReasonCode) {
+        assertDecision(modelVerdict, confidence, reasonCode, regionAssessment, vehicleFit, null,
+                expectedDecision, expectedVerdict, expectedRejectionReasonCode);
+    }
+
+    private void assertDecision(
+            String modelVerdict,
+            double confidence,
+            String reasonCode,
+            String regionAssessment,
+            String vehicleFit,
+            String legalityAssessment,
+            ModerationDecision expectedDecision,
+            ContentRiskClassifier.Verdict expectedVerdict,
+            String expectedRejectionReasonCode) {
         VisionProviderClient.VisionAnalysis analysis = new VisionProviderClient.VisionAnalysis(
                 modelVerdict,
                 confidence,
@@ -191,7 +239,7 @@ class ModerationDecisionPolicyTest {
                 regionAssessment,
                 vehicleFit,
                 null,
-                null,
+                legalityAssessment,
                 null,
                 null);
         ModerationDecisionPolicy.Result result = ModerationDecisionPolicy.evaluate(analysis, properties);

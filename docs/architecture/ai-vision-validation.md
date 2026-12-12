@@ -109,18 +109,23 @@ the model to prefer UNCERTAIN when in doubt. No chain-of-thought is requested, s
 or exposed; the model returns only `{verdict, confidence, reasonCode}` constrained by a
 `responseSchema` enum.
 
-The rule (owner decision 2026-12-10, D-B4, matching the running policy in
-`ModerationDecisionPolicy`, thresholds under `parkio.ai.vision.decision.*`):
+The rule (owner decisions 2026-12-10, D-B4, and 2026-12-12: a photo of a parking place is
+accepted without a person; `ModerationDecisionPolicy`, thresholds under
+`parkio.ai.vision.decision.*`). The first row that matches decides:
 
 | Model answer | Condition | Decision | Parking outcome |
 | --- | --- | --- | --- |
 | clearly not a parking scene, or an unusable frame | confidence ≥ 0.95 (`clearly-irrelevant-reject-confidence`, `unusable-image-reject-confidence`) | AUTO_REJECT | FAILED → REJECTED |
-| unusable-frame reason below 0.95, or a possible safety/legality concern | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
-| parking (or parking-related) context | context confidence ≥ 0.45 (`parking-context-accept-confidence`) and irrelevance < 0.25 | AUTO_ACCEPT | PASSED → ACTIVE |
-| anything else, including every UNCERTAIN | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| clearly restricted place (reason `CLEARLY_RESTRICTED_AREA` or legality `RESTRICTED`) | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| `LIKELY_PARKING`, also when the photo is dark or the legality is unclear | confidence ≥ 0.45 (`parking-context-accept-confidence`) | AUTO_ACCEPT | PASSED → ACTIVE |
+| any other dark, blurry or unusable frame | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
+| other parking (or parking-related) context, also when only the legality is unclear | context confidence ≥ 0.45 and irrelevance < 0.25 | AUTO_ACCEPT | PASSED → ACTIVE |
+| anything else | always | MANUAL_REVIEW | WARNING → PENDING_REVIEW |
 
 - The check **may publish** a spot, and **may refuse** a photo only when it is clearly not a
-  parking scene or unusable, at confidence 0.95 or more. Everything uncertain goes to a person.
+  parking scene or unusable, at confidence 0.95 or more. Only what is neither goes to a person.
+- An unclear legality does not stop a spot: a street photo rarely proves it, the sharer states
+  the legal status in the form, and other users can report the spot.
 - A spot that nobody reviews within 30 minutes of sharing ends as `REVIEW_FAILED`
   (parking `max-publishable-age`, owner decisions 2026-12-02 and 2026-12-03).
 - An automatic refusal is **never a sanction**: it costs no points and no Trust Score, it is
