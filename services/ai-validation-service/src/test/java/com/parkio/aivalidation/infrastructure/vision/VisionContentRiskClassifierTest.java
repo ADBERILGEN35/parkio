@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.aivalidation.application.port.AiValidationResultRepository;
 import com.parkio.aivalidation.domain.AiValidationFinding;
 import com.parkio.aivalidation.domain.AiValidationResult;
+import com.parkio.aivalidation.domain.AiValidationStatus;
 import com.parkio.aivalidation.domain.ContentRiskClassifier;
 import com.parkio.aivalidation.domain.ContentRiskClassifier.Verdict;
 import com.parkio.aivalidation.domain.DecisionSource;
@@ -64,6 +65,29 @@ class VisionContentRiskClassifierTest {
     void weakLikelyParkingStillAcceptsUnderRecallPolicy() {
         provider.analysis = new VisionProviderClient.VisionAnalysis("LIKELY_PARKING", 0.55, "EMPTY_SPACE_VISIBLE");
         assertThat(classifier.classify(UUID.randomUUID())).isEqualTo(Verdict.LIKELY_PARKING);
+    }
+
+    @Test
+    void parkingPhotoWithUnclearLegalityOrAtNightPassesValidation() {
+        DeterministicAiValidator validator = new DeterministicAiValidator(classifier);
+
+        provider.analysis = new VisionProviderClient.VisionAnalysis(
+                "UNCERTAIN", 0.60, "LEGALITY_UNCERTAIN",
+                "FREE", "FITS", "NONE_IN_TARGET", "UNCERTAIN", null, null);
+        assertThat(validator.validate(UUID.randomUUID(), null, null, NOW).status())
+                .isEqualTo(AiValidationStatus.PASSED);
+
+        provider.analysis = new VisionProviderClient.VisionAnalysis(
+                "UNCERTAIN", 0.60, "IMAGE_TOO_DARK",
+                "FREE", "FITS", "NONE_IN_TARGET", "UNCERTAIN", null, null);
+        assertThat(validator.validate(UUID.randomUUID(), null, null, NOW).status())
+                .isEqualTo(AiValidationStatus.PASSED);
+
+        provider.analysis = new VisionProviderClient.VisionAnalysis(
+                "UNCERTAIN", 0.60, "IMAGE_TOO_DARK",
+                "FREE", "FITS", "BLOCKING_TARGET", "UNCERTAIN", null, null);
+        assertThat(validator.validate(UUID.randomUUID(), null, null, NOW).status())
+                .isEqualTo(AiValidationStatus.WARNING);
     }
 
     @Test

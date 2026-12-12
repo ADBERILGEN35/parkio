@@ -125,7 +125,11 @@ public final class ModerationDecisionPolicy {
                 unusableImageConfidence,
                 reasonCodes);
 
-        ModerationDecision decision = decide(analysis, signals, thresholds, unusableReason, reasonCode);
+        boolean clearlyRestricted = "CLEARLY_RESTRICTED_AREA".equals(reasonCode)
+                || "RESTRICTED".equalsIgnoreCase(nullToEmpty(analysis.legalityAccessAssessment()));
+
+        ModerationDecision decision =
+                decide(analysis, signals, thresholds, unusableReason, clearlyRestricted, reasonCode);
         ContentRiskClassifier.Verdict verdict = mapVerdict(decision);
         String rejectionReasonCode = decision == ModerationDecision.AUTO_REJECT
                 ? mapRejectionReasonCode(reasonCode)
@@ -159,9 +163,16 @@ public final class ModerationDecisionPolicy {
      * <ol>
      *   <li>{@link ModerationDecision#AUTO_REJECT} only for extremely high-confidence
      *       spam / unusable frames</li>
-     *   <li>{@link ModerationDecision#MANUAL_REVIEW} for quality/legality ambiguity</li>
+     *   <li>{@link ModerationDecision#MANUAL_REVIEW} when the place looks clearly restricted or
+     *       the frame is unusable</li>
+     *   <li>{@link ModerationDecision#AUTO_ACCEPT} when the model sees a parking scene, also in a
+     *       dark or blurry frame</li>
+     *   <li>dark or blurry frames the model is unsure about: {@link ModerationDecision#AUTO_ACCEPT}
+     *       when its assessments still show a free space, else
+     *       {@link ModerationDecision#MANUAL_REVIEW}</li>
      *   <li>{@link ModerationDecision#AUTO_ACCEPT} when parking or road context is
-     *       plausible — open-space / vehicle-fit certainty is <em>not</em> required</li>
+     *       plausible — certainty about open space, vehicle fit or legality is <em>not</em>
+     *       required</li>
      * </ol>
      */
     private static ModerationDecision decide(
@@ -169,6 +180,7 @@ public final class ModerationDecisionPolicy {
             ModerationSignals signals,
             VisionProperties.Decision thresholds,
             boolean unusableReason,
+            boolean clearlyRestricted,
             String reasonCode) {
         // Spam filter: reject only when confidence is extremely high.
         if (signals.clearlyIrrelevantConfidence() >= thresholds.getClearlyIrrelevantRejectConfidence()
@@ -176,24 +188,30 @@ public final class ModerationDecisionPolicy {
             return ModerationDecision.AUTO_REJECT;
         }
 
-        // Blurry / dark / quality-limited frames stay in review when not rejected.
-        if (unusableReason) {
-            return ModerationDecision.MANUAL_REVIEW;
-        }
-
-        // Genuine legality ambiguity — do not auto-publish restricted-looking scenes.
-        if (signals.possibleSafetyOrLegalityConcern()) {
+        // Never auto-publish a place that looks restricted. An unclear legality is not enough: a
+        // street photo rarely proves it, and the sharer states the legal status in the form.
+        if (clearlyRestricted || "UNUSABLE_IMAGE".equals(reasonCode)) {
             return ModerationDecision.MANUAL_REVIEW;
         }
 
         double acceptFloor = thresholds.getParkingContextAcceptConfidence();
         double modelConfidence = clampConfidence(analysis.confidence());
 
-        // Model affirms parking — accept without requiring open-space certainty.
+        // Model affirms parking — accept without requiring open-space or legality certainty.
         if ("LIKELY_PARKING".equals(analysis.verdict())
                 && signals.clearlyIrrelevantConfidence() < thresholds.getClearlyIrrelevantAcceptMax()
                 && modelConfidence >= acceptFloor) {
             return ModerationDecision.AUTO_ACCEPT;
+        }
+
+        // The prompt asks for UNCERTAIN at night, so the verdict alone says little about a dark or
+        // blurry frame: accept it when the assessments still show a free space, else review.
+        if (unusableReason) {
+            return "UNCERTAIN".equals(analysis.verdict())
+                    && modelConfidence >= acceptFloor
+                    && showsFreeSpace(analysis)
+                    ? ModerationDecision.AUTO_ACCEPT
+                    : ModerationDecision.MANUAL_REVIEW;
         }
 
         // Uncertain / soft parking-context reasons with enough context confidence → accept.
@@ -263,13 +281,24 @@ public final class ModerationDecisionPolicy {
         return "FREE".equals(region) || "UNCERTAIN".equals(region);
     }
 
+    /** The assessments name a free or vehicle-sized space and none of them rules it out. */
+    private static boolean showsFreeSpace(VisionProviderClient.VisionAnalysis analysis) {
+        String region = nullToEmpty(analysis.claimedRegionAssessment()).toUpperCase(Locale.ROOT);
+        String fit = nullToEmpty(analysis.vehicleFitEstimate()).toUpperCase(Locale.ROOT);
+        String obstruction = nullToEmpty(analysis.obstructionAssessment()).toUpperCase(Locale.ROOT);
+        return ("FREE".equals(region) || "FITS".equals(fit) || "TIGHT".equals(fit))
+                && !"BLOCKED".equals(region)
+                && !"TOO_SMALL".equals(fit)
+                && !"BLOCKING_TARGET".equals(obstruction);
+    }
+
     private static double confidenceForAccept(VisionProviderClient.VisionAnalysis analysis, double confidence) {
         if ("LIKELY_PARKING".equals(analysis.verdict())) {
             return confidence;
         }
         String reason = normalizeReason(analysis.reasonCode());
-        // Opaque OTHER stays inconclusive unless raw confidence clears the accept floor.
-        if ("OTHER".equals(reason)) {
+        // Opaque OTHER and an unclear legality count only with their raw confidence.
+        if ("OTHER".equals(reason) || "LEGALITY_UNCERTAIN".equals(reason)) {
             return confidence;
         }
         // Soft floor so named parking-context reasons under UNCERTAIN / soft reject can accept.
