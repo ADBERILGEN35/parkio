@@ -1,5 +1,9 @@
 # Legacy parking policy reset (operator runbook)
 
+> **Do not execute any more (2026-12-12).** New spots are accepted under
+> `2026-12-photo-policy-v4-parking-accept`. The default target is still v3, and every open spot
+> with another version is rejected, so an execute run would reject the live spots.
+
 ## Purpose
 
 Quietly move pre-`2026-07-photo-policy-v3-recall` parking inventory to `REJECTED` with
@@ -29,6 +33,7 @@ Idempotency: rows with `rejection_reason_code = LEGACY_POLICY_RESET` are skipped
 1. Deploy schema `V27__parking_spot_rejection_metadata.sql` and application code that writes
    `last_ai_policy_version` / rejection metadata.
 2. Confirm new submissions use policy `2026-07-photo-policy-v3-recall`.
+   Not the case since 2026-12-12 (see the top).
 3. Do **not** run against hosted-beta until unit/integration tests pass and an operator
    explicitly chooses to execute.
 
@@ -52,6 +57,8 @@ Look for log line `Legacy policy reset DRY_RUN` with:
 Dry-run performs **zero** writes.
 
 ## Execute
+
+History only: do not run this any more (see the top).
 
 ```bash
 export PARKIO_PARKING_LEGACY_POLICY_RESET_ENABLED=true

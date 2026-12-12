@@ -71,7 +71,7 @@ public class VisionProperties {
     private String promptVersion = "2026-07-whole-image-v1";
 
     /** Bump when {@link ModerationDecisionPolicy} or reason-code routing changes. */
-    private String policyVersion = "2026-07-photo-policy-v3-recall";
+    private String policyVersion = "2026-12-photo-policy-v4-parking-accept";
 
     private final MediaClient mediaClient = new MediaClient();
     private final Gemini gemini = new Gemini();
