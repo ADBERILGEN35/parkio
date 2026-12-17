@@ -73,11 +73,12 @@ export const SPOT_STATUS_VISUALS: Record<SpotStatus, StatusVisual> = {
     className: 'bg-on-surface-variant/10 text-on-surface-variant',
     dotClassName: 'bg-on-surface-variant',
   },
+  // Neutral like FILLED: a published spot whose time ran out is a normal end, not a refusal.
   EXPIRED: {
     label: 'Expired',
     icon: 'history',
-    className: 'bg-error/10 text-error',
-    dotClassName: 'bg-error',
+    className: 'bg-on-surface-variant/10 text-on-surface-variant',
+    dotClassName: 'bg-on-surface-variant',
   },
   REJECTED: {
     label: 'Rejected',
