@@ -19,7 +19,10 @@ import {
   LOCATED_ZOOM,
   type LatLng,
 } from '@/components/map/mapConfig';
-import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
+import {
+  acquireBrowserPosition,
+  type BrowserGeolocationFailure,
+} from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
@@ -50,6 +53,13 @@ const PUBLIC_EXPLORE_QUERY_RETRIES = 1;
 
 /** Destination framing: enough context for nearby municipal markers without over-zoom. */
 const DESTINATION_ZOOM = DEFAULT_PICKER_ZOOM;
+/** Only a browser without the service is to blame for it: a position can come at the next press. */
+const GEO_FEEDBACK_KEYS = {
+  denied: 'map:geoDenied',
+  unsupported: 'map:geoUnavailable',
+  timeout: 'map:geoFailed',
+  unavailable: 'map:geoFailed',
+} as const satisfies Record<BrowserGeolocationFailure, string>;
 /** The markers of a map whose style never loaded: none (stable, so the map's memoised layers do not churn). */
 const NO_MAP_FACILITIES: MunicipalFacility[] = [];
 
@@ -370,11 +380,7 @@ export function PublicExplorePage() {
     setLocating(false);
     if (question !== questionRef.current) return;
     if (!result.ok) {
-      if (result.reason === 'denied') {
-        setLocationFeedback(t('map:geoDenied'));
-      } else {
-        setLocationFeedback(t('map:geoUnavailable'));
-      }
+      setLocationFeedback(t(GEO_FEEDBACK_KEYS[result.reason]));
       return;
     }
     const next: LatLng = {

@@ -623,6 +623,36 @@ describe('PublicExplorePage', () => {
     );
   });
 
+  it.each([
+    ['takes too long', { code: 3 }, 'We could not determine your location. You can search manually.'],
+    ['cannot be found', { code: 2 }, 'We could not determine your location. You can search manually.'],
+    ['is refused', { code: 1 }, 'Location permission was not granted. You can search manually.'],
+  ])('says why there is no position when it %s (WM-10)', async (_, failure, message) => {
+    getCurrentPosition.mockImplementation((_success: PositionCallback, error?: PositionErrorCallback) => {
+      error?.({ ...failure, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError);
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByTestId('map-floating-locate'));
+
+    expect(await screen.findByTestId('public-explore-location-feedback')).toHaveTextContent(message);
+  });
+
+  it('says when the browser has no location service (WM-10)', async () => {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByTestId('map-floating-locate'));
+
+    expect(await screen.findByTestId('public-explore-location-feedback')).toHaveTextContent(
+      'Geolocation is not available in this browser. You can search manually.',
+    );
+  });
+
   it('fans out the municipal markers on /explore, below the search and discovery stack', async () => {
     server.use(
       http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
