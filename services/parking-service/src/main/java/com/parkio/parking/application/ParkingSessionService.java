@@ -215,33 +215,37 @@ public class ParkingSessionService {
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
-        int completed = 0;
+        StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            if (changed(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now))) {
-                completed++;
-            }
+            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now));
         }
-        metrics.recordAutoCompleted(completed);
+        metrics.recordAutoCompleted(page.succeeded);
         metrics.recordSchedulerProcessed(candidates.size());
-        return new ParkingSessionStaleBatchResult(candidates.size(), completed);
+        return new ParkingSessionStaleBatchResult(candidates.size(), page.succeeded, page.failed);
     }
 
     /**
-     * Runs one candidate of a page. Its transaction has ended when a failure arrives here, so the failure
-     * ends nothing else: a session its owner changed meanwhile is skipped, any other failure is logged and
-     * counted as a scheduler failure, and the rest of the page goes on either way.
+     * Runs the candidates of one page. The transaction of a candidate has ended when its failure arrives
+     * here, so the failure ends nothing else: a session its owner changed meanwhile is skipped, any other
+     * failure is logged and counted in the page's result, and the rest of the page goes on either way.
      */
-    private boolean changed(UUID sessionId, BooleanSupplier candidate) {
-        try {
-            return candidate.getAsBoolean();
-        } catch (OptimisticLockingFailureException conflict) {
-            log.debug("Skipping a parking session changed meanwhile sessionId={}", sessionId);
-            return false;
-        } catch (RuntimeException exception) {
-            metrics.recordSchedulerFailed();
-            log.error("Stale parking session could not be processed and stays as it was sessionId={}; "
-                    + "the rest of the page goes on", sessionId, exception);
-            return false;
+    private static final class StalePage {
+
+        private int succeeded;
+        private int failed;
+
+        void run(UUID sessionId, BooleanSupplier candidate) {
+            try {
+                if (candidate.getAsBoolean()) {
+                    succeeded++;
+                }
+            } catch (OptimisticLockingFailureException conflict) {
+                log.debug("Skipping a parking session changed meanwhile sessionId={}", sessionId);
+            } catch (RuntimeException exception) {
+                failed++;
+                log.error("Stale parking-session candidate failed and stays as it was sessionId={}; "
+                        + "the rest of the page goes on", sessionId, exception);
+            }
         }
     }
 
@@ -277,15 +281,13 @@ public class ParkingSessionService {
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
-        int sent = 0;
+        StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            if (changed(candidate.getId(), () -> staleRows.trySendReminder(candidate.getId(), stage, now))) {
-                sent++;
-            }
+            page.run(candidate.getId(), () -> staleRows.trySendReminder(candidate.getId(), stage, now));
         }
-        metrics.recordReminderSent(stage.name(), sent);
+        metrics.recordReminderSent(stage.name(), page.succeeded);
         metrics.recordSchedulerProcessed(candidates.size());
-        return new ParkingSessionStaleBatchResult(candidates.size(), sent);
+        return new ParkingSessionStaleBatchResult(candidates.size(), page.succeeded, page.failed);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

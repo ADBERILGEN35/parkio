@@ -19,6 +19,9 @@ import org.springframework.stereotype.Component;
  * to avoid spinning on contested rows. Concurrent nodes remain idempotent via optimistic
  * locking and persisted reminder stages.
  *
+ * <p>A run in which a session failed counts as one scheduler failure, as a run that ended early does,
+ * however often its pages met the session.
+ *
  * <p>Schedule delay: {@code parkio.lifecycle.parking-session-stale.fixed-delay-ms}
  * (keep aligned with {@code parkio.parking.session.scheduler-rate}, default PT1H = 3600000).
  */
@@ -51,11 +54,14 @@ public class ParkingSessionStaleCompletionJob {
     public void processStaleSessions() {
         Timer.Sample sample = metrics.startSchedulerTimer();
         try {
-            drainReminders(ParkingSessionReminderStage.FIRST);
-            drainReminders(ParkingSessionReminderStage.SECOND);
-            drainAutoComplete();
+            int failed = drainReminders(ParkingSessionReminderStage.FIRST);
+            failed += drainReminders(ParkingSessionReminderStage.SECOND);
+            failed += drainAutoComplete();
             drainRetention();
             sessions.refreshActiveSessionGauge();
+            if (failed > 0) {
+                metrics.recordSchedulerFailed();
+            }
         } catch (RuntimeException exception) {
             metrics.recordSchedulerFailed();
             log.error("Stale parking-session scheduler tick failed", exception);
@@ -65,24 +71,32 @@ public class ParkingSessionStaleCompletionJob {
         }
     }
 
-    private void drainReminders(ParkingSessionReminderStage stage) {
+    /** The failures its pages met. */
+    private int drainReminders(ParkingSessionReminderStage stage) {
+        int failed = 0;
         for (int page = 0; page < MAX_PAGES_PER_TICK; page++) {
             ParkingSessionStaleBatchResult result = sessions.sendDueRemindersPage(stage, batchSize);
+            failed += result.failed();
             if (result.exhausted()) {
-                return;
+                return failed;
             }
         }
         log.warn("Reminder drain hit page cap stage={} batchSize={}", stage, batchSize);
+        return failed;
     }
 
-    private void drainAutoComplete() {
+    /** The failures its pages met. */
+    private int drainAutoComplete() {
+        int failed = 0;
         for (int page = 0; page < MAX_PAGES_PER_TICK; page++) {
             ParkingSessionStaleBatchResult result = sessions.autoCompleteStaleSessionsPage(batchSize);
+            failed += result.failed();
             if (result.exhausted()) {
-                return;
+                return failed;
             }
         }
         log.warn("Auto-complete drain hit page cap batchSize={}", batchSize);
+        return failed;
     }
 
     private void drainRetention() {
