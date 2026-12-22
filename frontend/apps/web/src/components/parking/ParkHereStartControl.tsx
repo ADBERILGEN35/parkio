@@ -135,36 +135,22 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
           setQuestion(null);
           trackParkHereFailed('conflict', 'map_location');
           showInfo(t('parkingSession.start.alreadyActive'));
-          setPhase('idle');
-          return;
-        }
-
-        if (error instanceof UnauthorizedError) {
+        } else if (error instanceof UnauthorizedError) {
           trackParkHereFailed('error', 'map_location');
           showError(t('parkingSession.start.unauthorized'));
-          setPhase('idle');
-          return;
-        }
-
-        if (error instanceof NetworkError || error instanceof TimeoutError) {
+        } else if (error instanceof NetworkError || error instanceof TimeoutError) {
           trackParkHereFailed('error', 'map_location');
           showError(t('parkingSession.start.networkError'));
-          setPhase('idle');
-          return;
-        }
-
-        if (isParkioApiError(error) && error.status >= 500) {
+        } else if (isParkioApiError(error) && error.status >= 500) {
           showError(t('parkingSession.start.serverError'));
-          setPhase('idle');
-          return;
+        } else {
+          // The shared catalogue's message for the code (#674), never the backend's English text.
+          showError(
+            isParkioApiError(error)
+              ? describeLocalizedApiError(error, t).message
+              : t('parkingSession.start.networkError'),
+          );
         }
-
-        // The shared catalogue's message for the code (#674), never the backend's English text.
-        showError(
-          isParkioApiError(error)
-            ? describeLocalizedApiError(error, t).message
-            : t('parkingSession.start.networkError'),
-        );
         setPhase('idle');
       }
     } finally {

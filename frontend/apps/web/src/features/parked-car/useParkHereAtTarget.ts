@@ -1,9 +1,3 @@
-import {
-  NetworkError,
-  TimeoutError,
-  UnauthorizedError,
-  isParkioApiError,
-} from '@parkio/api-client';
 import type { ParkedCarTargetRef, ParkingSessionResponse } from '@parkio/types';
 import { isUsableParkedCarCoordinate } from '@parkio/validation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -122,18 +116,6 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
           trackParkHereFailed('conflict', originSurface);
           setPhase('conflict');
           return { status: 'conflict' };
-        }
-
-        void error;
-        if (
-          error instanceof UnauthorizedError ||
-          error instanceof NetworkError ||
-          error instanceof TimeoutError ||
-          isParkioApiError(error)
-        ) {
-          trackParkHereFailed('error', originSurface);
-          setPhase('error');
-          return { status: 'error' };
         }
 
         trackParkHereFailed('error', originSurface);
