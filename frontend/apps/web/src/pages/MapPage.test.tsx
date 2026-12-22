@@ -700,6 +700,40 @@ describe('MapPage', () => {
     }
   });
 
+  it.each([
+    [
+      'chooses a place',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(screen.getByLabelText('Search location'), 'vali');
+        await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      },
+      'Near Vali Nevzat Ayaz Lisesi',
+    ],
+    [
+      'taps the map',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'stub-pick-center' })),
+      'Near selected map point',
+    ],
+  ])('takes the notice about the default centre away once the user %s (WM-1)', async (_, searchElsewhere, line) => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
+    );
+    stubGeolocation({
+      getCurrentPosition: (_success, error) =>
+        error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+    });
+    renderWithProviders(<MapPage />);
+    const notice = `Location permission was not granted, so ${aroundTheCentre}`;
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+
+    await searchElsewhere(userEvent.setup());
+
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
   it('leaves a search the user already made where it is when the position fails afterwards', async () => {
     const searched: string[] = [];
     server.use(
@@ -4558,6 +4592,23 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
 
     expect(searched).toEqual(expected);
     expect(screen.getByTestId('map-center')).toHaveTextContent(centre ?? '');
+  });
+
+  it('takes the notice about the wait away with a search elsewhere, and keeps the locate controls off (WM-1)', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    expect(await screen.findByText(pendingNotice)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+    await waitFor(() => expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument());
+    // The page's own request is still on its way.
+    for (const control of screen.getAllByRole('button', { name: /Use my location|Locating/ })) {
+      expect(control).toBeDisabled();
+    }
   });
 
   it('clears its one wait when the page is gone before it ends, and searches nothing', async () => {

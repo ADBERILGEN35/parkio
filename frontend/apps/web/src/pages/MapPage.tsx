@@ -1182,6 +1182,8 @@ function MapView({
       searchCommittedRef.current = true;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
+      // A notice about the position speaks of the search before this one, or of the default centre.
+      if (!defaultCenter) setGeoError(null);
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
