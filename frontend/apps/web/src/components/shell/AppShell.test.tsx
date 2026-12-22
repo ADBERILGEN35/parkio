@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParkingSessionResponse } from '@parkio/types';
 import type { WebAppRuntime } from '@/app/runtime';
 import { AppShell } from '@/components/shell/AppShell';
@@ -14,6 +14,33 @@ import {
   resetAuth,
   signInAs,
 } from '@/test/utils';
+
+/** As in Chromium: after a failed import the same address fails for good, and only a new one is asked for. */
+const barFile = vi.hoisted(() => ({
+  failedBefore: false,
+  error: () => new TypeError('Failed to fetch dynamically imported module: /assets/parking.js'),
+}));
+
+vi.mock('@/components/parking/parkingOnDemand', async (importOriginal) => {
+  const file = await importOriginal<typeof import('@/components/parking/parkingOnDemand')>();
+  return {
+    get ActiveParkingBar() {
+      if (barFile.failedBefore) throw barFile.error();
+      return file.ActiveParkingBar;
+    },
+  };
+});
+
+vi.mock('@/lib/importAgain', async (importOriginal) => {
+  const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
+  return {
+    importAgain: (load: () => Promise<unknown>) =>
+      importAgain(
+        () => (barFile.failedBefore ? Promise.reject(barFile.error()) : load()),
+        () => vi.importActual('@/components/parking/parkingOnDemand'),
+      ),
+  };
+});
 
 let runtime: WebAppRuntime;
 
@@ -48,6 +75,11 @@ function renderShell(initialEntry = '/map') {
 }
 
 describe('AppShell parking bar (D-P18)', () => {
+  // The first import of the bar takes a while on a busy machine; the tests do not wait for it.
+  beforeAll(async () => {
+    await import('@/components/parking/parkingOnDemand');
+  }, 60_000);
+
   const parked: ParkingSessionResponse = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     status: 'ACTIVE',
@@ -83,6 +115,29 @@ describe('AppShell parking bar (D-P18)', () => {
     // The map has the car's own card.
     expect(screen.queryByRole('link', { name: /Show on map/ })).not.toBeInTheDocument();
   });
+
+  it('is there after a visit of the map on which the first request for its file failed', async () => {
+    barFile.failedBefore = true;
+    try {
+      // The bar's file, once asked for, stays for the tab: this test has modules of its own.
+      vi.resetModules();
+      const { AppShell: Shell } = await import('@/components/shell/AppShell');
+      const utils = await import('@/test/utils');
+      await vi.importActual('@/components/parking/parkingOnDemand');
+      const ownRuntime = utils.createTestAppRuntime();
+      utils.signInAs(ownRuntime, ['USER']);
+      const { queryClient } = utils.renderWithProviders(<Shell />, {
+        initialEntries: ['/upload'],
+        runtime: ownRuntime,
+      });
+      act(() => {
+        queryClient.setQueryData(parkingKeys.activeSession(), parked);
+      });
+      expect(await screen.findByRole('link', { name: /Show on map/ })).toBeInTheDocument();
+    } finally {
+      barFile.failedBefore = false;
+    }
+  }, 60_000);
 
   it('goes away when the record ends', async () => {
     const { queryClient } = renderShell('/upload');

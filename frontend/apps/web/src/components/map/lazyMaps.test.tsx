@@ -7,6 +7,23 @@ import { LazySpotMap } from './lazyMaps';
 
 const maps = vi.hoisted(() => ({ loadFails: false, drawFails: false, cssFails: false, unnamedFails: false }));
 
+/** The addresses asked for after a failed import: Chromium never asks for a failed one again. */
+const askedAgain = vi.hoisted(() => [] as string[]);
+
+vi.mock('@/lib/importAgain', async (importOriginal) => {
+  const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
+  return {
+    importAgain: (load: () => Promise<unknown>) =>
+      importAgain(
+        () => (maps.loadFails ? Promise.reject(chunkError()) : load()),
+        (address) => {
+          askedAgain.push(address.replace(/\d+$/, 'N'));
+          return Promise.reject(chunkError());
+        },
+      ),
+  };
+});
+
 const MAP_CSS = 'http://localhost:3000/assets/maplibre-gl-test.css';
 
 /** A failed load: what the browser gives when the map's file or its CSS cannot be fetched. */
@@ -14,21 +31,16 @@ function chunkError() {
   return new TypeError('Failed to fetch dynamically imported module: /assets/SpotMap.js');
 }
 
-vi.mock('./SpotMap', () => ({
+vi.mock('./smallMaps', () => ({
   get SpotMap() {
-    if (maps.loadFails) throw chunkError();
     if (maps.cssFails) throw new Error(`Unable to preload CSS for ${MAP_CSS}`);
     return ({ ariaLabel }: { ariaLabel?: string }) => {
       if (maps.drawFails) throw new Error('WebGL context lost');
       return <div role="region" aria-label={ariaLabel} />;
     };
   },
-}));
-
-vi.mock('./MapPicker', () => ({
   get MapPicker() {
     if (maps.unnamedFails) throw new TypeError('Importing a module script failed.');
-    if (maps.loadFails) throw chunkError();
     if (maps.cssFails) throw new Error(`Unable to preload CSS for ${MAP_CSS}`);
     return () => <div role="region" aria-label="Picker" />;
   },
@@ -39,6 +51,7 @@ afterEach(() => {
   maps.drawFails = false;
   maps.cssFails = false;
   maps.unnamedFails = false;
+  askedAgain.length = 0;
   document.head.querySelectorAll('link').forEach((link) => link.remove());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -101,6 +114,18 @@ describe('small maps load when shown', () => {
     // The pressed button is gone: focus stays on the map's box, not on the page's body.
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toContainElement(map);
+  });
+
+  it.each(['LazySpotMap', 'LazyMapPicker'] as const)('asks for the file of %s under a new address too', async (name) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    maps.loadFails = true;
+    const lazyMaps = await freshLazyMaps();
+    if (name === 'LazySpotMap') render(<lazyMaps.LazySpotMap latitude={38.42} longitude={27.14} />);
+    else render(<lazyMaps.LazyMapPicker latitude={null} longitude={null} onPick={() => {}} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(askedAgain).toEqual(['/assets/SpotMap.js?again=N', '/assets/SpotMap.js?again=N']);
   });
 
   it('tells the share page how to go on without the picker', async () => {
