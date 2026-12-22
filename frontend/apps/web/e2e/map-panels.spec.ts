@@ -74,6 +74,19 @@ async function coveredBy(page: Page, selector: string) {
   });
 }
 
+/** Waits until the element has stopped moving. */
+async function restOf(page: Page, selector: string) {
+  await page.locator(selector).evaluate(async (element) => {
+    let last = NaN;
+    for (let same = 0; same < 15; ) {
+      await new Promise(requestAnimationFrame);
+      const { top } = element.getBoundingClientRect();
+      same = top === last ? same + 1 : 0;
+      last = top;
+    }
+  });
+}
+
 const FIRST_MARKER = '[aria-label^="Community parking spot near 1 Harbour Road,"]';
 const SIZES = [
   { name: 'a phone', width: 360, height: 740, sheet: true },
@@ -154,17 +167,42 @@ test.describe('/map panels', () => {
         const selector = `[aria-label^="Community parking spot near ${addressText},"]`;
         await page.locator(selector).focus();
         // Once the map rests: on the way the marker may show for a moment.
-        await page.locator(selector).evaluate(async (element) => {
-          let last = NaN;
-          for (let same = 0; same < 10; ) {
-            await new Promise(requestAnimationFrame);
-            const { top } = element.getBoundingClientRect();
-            same = top === last ? same + 1 : 0;
-            last = top;
-          }
-        });
+        await restOf(page, selector);
         expect(await coveredBy(page, selector), addressText).toBe('');
       }
+    });
+  }
+
+  for (const [key, from, to] of [
+    ['ArrowDown', 'half', 'collapsed'],
+    ['ArrowUp', 'collapsed', 'half'],
+  ]) {
+    test(`keep the place searched in the middle when a zoom button cuts into the move to ${to}`, async ({ page }) => {
+      await openMap(page, { width: 360, height: 740 });
+      // The tile notice moves the middle, and the map follows it only with its next move.
+      await expect(page.getByTestId('map-tile-degraded-notice')).toBeVisible({ timeout: 15_000 });
+      const handle = page.getByRole('button', { name: new RegExp(`Search results, ${from}`) });
+      if (from === 'collapsed') await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
+      await expect(handle).toBeVisible();
+      await restOf(page, FIRST_MARKER);
+
+      // Both in the page, so that the second comes while the map still moves.
+      await handle.evaluate(async (element, pressed) => {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        document.querySelector<HTMLElement>('[aria-label="Zoom in"]')?.click();
+      }, key);
+      await expect(page.getByRole('button', { name: new RegExp(`Search results, ${to}`) })).toBeVisible();
+
+      const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+      const offMiddle = async () => {
+        const place = await box(FIRST_MARKER);
+        const top = await box('[data-testid="map-phone-top-overlay"]');
+        const below = await box(to === 'half' ? '[data-map-results]' : '[data-testid="park-here-start"]');
+        return Math.abs(place.y + place.height / 2 - (top.y + top.height + below.y) / 2);
+      };
+      // Polled: the place does not move while the map only zooms, so its being still says nothing.
+      await expect.poll(offMiddle).toBeLessThan(16);
     });
   }
 

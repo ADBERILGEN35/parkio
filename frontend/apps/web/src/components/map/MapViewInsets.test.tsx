@@ -79,6 +79,14 @@ beforeEach(() => {
 
 afterEach(() => map.state.container.remove());
 
+const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+/** Ends the move under way and gives the page the frame in which it finds the map at rest. */
+const rest = () => {
+  map.endMove();
+  return nextFrame();
+};
+
 describe('CenterInUncovered', () => {
   const flight = { current: { restart: null } as MapFlight };
   beforeEach(() => {
@@ -119,9 +127,9 @@ describe('CenterInUncovered', () => {
     );
   });
 
-  it('keeps the middle of the free part in place when the sheet goes down', () => {
+  it('keeps the middle of the free part in place when the sheet goes down', async () => {
     const { rerender } = render(<Moves insets={HALF_SHEET} />);
-    act(() => map.endMove());
+    await rest();
     map.easeTo.mockClear();
 
     rerender(<Moves insets={LOW_SHEET} />);
@@ -143,9 +151,9 @@ describe('CenterInUncovered', () => {
     );
   });
 
-  it('leaves the map still when only the top changes, and centres the next move by it', () => {
+  it('leaves the map still when only the top changes, and centres the next move by it', async () => {
     const { rerender } = render(<Moves insets={HALF_SHEET} />);
-    act(() => map.endMove());
+    await rest();
     map.easeTo.mockClear();
     const withNotice = { ...HALF_SHEET, top: 150 };
 
@@ -158,16 +166,64 @@ describe('CenterInUncovered', () => {
     );
   });
 
-  it("waits for the user's own move to end", () => {
+  it('finishes a change that another move, such as a zoom button, has cut short', async () => {
     const { rerender } = render(<Moves insets={HALF_SHEET} />);
-    act(() => map.endMove());
+    await rest();
+    rerender(<Moves insets={LOW_SHEET} />);
+    // Some way into the move, which stops there.
+    map.state.padding = { ...HALF_SHEET, bottom: 290 };
+    map.easeTo.mockClear();
+    map.drag();
+    await nextFrame();
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+    await rest();
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not lose a change to a second move that replaces the first at once', async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    map.drag();
+    rerender(<Moves insets={LOW_SHEET} />);
+    map.easeTo.mockClear();
+
+    // The end of the first move is the start of the second: a move the page starts in between is lost.
+    map.drag();
+    await nextFrame();
+    expect(map.easeTo).not.toHaveBeenCalled();
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it("does not follow up the user's move with one for a notice at the top", async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    rerender(<Moves insets={{ ...HALF_SHEET, top: 150 }} />);
+    map.easeTo.mockClear();
+    map.drag();
+
+    await rest();
+
+    expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it("waits for the user's own move to end", async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
     map.easeTo.mockClear();
     map.drag();
 
     rerender(<Moves insets={LOW_SHEET} />);
     expect(map.easeTo).not.toHaveBeenCalled();
 
-    act(() => map.endMove());
+    await rest();
     expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
   });
 
@@ -176,9 +232,9 @@ describe('CenterInUncovered', () => {
     ['leaves the view alone around a selected place that stays visible', 330, false],
     ["brings in a place whose marker the map's edge cuts through", 750, true],
     ['does not fetch back a place the user has moved out of the map', 900, false],
-  ])('%s', (_, latitude, comes) => {
+  ])('%s', async (_, latitude, comes) => {
     const { rerender } = render(<Moves insets={LOW_SHEET} />);
-    act(() => map.endMove());
+    await rest();
     map.easeTo.mockClear();
     const withCard = { ...LOW_SHEET, bottom: 300 };
 
@@ -209,20 +265,20 @@ describe('CenterInUncovered with a place selected already', () => {
     flight.current = { restart: null };
   });
 
-  it('brings it in once the first view is there', () => {
+  it('brings it in once the first view is there', async () => {
     render(<Page insets={HALF_SHEET} place={COVERED} />);
     expect(map.easeTo).toHaveBeenCalledTimes(1);
 
-    act(() => map.endMove());
+    await rest();
 
     expect(map.easeTo).toHaveBeenCalledTimes(2);
     expect(map.easeTo).toHaveBeenLastCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
   });
 
-  it('brings it in again when it is chosen anew', () => {
+  it('brings it in again when it is chosen anew', async () => {
     const { rerender } = render(<Page insets={HALF_SHEET} place={COVERED} />);
-    act(() => map.endMove());
-    act(() => map.endMove());
+    await rest();
+    await rest();
     rerender(<Page insets={HALF_SHEET} place={null} />);
     map.easeTo.mockClear();
 
@@ -231,12 +287,12 @@ describe('CenterInUncovered with a place selected already', () => {
     expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
   });
 
-  it("brings it in after the page's own move, when it was chosen during that move", () => {
+  it("brings it in after the page's own move, when it was chosen during that move", async () => {
     const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
 
     rerender(<Page insets={HALF_SHEET} place={COVERED} />);
     expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [180, 370] }));
-    act(() => map.endMove());
+    await rest();
 
     expect(map.easeTo).toHaveBeenLastCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
   });

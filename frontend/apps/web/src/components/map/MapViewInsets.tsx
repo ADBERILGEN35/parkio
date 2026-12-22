@@ -31,8 +31,9 @@ const LANDINGS = STEPS.flatMap((dx) => STEPS.map((dy) => [dx, dy] as const)).sor
   (a, b) => Math.hypot(...a) - Math.hypot(...b),
 );
 
-const sameInsets = (a: MapViewInsets, b: MapViewInsets) =>
-  a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+/** Whether the panels beside and below the map cover the same room. A move can end a hair beside its goal. */
+const samePanels = (a: Partial<MapViewInsets>, b: MapViewInsets) =>
+  (['right', 'bottom', 'left'] as const).every((edge) => Math.abs((a[edge] ?? 0) - b[edge]) < 1);
 
 /**
  * Keeps the view centred in the part of the map that `insets` leaves free. When a panel opens or
@@ -55,6 +56,7 @@ export function CenterInUncovered({
   const appliedRef = useRef<{ map: MapRef; insets: MapViewInsets; kept: string | null } | null>(null);
   /** The move under way is this component's own: it may be replaced at once. */
   const adjustingRef = useRef(false);
+  const settleRef = useRef(() => {});
   const latitude = keepInView?.latitude ?? null;
   const longitude = keepInView?.longitude ?? null;
 
@@ -64,26 +66,40 @@ export function CenterInUncovered({
 
   useEffect(() => {
     if (!map) return;
+    let frame = 0;
     const onMoveEnd = () => {
       flight.current.restart = null;
       adjustingRef.current = false;
+      cancelAnimationFrame(frame);
+      // The next move may have ended this one. It starts only after this event, and a gesture only with
+      // the map's next frame: a move started before that would be lost, or would stop the gesture.
+      frame = requestAnimationFrame(() => {
+        if (!map.isMoving()) settleRef.current();
+      });
     };
     map.on('moveend', onMoveEnd);
     return () => {
       map.off('moveend', onMoveEnd);
+      cancelAnimationFrame(frame);
     };
   }, [flight, map]);
 
   useEffect(() => {
     if (!map) return;
     const before = appliedRef.current;
-    const kept = before?.map === map ? before.kept : null;
     const center: [number, number] | null =
       longitude === null || latitude === null ? null : [longitude, latitude];
-    const picked = center !== null && center.join() !== kept;
-    const settle = (panelMoved: boolean) => {
-      appliedRef.current = { map, insets, kept: center && center.join() };
-      const from = uncovered(map, map.getPadding());
+    const applied = { map, insets, kept: before?.map === map && center ? before.kept : null };
+    appliedRef.current = applied;
+    /** Makes up for what the camera has missed: a panel's change, also one cut short, and a new place. */
+    const settle = () => {
+      const padding = map.getPadding();
+      const panelMoved = !samePanels((adjustingRef.current && before?.insets) || padding, insets);
+      const place = center && center.join();
+      const picked = place !== applied.kept;
+      applied.kept = place;
+      if (!panelMoved && !picked) return;
+      const from = uncovered(map, padding);
       const to = uncovered(map, insets);
       const at = center && map.project(center);
       const { clientWidth, clientHeight } = map.getContainer();
@@ -97,29 +113,13 @@ export function CenterInUncovered({
       map.easeTo({ padding: insets, ...(covered && center ? { center } : {}), duration: 280 });
       adjustingRef.current = map.isMoving();
     };
-    const afterMove = (panelMoved: boolean) => {
-      const run = () => settle(panelMoved);
-      map.once('moveend', run);
-      return () => {
-        map.off('moveend', run);
-      };
-    };
-    const firstView = before?.map !== map;
-    if (firstView || (flight.current.restart && !sameInsets(before.insets, insets))) {
-      appliedRef.current = { map, insets, kept: center && kept };
-      if (firstView) map.jumpTo({ padding: insets });
-      else flight.current.restart?.();
-      // Where a place chosen meanwhile lies shows when the page's own move has ended.
-      return picked ? afterMove(false) : undefined;
-    }
-    const panelMoved = !sameInsets({ ...before.insets, top: insets.top }, insets);
-    if (!panelMoved && !picked) {
-      appliedRef.current = { map, insets, kept: center && kept };
-      return;
-    }
-    // The user is moving the map: their move ends first.
-    if (map.isMoving() && !adjustingRef.current) return afterMove(panelMoved);
-    settle(panelMoved);
+    settleRef.current = settle;
+    if (before?.map !== map) map.jumpTo({ padding: insets });
+    else if (flight.current.restart && !(samePanels(before.insets, insets) && before.insets.top === insets.top)) {
+      flight.current.restart();
+    } else if (!map.isMoving() || adjustingRef.current) {
+      settle();
+    } // Else the user, or the page, is moving the map: that move ends first.
   }, [flight, insets, latitude, longitude, map]);
 
   return null;
