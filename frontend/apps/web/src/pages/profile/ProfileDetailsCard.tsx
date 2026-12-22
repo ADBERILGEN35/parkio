@@ -7,13 +7,14 @@ import {
   normalizePhoneNumber,
   type ProfileUpdateFormValues,
 } from '@parkio/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
@@ -90,7 +91,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
-  const mutation = useMutation({
+  const mutation = useAccountMutation(meKeys.profile(), {
     mutationFn: usersApi.updateMyProfile,
     onSuccess: (profile) => {
       queryClient.setQueryData(meKeys.profile(), profile);

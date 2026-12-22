@@ -14,6 +14,7 @@ import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
+import { tellSignedOutEverywhere } from '@/lib/shareDraft';
 import {
   createChangePasswordSchema,
   getPasswordRequirements,
@@ -75,6 +76,8 @@ export function AccountCard() {
       return;
     }
     setLoggingOutAll(true);
+    // Before the request: after a refusal this tab may hold no account any more, and could name none.
+    if (user) tellSignedOutEverywhere(user.id);
     try {
       await authApi.logoutAll();
       authSession.destroyLocalSession();

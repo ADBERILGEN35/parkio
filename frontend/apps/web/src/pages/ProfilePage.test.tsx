@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { meKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
@@ -337,6 +338,29 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('keeps showing the distance under way while another preference is saved after it', async () => {
+    useProfileHandlers();
+    const sent: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        sent.push(Object.keys((await request.json()) as object));
+        await delay('infinite');
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    await waitFor(() => expect(sent).toEqual([['preferredRadiusMeters']]));
+    await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
+    await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+
+    expect(await screen.findByRole('radio', { name: '1 km' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('does not jump back to the old distance as a save ends', async () => {
     useProfileHandlers();
     server.use(
@@ -446,6 +470,166 @@ describe('ProfilePage', () => {
     expect(saved).toEqual([1000]);
     expect(showSuccess).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
+  });
+
+  describe('a save answered after another account has signed in', () => {
+    interface LateSave {
+      section: string;
+      /** Another section to go to, by its tab. */
+      leaveTo: string;
+      send: { method: 'patch' | 'put' | 'post'; path: string };
+      /** What the server answers with, and where the page keeps and reads it. */
+      stored: object;
+      key: readonly unknown[];
+      read: string;
+      nextAccounts: object;
+      press: (user: ReturnType<typeof userEvent.setup>) => Promise<void>;
+    }
+
+    const preferencesSave = {
+      send: { method: 'patch', path: '/users/me/preferences' },
+      stored: preferences,
+      key: meKeys.preferences(),
+      read: '/users/me/preferences',
+      nextAccounts: { ...preferences, preferredRadiusMeters: 2500 },
+    } as const;
+    const smartReturnSave = {
+      section: 'smart-return',
+      leaveTo: 'Vehicle',
+      stored: enabledSmartReturn,
+      key: meKeys.smartReturn(),
+      read: '/users/me/smart-return',
+      nextAccounts: { ...enabledSmartReturn, homeLabel: 'Bornova' },
+    } as const;
+    const smartReturnSettings = { method: 'put', path: '/users/me/smart-return/settings' } as const;
+    const pressButtons =
+      (...names: string[]) =>
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        for (const name of names) await user.click(await screen.findByRole('button', { name }));
+      };
+
+    const saves = {
+      language: {
+        ...preferencesSave,
+        section: 'profile',
+        leaveTo: 'Bildirimler',
+        press: async (user) => user.click(await screen.findByRole('radio', { name: 'Türkçe' })),
+      },
+      notifications: {
+        ...preferencesSave,
+        section: 'notifications',
+        leaveTo: 'Smart Return',
+        press: async (user) => {
+          await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
+          await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+        },
+      },
+      profile: {
+        section: 'profile',
+        leaveTo: 'Vehicle',
+        send: { method: 'patch', path: '/users/me' },
+        stored: { ...profile, phoneNumber: '+905550000001' },
+        key: meKeys.profile(),
+        read: '/users/me',
+        nextAccounts: { ...profile, displayName: 'Next Driver' },
+        press: async (user) => {
+          await user.type(await screen.findByLabelText('Phone number'), '+905550000001');
+          await user.click(screen.getByRole('button', { name: 'Save profile' }));
+        },
+      },
+      vehicle: {
+        section: 'vehicle',
+        leaveTo: 'Smart Return',
+        send: { method: 'put', path: '/users/me/vehicle' },
+        stored: { vehicleType: null, plate: '34ABC123' },
+        key: meKeys.vehicle(),
+        read: '/users/me/vehicle',
+        nextAccounts: { vehicleType: 'SUV', plate: '35XYZ9' },
+        press: async (user) => {
+          await user.type(await screen.findByLabelText(/Plate/), '34ABC123');
+          await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+        },
+      },
+      'Smart Return day': {
+        ...smartReturnSave,
+        send: { method: 'post', path: '/users/me/smart-return/today/not-by-car' },
+        press: pressButtons('Not by car'),
+      },
+      'Smart Return settings': {
+        ...smartReturnSave,
+        send: smartReturnSettings,
+        press: pressButtons('Smart Return settings', 'Turn off Smart Return'),
+      },
+      'home deletion': {
+        ...smartReturnSave,
+        send: smartReturnSettings,
+        stored: smartReturn,
+        press: pressButtons('Smart Return settings', 'Delete saved home area', 'Delete'),
+      },
+    } satisfies Record<string, LateSave>;
+
+    beforeEach(() => useProfileHandlers(emptyVehicle, enabledSmartReturn));
+
+    /** Presses save, has another account sign in before the answer, and lets the answer arrive. */
+    async function answerLate({ send, ...save }: LateSave, leave: boolean, answer: () => Response) {
+      const sent = vi.fn();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http[send.method](`${API_BASE}${send.path}`, async () => {
+          sent();
+          await released;
+          return answer();
+        }),
+      );
+      renderProfile({ smartReturnEnabled: true, initialEntries: [`/profile?section=${save.section}`] });
+      const user = userEvent.setup();
+      vi.mocked(showSuccess).mockClear();
+      vi.mocked(showError).mockClear();
+      await save.press(user);
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+      if (leave) await user.click(screen.getByRole('tab', { name: save.leaveTo }));
+
+      // A reload that is answered would hide a wrong write by replacing it.
+      server.use(http.get(`${API_BASE}${save.read}`, () => delay('infinite')));
+      act(() => {
+        runtime.authStore.getState().clearSession();
+        runtime.authStore.getState().setSession('other-access-token', {
+          id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+          email: 'other@parkio.dev',
+          status: 'ACTIVE',
+          roles: ['USER'],
+        });
+        void clearUserSessionQueries(runtime.queryClient);
+        runtime.queryClient.setQueryData(save.key, save.nextAccounts);
+      });
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+
+    const names = Object.keys(saves) as (keyof typeof saves)[];
+    const cases = names.flatMap((name) => [
+      { name, state: 'left', leave: true },
+      { name, state: 'still open', leave: false },
+    ]);
+
+    it.each(cases)('is kept out of its cache and not reported: $name, card $state', async ({ name, leave }) => {
+      await answerLate(saves[name], leave, () => HttpResponse.json(saves[name].stored));
+
+      expect(runtime.queryClient.getQueryData(saves[name].key)).toEqual(saves[name].nextAccounts);
+      expect(showSuccess).not.toHaveBeenCalled();
+      expect(showError).not.toHaveBeenCalled();
+    });
+
+    it.each(cases)('is not reported when it was refused: $name, card $state', async ({ name, leave }) => {
+      await answerLate(saves[name], leave, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Failed.'), { status: 500 }),
+      );
+
+      expect(showError).not.toHaveBeenCalled();
+    });
   });
 
   /** The server stores the first distance, but its answer is lost on the way back. */
@@ -1304,6 +1488,7 @@ describe('ProfilePage', () => {
     );
     renderProfile();
     const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
 
     const group = await screen.findByRole('radiogroup', { name: 'Preferred language' });
     expect(within(group).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
@@ -1311,6 +1496,11 @@ describe('ProfilePage', () => {
 
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
+    // The page itself has changed language, which says enough.
+    await waitFor(() =>
+      expect(runtime.queryClient.getQueryData<UserPreference>(meKeys.preferences())?.preferredLocale).toBe('tr'),
+    );
+    expect(showSuccess).not.toHaveBeenCalled();
     await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
     expect(await screen.findByRole('checkbox', { name: 'Anlık bildirimler' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();

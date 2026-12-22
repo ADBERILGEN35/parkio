@@ -18,6 +18,7 @@ import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { focusTarget } from '@/components/routeFocus';
 import { INTL_LOCALE } from '@/i18n/config';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
@@ -683,6 +684,7 @@ function SmartReturnSettingsForm({
 function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const { isStillSignedIn } = useSignedInAccount();
   const [confirming, setConfirming] = useState(false);
   if (settings.homeLatitude === null || settings.homeLongitude === null) return null;
 
@@ -691,9 +693,11 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
     // The button is disabled while the request runs, so the dialog's focus return missed it.
     const refocus = () =>
       requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
-    // mutateAsync settles even when this control has unmounted (the settings view closes on success).
+    // mutateAsync settles even when this control has unmounted (the settings view closes on success), and
+    // when another account has signed in, which this is not to be told to.
     mutation.mutateAsync({ enabled: false, clearHome: true }).then(
       (next) => {
+        if (!isStillSignedIn()) return;
         // A user-service older than clearHome answers 200 and keeps the home: that is no deletion.
         // The card may re-render in another view, so focus is placed by id, not by element.
         if (next.homeLatitude !== null || next.homeLongitude !== null) {
@@ -707,6 +711,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         if (heading) focusTarget(heading);
       },
       () => {
+        if (!isStillSignedIn()) return;
         showError(t('smartReturn.saveError'));
         refocus();
       },

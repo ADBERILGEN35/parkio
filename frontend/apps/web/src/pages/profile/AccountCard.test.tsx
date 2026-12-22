@@ -116,6 +116,27 @@ describe('AccountCard log out of all devices', () => {
     expect(await screen.findByText('Login page')).toBeInTheDocument();
   }
 
+  it.each([
+    ['ends them', 204],
+    ['has ended this one already', 401],
+  ])('names the account to the other tabs, also when the server %s', async (_answer, status) => {
+    const written = vi.spyOn(Storage.prototype, 'setItem');
+    const refused = () => HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'No session.'), { status: 401 });
+    server.use(
+      http.post(`${API_BASE}/auth/logout-all`, () =>
+        status === 204 ? new HttpResponse(null, { status }) : refused(),
+      ),
+      http.post(`${API_BASE}/auth/refresh-token`, refused),
+    );
+
+    await logOutOfAllDevices();
+
+    expect(written.mock.calls.filter(([key]) => key === 'parkio.signedOutEverywhere')).toEqual([
+      ['parkio.signedOutEverywhere', `- ${freshUser.id}`],
+    ]);
+    expect(localStorage.getItem('parkio.signedOutEverywhere')).toBeNull();
+  });
+
   it('refreshes an expired access token, then revokes every session', async () => {
     const logoutAllAuth: Array<string | null> = [];
     let refreshes = 0;

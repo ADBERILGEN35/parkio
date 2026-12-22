@@ -18,8 +18,8 @@ import { isParkioApiError } from './sdk-errors';
 const CSRF_HEADER = 'X-XSRF-TOKEN';
 
 /**
- * CSRF token for the cookie transport (web). The API lives on another origin, so the SPA cannot read
- * the HttpOnly XSRF-TOKEN cookie; the backend hands the token out in the login/refresh body and on
+ * CSRF token for the cookie transport (web). The XSRF-TOKEN cookie is HttpOnly, so the SPA cannot read
+ * it on any origin; the backend hands the token out in the login/refresh body and on
  * `GET /auth/csrf`. It is kept in memory only: a reload starts without it, the first cookie
  * refresh/logout is then refused with 403 CSRF_TOKEN_REQUIRED, the token is fetched and the call is
  * retried once. Native clients send the refresh token in the body and never need it.
