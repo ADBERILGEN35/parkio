@@ -109,8 +109,7 @@ updates:
       - dependency-name: "react-native-*"
       - dependency-name: "@react-native-community/netinfo"
       # Expo's own packages take patches within SDK 56; a minor or major belongs to
-      # another SDK (#274). `expo-*` also covers expo-doctor: 1.21 fails on SDK 56, because
-      # it reports a Hermes memory regression that SDK 57 fixes.
+      # another SDK (#274).
       - dependency-name: "expo"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "expo-*"
@@ -123,6 +122,12 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "eslint-config-expo"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # expo-doctor stays put until the SDK upgrade, patches included: 1.19.12 and 1.21 report a
+      # Hermes memory regression that SDK 57 fixes, so the mobile jobs fail on SDK 56 (#1021).
+      - dependency-name: "expo-doctor"
+      # The React Native CLI follows React Native: 20 is the line for 0.81 to 0.88, 21 for 0.89 (#1023).
+      - dependency-name: "@react-native-community/cli*"
+        update-types: ["version-update:semver-major"]
       # The mobile app ships a MapLibre bundle that a script builds with esbuild, and
       # a test pins its version and hash. Dependabot cannot run that script.
       - dependency-name: "maplibre-gl"
@@ -171,3 +176,8 @@ updates:
       # The rule needs the `21-jdk`/`21-jre` tags that the Dockerfiles carry next to the digest.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+      # The web runtime stays on nginx's stable line (even minor, 1.30 today). 1.31 is the
+      # mainline line; #879 proposed it. When mainline 1.33 appears, ignore that line here
+      # too: Dependabot would otherwise propose it instead of the next stable line, 1.32.
+      - dependency-name: "nginx"
+        versions: [">= 1.31, < 1.32"]
