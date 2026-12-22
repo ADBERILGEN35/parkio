@@ -1861,6 +1861,28 @@ class ModerationApplicationServiceTest {
         assertThat(resolved.resolverModeratorId()).isEqualTo(superAdmin);
     }
 
+    /** The admin panel refuses it as well: a suspended super admin could not sign in to undo it. */
+    @Test
+    void aSuperAdminCannotSuspendTheirOwnAccountOnACase() {
+        UUID superAdmin = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.USER, superAdmin);
+        outbox.events.clear();
+
+        assertThatThrownBy(() -> service.resolveCase(
+                new ResolveCaseCommand(caseId, superAdmin, ModerationAction.SUSPEND_USER, "x", true, true)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.OWN_CASE_DECISION);
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(decisions.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+
+        // Closing the case stays possible, and another super admin can suspend the account.
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.SUSPEND_USER, "x",
+                true, true));
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.RESOLVED);
+    }
+
     @Test
     void aPhotoCaseCanOnlyBeDismissed() {
         for (ModerationAction action : List.of(ModerationAction.REJECT, ModerationAction.MARK_RISKY)) {
