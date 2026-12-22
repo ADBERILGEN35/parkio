@@ -34,7 +34,7 @@
   },
   "profile": {
     "title": "Profile",
-    "description": "Keep the public details drivers and moderators use to recognize you.",
+    "description": "Keep your name, phone number and city up to date.",
     "displayName": "Display name",
     "phoneNumber": "Phone number",
     "phoneHint": "An optional + and 8 to 15 digits. Spaces, -, ., ( and ) are ignored.",
