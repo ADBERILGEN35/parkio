@@ -184,6 +184,24 @@ async function toastSettled(page: Page) {
     .toBe(true);
 }
 
+/** Presses "I parked" with a position found and a server that cannot save it, which it answers with a toast. */
+async function pressParkedForToast(page: Page) {
+  await page.route('**/api/v1/parking/sessions', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 'INTERNAL_ERROR', message: 'Internal error', traceId: 'e2e' }),
+    }),
+  );
+  await page.evaluate(({ lat, lng }) => {
+    navigator.geolocation.getCurrentPosition = (found) =>
+      found({ coords: { latitude: lat, longitude: lng, accuracy: 10 } } as GeolocationPosition);
+  }, CENTER);
+  await page.getByRole('button', { name: /start a parking session/i }).click();
+  await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+  await toastSettled(page);
+}
+
 const MAP_PARTS = [
   '[data-testid="map-phone-top-overlay"]',
   '[data-testid="map-phone-card-stack"]',
@@ -207,17 +225,14 @@ test.describe('floating parts at 360x740', () => {
     await showLast.press('Enter');
     await expect(page.getByRole('link', { name: 'View spot details' })).toBeVisible();
     await expect(page.getByTestId('map-search-this-area')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Start a parking session/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /start a parking session/i })).toBeVisible();
     // Every tile request is refused, so the tile notice comes too, in the top overlay: each check
     // below waits for it rather than catching it only when it came in time.
     const tileNotice = page.getByTestId('map-tile-degraded-notice');
     await expect(tileNotice).toBeVisible({ timeout: 15_000 });
     expect(await coveredParts(page, MAP_PARTS), 'pill, tile notice and cards').toEqual([]);
 
-    // Without a location permission "I parked" answers with a toast.
-    await page.getByRole('button', { name: /Start a parking session/ }).click();
-    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
-    await toastSettled(page);
+    await pressParkedForToast(page);
     await expect(tileNotice).toBeVisible();
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
 
@@ -256,10 +271,7 @@ test.describe('floating parts at 360x740', () => {
     await expect(details).toBeVisible();
     await expect(page.getByTestId('map-search-this-area')).toBeVisible();
 
-    // Without a location permission "I parked" answers with a toast.
-    await page.getByRole('button', { name: /Start a parking session/ }).click();
-    await expect(page.locator('[data-sonner-toast]')).toBeVisible();
-    await toastSettled(page);
+    await pressParkedForToast(page);
 
     const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
     const title = page.getByTestId('park-here-start').locator('p', { hasText: /^I parked$/ });
