@@ -34,7 +34,7 @@ Trivy 0.64.1, unique CRITICAL / HIGH:
 
 The [`MinIO upgrade drill`](../../.github/workflows/minio-upgrade-drill.yml) workflow publishes the images it has just built, scanned and drilled. Nobody needs a GHCR login.
 
-**Once, by the owner:** the workflow has only been given read access to the two packages. Open the settings of [`parkio/minio`](https://github.com/users/ADBERILGEN35/packages/container/parkio%2Fminio/settings) and of [`parkio/mc`](https://github.com/users/ADBERILGEN35/packages/container/parkio%2Fmc/settings). Under **Manage Actions access**, set the role of the repository `parkio` from **Read** to **Write**. Keep both packages private.
+It pushes to two packages of its own, `parkio/minio-server` and `parkio/minio-client`, and creates them the first time. The September 2024 images stay in `parkio/minio` and `parkio/mc`, which GitHub Actions can only read.
 
 1. Take the full commit id of `api` and set the repository variable `PARKIO_MINIO_PUBLISH_APPROVED_SHA` to it (Settings → Secrets and variables → Actions → Variables).
 2. Actions → `MinIO upgrade drill` → Run workflow on `api`, with `publish_tag` = `2026-12-21` and `confirm` = `PUBLISH MINIO <first 12 characters of the commit id>`. If one of them does not fit, or `api` has moved on, the run stops before it builds.
@@ -42,15 +42,16 @@ The [`MinIO upgrade drill`](../../.github/workflows/minio-upgrade-drill.yml) wor
 4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
 
 - **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
-- **If the push is refused** (`permission_denied`), the role above is missing. Correct it and use "Re-run failed jobs" within 7 days: that publishes the same images. It also completes a run that pushed only one of the two.
+- **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is not private, set it to private in the package's settings.
+- **After any failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set.
 
 ### Without the workflow
 
-Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
+Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. If the push is refused because the workflow already created the package, give your account write access in its settings. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
 
 ```bash
 TAG=2026-12-21
-for pair in server:minio mc:mc; do
+for pair in server:minio-server mc:minio-client; do
   docker buildx build --platform linux/amd64 --provenance=false --sbom=false --push \
     --target "${pair%%:*}" -t "ghcr.io/adberilgen35/parkio/${pair##*:}:$TAG" docker/minio
   docker buildx imagetools inspect "ghcr.io/adberilgen35/parkio/${pair##*:}:$TAG" --format '{{.Manifest.Digest}}'
@@ -60,8 +61,8 @@ done
 The two printed digests are the only names used from here on. Scan and drill what was pushed. Both must pass:
 
 ```bash
-export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
-export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
+export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
+export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 docker pull "$MINIO_NEW_IMAGE" && docker pull "$MINIO_NEW_MC_IMAGE"
 for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.64.1 \
@@ -72,15 +73,18 @@ bash scripts/ci/minio-upgrade-drill.sh
 
 ## 2. Move the pins
 
-Replace both digests everywhere except in the records and the drill:
+Replace both images everywhere except in the records and the drill. The first line of `sed` moves the names, the second the digests that stand alone:
 
 ```bash
-pinned() { sed -n "s#.*parkio/$1@sha256:\([0-9a-f]\{64\}\).*#\1#p" docker/docker-compose.yml | head -n 1; }
-OLD_SERVER="$(pinned minio)"; OLD_MC="$(pinned mc)"; echo "$OLD_SERVER $OLD_MC"   # two digests
 NEW_SERVER=<server digest, without sha256:>
-NEW_MC=<mc digest, without sha256:>
-git grep -lE "$OLD_SERVER|$OLD_MC" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' |
-  xargs sed -i "s/$OLD_SERVER/$NEW_SERVER/g; s/$OLD_MC/$NEW_MC/g"
+NEW_MC=<client digest, without sha256:>
+OLD_SERVER=efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c
+OLD_MC=456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf
+CHECK=scripts/ci/assert-minio-image-pins.sh
+git grep -lE "$OLD_SERVER|$OLD_MC" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":!$CHECK" |
+  xargs sed -i -e "s#parkio/minio@sha256:$OLD_SERVER#parkio/minio-server@sha256:$NEW_SERVER#g; s#parkio/mc@sha256:$OLD_MC#parkio/minio-client@sha256:$NEW_MC#g" \
+    -e "s/$OLD_SERVER/$NEW_SERVER/g; s/$OLD_MC/$NEW_MC/g"
+sed -i -e "s/^NEW_SERVER_DIGEST=.*/NEW_SERVER_DIGEST='$NEW_SERVER'/" -e "s/^NEW_MC_DIGEST=.*/NEW_MC_DIGEST='$NEW_MC'/" "$CHECK"
 ./scripts/ci/assert-minio-image-pins.sh
 ```
 
@@ -103,8 +107,8 @@ Work as root in one `bash` session that survives a lost connection, for example 
 ```bash
 cd /opt/parkio
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
-NEW=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
-NEW_MC=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
+NEW=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
+NEW_MC=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 VOLUME=parkio_minio-data
 COPY=parkio-minio-before-upgrade
 RETURN=parkio-minio-return

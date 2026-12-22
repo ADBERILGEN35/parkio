@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The MinIO publication: its script against a made-up Docker and registry, and the gates of its job."""
+"""The MinIO publication: its script against a made-up Docker and registry, the gates of its job, and the pin step."""
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,8 +23,8 @@ SERVER, MC, OTHER = ("sha256:" + digit * 64 for digit in "123")
 ENV = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/api", "GITHUB_SHA": SHA,
        "GITHUB_RUN_ID": "7", "APPROVED_SHA": SHA, "CONFIRM": "PUBLISH MINIO 0123456789ab",
        "PUBLISH_TAG": "2026-12-21", "MINIO_NEW_IMAGE": "parkio-minio:candidate", "MINIO_NEW_MC_IMAGE": "parkio-mc:candidate",
-       "BUILT_MINIO_ID": SERVER, "BUILT_MC_ID": MC}
-TAGS = {name: f"ghcr.io/adberilgen35/parkio/{name}:2026-12-21" for name in ("minio", "mc")}
+       "BUILT_SERVER_ID": SERVER, "BUILT_CLIENT_ID": MC}
+TAGS = {name: f"ghcr.io/adberilgen35/parkio/{name}:2026-12-21" for name in ("minio-server", "minio-client")}
 
 
 def digest_of(image_id: str) -> str:
@@ -88,9 +90,11 @@ class Publication(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.saved, self.record = Path(folder.name) / "saved", Path(folder.name) / "record"
         self.docker = Docker()
-        patch = mock.patch.object(publication, "run", self.docker)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.anonymous = mock.Mock(return_value=401)
+        for name, stand_in in (("run", self.docker), ("anonymous_answer", self.anonymous)):
+            patch = mock.patch.object(publication, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def publish(self):
         publication.publish(self.saved, self.record, ENV)
@@ -105,12 +109,12 @@ class Publication(unittest.TestCase):
         publication.export(self.saved, ENV)
         self.docker.images.clear()
         record = self.publish()
-        self.assertEqual(self.docker.pushed, [TAGS["minio"], TAGS["mc"]])
+        self.assertEqual(self.docker.pushed, [TAGS["minio-server"], TAGS["minio-client"]])
         self.assertEqual((record["source_sha"], record["run_id"], record["platform"]), (SHA, "7", "linux/amd64"))
-        self.assertEqual(record["images"]["mc"], {
-            "image_id": MC, "tag": TAGS["mc"], "digest": digest_of(MC),
-            "pin": f"ghcr.io/adberilgen35/parkio/mc@{digest_of(MC)}"})
-        self.assertIn(f"parkio/minio@{digest_of(SERVER)}", (self.record / "SUMMARY.md").read_text(encoding="utf-8"))
+        self.assertEqual(record["images"]["minio-client"], {
+            "image_id": MC, "tag": TAGS["minio-client"], "digest": digest_of(MC),
+            "pin": f"ghcr.io/adberilgen35/parkio/minio-client@{digest_of(MC)}"})
+        self.assertIn(f"parkio/minio-server@{digest_of(SERVER)}", (self.record / "SUMMARY.md").read_text(encoding="utf-8"))
 
     def test_an_image_replaced_after_the_scan_is_not_saved(self):
         self.docker.images["parkio-mc:candidate"] = OTHER
@@ -119,15 +123,15 @@ class Publication(unittest.TestCase):
 
     def test_a_tag_of_another_image_stops_the_job_before_the_first_push(self):
         publication.export(self.saved, ENV)
-        self.docker.registry[TAGS["mc"]] = OTHER
+        self.docker.registry[TAGS["minio-client"]] = OTHER
         self.assert_refused(self.publish, "already names another image")
         self.assertEqual(self.docker.pushed, [])
 
     def test_a_repeated_job_pushes_only_what_is_missing(self):
         publication.export(self.saved, ENV)
-        self.docker.registry[TAGS["minio"]] = SERVER
-        self.assertEqual(self.publish()["images"]["minio"]["digest"], digest_of(SERVER))
-        self.assertEqual(self.docker.pushed, [TAGS["mc"]])
+        self.docker.registry[TAGS["minio-server"]] = SERVER
+        self.assertEqual(self.publish()["images"]["minio-server"]["digest"], digest_of(SERVER))
+        self.assertEqual(self.docker.pushed, [TAGS["minio-client"]])
 
     def test_an_unreadable_registry_is_not_taken_for_a_missing_tag(self):
         publication.export(self.saved, ENV)
@@ -137,7 +141,7 @@ class Publication(unittest.TestCase):
 
     def test_a_changed_archive_is_not_loaded(self):
         publication.export(self.saved, ENV)
-        (self.saved / "minio.tar").write_text(f"parkio-minio:candidate {OTHER}", encoding="utf-8")
+        (self.saved / "minio-server.tar").write_text(f"parkio-minio:candidate {OTHER}", encoding="utf-8")
         self.assert_refused(self.publish, "not the file")
 
         self.docker.loads_as = lambda image_id: OTHER
@@ -152,6 +156,13 @@ class Publication(unittest.TestCase):
         self.docker.registry.clear()
         self.docker.arrives_as = lambda image_id: OTHER
         self.assert_refused(self.publish, "names another image")
+
+    def test_a_package_that_others_can_read_is_an_error(self):
+        publication.export(self.saved, ENV)
+        for self.anonymous.return_value in (200, 503):
+            self.assert_refused(self.publish, "not shown to be private")
+        self.anonymous.side_effect = lambda name: 200 if name == "minio-client" else 401
+        self.assert_refused(self.publish, "parkio/minio-client is not shown")
 
     def test_another_store_or_platform_is_refused(self):
         for name, value in (("driver", "overlayfs"), ("platform", "linux/arm64")):
@@ -196,6 +207,59 @@ class Workflow(unittest.TestCase):
 
     def test_a_publication_is_never_cancelled_by_another_run(self):
         self.assertEqual(self.workflow["concurrency"]["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+
+
+class PinStep(unittest.TestCase):
+    """The commands of runbook section 2, run on a copy of the files that name the images."""
+
+    SERVER, CLIENT = "7" * 64, "8" * 64
+
+    def setUp(self):
+        check = (ROOT / "scripts/ci/assert-minio-image-pins.sh").read_text(encoding="utf-8")
+        self.september = re.findall(r"^EXPECTED_(?:SERVER|MC)='(.*)'$", check, re.M)
+        if self.september[0] not in (ROOT / "docker/docker-compose.yml").read_text(encoding="utf-8"):
+            self.skipTest("the pins have been moved")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tree = Path(folder.name)
+        names = subprocess.run(["git", "grep", "-lE", r"parkio/(minio|mc)(-server|-client)?@sha256:"], cwd=ROOT,
+                               capture_output=True, text=True, check=True).stdout.splitlines()
+        for name in names:
+            (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.tree / name).write_bytes((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
+        self.bash("git init -q . && git -c core.autocrlf=false add -A")
+        runbook = (ROOT / "docs/operations/minio-upgrade-runbook.md").read_text(encoding="utf-8")
+        section = runbook.split("## 2. Move the pins")[1].split("## 3.")[0]
+        block = re.search(r"```bash\n(.*?)```", section, re.S).group(1)
+        self.commands = block.replace("<server digest, without sha256:>", self.SERVER).replace(
+            "<client digest, without sha256:>", self.CLIENT)
+        self.assertNotIn("<", self.commands)
+
+    def bash(self, script: str) -> subprocess.CompletedProcess:
+        return subprocess.run([shutil.which("bash"), "-euo", "pipefail", "-c", script], cwd=self.tree,
+                              capture_output=True, text=True)
+
+    def check(self) -> int:
+        return self.bash("bash scripts/ci/assert-minio-image-pins.sh").returncode
+
+    def test_it_moves_every_pin_and_the_check_accepts_only_a_whole_pair(self):
+        self.assertEqual(self.check(), 0)
+        moved = self.bash(self.commands.replace("./scripts/ci/assert", "bash scripts/ci/assert"))
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        compose = self.tree / "docker/docker-compose.yml"
+        text = compose.read_text(encoding="utf-8")
+        for pin in (f"parkio/minio-server@sha256:{self.SERVER}", f"parkio/minio-client@sha256:{self.CLIENT}"):
+            self.assertIn(pin, text)
+        # What still names the September images: the records, the drill, and the check itself.
+        digests = "|".join(pin.split("sha256:")[1] for pin in self.september)
+        left = self.bash(f"git grep -lE '{digests}' -- . ':!agent-tools'").stdout.split()
+        self.assertEqual(sorted(left), [
+            "docs/operations/minio-ghcr-amd64.md", "docs/operations/minio-upgrade-runbook.md",
+            "scripts/ci/assert-minio-image-pins.sh", "scripts/ci/minio-upgrade-drill.sh"])
+        for wrong in (text.replace(self.SERVER, "9" * 64), text.replace("parkio/minio-client@", "parkio/mc@"),
+                      text + f"# {self.september[0]}\n"):
+            compose.write_text(wrong, encoding="utf-8")
+            self.assertEqual(self.check(), 1)
 
 
 if __name__ == "__main__":

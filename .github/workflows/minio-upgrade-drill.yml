@@ -77,8 +77,8 @@ jobs:
           docker buildx build --load --target mc -t "$MINIO_NEW_MC_IMAGE" docker/minio
           docker run --rm "$MINIO_NEW_IMAGE" --version
           docker run --rm "$MINIO_NEW_MC_IMAGE" --version
-          echo "BUILT_MINIO_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_IMAGE")" >> "$GITHUB_ENV"
-          echo "BUILT_MC_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_MC_IMAGE")" >> "$GITHUB_ENV"
+          echo "BUILT_SERVER_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_IMAGE")" >> "$GITHUB_ENV"
+          echo "BUILT_CLIENT_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_MC_IMAGE")" >> "$GITHUB_ENV"
 
       - name: Scan the images (HIGH and CRITICAL block)
         run: |
@@ -101,9 +101,9 @@ jobs:
       - name: MinIO integration tests against the candidate
         run: |
           set -euo pipefail
-          mapfile -t files < <(grep -rlE 'ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}' services/*/src/test)
+          mapfile -t files < <(grep -rlE 'ghcr\.io/adberilgen35/parkio/minio(-server)?@sha256:[0-9a-f]{64}' services/*/src/test)
           test "${#files[@]}" -gt 0
-          sed -i -E "s#ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}#$MINIO_NEW_IMAGE#" "${files[@]}"
+          sed -i -E "s#ghcr\.io/adberilgen35/parkio/minio(-server)?@sha256:[0-9a-f]{64}#$MINIO_NEW_IMAGE#" "${files[@]}"
           chmod +x gradlew
           ./gradlew --no-daemon --console=plain --continue -Pparkio.integrationTest.requireDocker=true \
             :services:media-service:integrationTest :services:auth-service:integrationTest --tests '*ObjectLock*' --tests '*ErasureCheckpoint*'

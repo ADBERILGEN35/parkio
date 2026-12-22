@@ -7,6 +7,8 @@
 
 Nothing here builds. A tag that already names another image is never moved: an image is recognised by
 its id, which is the digest of its config in the registry. That needs Docker's overlay2 store (ubuntu-24.04).
+The packages are the workflow's own: `parkio/minio` and `parkio/mc` hold the September 2024 images and are
+read-only for GitHub Actions. They have to stay private, which the last check after a push makes sure of.
 docs/operations/minio-upgrade-runbook.md, section 1.
 """
 from __future__ import annotations
@@ -17,10 +19,13 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 REGISTRY = "ghcr.io/adberilgen35/parkio"
-IMAGES = {"minio": "MINIO_NEW_IMAGE", "mc": "MINIO_NEW_MC_IMAGE"}
+# Package: the variables with the local name and with the id of the image that was built.
+IMAGES = {"minio-server": ("MINIO_NEW_IMAGE", "BUILT_SERVER_ID"), "minio-client": ("MINIO_NEW_MC_IMAGE", "BUILT_CLIENT_ID")}
 PLATFORM = "linux/amd64"
 
 
@@ -72,14 +77,14 @@ def sha256(path: Path) -> str:
 
 def export(folder: Path, env: dict[str, str]) -> None:
     built = {}
-    for name, variable in IMAGES.items():
+    for name, (variable, built_id) in IMAGES.items():
         image_id = identify(env[variable])
-        if image_id != env[f"BUILT_{name.upper()}_ID"]:
+        if image_id != env[built_id]:
             raise Refused(f"{env[variable]} is no longer the image this run built and scanned")
         built[name] = image_id
     folder.mkdir(parents=True)
     record = {}
-    for name, variable in IMAGES.items():
+    for name, (variable, _) in IMAGES.items():
         archive = folder / f"{name}.tar"
         output("docker", "save", "-o", str(archive), env[variable])
         record[name] = {"image_id": built[name], "reference": env[variable], "sha256": sha256(archive)}
@@ -97,6 +102,16 @@ def published_digest(reference: str, image_id: str) -> str | None:
     if (manifest.get("config") or {}).get("digest") != image_id:  # an index has no config
         raise Refused(f"{reference} already names another image; it is not overwritten, choose another tag")
     return output("docker", "buildx", "imagetools", "inspect", reference, "--format", "{{.Manifest.Digest}}")
+
+
+def anonymous_answer(name: str) -> int:
+    """What GHCR answers to someone without a login who asks to pull `name`."""
+    package = f"{REGISTRY}/{name}".removeprefix("ghcr.io/")
+    try:
+        with urllib.request.urlopen(f"https://ghcr.io/token?service=ghcr.io&scope=repository:{package}:pull", timeout=30) as reply:
+            return reply.status
+    except urllib.error.HTTPError as error:
+        return error.code
 
 
 def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
@@ -125,6 +140,10 @@ def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
         record["images"][name] = {"image_id": image["image_id"], "tag": tags[name], "digest": digests[name],
                                   "pin": f"{REGISTRY}/{name}@{digests[name]}"}
         print(f"{name}: {record['images'][name]['pin']}")
+        answer = anonymous_answer(name)
+        if answer not in (401, 403):
+            raise Refused(f"parkio/{name} is not shown to be private (GHCR answers {answer} without a login); "
+                          "make it private in the package's settings, then re-run this job")
     target.mkdir(parents=True)
     (target / "minio-images.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     lines = [f"# MinIO images `{env['PUBLISH_TAG']}`, {PLATFORM}, built from `{env['GITHUB_SHA']}`", "",
