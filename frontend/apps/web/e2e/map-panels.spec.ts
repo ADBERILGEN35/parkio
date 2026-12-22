@@ -190,7 +190,7 @@ test.describe('/map panels', () => {
       await handle.evaluate(async (element, pressed) => {
         element.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 100));
-        document.querySelector<HTMLElement>('[aria-label="Zoom in"]')?.click();
+        document.querySelector<HTMLElement>('[aria-label="Zoom in"]')!.click();
       }, key);
       await expect(page.getByRole('button', { name: new RegExp(`Search results, ${to}`) })).toBeVisible();
 
@@ -205,6 +205,28 @@ test.describe('/map panels', () => {
       await expect.poll(offMiddle).toBeLessThan(16);
     });
   }
+
+  test('follow a drag that begins while the map makes room for the sheet', async ({ page }) => {
+    await openMap(page, { width: 360, height: 740 });
+    await expect(page.getByTestId('map-tile-degraded-notice')).toBeVisible({ timeout: 15_000 });
+    await restOf(page, FIRST_MARKER);
+    const placeY = async () => (await page.locator(FIRST_MARKER).boundingBox())!.y;
+    // Beside the marker, in the part of the map that is free with the sheet up and down.
+    const from = (await placeY()) + 20;
+    await page.mouse.move(60, from);
+
+    // Sent in the page: a key press through Playwright waits, and the map would have come to rest.
+    await page.getByRole('button', { name: /Search results, half/ }).evaluate((element) => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    await page.mouse.down();
+    // The press has stopped the map. A few frames in which nothing may start it again.
+    await page.waitForTimeout(100);
+    const pressed = await placeY();
+    await page.mouse.move(60, from - 60, { steps: 6 });
+    await expect.poll(placeY).toBeLessThan(pressed - 50);
+    await page.mouse.up();
+  });
 
   test('take the keyboard through search and results to a marker, its card and back', async ({ page }) => {
     await openMap(page, { width: 360, height: 740 });

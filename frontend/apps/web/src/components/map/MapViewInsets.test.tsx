@@ -7,7 +7,8 @@ import { Recenter } from './Recenter';
 
 /**
  * A map of 360 x 740 px, a pixel to the degree, whose moves run until the test ends them. As in
- * MapLibre, a new move ends the one under way, with its `moveend`.
+ * MapLibre, a new move ends the one under way, with its `moveend`, and so does a press on the map,
+ * which counts as moving only once it becomes a drag.
  */
 const map = vi.hoisted(() => {
   const state = {
@@ -16,14 +17,14 @@ const map = vi.hoisted(() => {
     container: null as unknown as HTMLElement,
     /** The part of the container that holds the markers. The page's map buttons lie beside it. */
     canvas: null as unknown as HTMLElement,
-    listeners: [] as { run: () => void; once: boolean }[],
+    listeners: [] as { type: string; run: () => void }[],
   };
+  const fire = (type: string) =>
+    state.listeners.filter((listener) => listener.type === type).forEach((listener) => listener.run());
   const endMove = () => {
     if (!state.moving) return;
     state.moving = false;
-    const due = state.listeners;
-    state.listeners = due.filter((listener) => !listener.once);
-    due.forEach((listener) => listener.run());
+    fire('moveend');
   };
   const startMove = (options: { padding?: typeof state.padding }) => {
     endMove();
@@ -33,7 +34,12 @@ const map = vi.hoisted(() => {
   return {
     state,
     endMove,
-    drag: () => startMove({}),
+    /** A zoom button, or the wheel. */
+    zoom: () => startMove({}),
+    drag: () => {
+      startMove({});
+      fire('dragstart');
+    },
     easeTo: vi.fn(startMove),
     flyTo: vi.fn(startMove),
     panBy: vi.fn(),
@@ -47,8 +53,7 @@ const map = vi.hoisted(() => {
     getContainer: () => state.container,
     getCanvasContainer: () => state.canvas,
     project: ([x, y]: [number, number]) => ({ x, y }),
-    on: (_type: string, run: () => void) => void state.listeners.push({ run, once: false }),
-    once: (_type: string, run: () => void) => void state.listeners.push({ run, once: true }),
+    on: (type: string, run: () => void) => void state.listeners.push({ type, run }),
     off: (_type: string, run: () => void) => {
       state.listeners = state.listeners.filter((listener) => listener.run !== run);
     },
@@ -86,6 +91,15 @@ const rest = () => {
   map.endMove();
   return nextFrame();
 };
+
+// jsdom has no PointerEvent: a mouse event of that name with an id of its own.
+const pointer = (type: string, button = 0) =>
+  Object.assign(new MouseEvent(type, { bubbles: true, button }), { pointerId: 1 });
+const press = () => {
+  map.state.canvas.dispatchEvent(pointer('pointerdown'));
+  map.endMove();
+};
+const release = () => window.dispatchEvent(pointer('pointerup'));
 
 describe('CenterInUncovered', () => {
   const flight = { current: { restart: null } as MapFlight };
@@ -173,7 +187,7 @@ describe('CenterInUncovered', () => {
     // Some way into the move, which stops there.
     map.state.padding = { ...HALF_SHEET, bottom: 290 };
     map.easeTo.mockClear();
-    map.drag();
+    map.zoom();
     await nextFrame();
     expect(map.easeTo).not.toHaveBeenCalled();
 
@@ -188,18 +202,90 @@ describe('CenterInUncovered', () => {
   it('does not lose a change to a second move that replaces the first at once', async () => {
     const { rerender } = render(<Moves insets={HALF_SHEET} />);
     await rest();
-    map.drag();
+    map.zoom();
     rerender(<Moves insets={LOW_SHEET} />);
     map.easeTo.mockClear();
 
     // The end of the first move is the start of the second: a move the page starts in between is lost.
-    map.drag();
+    map.zoom();
     await nextFrame();
     expect(map.easeTo).not.toHaveBeenCalled();
     await rest();
 
     expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it('goes straight on to a second change of the sheet', async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    rerender(<Moves insets={LOW_SHEET} />);
+    map.easeTo.mockClear();
+
+    rerender(<Moves insets={HALF_SHEET} />);
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it('leaves the map alone while a finger that stopped it stays on it, and through the drag it begins', async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    rerender(<Moves insets={LOW_SHEET} />);
+    map.state.padding = { ...HALF_SHEET, bottom: 290 };
+    map.easeTo.mockClear();
+
+    press();
+    await nextFrame();
+    map.drag();
+    await nextFrame();
+    // The finger lies still, at the end of its way.
+    await rest();
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    release();
+    await nextFrame();
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it('follows a sheet that moves under a finger resting on the map once the finger is lifted', async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    press();
+    map.easeTo.mockClear();
+
+    rerender(<Moves insets={LOW_SHEET} />);
+    await nextFrame();
+    expect(map.easeTo).not.toHaveBeenCalled();
+    release();
+    await nextFrame();
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it('does not wait for a right button, whose release a menu can swallow', async () => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    map.state.canvas.dispatchEvent(pointer('pointerdown', 2));
+    map.easeTo.mockClear();
+
+    rerender(<Moves insets={LOW_SHEET} />);
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it('starts no move when the page has gone meanwhile', async () => {
+    const { rerender, unmount } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    map.zoom();
+    rerender(<Moves insets={LOW_SHEET} />);
+    map.easeTo.mockClear();
+
+    map.endMove();
+    unmount();
+    await nextFrame();
+
+    expect(map.easeTo).not.toHaveBeenCalled();
   });
 
   it("does not follow up the user's move with one for a notice at the top", async () => {
@@ -285,6 +371,68 @@ describe('CenterInUncovered with a place selected already', () => {
     rerender(<Page insets={HALF_SHEET} place={COVERED} />);
 
     expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it('brings it in again when it is chosen anew while the user moves the map', async () => {
+    const { rerender } = render(<Page insets={HALF_SHEET} place={COVERED} />);
+    await rest();
+    await rest();
+    map.drag();
+    rerender(<Page insets={HALF_SHEET} place={null} />);
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it('leaves it where the user has moved the map to', async () => {
+    render(<Page insets={HALF_SHEET} place={COVERED} />);
+    await rest();
+    await rest();
+    map.easeTo.mockClear();
+
+    // The place still lies under the sheet on this map, whatever the move.
+    map.drag();
+    await rest();
+    map.zoom();
+    await rest();
+
+    expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it('brings it in when a panel covers it after an earlier drag', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={COVERED} />);
+    await rest();
+    map.drag();
+    await rest();
+    map.easeTo.mockClear();
+
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it.each([
+    ['still brings it in when a zoom button cuts the way there short', () => map.zoom(), true],
+    ['does not take it back from a user who drags the map on the way there', () => map.drag(), false],
+  ])('%s', async (_, move, comes) => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
+    await rest();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.state.padding = { ...HALF_SHEET, bottom: 200 };
+    map.easeTo.mockClear();
+
+    move();
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({
+      padding: HALF_SHEET,
+      ...(comes ? { center: [180, 560] } : {}),
+      duration: 280,
+    });
   });
 
   it("brings it in after the page's own move, when it was chosen during that move", async () => {

@@ -57,6 +57,8 @@ export function CenterInUncovered({
   /** The move under way is this component's own: it may be replaced at once. */
   const adjustingRef = useRef(false);
   const settleRef = useRef(() => {});
+  /** The fingers and mouse buttons down on the map, and whether the user has dragged since it last settled. */
+  const handRef = useRef({ pressed: new Set<number>(), dragged: false });
   const latitude = keepInView?.latitude ?? null;
   const longitude = keepInView?.longitude ?? null;
 
@@ -66,21 +68,45 @@ export function CenterInUncovered({
 
   useEffect(() => {
     if (!map) return;
+    const { pressed } = handRef.current;
+    const canvas = map.getCanvasContainer();
     let frame = 0;
+    // The next move may have ended the last one, and it starts only after that event: a move started
+    // before it would be lost. A press ends a move too, and a move started then would cut off the drag
+    // the press begins, which the map does not count as moving yet.
+    const settleAtRest = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!map.isMoving() && !pressed.size) settleRef.current();
+      });
+    };
     const onMoveEnd = () => {
       flight.current.restart = null;
       adjustingRef.current = false;
-      cancelAnimationFrame(frame);
-      // The next move may have ended this one. It starts only after this event, and a gesture only with
-      // the map's next frame: a move started before that would be lost, or would stop the gesture.
-      frame = requestAnimationFrame(() => {
-        if (!map.isMoving()) settleRef.current();
-      });
+      settleAtRest();
+    };
+    const onDragStart = () => {
+      handRef.current.dragged = true;
+    };
+    const onPress = (event: PointerEvent) => {
+      if (event.button === 0) pressed.add(event.pointerId);
+    };
+    const onRelease = (event: PointerEvent) => {
+      if (pressed.delete(event.pointerId)) settleAtRest();
     };
     map.on('moveend', onMoveEnd);
+    map.on('dragstart', onDragStart);
+    canvas.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('pointerup', onRelease, true);
+    window.addEventListener('pointercancel', onRelease, true);
     return () => {
       map.off('moveend', onMoveEnd);
+      map.off('dragstart', onDragStart);
+      canvas.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('pointerup', onRelease, true);
+      window.removeEventListener('pointercancel', onRelease, true);
       cancelAnimationFrame(frame);
+      pressed.clear();
     };
   }, [flight, map]);
 
@@ -98,6 +124,8 @@ export function CenterInUncovered({
       const place = center && center.join();
       const picked = place !== applied.kept;
       applied.kept = place;
+      const { dragged } = handRef.current;
+      handRef.current.dragged = false;
       if (!panelMoved && !picked) return;
       const from = uncovered(map, padding);
       const to = uncovered(map, insets);
@@ -105,6 +133,8 @@ export function CenterInUncovered({
       const { clientWidth, clientHeight } = map.getContainer();
       const covered =
         at !== null &&
+        // The user has dragged the map since it set off for the place: the view is theirs.
+        (picked || !dragged) &&
         // Wholly outside the map the user has left it behind: it is not fetched back.
         at.x > -HALF_MARKER && at.x < clientWidth + HALF_MARKER &&
         at.y > -HALF_MARKER && at.y < clientHeight + HALF_MARKER &&
@@ -117,9 +147,9 @@ export function CenterInUncovered({
     if (before?.map !== map) map.jumpTo({ padding: insets });
     else if (flight.current.restart && !(samePanels(before.insets, insets) && before.insets.top === insets.top)) {
       flight.current.restart();
-    } else if (!map.isMoving() || adjustingRef.current) {
+    } else if ((!map.isMoving() || adjustingRef.current) && !handRef.current.pressed.size) {
       settle();
-    } // Else the user, or the page, is moving the map: that move ends first.
+    } // Else the page is moving the map, or the user has it in hand: that ends first.
   }, [flight, insets, latitude, longitude, map]);
 
   return null;
