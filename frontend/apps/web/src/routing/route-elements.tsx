@@ -2,6 +2,7 @@ import { ProfileSkeleton } from '@parkio/ui';
 import {
   createElement,
   lazy,
+  useEffect,
   useState,
   type ComponentType,
   type ReactElement,
@@ -10,16 +11,12 @@ import { Outlet } from 'react-router-dom';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
 import { loadStaffCatalogues } from '@/i18n/catalogueBackend';
+import { importAgain } from '@/lib/importAgain';
 import { AccountPreparingPage } from '@/pages/AccountPreparingPage';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
-import { CheckEmailPage } from '@/pages/CheckEmailPage';
-import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { PrivacyPage, TermsPage } from '@/pages/LegalPage';
-import { LoginPage } from '@/pages/LoginPage';
+import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { RegisterPage } from '@/pages/RegisterPage';
-import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
-import { VerifyEmailPage } from '@/pages/VerifyEmailPage';
 import {
   ROUTE_COMPONENT_KEYS,
   type RouteComponentKey,
@@ -32,8 +29,11 @@ interface RouteElementRegistration {
   readonly eagerComponent?: ComponentType;
   /** Suspends until its page module is loaded, unless it was loaded before. */
   readonly lazyComponent?: ComponentType;
-  /** Starts loading the page module; a failed load is tried again by the next render or preload. */
-  readonly preload?: () => void;
+  /**
+   * Starts loading the page module; a failed load is tried again by the next render or preload.
+   * Resolves once the load has ended, also when it failed.
+   */
+  readonly preload?: () => Promise<void>;
 }
 
 function eager(component: ComponentType): RouteElementRegistration {
@@ -44,10 +44,12 @@ function eager(component: ComponentType): RouteElementRegistration {
  * A page whose module loads on demand. A module that has already arrived (preloaded with the
  * start-up files or on the visitor's intent) renders at once: no fallback is committed, so React
  * does not hold the page back for its fallback throttle and the page's queries start in the same
- * commit. Otherwise it is an ordinary React.lazy page.
+ * commit. Otherwise it is an ordinary React.lazy page, or, with `waiting`, one that shows that
+ * element itself until the module is there: React's throttle then never holds it back.
  */
 export function lazyComponent(
   loader: () => Promise<{ default: ComponentType }>,
+  waiting?: ReactElement,
 ): RouteElementRegistration {
   let loaded: ComponentType | undefined;
   let pending: Promise<ComponentType> | undefined;
@@ -67,13 +69,55 @@ export function lazyComponent(
     const [component] = useState(() => loaded ?? LazyPage);
     return createElement(component, props);
   }
+  function WaitingRoute() {
+    const [page, setPage] = useState<{ component?: ComponentType; error?: unknown }>({ component: loaded });
+    const arrived = page.component !== undefined;
+    useEffect(() => {
+      if (arrived) return undefined;
+      let mounted = true;
+      load().then(
+        (component) => mounted && setPage({ component }),
+        (error: unknown) => mounted && setPage({ error }),
+      );
+      return () => {
+        mounted = false;
+      };
+    }, [arrived]);
+    if ('error' in page) throw page.error;
+    return page.component ? createElement(page.component) : waiting;
+  }
   return Object.freeze({
-    lazyComponent: LazyRoute,
-    preload: () => {
-      // A failure here is not the visitor's: the render that needs the page reports it.
-      load().catch(() => undefined);
-    },
+    lazyComponent: waiting ? WaitingRoute : LazyRoute,
+    // A failure here is not the visitor's: the render that needs the page reports it.
+    preload: () =>
+      load().then(
+        () => undefined,
+        () => undefined,
+      ),
   });
+}
+
+type AuthPages = typeof import('@/pages/authPages');
+
+let authPages: Promise<AuthPages> | undefined;
+
+/** One request for all six pages: a second copy of the file would not know the first one's draft. */
+function loadAuthPages(): Promise<AuthPages> {
+  authPages ??= importAgain(() => import('@/pages/authPages')).catch((error: unknown) => {
+    authPages = undefined;
+    throw error;
+  });
+  return authPages;
+}
+
+const authPageWaiting = <AuthPageRestoring />;
+
+/** The waiting state is the one the sign-in page itself shows while the session is restored. */
+function authPage(name: keyof AuthPages): RouteElementRegistration {
+  return lazyComponent(
+    () => loadAuthPages().then((pages) => ({ default: pages[name] })),
+    authPageWaiting,
+  );
 }
 
 /** A staff page: its module and the staff catalogues arrive before it renders. */
@@ -128,12 +172,12 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   Record<RouteComponentKey, RouteElementRegistration>
 > = Object.freeze({
   [ROUTE_COMPONENT_KEYS.ROUTE_ACCESSIBILITY]: eager(RuntimeRouteRoot),
-  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: eager(LoginPage),
-  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: eager(RegisterPage),
-  [ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE]: eager(ForgotPasswordPage),
-  [ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE]: eager(ResetPasswordPage),
-  [ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE]: eager(CheckEmailPage),
-  [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE]: eager(VerifyEmailPage),
+  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: authPage('LoginPage'),
+  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: authPage('RegisterPage'),
+  [ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE]: authPage('ForgotPasswordPage'),
+  [ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE]: authPage('ResetPasswordPage'),
+  [ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE]: authPage('CheckEmailPage'),
+  [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE]: authPage('VerifyEmailPage'),
   [ROUTE_COMPONENT_KEYS.TERMS_PAGE]: eager(TermsPage),
   [ROUTE_COMPONENT_KEYS.PRIVACY_PAGE]: eager(PrivacyPage),
   [ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE]: lazyComponent(() =>
@@ -256,5 +300,6 @@ export const ROUTE_FALLBACK_REGISTRY: Readonly<
 > = Object.freeze({
   none: null,
   shared: <RouteFallback />,
+  auth: authPageWaiting,
   profile: createProfileRouteFallback(),
 });

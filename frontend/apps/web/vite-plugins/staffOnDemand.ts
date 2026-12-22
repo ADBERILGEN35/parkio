@@ -30,12 +30,21 @@ export function isStaffOnly(id: string): boolean {
   return STAFF_ONLY.some((rule) => rule.test(path));
 }
 
+/**
+ * The sign-in pages (src/pages/authPages.ts). Without the mark a small component they share with the
+ * profile page is merged into their file. The profile page would then load all of them, and the file's
+ * exports would get short names, which a retry under a new address (src/lib/importAgain.ts) cannot read.
+ */
+export function isAuthPagesFile(id: string): boolean {
+  return /\/src\/pages\/authPages\.ts$/.test(modulePath(id));
+}
+
 export function staffOnDemandPlugin(): Plugin {
   return {
     name: 'parkio-staff-on-demand',
     apply: 'build',
     transform(_code, id) {
-      return isStaffOnly(id) ? { moduleSideEffects: 'no-treeshake' } : null;
+      return isStaffOnly(id) || isAuthPagesFile(id) ? { moduleSideEffects: 'no-treeshake' } : null;
     },
   };
 }

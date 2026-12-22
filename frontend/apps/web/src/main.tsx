@@ -12,7 +12,7 @@ const container = document.getElementById('root')!;
 async function bootstrap() {
   const [
     { App },
-    { createWebAppRuntime },
+    { createWebAppRuntime, firstPageLoaded, loadAuthPagesLater },
     { initFrontendErrorReporting },
     { initI18n },
     { initProductAnalytics },
@@ -29,12 +29,14 @@ async function bootstrap() {
   const runtime = createWebAppRuntime();
   initFrontendErrorReporting(() => runtime.authStore.getState().isAuthenticated);
   registerServiceWorker();
+  await firstPageLoaded(window.location.pathname);
 
   createRoot(container).render(
     <StrictMode>
       <App runtime={runtime} />
     </StrictMode>,
   );
+  loadAuthPagesLater();
 }
 
 // Nothing is on screen yet, and the app's error screen is one of the files that may be missing.
