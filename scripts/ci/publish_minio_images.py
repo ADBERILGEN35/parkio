@@ -95,7 +95,9 @@ def published_digest(reference: str, image_id: str) -> str | None:
     """The digest of `reference` in the registry if it is this image, None if there is no such tag."""
     done = run("docker", "buildx", "imagetools", "inspect", reference, "--raw")
     if done.returncode != 0:
-        if done.stderr.strip().endswith(f"{reference}: not found"):
+        # GHCR may answer 403 for a package that does not exist yet. A login that may push may also read, so
+        # behind a 403 there is no tag that this job could overwrite.
+        if done.stderr.strip().endswith((f"{reference}: not found", "403 Forbidden")):
             return None
         raise Refused(f"could not read {reference}: {done.stderr.strip()}")
     manifest = json.loads(done.stdout)

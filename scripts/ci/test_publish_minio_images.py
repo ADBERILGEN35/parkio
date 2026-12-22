@@ -135,9 +135,22 @@ class Publication(unittest.TestCase):
 
     def test_an_unreadable_registry_is_not_taken_for_a_missing_tag(self):
         publication.export(self.saved, ENV)
-        for self.docker.failure in ("ERROR: 403 Forbidden", "ERROR: dial tcp: lookup ghcr.io: host not found"):
+        for self.docker.failure in ("ERROR: 401 Unauthorized", "ERROR: dial tcp: lookup ghcr.io: host not found"):
             self.assert_refused(self.publish, "could not read")
         self.assertEqual(self.docker.pushed, [])
+
+    def test_a_package_that_does_not_exist_yet_is_created_by_the_push(self):
+        for answer in (f"ERROR: {TAGS['minio-client']}: not found", "ERROR: unexpected status from HEAD request: 403 Forbidden"):
+            with self.subTest(answer):
+                self.docker.failure = answer
+                self.assertIsNone(publication.published_digest(TAGS["minio-client"], MC))
+
+    def test_the_publish_command_checks_the_request_again(self):
+        publication.export(self.saved, ENV)
+        for change, code in (({"APPROVED_SHA": ""}, 1), ({}, 0)):
+            with mock.patch.dict(publication.os.environ, ENV | change, clear=True):
+                self.assertEqual(publication.main(["publish", str(self.saved), str(self.record)]), code)
+            self.assertEqual(self.record.exists(), code == 0)
 
     def test_a_changed_archive_is_not_loaded(self):
         publication.export(self.saved, ENV)
@@ -199,6 +212,11 @@ class Workflow(unittest.TestCase):
                      "MinIO integration tests against the candidate"):
             self.assertNotIn("if", self.jobs["drill"]["steps"][names.index(name)], name)
             self.assertLess(names.index(name), names.index("Save the images for the publish job"))
+
+    def test_the_ci_gate_allows_the_job_to_be_skipped_on_a_pull_request(self):
+        policy = json.loads((ROOT / ".github/ci-gate-policy.json").read_text(encoding="utf-8"))
+        self.assertIn(("minio-upgrade-drill.yml", self.jobs["publish"]["name"]),
+                      {(skip["workflow"], skip["job"]) for skip in policy["allowed_skips"]})
 
     def test_the_publish_job_does_not_build(self):
         script = "\n".join(step.get("run", "") for step in self.jobs["publish"]["steps"])

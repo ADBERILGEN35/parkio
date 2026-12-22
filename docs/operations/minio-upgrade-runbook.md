@@ -36,14 +36,23 @@ The [`MinIO upgrade drill`](../../.github/workflows/minio-upgrade-drill.yml) wor
 
 It pushes to two packages of its own, `parkio/minio-server` and `parkio/minio-client`, and creates them the first time. The September 2024 images stay in `parkio/minio` and `parkio/mc`, which GitHub Actions can only read.
 
-1. Take the full commit id of `api` and set the repository variable `PARKIO_MINIO_PUBLISH_APPROVED_SHA` to it (Settings → Secrets and variables → Actions → Variables).
-2. Actions → `MinIO upgrade drill` → Run workflow on `api`, with `publish_tag` = `2026-12-21` and `confirm` = `PUBLISH MINIO <first 12 characters of the commit id>`. If one of them does not fit, or `api` has moved on, the run stops before it builds.
-3. When the drill is green, the job `Publish the drilled MinIO images` waits for the owner. Approve the environment `candidate-publication`. Clear the variable when the job is done.
+1. Set the repository variable to the commit of `api` and start the workflow. GitHub shows no "Run workflow" button, because the file is not on `master`:
+
+   ```bash
+   SHA="$(gh api repos/ADBERILGEN35/parkio/commits/api --jq .sha)"
+   gh variable set PARKIO_MINIO_PUBLISH_APPROVED_SHA --repo ADBERILGEN35/parkio --body "$SHA"
+   gh workflow run minio-upgrade-drill.yml --repo ADBERILGEN35/parkio --ref api \
+     -f publish_tag=2026-12-21 -f confirm="PUBLISH MINIO ${SHA:0:12}"
+   ```
+
+   If `api` moves on in between, the run stops before it builds. Run the block again.
+2. When the drill is green, the job `Publish the drilled MinIO images` waits for the owner. Approve the environment `candidate-publication`, or reject it: another run on `api` waits until then.
+3. When the job is green, clear the variable: `gh variable delete PARKIO_MINIO_PUBLISH_APPROVED_SHA --repo ADBERILGEN35/parkio`.
 4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
 
 - **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
 - **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is not private, set it to private in the package's settings.
-- **After any failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set.
+- **After any failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set, or the job is skipped.
 
 ### Without the workflow
 
