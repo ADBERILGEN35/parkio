@@ -53,9 +53,9 @@ public class GeocodingService {
                 + ":" + keyPart(properties.getProvider().getLanguage());
     }
 
-    /** Codes in any case and spacing mean the same to the provider. */
-    private static String keyPart(String codes) {
-        return codes == null ? "" : codes.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+    /** As configured, because that is what the provider is sent, and {@code "tr, gr"} need not mean {@code "tr,gr"}. */
+    private static String keyPart(String setting) {
+        return setting == null ? "" : setting;
     }
 
     /**

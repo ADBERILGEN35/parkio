@@ -32,7 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * #615: a municipal feed that never answers must not hold up the rest of parking-service. With the
- * 27 s IZUM read timeout such a run takes about 87 s, and a stall mid-body about 171 s. While every
+ * 45 s IZUM read timeout such a run takes about 94 s, and a stall mid-body about 190 s. While every
  * {@code @Scheduled} job shared one scheduler thread, the outbox relay (1 s), the spot-expiry job and
  * the other feeds all waited that long.
  *

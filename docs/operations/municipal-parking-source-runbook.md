@@ -110,14 +110,20 @@ doing it.
 2026-11-23 the feed sent it 11.6-24.9 s after the request, so the old 5s timed out on every attempt
 and #523 raised it to 27s. In slow hours that is not enough either. Estimated from the durations of
 the 24 runs between 09:03 and 10:16 UTC on 2026-12-12: 54 of 63 requests ran into the 27s, and five
-of the nine answers came in the last 1.1 s before it. The feed was slow, not down, and 15 of the 24
-runs failed. A request that is given up and sent again starts the wait anew, so a longer wait helps
-more than another attempt: two attempts of 45s do better than three of 27s as soon as 4 of those 54
-requests would have been answered between 27 and 45 s. A run in which nothing answers takes about as
-long as before (94 s instead of 87 s), so failures are noticed and alerted at the same pace, and the
-feed gets fewer requests. How long the slow answers really take is not known, because every one was
-cut off: after the release, compare the failed runs per day in `municipal_source_sync_runs` with
-those before it (131 of 514 on 2026-12-11). To go back without a new image, set in the env file
+of the nine answers came in about the last second before it, which points to a slow feed and not to
+one that is down. 15 of those 24 runs failed, and 12 of the 13 that ended between 10:19 and 11:02. A
+request that is given up and sent again starts the wait anew, so a longer wait can help more than
+another attempt: if attempts are independent, two of 45s are about even with three of 27s when 4 of
+those 54 requests would have been answered between 27 and 45 s, and better from 5. A run in which
+nothing answers takes about as long as before (94 s instead of 87 s), so failures are noticed and
+alerted at the same pace, and the feed gets fewer requests.
+
+How long the slow answers really take is not known, because every one was cut off. Check it after the
+release in `municipal_source_sync_runs`. The failed runs per day say little on their own: they were
+between 4 and 131 a day from 2026-12-05 to 2026-12-11. Look at the slow hours, that is at the runs
+longer than about 47 s (a first attempt that timed out), and at how many of them succeed, and at runs
+of 27 to 47 s, whose answer the old limit would have cut off. To go back without a new image, set in
+the env file
 `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT=27s`, `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME=30s` and
 `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES=2`, all three together, and recreate parking-service.
 

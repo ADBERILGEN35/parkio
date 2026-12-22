@@ -12,10 +12,10 @@ import org.junit.jupiter.api.Test;
 /**
  * #523: the İZUM read timeout. On 2026-11-23 the feed sent its first byte 11.6-24.9 s after the
  * request, so the old 5 s read timeout failed every attempt. On 2026-12-12 between 09:03 and 10:16 UTC, 54
- * of 63 requests ran into the 27 s that followed, and five of the nine answers came in its last 1.1 s. The
- * default must reach well past that, end inside {@code max-response-time}, and reach production: the production Compose overlay passes
- * {@code PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT} with a default of its own, which wins over the default
- * in {@code application.yml}.
+ * of 63 requests ran into the 27 s that followed, and five of the nine answers came in about the last
+ * second before it. The default must reach well past that, end inside {@code max-response-time}, and reach
+ * production: the production Compose overlay passes {@code PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT} with a
+ * default of its own, which wins over the default in {@code application.yml}.
  *
  * <p>The files are read from disk on purpose: {@code src/test/resources} carries its own
  * {@code application.yml}, which shadows the production one in every test JVM.

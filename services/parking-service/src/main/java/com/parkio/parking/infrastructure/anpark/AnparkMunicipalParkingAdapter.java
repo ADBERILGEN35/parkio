@@ -30,7 +30,8 @@ import org.springframework.stereotype.Component;
  * <p>Upstream has no trustworthy live occupancy. {@link #normalizeOccupancy} always returns empty.
  * Explicit {@code active=false} rows, also when the value is sent as text, are excluded from the
  * authoritative sync set so missing-set reconciliation soft-deactivates them without counting them as
- * validation rejects, whatever else in the row can be read. The records a run
+ * validation rejects, also when another value of the row cannot be read. A feed in which every row is
+ * inactive and one of them cannot be read is incomplete instead, and changes nothing. The records a run
  * rejects are named once per run, from {@link #normalizeOccupancy} ({@link MunicipalRejectedRecordObserver}).
  */
 @Component

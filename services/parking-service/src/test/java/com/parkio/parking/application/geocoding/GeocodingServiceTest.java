@@ -144,16 +144,13 @@ class GeocodingServiceTest {
         when(cache.get(anyString())).thenReturn(Optional.of(List.of()));
 
         service("tr", "tr").search("Konak Pier", 5, null);
-        service("TR", " tr ").search("Konak Pier", 5, null);
+        service("tr, gr", "tr").search("Konak Pier", 5, null);
         service("tr,gr", "tr").search("Konak Pier", 5, null);
         service("tr", "en").search("Konak Pier", 5, null);
 
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
         verify(cache, times(4)).get(keys.capture());
-        List<String> all = keys.getAllValues();
-        assertThat(all.get(1)).isEqualTo(all.get(0));
-        assertThat(all.get(2)).isNotEqualTo(all.get(0));
-        assertThat(all.get(3)).isNotIn(all.get(0), all.get(2));
+        assertThat(keys.getAllValues()).doesNotHaveDuplicates();
     }
 
     // --- near point (#811): the provider prefers the area the user is looking at ---
