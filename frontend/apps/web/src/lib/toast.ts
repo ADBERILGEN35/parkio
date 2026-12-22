@@ -16,7 +16,7 @@ export function showError(message: string) {
 
 /**
  * An error with text the user has to copy by hand, such as a link the app could neither share nor
- * copy (#811). It stays until the user closes it or the account changes (see
+ * copy (#811). It stays until the user closes it or the account's session ends in this tab (see
  * {@link dismissCopyableTexts}), and one tap selects the whole text.
  */
 export function showErrorWithCopyableText(message: string, text: string) {
