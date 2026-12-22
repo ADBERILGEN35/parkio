@@ -33,7 +33,6 @@ export {
   NOTIFICATIONS_PAGE_SIZE,
   joinNotificationPages,
   keepNotificationsRead,
-  markNotificationsRead,
   nextNotificationCursor,
   replaceNotification,
   type NotificationCursor,

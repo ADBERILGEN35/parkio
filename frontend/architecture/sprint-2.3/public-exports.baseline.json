@@ -576,11 +576,6 @@
       "source": "./notification-pages"
     },
     {
-      "name": "markNotificationsRead",
-      "kind": "value",
-      "source": "./notification-pages"
-    },
-    {
       "name": "nextNotificationCursor",
       "kind": "value",
       "source": "./notification-pages"

@@ -29,21 +29,6 @@ export function replaceNotification(pages: AppNotification[][], updated: AppNoti
 }
 
 /**
- * `pages` after a "mark all read" that was asked for while the list held `shown`: those are read now. One that
- * arrived since may have missed it, so it stays as it is.
- */
-export function markNotificationsRead(
-  pages: AppNotification[][],
-  shown: AppNotification[][],
-  readAt: string,
-): AppNotification[][] {
-  const read = shown.map((page) =>
-    page.map((row) => (isUnreadNotification(row) ? { ...row, status: 'READ' as const, readAt } : row)),
-  );
-  return keepNotificationsRead(read, pages);
-}
-
-/**
  * `next` with every notification that is read in `shown` kept read. An answer asked for before a mark-as-read
  * still calls it unread, and so do the pages a list held when it began to load an older one. A read notification
  * never becomes unread again, so the read one is always the newer truth.

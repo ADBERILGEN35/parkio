@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, FlatList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { joinNotificationPages, markNotificationsRead, replaceNotification } from '@parkio/api-client';
+import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { useAnnounceOnIos } from '@/components/ui/announce';
@@ -123,19 +123,7 @@ export default function NotificationsScreen() {
    */
   const markAllRead = useMutation({
     mutationFn: () => notificationsApi.markAllRead(),
-    onMutate: () => queryClient.getQueryData<NotificationPages>(notificationsKeys.all)?.pages ?? [],
-    onSuccess: (_, __, shown) => {
-      // The rows are read at once: "show older" may cancel the fetch below and keep the rows it has.
-      queryClient.setQueryData<NotificationPages>(
-        notificationsKeys.all,
-        (current) =>
-          current && {
-            ...current,
-            pages: markNotificationsRead(current.pages, shown, new Date().toISOString()),
-          },
-      );
-      return queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
   /** Why mark all read failed, with the trace id support asks for, as on the sign-in form (#771). */
   const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
@@ -197,18 +185,25 @@ export default function NotificationsScreen() {
   // Not while it is tried again, so that a second failure is spoken too.
   const olderError =
     query.isFetchNextPageError && !query.isFetchingNextPage ? t('notifications.loadOlderError') : null;
-  // Said once older ones were loaded: the button, if it is still there, says nothing about them.
-  const olderLoaded =
-    (pages?.length ?? 0) > 1 ? t('notifications.loadedCount', { count: notifications.length }) : null;
   useAnnounceOnIos(olderError);
-  useAnnounceOnIos(olderLoaded);
 
+  const loadedCount = (count: number) => t('notifications.loadedCount', { count });
+  /** Says how many are loaded now, to a screen reader too; an arrival later changes the line silently. */
+  const loadOlder = async () => {
+    const { data, isFetchNextPageError } = await query.fetchNextPage();
+    if (data && !isFetchNextPageError) {
+      AccessibilityInfo.announceForAccessibility(loadedCount(joinNotificationPages(data.pages).length));
+    }
+  };
+
+  // Under an empty filter the line would contradict the text above it.
+  const showsLoaded = (pages?.length ?? 0) > 1 && filtered.length > 0;
   const olderNotifications =
-    query.hasNextPage || olderLoaded ? (
+    query.hasNextPage || showsLoaded ? (
       <View style={styles.older}>
-        {olderLoaded ? (
-          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-            {olderLoaded}
+        {showsLoaded ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {loadedCount(notifications.length)}
           </AppText>
         ) : null}
         {olderError ? (
@@ -227,7 +222,9 @@ export default function NotificationsScreen() {
             variant="tonal"
             size="sm"
             loading={query.isFetchingNextPage}
-            onPress={() => void query.fetchNextPage()}
+            // Loading older ones would cancel the refetch that shows them all read.
+            disabled={markAllRead.isPending}
+            onPress={() => void loadOlder()}
           />
         ) : null}
       </View>

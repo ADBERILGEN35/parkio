@@ -5,7 +5,6 @@ import {
   NOTIFICATIONS_PAGE_SIZE,
   joinNotificationPages,
   keepNotificationsRead,
-  markNotificationsRead,
   nextNotificationCursor,
   replaceNotification,
 } from './notification-pages';
@@ -57,22 +56,6 @@ describe('replaceNotification', () => {
     const pages = replaceNotification([rows(0, 3), rows(3, 3)], row(4, true));
 
     expect(pages.flat().filter((item) => item.status === 'READ').map((item) => item.id)).toEqual(['n-4']);
-  });
-});
-
-describe('markNotificationsRead', () => {
-  it('marks what the list showed when it was asked for, on any page, and not what arrived since', () => {
-    const shown = [[row(1), row(2, true)], [row(3)]];
-
-    const marked = markNotificationsRead([[row(0), row(1), row(2, true)], [row(3)]], shown, '2026-11-30T11:00:00Z');
-
-    expect(marked.flat().map((item) => item.readAt)).toEqual([
-      null,
-      '2026-11-30T11:00:00Z',
-      '2026-11-30T10:00:00Z',
-      '2026-11-30T11:00:00Z',
-    ]);
-    expect(marked[0]?.[0]).toEqual(row(0));
   });
 });
 

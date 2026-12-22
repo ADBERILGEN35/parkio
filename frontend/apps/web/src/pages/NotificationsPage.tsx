@@ -1,4 +1,4 @@
-import { joinNotificationPages, markNotificationsRead, replaceNotification } from '@parkio/api-client';
+import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification } from '@parkio/types';
 import {
   Button,
@@ -66,20 +66,8 @@ export function NotificationsPage() {
   });
   const markAllRead = useMutation({
     mutationFn: () => sdk.notificationsApi.markAllRead(),
-    onMutate: () => queryClient.getQueryData<NotificationPages>(notificationsKeys.all)?.pages ?? [],
-    onSuccess: (_, __, shown) => {
-      // The rows are read at once: "show older" may cancel the fetch below and keep the rows it has.
-      queryClient.setQueryData<NotificationPages>(
-        notificationsKeys.all,
-        (current) =>
-          current && {
-            ...current,
-            pages: markNotificationsRead(current.pages, shown, new Date().toISOString()),
-          },
-      );
-      // The list and the count both changed: fetch them again before the button settles.
-      return queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
-    },
+    // The list and the count both changed: fetch them again before the button settles.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
   // Offered while anything is unread, the ones shown or older ones the server still counts.
   const canMarkAllRead =
@@ -136,6 +124,8 @@ export function NotificationsPage() {
               ? {
                   load: query.fetchNextPage,
                   loading: query.isFetchingNextPage,
+                  // Loading older ones would cancel the refetch that shows them all read.
+                  held: markAllRead.isPending,
                   // Not while it is tried again, so that a second failure is announced too.
                   error: query.isFetchNextPageError && !query.isFetchingNextPage ? query.error : null,
                 }
@@ -150,6 +140,8 @@ export function NotificationsPage() {
 interface OlderNotifications {
   load: () => Promise<{ hasNextPage: boolean }>;
   loading: boolean;
+  /** Not to be asked for right now. */
+  held: boolean;
   error: Error | null;
 }
 
@@ -164,14 +156,16 @@ function NotificationsBoard({
   const { t } = useTranslation('parking');
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const footerRef = useRef<HTMLParagraphElement>(null);
+  /** Whether "show older" has the focus, or had it when it went away. */
+  const olderFocused = useRef(false);
+  const olderInactive = older === null || older.loading || older.held;
 
-  const loadOlder = async (button: HTMLButtonElement) => {
-    if (!older || older.loading) return;
+  const loadOlder = async () => {
+    if (olderInactive) return;
     const { hasNextPage } = await older.load();
     // The last page takes the button away: the line below it keeps the keyboard's place, unless the
     // user has gone somewhere else meanwhile.
-    const focused = document.activeElement;
-    if (!hasNextPage && (focused === null || focused === document.body || focused === button)) {
+    if (!hasNextPage && olderFocused.current) {
       footerRef.current?.focus({ preventScroll: true });
     }
   };
@@ -260,8 +254,14 @@ function NotificationsBoard({
           <Button
             variant="outline"
             className="aria-disabled:opacity-60"
-            aria-disabled={older.loading}
-            onClick={(event) => void loadOlder(event.currentTarget)}
+            aria-disabled={olderInactive}
+            onFocus={() => {
+              olderFocused.current = true;
+            }}
+            onBlur={() => {
+              olderFocused.current = false;
+            }}
+            onClick={() => void loadOlder()}
           >
             {t(older.loading ? 'notifications.loadingOlder' : 'notifications.loadOlder')}
           </Button>

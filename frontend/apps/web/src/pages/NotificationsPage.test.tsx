@@ -768,29 +768,33 @@ describe('older notifications (E2E-WC-19)', () => {
   });
 
   it('leaves nothing unread when older ones are asked for right after marking all read', async () => {
-    const all = unreadNotifications(60);
-    usePagingServer(all);
+    const { pages } = usePagingServer(unreadNotifications(60));
     renderInShell(['/notifications']);
     const user = userEvent.setup();
     await showOlder();
-    // The refetch after the PATCH stays on its way, so that loading older ones takes its place.
     let refetched = () => {};
-    server.use(
-      http.get(
-        `${API_BASE}/notifications/me`,
-        async () => {
-          refetched();
-          await new Promise(() => {});
-        },
-        { once: true },
-      ),
-    );
     const refetch = new Promise<void>((resolve) => {
       refetched = resolve;
     });
+    let answer = () => {};
+    const wait = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    // Holds the refetch after the PATCH back, then lets the paging server answer it.
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, async () => {
+        refetched();
+        await wait;
+      }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
     await refetch;
+    // Loading older ones now would take the refetch's place and keep the rows unread.
+    await user.click(await showOlder());
+    expect(pages).toEqual(['newest']);
+    answer();
+    await waitFor(async () => expect(await showOlder()).toHaveAttribute('aria-disabled', 'false'));
     await user.click(await showOlder());
 
     expect(await screen.findByText('Update 59')).toBeInTheDocument();
@@ -812,6 +816,26 @@ describe('older notifications (E2E-WC-19)', () => {
 
     expect(await screen.findByText('Update 59')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^All/ })).toHaveFocus();
+  });
+
+  it('does not take the focus when the row marked as read meanwhile gave its own up', async () => {
+    const all = readThenUnread(60, 0);
+    Object.assign(all[0]!, { status: 'SENT', readAt: null });
+    const { older } = usePagingServer(all);
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    await user.click(await showOlder());
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument());
+    answer();
+
+    const line = await screen.findByText('Your 60 most recent notifications are loaded.');
+    expect(line).not.toHaveFocus();
   });
 
   it('keeps a notification read that was marked while older ones were on their way', async () => {

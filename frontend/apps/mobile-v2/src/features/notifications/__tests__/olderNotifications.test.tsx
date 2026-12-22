@@ -221,11 +221,20 @@ describe('older notifications', () => {
     renderScreen();
     expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
     expect(await screen.findByText(SHOW_OLDER)).toBeTruthy();
-    // The refetch after the PATCH stays on its way, so that loading older ones takes its place.
-    getMyNotifications.mockImplementationOnce(() => new Promise(() => {}));
+    const answerAsUsual = getMyNotifications.getMockImplementation()!;
+    let answer = () => {};
+    const wait = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    getMyNotifications.mockImplementationOnce((options) => wait.then(() => answerAsUsual(options)));
 
     fireEvent.press(await screen.findByText('Tümünü okundu işaretle'));
     await waitFor(() => expect(getMyNotifications).toHaveBeenCalledTimes(2));
+    // Loading older ones now would take the refetch's place and keep the rows unread.
+    fireEvent.press(screen.getByText(SHOW_OLDER));
+    expect(getMyNotifications).toHaveBeenCalledTimes(2);
+    answer();
+    await waitFor(() => expect(screen.getByRole('button', { name: SHOW_OLDER })).toBeEnabled());
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
     await waitFor(() => expect(loaded()).toHaveLength(2));
@@ -271,10 +280,29 @@ describe('older notifications', () => {
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
     // The last page takes the button away; a screen reader hears that it is there.
-    const done = await screen.findByText('En son 60 bildiriminiz yüklendi.');
-    expect(done.props.accessibilityLiveRegion).toBe('polite');
-    expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.');
+    expect(await screen.findByText('En son 60 bildiriminiz yüklendi.')).toBeTruthy();
+    await waitFor(() => expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.'));
     expect(screen.queryByText('Daha eski bildirimleriniz yüklenemedi.')).toBeNull();
     expect(screen.queryByText(SHOW_OLDER)).toBeNull();
+  });
+
+  it('says how many are loaded after a press only, and not under an empty filter', async () => {
+    const all = readThenUnread(60, 0);
+    serve(all);
+    renderScreen();
+    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    fireEvent.press(await screen.findByText(SHOW_OLDER));
+    await waitFor(() => expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.'));
+    announce.mockClear();
+
+    all.unshift({ ...all[0]!, id: 'arrival', title: 'Yeni' });
+    await act(() => client.refetchQueries({ queryKey: notificationsKeys.all }));
+
+    expect(await screen.findByText('En son 61 bildiriminiz yüklendi.')).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText('Katkı'));
+
+    expect(screen.queryByText('En son 61 bildiriminiz yüklendi.')).toBeNull();
   });
 });
