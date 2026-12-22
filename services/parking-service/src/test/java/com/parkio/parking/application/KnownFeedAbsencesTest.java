@@ -56,6 +56,13 @@ class KnownFeedAbsencesTest {
         assertThat(output).contains("municipal_known_absence_ignored position=2 reason=unreadable");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"none", " None "})
+    void theWordNoneIsAnEmptyList(String value, CapturedOutput output) {
+        assertThat(KnownFeedAbsences.parse(List.of(value)).names(value)).isFalse();
+        assertThat(output).doesNotContain("municipal_known_absence_ignored");
+    }
+
     @Test
     void blankEntriesAreNoEntries(CapturedOutput output) {
         KnownFeedAbsences known = KnownFeedAbsences.parse(Arrays.asList("", " ", null, " A : 2026-11-10 : 2026-12-22 "));

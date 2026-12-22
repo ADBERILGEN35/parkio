@@ -535,7 +535,7 @@ is published changes:
     `parkio_municipal_sync_reconciliation_skipped_total{reason="incomplete_snapshot"}`.
   - **Restart:** the gauge lives in memory, so a parking-service restart starts it again at 0.
   - **Which car parks:** every such run logs
-    `municipal_sync_missing_facilities sourceKey=… known=… knownIds="…" unexplained=… unexplainedIds="…"`.
+    `municipal_sync_missing_facilities sourceKey=… rejected=… known=… knownIds="…" unexplained=… unexplainedIds="…"`.
   - **Check:** the `municipal_sync_skip_reconcile_incomplete_snapshot` log lines (guard skips) and
     `municipal_sync_skip_reconcile_untrusted_snapshot` (invalid or duplicate rows), both with
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
@@ -555,16 +555,19 @@ is published changes:
     - **Where:** `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES`, comma separated entries
       `externalId:lastSeen:acknowledged`, both ISO dates in UTC. The current list is the default in
       `application.yml`, the production Compose overlay and the settings table above (a test keeps the three
-      equal); the host's env file replaces the whole list. It is read at startup, so recreate
-      parking-service after a change.
+      equal); the host's env file replaces the whole list. An empty value brings the default back; to clear
+      the list, set `none`. It is read at startup, so recreate parking-service after a change.
     - **An entry ends by itself:** when the car park was seen after `lastSeen` (it came back, and leaving
       again is a new absence), and 45 days after `acknowledged`. The 45 days are fixed in the code. From
       then on the absence counts again and the alert fires.
     - **It never covers** another car park, a run that rejected a record, or an entry that cannot be read,
       is acknowledged in the future, or is acknowledged on or before the day of `lastSeen`. An unreadable
-      entry logs `municipal_known_absence_ignored position=… reason=unreadable` at startup.
+      entry logs `municipal_known_absence_ignored position=… reason=unreadable` at startup. A car park that is
+      missing while the same record is rejected on every run therefore keeps the alert firing until the record
+      is accepted again.
     - **To add one:** read the last sightings from the parking database, copy the UTC date of
-      `last_seen_at` into `lastSeen`, and use today for `acknowledged`:
+      `last_seen_at` into `lastSeen`, and use today's UTC date for `acknowledged` (between
+      00:00 and 03:00 in Türkiye that is still yesterday's date):
 
       ```sql
       SELECT l.external_id, l.last_seen_at AT TIME ZONE 'UTC' AS last_seen_utc
@@ -576,7 +579,8 @@ is published changes:
 
       Do not record a car park that comes and goes: the entry ends at its next sighting.
     - **When the review is due:** ask the city again. If the car park is still expected back, set a new
-      `acknowledged` date. If it closed, deactivate it by hand and remove the entry.
+      `acknowledged` date. If it closed, deactivate it by hand and remove the entry (`none` when it was
+      the only one).
     - **Still visible:** `parkio_municipal_sync_known_absent_facilities`, the "IZUM known absences" and
       "IZUM unexplained snapshots" panels of the municipal source health dashboard, and the log line above.
     - **What people see:** the car park stays on the map without a number. A reading older than the source's

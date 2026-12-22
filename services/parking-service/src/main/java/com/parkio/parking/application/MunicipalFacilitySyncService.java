@@ -328,9 +328,9 @@ public class MunicipalFacilitySyncService {
                 Set<String> unexplained = new TreeSet<>(missing);
                 unexplained.removeAll(knownAbsent);
                 onlyKnownAbsences = rejected == 0 && unexplained.isEmpty() && !knownAbsent.isEmpty();
-                log.warn("municipal_sync_missing_facilities sourceKey={} runId={} known={} knownIds=\"{}\" "
+                log.warn("municipal_sync_missing_facilities sourceKey={} runId={} rejected={} known={} knownIds=\"{}\" "
                                 + "unexplained={} unexplainedIds=\"{}\"",
-                        sourceKey, runId.get(), knownAbsent.size(), printable(knownAbsent),
+                        sourceKey, runId.get(), rejected, knownAbsent.size(), printable(knownAbsent),
                         unexplained.size(), printable(unexplained));
             }
 

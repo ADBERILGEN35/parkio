@@ -31,6 +31,8 @@ import com.parkio.parking.externalsource.MunicipalTimestampProvenance;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import com.parkio.parking.externalsource.schema.SchemaFingerprint;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
+import com.parkio.parking.infrastructure.config.ParkingInfrastructureConfig;
 import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import java.time.Clock;
@@ -118,9 +120,12 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
 
     /** Three active car parks, the feed lists the given ones; C was last seen at the given time. */
     private MunicipalSyncResult syncWithKnownAbsenceOfC(ArrayNode payload, List<String> listed, Instant lastSeenOfC) {
-        service = new MunicipalFacilitySyncService(
+        // Built as the application builds it, so the setting is shown to reach the service.
+        MunicipalSourceProperties properties = new MunicipalSourceProperties();
+        properties.getIzum().setKnownAbsences(List.of("C:2026-07-20:2026-08-01"));
+        service = new ParkingInfrastructureConfig().municipalFacilitySyncService(
                 List.of(adapter), sources, runs, ingestWriter, setReconciliation, Clock.fixed(NOW, ZoneOffset.UTC),
-                StableRejectedRecords.defaults(), KnownFeedAbsences.parse(List.of("C:2026-07-20:2026-08-01")));
+                properties);
         stubSuccessfulFetch(payload, listed.stream().map(id -> facility(id)).toList(), Set.copyOf(listed));
         when(adapter.countAuthoritativeValidUniqueFacilityExternalIds(payload)).thenReturn(listed.size());
         when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of("A", "B", "C"));
@@ -143,7 +148,7 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
         assertThat(result.activeLinkCount()).isEqualTo(3);
         verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
         assertThat(output).contains("municipal_sync_missing_facilities sourceKey=izmir-izum-otoparklar")
-                .contains("known=1 knownIds=\"C\" unexplained=0 unexplainedIds=\"\"");
+                .contains("rejected=0 known=1 knownIds=\"C\" unexplained=0 unexplainedIds=\"\"");
     }
 
     @Test

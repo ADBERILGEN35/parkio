@@ -21,11 +21,16 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link #REVIEW_AFTER} has passed since {@code acknowledged}: somebody has to look again, and either
  *       record a new date or deactivate the car park.</li>
  * </ul>
- * An entry that cannot be read, or that was acknowledged in the future or not after its last sighting, covers
- * nothing and is logged: a mistake here leaves the alert firing, it never silences it.
+ * An entry that cannot be read, or that was not acknowledged after its last sighting, covers nothing and is
+ * logged; one acknowledged in the future covers nothing until that day. A mistake here leaves the alert firing,
+ * it never silences it.
+ *
+ * <p>The single word {@value #NO_ENTRIES} is an empty list: the Compose overlay replaces an empty value with
+ * its default, so an empty variable cannot clear the list there.
  */
 public final class KnownFeedAbsences {
     private static final Logger log = LoggerFactory.getLogger(KnownFeedAbsences.class);
+    private static final String NO_ENTRIES = "none";
     /** Fixed on purpose: a longer silence needs a new acknowledgement, not a setting. */
     public static final Period REVIEW_AFTER = Period.ofDays(45);
 
@@ -42,6 +47,9 @@ public final class KnownFeedAbsences {
     }
 
     public static KnownFeedAbsences parse(List<String> values) {
+        if (values.size() == 1 && values.get(0) != null && NO_ENTRIES.equalsIgnoreCase(values.get(0).strip())) {
+            return none();
+        }
         List<Entry> entries = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             String value = values.get(i);

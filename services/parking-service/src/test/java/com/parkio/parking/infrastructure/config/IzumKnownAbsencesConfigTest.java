@@ -17,8 +17,10 @@ class IzumKnownAbsencesConfigTest {
     private static final String VARIABLE = "PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES";
 
     @Test
-    void theVariableReplacesTheWholeListAndAnEmptyOneClearsIt() {
-        assertThat(IzumReadTimeoutConfigTest.bindIzum(Map.of(VARIABLE, "")).getKnownAbsences()).isEmpty();
+    void theVariableReplacesTheWholeList() {
+        // Compose turns an empty value into the default, so "none" is how an operator clears the list.
+        assertThat(IzumReadTimeoutConfigTest.bindIzum(Map.of(VARIABLE, "none")).getKnownAbsences())
+                .containsExactly("none");
         assertThat(IzumReadTimeoutConfigTest.bindIzum(
                         Map.of(VARIABLE, "A:2026-11-10:2026-12-22,B:2026-12-01:2026-12-22")).getKnownAbsences())
                 .containsExactly("A:2026-11-10:2026-12-22", "B:2026-12-01:2026-12-22");

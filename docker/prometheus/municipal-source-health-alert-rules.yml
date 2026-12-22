@@ -131,7 +131,7 @@ groups:
           source_mode: SCHEDULED
         annotations:
           summary: İZUM art arda eksik tesis listesi döndürüyor
-          description: İZUM art arda {{ $value }} senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş.
+          description: İZUM art arda {{ $value }} senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
           operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
