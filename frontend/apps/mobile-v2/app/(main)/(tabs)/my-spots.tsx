@@ -48,6 +48,11 @@ export default function MySpotsScreen() {
           { queryKey: mySpotsQueryOptions().queryKey, stale: true },
           { cancelRefetch: false },
         );
+        // A rejection usually comes after the first read of the decisions.
+        void queryClient.refetchQueries(
+          { queryKey: casesAboutMeQueryOptions().queryKey, type: 'active', stale: true },
+          { cancelRefetch: false },
+        );
       }
       shownBefore.current = true;
       return () => setFocused(false);

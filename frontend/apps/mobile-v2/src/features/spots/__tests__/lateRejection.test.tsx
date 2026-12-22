@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { FlatList } from 'react-native';
+import { FlatList, StyleSheet } from 'react-native';
 import { NotFoundError } from '@parkio/api-client';
 import type { CaseAboutMe, Spot } from '@parkio/types';
 import { moderationApi, parkingApi } from '@/services/api';
@@ -10,11 +10,14 @@ import SpotDetailScreen from '../../../../app/(main)/spots/[id]';
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const OTHER_ID = '0b8f6c3a-0000-4000-8000-000000000002';
 const mockPush = jest.fn();
+const mockFocus: { effect?: () => (() => void) | void } = {};
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
   useLocalSearchParams: () => ({ id: mockSpotId }),
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (effect: () => (() => void) | void) => {
+    mockFocus.effect = effect;
+  },
 }));
 
 jest.mock('@/services/api', () => ({
@@ -170,6 +173,55 @@ describe('a spot rejected after its listing ended', () => {
     expect(await screen.findByText('Synthetic street 2')).toBeOnTheScreen();
     await act(async () => {});
     expect(getCases).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a misuse in the words for the person it is about', { reason: 'ABUSE_REPORT' }, 'Kurallara aykırı kullanım'],
+    ['a stored MARK_RISKY as a rejection', { resolutionAction: 'MARK_RISKY' }, 'Sahte fotoğraf'],
+  ])('reads %s', async (_case, change, reason) => {
+    getMySpots.mockResolvedValue([spot()]);
+    getCases.mockResolvedValue([{ ...decision, ...change }]);
+    renderWithProviders(<MySpotsScreen />);
+
+    expect(await screen.findByText(`${WITHOUT_REASON} Gerekçe: ${reason}.`)).toBeOnTheScreen();
+  });
+
+  it('shows the decision that stands when an appeal took an earlier one back', async () => {
+    getMySpots.mockResolvedValue([spot()]);
+    getCases.mockResolvedValue([
+      { ...decision, id: '0b8f6c3a-0000-4000-8000-0000000000c0', reason: 'OLD_PHOTO', appealStatus: 'ACCEPTED' },
+      decision,
+    ]);
+    renderWithProviders(<MySpotsScreen />);
+
+    expect(await screen.findByText(WITH_REASON)).toBeOnTheScreen();
+    expect(screen.getAllByTestId('late-rejection')).toHaveLength(1);
+  });
+
+  it('gives the link the touch size of the app', async () => {
+    getMySpots.mockResolvedValue([spot()]);
+    renderWithProviders(<MySpotsScreen />);
+
+    const link = await screen.findByRole('link', { name: 'Bu karara itiraz et' });
+    expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  it('reads the decisions again when the tab is shown again', async () => {
+    getMySpots.mockResolvedValue([spot()]);
+    getCases.mockResolvedValueOnce([]);
+    renderWithProviders(<MySpotsScreen />);
+    expect(await screen.findByText('Synthetic street 1')).toBeOnTheScreen();
+    act(() => {
+      mockFocus.effect?.();
+    });
+    await waitFor(() => expect(getCases).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      mockFocus.effect?.();
+    });
+
+    expect(await screen.findByText(WITH_REASON)).toBeOnTheScreen();
+    expect(getCases).toHaveBeenCalledTimes(2);
   });
 
   it('reads the decisions again when the list is pulled', async () => {

@@ -10,6 +10,9 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { caseReasonLabel } from './decisionLabels';
 import { useLateSpotRejection } from './useLateSpotRejection';
 
+/** The app's minimum touch target (44pt, as `IconButton`). */
+const MIN_TOUCH_TARGET = 44;
+
 /**
  * Tells the driver who shared a spot that a moderator rejected it after its listing had ended, why,
  * and where to appeal. Only for the caller's own spots. A reason without words for its owner is left
@@ -27,7 +30,7 @@ export function LateRejectionNote({ spot }: { spot: Pick<PublicSpot, 'id' | 'sta
   const route = appealRouteFor(rejection.id);
   const linkLabel = t(rejection.appealable ? 'mySpots.appealDecision' : 'mySpots.seeDecision');
   return (
-    <Card tone={1} padding={12} style={styles.card}>
+    <Card tone={1} padding={12} style={route ? styles.cardWithLink : undefined}>
       <AppText variant="bodySm" testID="late-rejection">
         {reason ? t('mySpots.lateRejectionReason', { reason }) : t('mySpots.lateRejection')}
       </AppText>
@@ -37,7 +40,6 @@ export function LateRejectionNote({ spot }: { spot: Pick<PublicSpot, 'id' | 'sta
           onPress={() => router.push(route)}
           accessibilityRole="link"
           accessibilityLabel={linkLabel}
-          hitSlop={8}
           style={styles.link}
         >
           <AppText variant="labelMd" color={colors.primaryInk}>
@@ -50,6 +52,7 @@ export function LateRejectionNote({ spot }: { spot: Pick<PublicSpot, 'id' | 'sta
 }
 
 const styles = StyleSheet.create({
-  card: { gap: 4 },
-  link: { alignSelf: 'flex-start', paddingVertical: 4 },
+  // The link brings its own space above and below its text.
+  cardWithLink: { paddingBottom: 0 },
+  link: { alignSelf: 'flex-start', minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' },
 });
