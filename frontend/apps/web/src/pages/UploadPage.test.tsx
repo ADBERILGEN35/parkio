@@ -455,6 +455,122 @@ describe('UploadPage', () => {
     expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
   });
 
+  it('refuses a photo smaller than 480 px on its shorter side before any upload, and says what to choose', async () => {
+    vi.mocked(prepareSpotPhoto).mockImplementationOnce(async (file) => ({ file, width: 1200, height: 479 }));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Spot photo'), imageFile('small.jpg'));
+
+    const refusal = await screen.findByText(
+      'The photo is too small. Choose a photo whose shorter side is at least 480 pixels.',
+    );
+    expect(refusal).toHaveAttribute('role', 'alert');
+    expect(screen.queryByText('Ready to upload')).not.toBeInTheDocument();
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(refusal).toHaveFocus());
+
+    // A photo of exactly 480 px goes on.
+    vi.mocked(prepareSpotPhoto).mockImplementationOnce(async (file) => ({ file, width: 480, height: 640 }));
+    await completePhotoStep(user, imageFile('large-enough.jpg'));
+    expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('leads back to the photo step, without blaming the details, when the server finds the photo too small', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(422, apiErrorBody('IMAGE_TOO_SMALL', 'Image is too small')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/Choose a photo whose shorter side is at least 480 pixels/)).toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+  });
+
+  describe('a photo the server no longer has (MEDIA_UNAVAILABLE, D-E1)', () => {
+    const gone = () => new ParkioApiError(422, apiErrorBody('MEDIA_UNAVAILABLE', 'Media is unavailable'));
+    const mediaIds = () => vi.mocked(parkingApi.createParkingSpot).mock.calls.map(([body]) => body.mediaId);
+
+    it('uploads the kept photo again and creates the spot, without a word about a failure', async () => {
+      vi.mocked(mediaApi.uploadMedia)
+        .mockResolvedValueOnce(uploadedMedia())
+        .mockResolvedValueOnce({ ...uploadedMedia(), mediaId: 'media-again' });
+      vi.mocked(parkingApi.createParkingSpot)
+        .mockRejectedValueOnce(new ParkioApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Service unavailable')))
+        .mockRejectedValueOnce(gone())
+        .mockResolvedValueOnce(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      // The first try keeps the uploaded photo; it is gone when the user comes back to try again.
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByText(/Your photo was uploaded successfully and is kept/);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(mediaIds()).toEqual([createdSpot.mediaId, createdSpot.mediaId, 'media-again']);
+      const uploads = vi.mocked(mediaApi.uploadMedia).mock.calls;
+      expect(uploads).toHaveLength(2);
+      expect(uploads[1]![0]).toBe(uploads[0]![0]);
+      // A new key: under the old one media-service would replay its answer, the photo that is gone.
+      expect(uploads[1]![1]).not.toBe(uploads[0]![1]);
+      expect(showError).not.toHaveBeenCalled();
+    });
+
+    it('does so once per press; the next press uploads the photo again', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(gone());
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByText(/The photo is no longer available/)).toBeInTheDocument();
+      expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+      expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(2);
+      // The details are fine and the photo is not kept on the server: nothing says otherwise.
+      expect(showError).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Your photo was uploaded successfully/)).not.toBeInTheDocument();
+
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(3);
+      expect(new Set(vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1])).size).toBe(3);
+    });
+
+    it('lets the user cancel the second upload like the first', async () => {
+      vi.mocked(mediaApi.uploadMedia)
+        .mockResolvedValueOnce(uploadedMedia())
+        .mockImplementationOnce(
+          (_file, _key, options) =>
+            new Promise((_resolve, reject) => {
+              options?.signal?.addEventListener?.('abort', () => reject(new CancellationError()));
+            }),
+        );
+      vi.mocked(parkingApi.createParkingSpot).mockRejectedValueOnce(gone());
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+
+      expect(await screen.findByText('Upload cancelled. Your photo and details are kept.')).toBeInTheDocument();
+      expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('upload-submit-error')).not.toBeInTheDocument();
+    });
+  });
+
   it('explains a photo the account already uploaded and leads back to the photo step', async () => {
     // Stubbed like the other upload tests: on Node 22 a jsdom XHR whose FormData carries a File
     // never completes through MSW, so a real multipart request hangs on the CI runner.
@@ -608,7 +724,7 @@ describe('UploadPage', () => {
 
     it('keeps the toast, and scrolls nothing, for a 422 that refuses the photo on the upload', async () => {
       vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
-        new ParkioApiError(422, apiErrorBody('IMAGE_TOO_SMALL', 'Image is too small')),
+        new ParkioApiError(422, apiErrorBody('INVALID_IMAGE', 'Image could not be read')),
       );
       renderUpload();
       const user = userEvent.setup();

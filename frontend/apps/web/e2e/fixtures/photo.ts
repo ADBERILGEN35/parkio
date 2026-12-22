@@ -27,8 +27,11 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
-/** Solid-colour RGB PNG; `shade` varies the colour so photos can differ when a test needs it. */
-export function createTestPng(width = 320, height = 240, shade = 0): Buffer {
+/**
+ * Solid-colour RGB PNG; `shade` varies the colour so photos can differ when a test needs it. The
+ * default size is one the share wizard takes: it refuses a shorter side under 480 px.
+ */
+export function createTestPng(width = 640, height = 480, shade = 0): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -51,5 +54,5 @@ export function createTestPng(width = 320, height = 240, shade = 0): Buffer {
 
 /** A `setInputFiles` payload with a decodable photo under the given base name (`spot` -> `spot.png`). */
 export function testPhotoFile(baseName = 'spot', shade = 0) {
-  return { name: `${baseName}.png`, mimeType: 'image/png', buffer: createTestPng(320, 240, shade) };
+  return { name: `${baseName}.png`, mimeType: 'image/png', buffer: createTestPng(640, 480, shade) };
 }

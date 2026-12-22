@@ -31,6 +31,7 @@ import {
 import {
   ALLOWED_IMAGE_TYPES,
   isAllowedImageType,
+  meetsMinimumPhotoSize,
   type CreateSpotFormValues,
 } from '@parkio/validation';
 import {
@@ -55,7 +56,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { enumLabel, vehicleFitCaption } from '@/lib/format';
+import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
@@ -132,18 +133,28 @@ const LEGAL_STATUS_META: Record<
 /**
  * Refusals of the photo itself, where only another photo goes on. Media-service refuses a photo
  * this account already used (older servers: any earlier upload; newer ones answer with the
- * existing media and refuse only a photo that was rejected) and a multi-scan JPEG too large to
- * check. The wizard re-encodes photos, so the second one is rare.
+ * existing media and refuse only a photo that was rejected), a multi-scan JPEG too large to check
+ * and a photo under the least size. The wizard re-encodes photos and checks their size before the
+ * upload, so the last two are rare.
  */
 const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'DUPLICATE_MEDIA',
   'PROGRESSIVE_IMAGE_TOO_LARGE',
+  'IMAGE_TOO_SMALL',
   // Parking-service: the reused media is already the photo of one of this account's spots.
   'MEDIA_ALREADY_USED',
 ]);
 
 function needsAnotherPhoto(error: unknown): boolean {
   return isParkioApiError(error) && PHOTO_REFUSAL_CODES.has(error.code);
+}
+
+/**
+ * The uploaded photo is no longer on the server (D-E1): a photo that no spot uses is deleted there
+ * after a while. The chosen photo is still here, so it is uploaded again.
+ */
+function isPhotoGone(error: unknown): boolean {
+  return isParkioApiError(error) && error.code === 'MEDIA_UNAVAILABLE';
 }
 
 /**
@@ -155,12 +166,10 @@ function detailsAtFault(error: unknown): boolean {
   return (
     (error.status === 400 || error.status === 422) &&
     !needsAnotherPhoto(error) &&
+    !isPhotoGone(error) &&
     mapUploadError(error) === null
   );
 }
-
-/** Refusals of the photo's state, not of the details: still in the security scan, or gone. */
-const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDIA_UNAVAILABLE']);
 
 /**
  * A 422 answer to the spot's creation that refuses what was entered (D-X2, WSHARE-30). The page's
@@ -168,14 +177,15 @@ const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDI
  * repeats it. The box is scrolled into view instead (its panel is an alert, so it is announced),
  * which a small screen would otherwise leave below the fold. Only the creation's answers count, so
  * with the photo kept: a 422 on the upload refuses the photo (media-service's INVALID_IMAGE,
- * IMAGE_TOO_SMALL, MEDIA_INFECTED) and keeps its toast, as every other failure does.
+ * MEDIA_INFECTED) and keeps its toast, as every other failure does. So does a photo still in the
+ * security scan (MEDIA_NOT_READY), which is not about the details either.
  */
 function refusedDetails(error: unknown, photoKept: boolean): boolean {
   return (
     photoKept &&
     isParkioApiError(error) &&
     error.status === 422 &&
-    !PHOTO_STATE_CODES.has(error.code) &&
+    error.code !== 'MEDIA_NOT_READY' &&
     detailsAtFault(error)
   );
 }
@@ -223,14 +233,6 @@ function parseCoordinate(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-/** `1536000` → `1.5 MB`. */
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
 /**
@@ -461,8 +463,11 @@ export function UploadPage() {
       .then((prepared) => {
         if (token !== photoTokenRef.current) return;
         const check = photoSchema.safeParse({ file: prepared.file });
-        if (check.success) setPreparedPhoto(prepared);
-        else setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+        if (!check.success) setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+        // The server's own rule and its sentence, before the photo is sent (D-H7).
+        else if (!meetsMinimumPhotoSize(prepared.width, prepared.height))
+          setFileError(t('errors:code.IMAGE_TOO_SMALL'));
+        else setPreparedPhoto(prepared);
       })
       .catch(() => {
         if (token === photoTokenRef.current) setFileError(t('upload.photoUnreadable'));
@@ -548,28 +553,28 @@ export function UploadPage() {
     }
 
     let media = uploadedMedia;
-    try {
-      if (!media) {
-        setPhase('uploading');
-        setUploadPercent(0);
-        const controller = new AbortController();
-        uploadAbortRef.current = controller;
-        uploadKeyRef.current ??= createIdempotencyKey();
-        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, uploadKeyRef.current, {
-          signal: controller.signal,
-          onUploadProgress: ({ loaded, total }) => {
-            if (total) setUploadPercent(Math.min(100, Math.floor((loaded / total) * 100)));
-          },
-        });
-        uploadAbortRef.current = null;
-        setUploadPercent(null);
-        setUploadedMedia(media);
-        showSuccess(t('upload.photoUploaded'));
-      }
-
+    const uploadPhoto = async () => {
+      setPhase('uploading');
+      setUploadPercent(0);
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      uploadKeyRef.current ??= createIdempotencyKey();
+      media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, uploadKeyRef.current, {
+        signal: controller.signal,
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setUploadPercent(Math.min(100, Math.floor((loaded / total) * 100)));
+        },
+      });
+      uploadAbortRef.current = null;
+      setUploadPercent(null);
+      setUploadedMedia(media);
+      showSuccess(t('upload.photoUploaded'));
+      return media;
+    };
+    const createSpot = async ({ mediaId }: UploadMediaResponse) => {
       setPhase('creating');
       const body: CreateSpotRequest = {
-        mediaId: media.mediaId,
+        mediaId,
         latitude: formValues.latitude,
         longitude: formValues.longitude,
         addressText: formValues.addressText || undefined,
@@ -583,9 +588,21 @@ export function UploadPage() {
             ? formValues.violationReasons
             : undefined,
       };
-      const spot = await createSpotMutation.mutateAsync({
-        body,
-        idempotencyKey: createKey.keyFor(body),
+      return createSpotMutation.mutateAsync({ body, idempotencyKey: createKey.keyFor(body) });
+    };
+    // The next upload needs a new key: under the old one media-service replays its first answer,
+    // the photo that is gone.
+    const forgetUpload = () => {
+      media = null;
+      setUploadedMedia(null);
+      uploadKeyRef.current = null;
+    };
+    try {
+      const spot = await createSpot(media ?? (await uploadPhoto())).catch(async (error: unknown) => {
+        if (!isPhotoGone(error)) throw error;
+        // Once per press (D-E1): a second "gone" is told, and the next press uploads again.
+        forgetUpload();
+        return createSpot(await uploadPhoto());
       });
       createKey.reset();
       setCreatedSpot(spot);
@@ -598,6 +615,7 @@ export function UploadPage() {
         if (cancelRequestedRef.current) setUploadCancelled(true);
         return;
       }
+      if (isPhotoGone(error)) forgetUpload();
       setSubmitError(error);
       // One message per failure: the page names it, the toast only adds "check the details". A
       // refused-details answer has the box alone (refusedDetails).
