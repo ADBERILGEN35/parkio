@@ -191,6 +191,8 @@ Every refused or failed admin action is an audit row too (`result: FAILURE`, `de
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)
 
+`POST /waitlist/confirm` · `POST /waitlist/withdraw` `{token}` (from the mail's link) → `202 {status: 'confirmed'}` / `202 {status: 'withdrawn'}`; the same link sent again gets the same answer, and only the first withdrawal sends a notice. An unknown, expired or replaced link: 400 `WAITLIST_TOKEN_INVALID`
+
 ## 7. Key DTO shapes (exact field names)
 
 ```ts
