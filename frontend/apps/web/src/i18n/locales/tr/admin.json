@@ -118,7 +118,7 @@
     },
     "revokeSession": {
       "confirmationTitle": "Oturumu iptal et",
-      "confirmationDescription": "Bu cihazdaki oturum hemen sonlanır. Hesabın diğer cihazlarında oturum açık kalır.",
+      "confirmationDescription": "Bu oturum, açık olduğu cihazda hemen sonlanır. Hesabın diğer cihazlarındaki oturumlar açık kalır.",
       "confirmLabel": "İptal et",
       "button": "İptal et"
     },

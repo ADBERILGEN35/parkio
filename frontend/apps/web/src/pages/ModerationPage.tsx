@@ -754,8 +754,9 @@ function CasesCard({
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
-  // The queue to work through: cases nobody took yet.
-  const [statusFilter, setStatusFilter] = useState<ModerationStatus | ''>('OPEN');
+  // Not "Open": a case somebody took is "In review" and still waits for its decision. The server lists the
+  // undecided ones first.
+  const [statusFilter, setStatusFilter] = useState<ModerationStatus | ''>('');
 
   const list = useStaffPages<ModerationCase>(
     moderationKeys.cases(statusFilter || 'all'),

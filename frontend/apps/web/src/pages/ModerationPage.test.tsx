@@ -2262,25 +2262,26 @@ describe('ModerationPage case and appeal lists', () => {
 
   const spamCase: ModerationCase = { ...openCase, reason: 'SPAM_BEHAVIOR' };
 
-  it('opens with the open cases and asks for another status on request', async () => {
+  it('opens with every undecided case, a taken one too, and asks for one status on request', async () => {
     useModerationHandlers();
     const asked = usePagedList<ModerationCase>('/moderation/cases', [
       openCase,
-      { ...spamCase, id: '0b8f6c3a-0000-0000-0000-0000000000c7', status: 'RESOLVED', resolutionAction: 'REJECT' },
+      { ...spamCase, id: '0b8f6c3a-0000-0000-0000-0000000000c7', status: 'IN_REVIEW' },
     ]);
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
     expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Spam/ })).not.toBeInTheDocument();
-    expect(asked).toEqual(['?status=OPEN&page=0&size=50']);
+    // "Assign to me" puts a case in review: it must not leave the list its moderator comes back to.
+    expect(screen.getByRole('button', { name: /Spam/ })).toBeInTheDocument();
+    expect(asked).toEqual(['?page=0&size=50']);
 
     const caseFilter = screen.getByLabelText('Filter by status');
-    expect(caseFilter).toHaveDisplayValue('Open');
-    await user.selectOptions(caseFilter, 'All (undecided first)');
+    expect(caseFilter).toHaveDisplayValue('All (undecided first)');
+    await user.selectOptions(caseFilter, 'Open');
 
-    expect(await screen.findByRole('button', { name: /Spam/ })).toBeInTheDocument();
-    expect(asked.at(-1)).toBe('?page=0&size=50');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Spam/ })).not.toBeInTheDocument());
+    expect(asked.at(-1)).toBe('?status=OPEN&page=0&size=50');
   });
 
   it('reads older cases page by page, lists each once and moves the keyboard to the first new one', async () => {
@@ -2299,7 +2300,7 @@ describe('ModerationPage case and appeal lists', () => {
     expect(older).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: /Fake photo/ })).toHaveLength(50);
     expect(older[0]).toHaveFocus();
-    expect(asked.at(-1)).toBe('?status=OPEN&page=1&size=50');
+    expect(asked.at(-1)).toBe('?page=1&size=50');
     // The second page was not full, so there is no third.
     expect(screen.queryByRole('button', { name: 'Older' })).not.toBeInTheDocument();
   });
@@ -2339,10 +2340,39 @@ describe('ModerationPage case and appeal lists', () => {
     await user.click(await screen.findByRole('button', { name: 'Older' }));
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.getAllByRole('button', { name: /Fake photo/ })).toHaveLength(50);
+    // The pressed button is still there, so the keyboard keeps its place.
+    expect(screen.getByRole('button', { name: 'Older' })).toHaveFocus();
     await user.click(retry);
 
     expect(await screen.findByRole('button', { name: /Spam/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the keyboard on the filter when another list is chosen while older cases load', async () => {
+    useModerationHandlers();
+    const resolved = rowsOf({ ...spamCase, status: 'RESOLVED' as const, resolutionAction: 'REJECT' as const }, 500, 4);
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        if (searchParams.get('status') === 'RESOLVED') return HttpResponse.json(resolved);
+        // Older cases stay on their way until the test is over.
+        if (searchParams.get('page') === '1') await delay('infinite');
+        return HttpResponse.json(rowsOf(openCase, 0, 50));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+    const caseFilter = await screen.findByLabelText('Filter by status');
+    // Read once before, so choosing it again shows its rows at once.
+    await user.selectOptions(caseFilter, 'Resolved');
+    await screen.findAllByRole('button', { name: /Spam/ });
+    await user.selectOptions(caseFilter, 'All (undecided first)');
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+    await user.selectOptions(caseFilter, 'Resolved');
+
+    expect(await screen.findAllByRole('button', { name: /Spam/ })).toHaveLength(4);
+    expect(caseFilter).toHaveFocus();
   });
 
   it('opens with the open appeals, and filters them by status', async () => {
