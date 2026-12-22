@@ -47,6 +47,9 @@ env:
   # image. Those records are not release evidence, and downloading them alongside the
   # SBOMs is what made the release job fail on artifact-service hiccups.
   DOCKER_BUILD_RECORD_UPLOAD: "false"
+  # The build summary lists the build arguments, the web map key among them. GitHub masks the key, but
+  # it does not need to be there at all.
+  DOCKER_BUILD_SUMMARY: "false"
 
 jobs:
   # ---------------------------------------------------------------------------
