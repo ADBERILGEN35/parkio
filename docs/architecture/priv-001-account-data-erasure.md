@@ -64,7 +64,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Area | Policy |
 |------|--------|
 | Auth credentials / refresh / reset tokens | Hard delete / revoke; user row retained as ERASED tombstone without recoverable email |
-| Admin audit log (`admin_audit_events`) | Retain: who acted on which account id, when, and the reason an administrator typed. When the erasure completes, the moderation case id and its reason code are cleared from the decisions about the account and from those it made, so the log no longer names the case |
+| Admin audit log (`admin_audit_events`) | Retain who did what to which account id, when and with which result. When the erasure completes, the moderation case id and its reason code are cleared from the decisions about the account and from those it made, so the log no longer names the case. 90 days after the deletion was requested, the reason an administrator typed and the other personal parts of the rows about the account are cleared too, in dry run by default (see "Audit rows of deleted accounts" below) |
 | User profile, Saved Places, favourites, recents, preferences, vehicle | Hard delete |
 | ParkingSession | Hard delete (including active) |
 | Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |
@@ -77,7 +77,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Ranking evaluations | No user id — retain aggregates |
 | Gateway waitlist | Email-only, not `authUserId` — out of this workflow |
 | SPA telemetry | Designed without user id / coords / facility ids |
-| Backups | Not mutated. 14-day retention. Ledger `erasure-tombstones.json` in stamp |
+| Backups | Not mutated. Local copies are kept 14 days, offsite copies up to about 42 days (deleted at 35 days, recoverable for 7 more; see backup-runbook.md). Ledger `erasure-tombstones.json` in stamp |
 | Erasure transport copies (published outbox rows, erasure command and ACK records, dead-lettered records) | Not erased; bounded by transport retention (see "Transport copies" below) |
 | Earlier events on the domain topics (for example `parkio.parking.spot`) | Not erased; topic retention 7 or 30 days in source; not covered by B6 (see "Transport copies" below) |
 
@@ -137,7 +137,39 @@ them.
 | analytics | `parkio.analytics.erasure` | Delete `analytics_events` and `user_analytics_snapshots`; daily/parking aggregates untouched |
 | ai-validation | `parkio.ai-validation.erasure` | `requested_by_user_id` → sentinel |
 
-Left unchanged (no account user id): ranking evaluation tables, municipal operator VARCHAR, analytics daily/parking snapshots, AI findings without requester id.
+Left unchanged (no account user id): ranking evaluation tables, analytics daily/parking snapshots, AI findings without requester id.
+
+Also left unchanged: the reviewer columns of the municipal registry in parking-service (`municipal_link_review_audit.reviewer`, `municipal_link_candidates.reviewed_by`, `municipal_facility_aliases.created_by`, `municipal_link_candidate_generation_runs.operator_user_id`). They hold the account id of the administrator who reviewed a car park record; the reasons beside them are about car parks, not about people. The review and generation endpoints are off by default.
+
+## Audit rows of deleted accounts
+
+This is a project decision (2026-12-23), not a legal opinion.
+
+**Rule.** A row of `admin_audit_events` about an erased account loses its personal parts 90 days after the deletion was requested, or 90 days after the row was written when that is later (a refused action on a deleted account is recorded too). The row itself stays, because it is the only proof of what an administrator did.
+
+| Column | After the period |
+|--------|------------------|
+| `occurred_at`, `actor_user_id`, `actor_roles`, `action_type`, `target_resource_type`, `target_resource_id`, `result` | stay: who did what to which account id, when and with which result |
+| `reason` (free text an administrator typed, or the reason code of a moderation case) | cleared |
+| `correlation_id`, `trace_id` | cleared; the request logs they point to are kept for 7 days by default |
+| `metadata_json` | keeps `role`, `revokedCount`, `errorCode` and `origin`, only as codes and numbers; everything else is cleared: `sessionId`, `caseId`, `caseReason`, the e-mail address in a bootstrap row, unknown or unreadable content |
+
+**Why 90 days.** It is the period the project already uses for moderation's notes about ended spots, for notifications and for photo check results. It leaves time to look into a complaint about an administrator, and it is longer than the 30-day appeal window. A shorter period than those 30 days is refused at start. Backups still hold the cleared text until they expire themselves, up to about 42 days later. The account id can stay: auth-service keeps the same id in `erased_user_tombstones` and on the emptied account row for good, so that a restored backup cannot bring the account back, and nothing beside it says who the person was.
+
+**What is left alone.** A refused action on an account id that does not exist: the id belongs to nobody, so the row stays as it is, with its reason. Rows about an account that is not `ERASED` or has no tombstone: living accounts, a deletion still in progress, an account a restored backup brought back until it is erased again (its first deletion time then counts). Rows an erased administrator wrote about another account belong to that account; the administrator's id stays, without a name or address behind it.
+
+**How.** `ErasedAccountAuditRetentionJob` in auth-service, in the shape of the other clean-up jobs: `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` (true), `_DRY_RUN` (true), `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` (`P90D`) and `_BATCH_SIZE` (1000 rows per hourly run). In dry run it only counts. The operator's steps are in [ADMIN-PANEL.md](../operations/ADMIN-PANEL.md), "Clearing audit rows about deleted accounts". For the rows about an account, it also covers what erasures completed before auth-service cleared case ids left behind; the decisions such an account made about others keep their case id.
+
+**Other services.** The reason typed in the admin panel is stored only in auth-service; the events it publishes do not carry it. Notes that staff wrote on moderation cases and appeals stay without a period, on rows that no longer name the user (D-P7). `outbox_recovery_audit` in the nine services holds an operator's name and reason about a stuck event, not about an account.
+
+**For a lawyer to confirm:**
+- 90 days for the typed reason: long enough to answer a complaint or claim, and not longer than needed;
+- backups holding the cleared text for up to about 42 more days;
+- the rest of the row, with the account id, staying without a time limit;
+- the id of an administrator who deleted their own account staying on the rows they wrote;
+- who decides that rows are held longer while a complaint or claim is open;
+- staff notes on moderation cases and appeals staying without a period (D-P7);
+- whether the privacy text has to name this log and its period.
 
 ## Transport copies
 
@@ -180,7 +212,7 @@ Limits of these bounds:
 ## Resurrection prevention
 
 Tombstones store **only** `auth_user_id` + `erased_at`. Retention must exceed
-backup retention (14d) so a restored dump can be locked again.
+backup retention (14 days locally, up to about 42 days offsite) so a restored dump can be locked again.
 
 `scripts/backup-databases.sh` exports `erasure-tombstones.json`.
 `scripts/lib/erasure-tombstones.sh` `parkio_replay_erasure_tombstones` applies
