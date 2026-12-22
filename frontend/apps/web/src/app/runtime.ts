@@ -5,6 +5,7 @@ import { createAuthStore, type AuthStore } from '@/auth/auth-store';
 import { createAuthSession, type AuthSession } from '@/auth/session';
 import { frontendConfig } from '@/config/env';
 import { guardShareDraft } from '@/lib/shareDraft';
+import { dismissCopyableTexts } from '@/lib/toast';
 import { MemoryOnlyTokenStorage } from '@/platform/browser/token-storage';
 import { createWebQueryClient } from '@/providers/query-client';
 import {
@@ -60,6 +61,10 @@ export function createWebAppRuntime(options: WebAppRuntimeOptions = {}): WebAppR
   });
   // Share details kept over an ended session wait for their own account only (D-P19).
   const unguardShareDraft = guardShareDraft(authStore);
+  // The map link to the parked car waits on screen to be copied: only for the account it was shown to.
+  const unsubscribeFromIdentity = authStore.subscribeIdentityChanges(({ previous, current }) => {
+    if (previous.userId !== current.userId) dismissCopyableTexts();
+  });
 
   let authSession: AuthSession | null = null;
   const sdk = createParkioSdk({
@@ -92,6 +97,7 @@ export function createWebAppRuntime(options: WebAppRuntimeOptions = {}): WebAppR
       authSession?.dispose();
       unsubscribeFromAuth();
       unguardShareDraft();
+      unsubscribeFromIdentity();
       tokenStorage.clearTokens();
       setRefreshHandler(null);
       configureRankingEvaluationApi(null);

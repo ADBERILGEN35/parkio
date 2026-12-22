@@ -34,7 +34,7 @@
     "@parkio/types": "workspace:*",
     "@parkio/validation": "workspace:*",
     "@react-native-community/netinfo": "12.0.1",
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.9",
     "expo": "~56.0.24",
     "expo-application": "~56.0.3",
     "expo-blur": "~56.0.4",
@@ -69,7 +69,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2",
+    "@babel/core": "^7.29.21",
     "@react-native-community/cli": "^20.0.0",
     "@react-native-community/cli-platform-android": "^20.0.0",
     "@testing-library/react-native": "^13.3.0",

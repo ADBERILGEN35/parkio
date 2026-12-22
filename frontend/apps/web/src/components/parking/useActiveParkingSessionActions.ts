@@ -195,6 +195,8 @@ export function useActiveParkingSessionActions(options: {
       title: t('parkingSession.share.title'),
       lead: t('parkingSession.share.messageLead'),
     });
+    // The share sheet can outlast the session, and the link tells where this account's car is.
+    if (!isStillSignedIn()) return;
     if (result.ok) {
       if (result.method === 'clipboard') {
         showSuccess(t('parkingSession.share.copied'));
@@ -207,7 +209,7 @@ export function useActiveParkingSessionActions(options: {
       return;
     }
     showErrorWithCopyableText(t('parkingSession.share.copyByHand'), result.url);
-  }, [destinationValid, session.latitude, session.longitude, shareDisabled, t]);
+  }, [destinationValid, isStillSignedIn, session.latitude, session.longitude, shareDisabled, t]);
 
   const reconcileAfterTerminal = useCallback(
     async (

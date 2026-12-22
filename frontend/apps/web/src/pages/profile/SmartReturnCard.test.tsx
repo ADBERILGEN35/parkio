@@ -8,7 +8,8 @@ import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { SmartReturnCard } from './SmartReturnCard';
 
-vi.mock('@/lib/toast', () => ({
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
   showError: vi.fn(),
   showSuccess: vi.fn(),
   showWarning: vi.fn(),
