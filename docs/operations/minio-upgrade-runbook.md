@@ -1,16 +1,23 @@
 # MinIO upgrade runbook: September 2024 to the Chainguard fork
 
-**Status:** prepared, not published and not deployed. Compose digests change only in the release PR (owner decision O8).
+**Status (2026-12-23):** prepared, not published and not deployed.
+
+| Step | Where | Interruption |
+|---|---|---|
+| [1. Publish the images](#1-publish-the-images) | a machine with Docker and a GHCR login | none |
+| [2. Move the pins](#2-move-the-pins) | pull request into `api` | none |
+| [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads |
+| [4. Going back](#4-going-back) | production host | about the same again |
 
 ## Why
 
-- Upstream archived `minio/minio` and `minio/mc`. It publishes no community images or binaries any more, so the pinned September 2024 images get no fixes.
+- Upstream archived `minio/minio` and `minio/mc`. It publishes no community images or binaries any more, so the September 2024 images get no fixes.
 - The owner chose Chainguard's fork on 2026-12-07. It is AGPLv3, takes mostly security and dependency fixes, and reads the existing data in place. Chainguard promises best effort, not support.
-- Parkio builds both images from source ([`docker/minio/Dockerfile`](../../docker/minio/Dockerfile)), pinned by commit: the fork's server unmodified, and upstream's last `mc` with newer dependencies.
+- Parkio builds both images from source ([`docker/minio/Dockerfile`](../../docker/minio/Dockerfile)), pinned by commit: the fork's server with one dependency raised, and upstream's last `mc` with newer dependencies.
 
-Trivy 0.64.1, database of 2026-12-07, unique CRITICAL / HIGH:
+Trivy 0.64.1, unique CRITICAL / HIGH:
 
-| | September 2024 (Go binaries only) | New image (OS packages included) |
+| | September 2024 (Go binaries only, database of 2026-12-07) | New image (OS packages included, database of 2026-12-22) |
 |---|---|---|
 | server | 5 / 75 | 0 / 0 |
 | `mc` | 2 / 51 | 0 / 0 |
@@ -19,16 +26,16 @@ Trivy 0.64.1, database of 2026-12-07, unique CRITICAL / HIGH:
 
 [`scripts/ci/minio-upgrade-drill.sh`](../../scripts/ci/minio-upgrade-drill.sh) runs on synthetic data in the `MinIO upgrade drill` workflow, which also runs the media and object-lock integration tests against the new server.
 
-- **Upgrade in place works.** Content, metadata, versions, delete markers, retention, policies, users and earlier presigned URLs are unchanged. An old `mc mirror` backup restores into the new server.
-- **Going back on the same volume does not work.** The new server writes a newer object format. The September 2024 server starts and reports healthy, but answers 500 for new objects and cannot load bucket settings or users. Starting the new server again repairs that.
-- **Rollback by S3 copy works**: see [Rollback](#rollback).
+- **Upgrade in place works.** Content, metadata, versions, delete markers, retention, policies, users and earlier presigned URLs are unchanged. `minio-setup` succeeds, and an old `mc mirror` backup restores into the new server.
+- **The old server cannot run on the upgraded volume.** It starts and reports healthy, but photo reads answer 500. Starting the new server again repairs that.
+- **Both ways back work**: putting the copy of before the upgrade back, and copying the photos over S3 to the old server.
 
-## 1. Publish the images (owner)
+## 1. Publish the images
 
-Needs a GHCR login with `write:packages`. Keep both packages private.
+Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
 
 ```bash
-TAG=2026-12-07
+TAG=2026-12-21
 for pair in server:minio mc:mc; do
   docker buildx build --platform linux/amd64 --provenance=false --sbom=false --push \
     --target "${pair%%:*}" -t "ghcr.io/adberilgen35/parkio/${pair##*:}:$TAG" docker/minio
@@ -36,15 +43,20 @@ for pair in server:minio mc:mc; do
 done
 ```
 
-Then run the drill on what was pushed:
+The two printed digests are the only names used from here on. Scan and drill what was pushed. Both must pass:
 
 ```bash
-MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest> \
-MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest> \
-  bash scripts/ci/minio-upgrade-drill.sh
+export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
+export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
+docker pull "$MINIO_NEW_IMAGE" && docker pull "$MINIO_NEW_MC_IMAGE"
+for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
+  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.64.1 \
+    image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image" || echo "STOP: $image"
+done
+bash scripts/ci/minio-upgrade-drill.sh
 ```
 
-## 2. Release PR
+## 2. Move the pins
 
 Replace both digests everywhere except in the records and the drill:
 
@@ -58,102 +70,223 @@ git grep -lE "$OLD_SERVER|$OLD_MC" -- . ':!agent-tools' ':!docs/operations/minio
 ./scripts/ci/assert-minio-image-pins.sh
 ```
 
-In the same PR:
-- **Add `MINIO_IMAGE` and `MINIO_MC_IMAGE` with the new references to `docker/.env.invite-production.example`.** The rollback job renders its environment from this checkout but takes the compose files from the release it returns to. Without these lines, a later rollback of the application would start the September 2024 server on the upgraded volume.
+In the same pull request:
+- **Add `MINIO_IMAGE` and `MINIO_MC_IMAGE` with the new references to `docker/.env.invite-production.example`.** The invite-production rollback job renders its environment from this checkout but takes the compose files from the release it returns to. Without these lines, a later rollback there would start the September 2024 server on an upgraded volume.
 - Add the new images to the table in [minio-ghcr-amd64.md](minio-ghcr-amd64.md), and correct the `RELEASE.2024-09-…` comments next to the changed pins.
 
-On a host whose env file is kept by hand, add the same two lines there.
+**This pull request changes nothing on the production host.** Its env file names both images itself, and those lines win over the compose files. Step 3 changes them.
 
 ## 3. Upgrade the host
 
-**Expected downtime:** photos and uploads are unavailable from the first command until the release is up: the time to copy the volume, read it once, and deploy. The server itself starts in about two seconds.
+The images must be published. The pins should be merged, but the host does not need them. Do not run it during an application rollout or near the nightly backup (03:30 UTC).
 
-Before: the nightly backup is green, and the disk has room for a second copy of the volume. The infrastructure pins use `pull_policy: never`, so pull both images first.
+**During the interruption** photos do not load and uploads fail; everything else works. Photo deletions and account erasures wait and are carried out afterwards. Expect about 5 minutes, and announce 15: most of it is the wrapper's image checks and the start of media-service. The alert `MinIODown` fires after 2 minutes and resolves by itself.
+
+### 3a. Prepare (no interruption)
+
+Work as root in one `bash` session that survives a lost connection, for example in `tmux`. If the session is lost, run this block again: it changes nothing.
 
 ```bash
+cd /opt/parkio
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
 NEW=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
 NEW_MC=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
 VOLUME=parkio_minio-data
+COPY=parkio-minio-before-upgrade
 BUCKET=parkio-media
-MEDIA="$(docker ps -q --filter label=com.docker.compose.project=parkio --filter label=com.docker.compose.service=media-service)"
-docker pull "$NEW" && docker pull "$NEW_MC"
-docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint du "$NEW" -sh /data
-```
-
-**Check the new server on a copy.** It has no network and uses throwaway credentials. The original volume stays untouched.
-
-```bash
-docker stop "$MEDIA" parkio-minio
-docker volume create minio-upgrade-check
-docker run --rm --network none -v "$VOLUME:/from:ro" -v minio-upgrade-check:/to --entrypoint cp "$NEW" -a /from/. /to/
-docker run -d --name minio-upgrade-check --network none -v minio-upgrade-check:/data:nocopy \
-  -e MINIO_ROOT_USER=check -e MINIO_ROOT_PASSWORD=check-password "$NEW" server /data
-docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint sh "$NEW" -c "find /data/$BUCKET -name xl.meta | wc -l"
-docker run --rm --network container:minio-upgrade-check -e BUCKET="$BUCKET" --entrypoint sh "$NEW_MC" -c '
-  export MC_CONFIG_DIR=/tmp/.mc MC_HOST_check=http://check:check-password@127.0.0.1:9000
-  mc ready check >/dev/null; mc ls -r "check/$BUCKET" | wc -l
-  mc find "check/$BUCKET" | while read -r object; do mc cat "$object" >/dev/null || echo "UNREADABLE $object"; done; echo "read test finished"'
-```
-
-Go on only if the two counts match and the read test finishes without an `UNREADABLE` or error line. Whatever the result, remove the copy, because it holds users' photos:
-
-```bash
-docker rm -f minio-upgrade-check && docker volume rm minio-upgrade-check
-```
-
-- **Check failed:** `docker start parkio-minio "$MEDIA"`. Nothing has changed.
-- **Check passed:** deploy the release as usual.
-
-**After the deploy:**
-1. `docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' parkio-minio` shows the new digest and `healthy`.
-2. `docker logs parkio-minio-setup` ends with `ready.`
-3. In the app, an existing spot photo opens, a new photo uploads and opens.
-4. The next nightly backup is green (`minioOk=1`).
-
-## Rollback
-
-| When | What to do |
-|---|---|
-| The check on the copy failed | Start the old containers again. Nothing has changed |
-| After the release, the application has to go back | Use the normal rollback. With the two env lines it keeps the new MinIO |
-| After the release, MinIO itself is the problem | Fix forward with another build from `docker/minio`. If that is not possible, use the S3 copy below |
-
-**Never start the September 2024 server on the upgraded volume.** If it happened, start the new one again.
-
-**Do not restore a backup or a disk snapshot to undo the upgrade.** That would bring back photos of accounts erased since, and production refuses it (#365, [disaster-recovery-runbook.md](disaster-recovery-runbook.md)). If the new server could no longer read the volume at all, there would be no approved way to recover the photos today.
-
-**S3 copy to the old server.** It copies the current state, so erased photos stay erased. The drill proves the copy on synthetic data; the commands below have been run only on a test volume. Set the variables from step 3 first.
-
-```bash
-OLD=ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c
+OLD_LINES=/root/minio-images-before-upgrade.txt
+[ -s "$OLD_LINES" ] || grep -E '^MINIO_(MC_)?IMAGE=' "$PARKIO_ENV_FILE" > "$OLD_LINES"
+OLD="$(sed -n 's/^MINIO_IMAGE=//p' "$OLD_LINES" | tr -d "\"'")"
+OLD_MC="$(sed -n 's/^MINIO_MC_IMAGE=//p' "$OLD_LINES" | tr -d "\"'")"
+MEDIA="$(docker ps -aq --filter label=com.docker.compose.project=parkio --filter label=com.docker.compose.service=media-service)"
 NETWORK="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' parkio-minio)"
-OWNER="$(docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint stat "$NEW" -c %u:%g /data)"
+
 credentials() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' parkio-minio | grep '^MINIO_ROOT_\(USER\|PASSWORD\)='; }
-docker stop "$MEDIA"
-docker volume create minio-rollback
-docker run --rm --network none -v minio-rollback:/data:nocopy --entrypoint chown "$NEW" "$OWNER" /data
-docker run -d --name minio-rollback --network "$NETWORK" --user "$OWNER" -v minio-rollback:/data:nocopy \
-  --env-file <(credentials) "$OLD" server /data
-docker run --rm --network "$NETWORK" --env-file <(credentials) -e BUCKET="$BUCKET" --entrypoint sh "$NEW_MC" -c '
-  set -eu; export MC_CONFIG_DIR=/tmp/.mc
-  for host in parkio-minio minio-rollback; do
-    printf "%s\n%s\n" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" | mc alias set "$host" "http://$host:9000" >/dev/null
+
+# in_store SCRIPT: runs SCRIPT with mc. `store` is the running server.
+in_store() {
+  docker run --rm --network "$NETWORK" --env-file <(credentials) -e BUCKET="$BUCKET" -e MC_CONFIG_DIR=/tmp/.mc --entrypoint sh "$NEW_MC" -c '
+    set -eu
+    printf "%s\n%s\n" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" | mc alias set store http://parkio-minio:9000 >/dev/null
+    '"$1"
+}
+
+# state: reads every photo with its metadata, and prints their number and one checksum over all of them.
+state() {
+  in_store 'mc find "store/$BUCKET" | sort | while read -r object; do
+      echo "$object $(mc cat "$object" | sha256sum) $(mc stat --json "$object" | grep -o "\"metadata\":{[^}]*}")"
+    done > /tmp/state
+    echo "$(wc -l < /tmp/state) photos, checksum $(sha256sum < /tmp/state | cut -c1-16)"'
+}
+
+# presigned: reads one photo through a presigned URL, as the apps do.
+presigned() {
+  in_store 'object="$(mc find "store/$BUCKET" | head -n 1)"
+    url="$(mc share download --json --expire 10m "$object" | sed -E "s/.*\"share\":\"([^\"]+)\".*/\1/; s/\\\\u0026/\&/g")"
+    curl -s -o /dev/null -w "presigned read: %{http_code}\n" "$url"'
+}
+
+# replace FROM TO: gives volume TO the content of volume FROM, and compares them. Refuses a FROM without MinIO data.
+replace() {
+  docker run --rm --network none -v "$1:/from:ro" -v "$2:/to" --entrypoint sh "$NEW" -c \
+    'test -d /from/.minio.sys && find /to -mindepth 1 -delete && cp -a /from/. /to/ && diff -r /from /to && echo "copied, identical"' || echo "STOP: not copied"
+}
+
+# set_images SERVER MC: names both images in this env file and in those of the older checkouts on the host.
+set_images() {
+  local file
+  for file in "$PARKIO_ENV_FILE" /opt/parkio.pre-*/docker/.env.azure-hosted-beta /opt/parkio-release/docker/.env.azure-hosted-beta; do
+    [ -f "$file" ] || continue
+    sed -i -e '/^MINIO_IMAGE=/d' -e '/^MINIO_MC_IMAGE=/d' -e '$a\' "$file"
+    printf 'MINIO_IMAGE=%s\nMINIO_MC_IMAGE=%s\n' "$1" "$2" >> "$file"
+    echo "$file: $(grep -c -E '^MINIO_(MC_)?IMAGE=' "$file") image lines"
   done
-  mc mb "minio-rollback/$BUCKET"; mc anonymous set none "minio-rollback/$BUCKET"
-  mc mirror --overwrite "parkio-minio/$BUCKET" "minio-rollback/$BUCKET" >/dev/null
-  mc ls -r "parkio-minio/$BUCKET" | wc -l; mc ls -r "minio-rollback/$BUCKET" | wc -l'
+}
+
+# start_minio: starts the server the env file names, waits until it is healthy, then runs minio-setup.
+start_minio() {
+  ./scripts/parkio-prod-compose.sh up -d --no-build minio-setup || return 1
+  echo "minio-setup exit code: $(docker wait parkio-minio-setup)"
+  docker logs --tail 1 parkio-minio-setup
+  docker inspect -f '{{.Config.Image}} {{.State.Health.Status}}' parkio-minio
+}
+
+# start_media: starts the media-service container that was stopped, and waits until it is healthy.
+start_media() {
+  docker start "$MEDIA"
+  for _ in $(seq 1 60); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "$MEDIA")" = healthy ] && { echo "media-service healthy"; return 0; }
+    sleep 5
+  done
+  echo "STOP: media-service is not healthy"; return 1
+}
+echo "old: $OLD $OLD_MC"; echo "media-service: $MEDIA"; echo "network: $NETWORK"
 ```
 
-If the two counts match, replace the volume's content. This deletes the upgraded data:
+The last three lines must show two old images, exactly one container id and one network. If the host's env file has no image lines, write the two September 2024 references of [minio-ghcr-amd64.md](minio-ghcr-amd64.md) into `$OLD_LINES` as `MINIO_IMAGE=…` and `MINIO_MC_IMAGE=…`, and run the block again.
 
 ```bash
-docker stop parkio-minio minio-rollback
-docker run --rm --network none -v minio-rollback:/from:ro -v "$VOLUME:/to" --entrypoint sh "$NEW" -c \
-  'find /to -mindepth 1 -delete && cp -a /from/. /to/'
+docker pull "$NEW" && docker pull "$NEW_MC"                             # the wrapper never pulls
+docker image inspect "$OLD" "$OLD_MC" >/dev/null && echo "old images present"
+docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint du "$NEW" -sh /data; df -h /
+MINIO_IMAGE="$NEW" MINIO_MC_IMAGE="$NEW_MC" ./scripts/parkio-prod-compose.sh --dry-run up -d --no-build minio-setup
+state; presigned
+flock -n /var/lock/parkio-backup.lock ./scripts/run-production-backup.sh
 ```
 
-Then deploy a release PR that puts the old digests back, env lines included. Once photos open again, remove the copy: `docker rm minio-rollback && docker volume rm minio-rollback`.
+Go on only if:
+- the old images are present. **Do not prune images until the upgrade is accepted:** the old server can no longer be pulled from its publisher.
+- the disk has room for a second copy of the volume.
+- the dry run ends without `ERROR` and names only `parkio-minio` and `parkio-minio-setup`.
+- `state` prints the number of photos, without an error, and the presigned read is 200.
+- the backup ends with `Backup completed successfully.` It protects against a lost disk. It is not the way back from this upgrade.
+
+### 3b. Upgrade (interruption starts)
+
+```bash
+docker stop "$MEDIA"
+BEFORE="$(state)"; echo "$BEFORE"
+docker stop parkio-minio
+docker volume inspect "$COPY" >/dev/null 2>&1 && echo "STOP: a copy exists already" || replace "$VOLUME" "$COPY"
+```
+
+It must print `copied, identical`. If not, nothing has changed yet: run `docker start parkio-minio && start_media`, and stop here. A copy that exists already is from an earlier attempt: never overwrite it before you know that the volume still holds the data of before the upgrade.
+
+```bash
+set_images "$NEW" "$NEW_MC"
+start_minio
+AFTER="$(state)"; echo "$AFTER"; [ "$AFTER" = "$BEFORE" ] && echo "SAME STATE"
+presigned
+```
+
+**Decide here.** Go on only if all of these hold. Otherwise use [return A](#return-a-media-service-has-not-run-since-the-upgrade), which is exact only until the next command.
+- `minio-setup exit code: 0`, and its log line ends with `ready.`
+- the running image is the new digest and `healthy`
+- `SAME STATE`
+- `presigned read: 200`
+
+```bash
+start_media
+```
+
+The interruption is over.
+
+### 3c. Check and finish
+
+1. In the app, open an existing spot photo. Upload a new photo and open it.
+2. `docker logs --since 10m "$MEDIA" 2>&1 | grep -c -i 'access denied'` prints `0`.
+3. `curl -s -o /dev/null -w '%{http_code}\n' https://media.parkio.dev/minio/health/live` prints `403`: the server is still closed to the outside.
+4. Remove the copy the same day. It holds users' photos, and an erasure does not reach it: `docker volume rm "$COPY"`. Keep `$OLD_LINES`, which holds no secret.
+5. The next nightly backup is green (`minioOk=1`).
+
+If 1 or 2 fails, use [return B](#return-b-media-service-has-run-since-the-upgrade).
+
+## 4. Going back
+
+**Never start the September 2024 server on the upgraded volume.** If it happened, start the new one again: `set_images "$NEW" "$NEW_MC" && start_minio`.
+
+| When | Way back | Data it needs |
+|---|---|---|
+| Before media-service runs again (3b) | Return A | the copy `parkio-minio-before-upgrade` |
+| After media-service has run | Return B | the running new server |
+| The application has to go back, MinIO is fine | The normal rollback. It keeps the new MinIO, because `set_images` also changed the env files of the older checkouts | none |
+
+Prefer a fix forward with another build from `docker/minio` when the problem allows waiting for it.
+
+**No other backup is a way back.** A nightly backup or a disk snapshot would bring back photos of accounts erased since, and production refuses it (#365, [disaster-recovery-runbook.md](disaster-recovery-runbook.md)). The copy of return A does not have that problem: only media-service writes or deletes photos, and it has not run since the copy was made. Once it has run, the copy is as unusable as a backup. Both returns need the block of 3a in the session.
+
+### Return A: media-service has not run since the upgrade
+
+```bash
+docker stop parkio-minio
+replace "$COPY" "$VOLUME"
+set_images "$OLD" "$OLD_MC"
+start_minio
+AFTER="$(state)"; echo "$AFTER"; [ "$AFTER" = "$BEFORE" ] && echo "SAME STATE"
+```
+
+After `copied, identical` and `SAME STATE`, run `start_media`, check the app as in 3c, and remove the copy: `docker volume rm "$COPY"`. If the session was lost, `$BEFORE` is empty: compare with the line printed in 3b.
+
+### Return B: media-service has run since the upgrade
+
+It copies the current photos over S3 to the old server on an empty volume. New photos are kept, and erased photos stay erased.
+
+```bash
+RETURN=parkio-minio-return
+docker stop "$MEDIA"
+BEFORE="$(state)"; echo "$BEFORE"
+OWNER="$(docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint stat "$NEW" -c %u:%g /data)"
+docker volume create "$RETURN"
+docker run --rm --network none -v "$RETURN:/data:nocopy" --entrypoint chown "$NEW" "$OWNER" /data
+docker run -d --name "$RETURN" --network "$NETWORK" --user "$OWNER" -v "$RETURN:/data:nocopy" \
+  --env-file <(credentials) "$OLD" server /data
+in_store 'printf "%s\n%s\n" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" | mc alias set return http://parkio-minio-return:9000 >/dev/null
+  mc mb "return/$BUCKET"; mc anonymous set none "return/$BUCKET"
+  mc mirror --overwrite "store/$BUCKET" "return/$BUCKET" >/dev/null
+  mc ls -r "store/$BUCKET" | wc -l; mc ls -r "return/$BUCKET" | wc -l'
+```
+
+**The next block deletes the upgraded data.** Go on only if there was no error and the last two numbers are equal. Otherwise remove the copy (`docker rm -f "$RETURN" && docker volume rm "$RETURN"`) and run `start_media`: the new server still has everything.
+
+```bash
+docker stop parkio-minio "$RETURN"
+replace "$RETURN" "$VOLUME"
+set_images "$OLD" "$OLD_MC"
+start_minio
+AFTER="$(state)"; echo "$AFTER"; [ "$AFTER" = "$BEFORE" ] && echo "SAME STATE"
+```
+
+`minio-setup` creates media-service's account again, because the copy holds only the photos. After `SAME STATE`, run `start_media` and check the app as in 3c. Then remove what is left:
+
+```bash
+docker rm "$RETURN" && docker volume rm "$RETURN"
+docker volume rm "$COPY" 2>/dev/null || true
+```
+
+**If the new server cannot read its own volume and media-service has run,** neither way works. Leave media-service stopped, delete nothing, and follow "Incident response while data recovery is BLOCKED" in [disaster-recovery-runbook.md](disaster-recovery-runbook.md).
+
+The repository pins can stay on the new images after a return: the host's env file decides what runs there.
 
 ## Keeping it current
 
-Nothing updates these images automatically. Once a month, or when the [fork](https://github.com/chainguard-forks/minio/tags) publishes a security fix: move the pins in `docker/minio/Dockerfile` (release time, commit, Go and Alpine digests, `mc` dependencies), open a PR so that the workflow builds, scans and drills it, then repeat steps 1 to 3.
+Nothing updates these images automatically. Once a month, or when the [fork](https://github.com/chainguard-forks/minio/tags) publishes a security fix: move the pins in `docker/minio/Dockerfile` (release time, commit, Go and Alpine digests, `mc` dependencies), and remove our `go get` line for the server once the fork has that version. Open a pull request so that the workflow builds, scans and drills it, then repeat steps 1 to 3. The drill always starts from the September 2024 data. After the first upgrade, also run it with `MINIO_OLD_IMAGE` and `MINIO_OLD_MC_IMAGE` set to the running images: step 5 of it may then fail, which means that the running server can read the newer data.
