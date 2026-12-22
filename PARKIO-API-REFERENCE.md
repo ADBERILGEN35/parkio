@@ -106,7 +106,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
-| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
+| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); ends the session of the token, also when a refresh has already replaced it; `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
 | Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; leaves the browser's refresh cookie for `logout` to drop) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
 | Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |

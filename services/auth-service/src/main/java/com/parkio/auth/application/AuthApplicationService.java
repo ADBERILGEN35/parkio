@@ -1228,32 +1228,35 @@ public class AuthApplicationService {
     }
 
     /**
-     * Ends the session of the presented refresh token. Returns false, and ends nothing, when the command expects
-     * an account ({@code expectedUserId}, C27) and the token is a live session of another one: the client meant
-     * to sign out an account it no longer holds the session of (an older tab after an account switch), and
-     * ending the other account's session would sign that account out instead.
+     * Ends the session the presented refresh token belongs to, also when a refresh has already replaced that token
+     * (its answer was lost, or somebody else refreshed first). Returns false, and ends nothing, when the command
+     * expects an account ({@code expectedUserId}, C27) and the token's session is a live one of another account:
+     * the client meant to sign out an account it no longer holds the session of (an older tab after an account
+     * switch), and ending the other account's session would sign that account out instead.
      */
     public boolean logout(LogoutCommand command) {
-        // Idempotent: revoking an unknown/already-revoked token is a no-op.
-        // Single-device logout: revokes only the presented refresh token and does NOT
+        // Idempotent: an unknown token, or one whose session has ended, is a no-op. So is a replaced token past
+        // its own lifetime, which a refresh does not act on either.
+        // Single-device logout: revokes only the token family of the presented token and does NOT
         // bump the session epoch, so this user's other devices keep working and their
         // already-issued access tokens live out their short TTL. Use logoutAll to kill
         // every session and invalidate access tokens immediately.
         String tokenHash = refreshTokenHasher.hash(command.rawRefreshToken());
         Instant now = clock.instant();
         RefreshToken token = refreshTokens.findByTokenHash(tokenHash).orElse(null);
-        if (token == null) {
+        if (token == null || token.isRevoked() && token.isExpired(now)) {
             return true;
         }
-        if (command.expectedUserId() != null && token.isActive(now)
-                && !token.userId().equals(command.expectedUserId())) {
+        // The account row first, as for everything that ends or renews a session: a refresh under way either
+        // commits first, and its new token is ended here, or it finds its token ended and is refused.
+        authUsers.findByIdForUpdate(token.userId());
+        if (command.expectedUserId() != null && !token.userId().equals(command.expectedUserId())
+                && refreshTokens.findActiveSessionsForUser(token.userId(), now).stream()
+                        .anyMatch(active -> active.tokenFamilyId().equals(token.tokenFamilyId()))) {
             log.info("Sign-out for another account than the session's refused; nothing revoked");
             return false;
         }
-        if (!token.isRevoked()) {
-            token.revoke(RefreshTokenRevocationReason.LOGOUT, now);
-            refreshTokens.save(token);
-        }
+        refreshTokens.revokeActiveFamily(token.tokenFamilyId(), RefreshTokenRevocationReason.LOGOUT, now);
         return true;
     }
 

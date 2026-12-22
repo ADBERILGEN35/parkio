@@ -2398,6 +2398,63 @@ class AuthApplicationServiceTest {
         // No exception thrown.
     }
 
+    /**
+     * AU-1: a sign-out can carry a token that a refresh has already replaced: the refresh's answer was lost, or
+     * somebody else refreshed first. It ends the session all the same, and no other.
+     */
+    @Test
+    void aSignOutWithAReplacedTokenEndsItsSessionAndNoOther() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        AuthResult otherDevice = service.login(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(session.user().id());
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken()))).isTrue();
+
+        assertThat(tokenOf(refreshed).revokedReason()).isEqualTo(RefreshTokenRevocationReason.LOGOUT);
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(refreshed.refreshToken())))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        // A sign-out, not a theft: the replaced token keeps its reason and nothing else of the account ends.
+        assertThat(tokenOf(session).revokedReason()).isEqualTo(RefreshTokenRevocationReason.ROTATED);
+        assertThat(tokenOf(session).isReusedDetected()).isFalse();
+        assertThat(service.sessionEpoch(session.user().id())).isEqualTo(epoch);
+        assertThat(outbox.sessionsRevoked).isEmpty();
+        assertThat(service.refresh(new RefreshTokenCommand(otherDevice.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    /** C27 holds for a replaced token as well, as long as its session goes on. */
+    @Test
+    void aSignOutWithAReplacedTokenExpectingAnotherAccountEndsNothing() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        AuthResult otherDevice = service.login(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT));
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isFalse();
+        assertThat(tokenOf(refreshed).isRevoked()).isFalse();
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), session.user().id()))).isTrue();
+        assertThat(tokenOf(refreshed).isRevoked()).isTrue();
+        // This session is over, so nothing is left to protect; that another device is signed in does not matter.
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
+        assertThat(tokenOf(otherDevice).isRevoked()).isFalse();
+    }
+
+    /** As for a refresh: a replaced token past its own lifetime no longer says anything about its session. */
+    @Test
+    void aSignOutWithAnExpiredReplacedTokenEndsNothing() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        clock.advance(Duration.ofDays(10));
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+        clock.advance(Duration.ofDays(21));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken()))).isTrue();
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
+
+        assertThat(tokenOf(refreshed).isRevoked()).isFalse();
+    }
+
     // --- Session epoch (access-token revocation) --------------------------
 
     @Test

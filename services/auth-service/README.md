@@ -189,9 +189,12 @@ reuse, it expired) is refused like an ended token, with nothing written: replayi
 the account's other sessions again and again.
 
 Optimistic locking prevents two concurrent refreshes of the same token from
-creating two valid children. `logout` remains idempotent and revokes only the
-presented token with reason `LOGOUT` (per-device); `logout-all` (below) revokes
-every family and immediately invalidates outstanding access tokens.
+creating two valid children. `logout` is idempotent and ends one session (per-device):
+the family of the presented token, with reason `LOGOUT`. It does so with a token that a
+refresh has already replaced as well, because the client may never have received the
+refresh's answer, or somebody else may have refreshed first; it is no reuse, so no other
+session ends. Only a replaced token past its own expiry ends nothing. `logout-all` (below)
+revokes every family and immediately invalidates outstanding access tokens.
 
 ## Session epoch (access-token revocation)
 
@@ -229,7 +232,7 @@ expire. The cookie left behind holds a revoked token: the next `refresh-token` a
 After a `logout-all` or a `change-password` the web app sends that `logout` at once.
 
 `POST /api/v1/auth/logout` takes an optional `expectedUserId` in its body: when the presented
-refresh token is a live session of another account, it ends nothing, keeps the cookie and
+refresh token belongs to a live session of another account, it ends nothing, keeps the cookie and
 answers `200 {"revoked": false}`; otherwise it works as before (`204`). Every access token of a
 session carries `sid`, the session's refresh-token family id; sign-out everywhere, password
 change and reset, operator session ends and refresh-token reuse publish `UserSessionsRevoked`
