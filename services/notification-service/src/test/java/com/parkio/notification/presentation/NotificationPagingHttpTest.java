@@ -152,6 +152,20 @@ class NotificationPagingHttpTest {
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
+    /** Times no database column can hold are still positions: after everything, or before it. */
+    @Test
+    void aCursorFarOutsideAnyNotificationsTimeIsAnsweredLikeTheNearestOne() throws Exception {
+        UUID caller = UUID.randomUUID();
+        List<String> stored = store(caller, 3, 1);
+        String anyId = UUID.randomUUID().toString();
+
+        for (Instant future : List.of(Instant.MAX, Instant.parse("+999999-01-01T00:00:00Z"))) {
+            assertThat(ids(list(caller, Map.of("before", future.toString(), "beforeId", anyId))))
+                    .containsExactlyElementsOf(stored);
+        }
+        assertThat(ids(list(caller, Map.of("before", Instant.MIN.toString(), "beforeId", anyId)))).isEmpty();
+    }
+
     @Test
     void withoutAValidCallerIdAnOlderPageIsRefused() throws Exception {
         mockMvc.perform(get("/api/v1/notifications/me")

@@ -57,6 +57,8 @@ public class NotificationController {
     private static final String USER_ID_HEADER = "X-User-Id";
     private static final String SESSION_ID_HEADER = "X-Parkio-Session-Id";
 
+    private static final Instant LATEST_CURSOR = Instant.parse("9999-12-31T23:59:59Z");
+
     private final NotificationApplicationService notificationService;
 
     public NotificationController(NotificationApplicationService notificationService) {
@@ -177,7 +179,12 @@ public class NotificationController {
         if (beforeId == null) {
             throw new MissingServletRequestParameterException("beforeId", "UUID");
         }
-        return new NotificationCursor(before, beforeId);
+        // PostgreSQL cannot hold every time an Instant can. No notification lies outside these two, so the
+        // nearer one gives the same answer.
+        if (before.isBefore(Instant.EPOCH)) {
+            return new NotificationCursor(Instant.EPOCH, beforeId);
+        }
+        return new NotificationCursor(before.isAfter(LATEST_CURSOR) ? LATEST_CURSOR : before, beforeId);
     }
 
     /** Never refuses a registration: a session that cannot be read only leaves the token without one. */
