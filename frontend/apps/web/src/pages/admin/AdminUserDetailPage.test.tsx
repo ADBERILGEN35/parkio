@@ -701,3 +701,17 @@ describe("AdminUserDetailPage on a super admin's account", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 });
+
+describe('AdminUserDetailPage role names (RVP-21)', () => {
+  it.each([
+    ['en', 'Granting or revoking the Admin or Super admin role requires the Super admin role.'],
+    ['tr', 'Yönetici veya Süper Yönetici rolünü vermek ya da kaldırmak için Süper Yönetici olmanız gerekir.'],
+  ] as const)('names the roles as the badges do, not by their code (%s)', async (locale, sentence) => {
+    await withLocale(locale);
+    getUser.mockReset().mockResolvedValue(detail);
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/ADMIN/)).not.toBeInTheDocument();
+  });
+});

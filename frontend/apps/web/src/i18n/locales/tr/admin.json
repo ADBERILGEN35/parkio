@@ -145,7 +145,7 @@
       "registered": "Kayıt tarihi",
       "activeSessions": "Aktif oturumlar",
       "rolesTitle": "Roller",
-      "rolesSuperAdminRequired": "ADMIN / SUPER_ADMIN vermek veya kaldırmak için SUPER_ADMIN gerekir.",
+      "rolesSuperAdminRequired": "Yönetici veya Süper Yönetici rolünü vermek ya da kaldırmak için Süper Yönetici olmanız gerekir.",
       "sessionsTitle": "Oturumlar",
       "sessionsEmptyTitle": "Oturum listelenmedi",
       "sessionsEmptyDescription": "Gösterilecek yenileme jetonu oturumu yok.",

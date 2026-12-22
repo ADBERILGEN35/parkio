@@ -145,7 +145,7 @@
       "registered": "Registered",
       "activeSessions": "Active sessions",
       "rolesTitle": "Roles",
-      "rolesSuperAdminRequired": "Granting or revoking ADMIN / SUPER_ADMIN requires SUPER_ADMIN.",
+      "rolesSuperAdminRequired": "Granting or revoking the Admin or Super admin role requires the Super admin role.",
       "sessionsTitle": "Sessions",
       "sessionsEmptyTitle": "No sessions listed",
       "sessionsEmptyDescription": "No refresh-token sessions to show.",
