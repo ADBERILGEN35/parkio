@@ -45,7 +45,7 @@ in every `pull_request` workflow. Only the gate script and the policy are not. `
 approving review, so whoever merges must look in the diff for:
 
 - a change to `ci-gate.yml`; the gate's unit tests also run in its job before the base version is taken;
-- a workflow or job that is removed; only one with an `evidence` entry is missed by the gate;
+- a workflow or job that is removed: the gate notices only the removal of one with an `evidence` entry;
 - a narrower `pull_request` trigger or path filter: the workflow is then no longer required;
 - `continue-on-error: true` on a job: it is then reported, not judged;
 - a step or script that prints test evidence, or that runs fewer tests above the minimum.
