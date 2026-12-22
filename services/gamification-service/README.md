@@ -73,9 +73,11 @@ Inbound parking events are consumed **idempotently** via `inbox_events` (by
 
 Community `ParkingSpotVerified(result=ILLEGAL_OR_RISKY)` signals are recorded as
 processed but award/deduct no points. Legacy `ParkingSpotRejected` events are
-ignored. The rejection penalty needs a moderator's decision that names the owner and,
-once parking-service is known to publish `ParkingSpotRejectionApplied`, that event too, so
-a decision parking-service ignored costs nothing; AI rejections penalise no one. Details
+ignored. The rejection penalty needs a moderator's decision that names the owner and
+parking-service's `ParkingSpotRejectionApplied`, in either order, so a decision
+parking-service ignored costs nothing; AI rejections penalise no one. The penalty's events
+name the applied rejection (`relatedEventId`) in both orders, which is how
+notification-service tells the rejection and its cost in one notice. Details
 and release order: `docs/architecture/event-contracts.md` (rejection penalty section).
 Rows of `spot_rejection_penalties` are deleted after the inbox retention plus
 `parkio.gamification.rejection-penalty.retention-margin` (30 + 15 days); decisions still waiting

@@ -15,7 +15,6 @@ import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
 import com.parkio.gamification.application.port.PenaltyRuleRepository;
 import com.parkio.gamification.application.port.PointTransactionRepository;
-import com.parkio.gamification.application.port.ProducerMilestoneRepository;
 import com.parkio.gamification.application.port.ReversalMarkRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository;
@@ -87,7 +86,6 @@ public class GamificationApplicationService {
     private final OutboxEventAppender outbox;
     private final GamificationOwnerFence ownerFence;
     private final SpotRejectionPenaltyRepository spotRejections;
-    private final ProducerMilestoneRepository producerMilestones;
     private final LeaderboardSettings leaderboardSettings;
     private final Clock clock;
 
@@ -104,7 +102,6 @@ public class GamificationApplicationService {
                                           OutboxEventAppender outbox,
                                           GamificationOwnerFence ownerFence,
                                           SpotRejectionPenaltyRepository spotRejections,
-                                          ProducerMilestoneRepository producerMilestones,
                                           LeaderboardSettings leaderboardSettings,
                                           Clock clock) {
         this.progressRepository = progressRepository;
@@ -120,7 +117,6 @@ public class GamificationApplicationService {
         this.outbox = outbox;
         this.ownerFence = ownerFence;
         this.spotRejections = spotRejections;
-        this.producerMilestones = producerMilestones;
         this.leaderboardSettings = leaderboardSettings;
         this.clock = clock;
     }
@@ -199,10 +195,10 @@ public class GamificationApplicationService {
 
     /**
      * The owner of a spot a moderator rejected loses points and trust once per spot, and only
-     * when the moderator's decision names the owner (cases opened from a community "illegal or
-     * risky" signal). A decision parking-service ignored must not cost anything: once
-     * parking-service is known to publish {@code ParkingSpotRejectionApplied} (an earlier one was
-     * consumed), the penalty waits for it; before that, the decision is penalised as it arrives.
+     * when the moderator's decision names the owner. A decision parking-service ignored must not cost
+     * anything, so the penalty is taken once parking-service's {@code ParkingSpotRejectionApplied} was
+     * handled too, in either order. It names that event, not this one: notification-service adds the
+     * points and trust to the notice of the rejection it names (D-B8).
      */
     public void handleParkingSpotRejectedByModerator(ParkingSpotRejectedByModeratorEvent event) {
         if (!claimEvent(event.eventId(), ParkingSpotRejectedByModeratorEvent.TYPE)) {
@@ -219,8 +215,10 @@ public class GamificationApplicationService {
             return;
         }
         rejection = rejection.namingOwner(owner, rejectedAt);
-        if (rejection.appliedAt() != null || !rejectionProducerRunningAt(rejectedAt)) {
-            penaliseRejectedOwner(rejection, event.eventId());
+        if (rejection.appliedAt() != null) {
+            // A row the image before V22 wrote does not know the applied rejection's id.
+            UUID appliedEventId = rejection.appliedEventId();
+            penaliseRejectedOwner(rejection, appliedEventId != null ? appliedEventId : event.eventId());
         } else {
             spotRejections.save(rejection);
         }
@@ -237,7 +235,6 @@ public class GamificationApplicationService {
         }
         Instant now = clock.instant();
         Instant appliedAt = event.occurredAt() != null ? event.occurredAt() : now;
-        producerMilestones.recordSeen(ParkingSpotRejectionAppliedEvent.TYPE, appliedAt, now);
         if (!event.byModerator() || event.parkingSpotId() == null) {
             return;
         }
@@ -250,7 +247,7 @@ public class GamificationApplicationService {
         if (rejection.penalisedAt() != null) {
             return;
         }
-        rejection = rejection.applied(appliedAt);
+        rejection = rejection.applied(event.eventId(), appliedAt);
         if (!event.spotWasPublished()) {
             // C17: a spot rejected before anyone could see it costs nothing; the row records that the
             // spot is done, so a duplicate (even one saying it was published) changes nothing.
@@ -265,13 +262,6 @@ public class GamificationApplicationService {
         } else {
             spotRejections.save(rejection);
         }
-    }
-
-    /** Whether a parking-service that publishes applied rejections was running at {@code at}. */
-    private boolean rejectionProducerRunningAt(Instant at) {
-        return producerMilestones.firstSeen(ParkingSpotRejectionAppliedEvent.TYPE)
-                .map(first -> !at.isBefore(first))
-                .orElse(false);
     }
 
     /**
