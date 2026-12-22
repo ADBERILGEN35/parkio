@@ -829,6 +829,24 @@ describe('refresh convergence and stale-result protection', () => {
 });
 
 describe('logout and remote invalidation', () => {
+  it.each([
+    ['is missing', () => null as unknown as Storage],
+    [
+      'is forbidden',
+      () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    ],
+  ])('tells the server of a sign-out where localStorage %s (RVW-2)', async (_, storage) => {
+    authStore.getState().setSession('current-access', user);
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(storage);
+
+    await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+
+    expect(authApi.logout).toHaveBeenCalledOnce();
+    expect(authStore.getState().isAuthenticated).toBe(false);
+  });
+
   it('clears and broadcasts after successful SDK logout', async () => {
     authStore.getState().setSession('access', user);
 
