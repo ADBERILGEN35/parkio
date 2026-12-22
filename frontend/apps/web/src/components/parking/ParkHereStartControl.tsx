@@ -9,7 +9,6 @@ import { Button, Icon, cn } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
@@ -17,15 +16,11 @@ import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMu
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';
-import { parseMapSearchUrlState } from '@/lib/mapSearchUrlState';
-import { formatDistance } from '@/lib/spotDiscovery';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
-import {
-  acquireBrowserPosition,
-  type BrowserGeolocationFailure,
-} from './acquireBrowserPosition';
-import { ParkHerePinDialog } from './ParkHerePinDialog';
+import { acquireBrowserPosition } from './acquireBrowserPosition';
+import type { PinQuestion } from './ParkHerePinDialog';
+import { loadParkingParts, loadedParkingParts, preloadParkingParts } from './parkingParts';
 
 export type ParkHerePhase = 'idle' | 'locating' | 'saving';
 
@@ -34,9 +29,6 @@ export type ParkHerePhase = 'idle' | 'locating' | 'saving';
  * network, kilometres off.
  */
 const MAX_ACCURACY_METERS = 100;
-
-/** Why the driver is asked for the car's place: no location, or one that is only roughly right. */
-type PinQuestion = { reason: BrowserGeolocationFailure } | { found: LatLng; accuracy: number };
 
 export interface ParkHereStartControlProps {
   className?: string;
@@ -59,36 +51,32 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const startMutation = useStartParkingSessionMutation();
   const [phase, setPhase] = useState<ParkHerePhase>('idle');
   const [question, setQuestion] = useState<PinQuestion | null>(null);
-  const [searchParams] = useSearchParams();
   const inFlightRef = useRef(false);
 
   const busy = phase === 'locating' || phase === 'saving';
-
-  const geoMessage = useCallback(
-    (reason: BrowserGeolocationFailure): string => {
-      switch (reason) {
-        case 'unsupported':
-          return t('parkingSession.start.geoUnsupported');
-        case 'denied':
-          return t('parkingSession.start.pinDenied');
-        case 'timeout':
-          return t('parkingSession.start.geoTimeout');
-        case 'unavailable':
-        default:
-          return t('parkingSession.start.geoUnavailable');
-      }
-    },
-    [t],
-  );
 
   const start = useCallback(async (marked?: LatLng) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
 
+    // The button stays busy until the dialog is there, so the dialog takes the focus from the button.
+    const ask = async (next: PinQuestion) => {
+      const arrived = await loadParkingParts().then(
+        () => true,
+        () => false,
+      );
+      setPhase('idle');
+      if (!authStore.getState().isAuthenticated) return;
+      if (arrived) setQuestion(next);
+      else showError(t('parkingSession.start.pinFailed'));
+    };
+
     try {
       let place = marked;
       if (!place) {
         setPhase('locating');
+        // What the press may need next, asked for now: a car park under ground may have no connection later.
+        preloadParkingParts();
         const position = await acquireBrowserPosition();
         // Geolocation can resolve after logout — never write private session data then.
         if (!authStore.getState().isAuthenticated) {
@@ -96,14 +84,12 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
           return;
         }
         if (!position.ok) {
-          setQuestion({ reason: position.reason });
-          setPhase('idle');
+          await ask({ reason: position.reason });
           return;
         }
         place = { lat: position.latitude, lng: position.longitude };
         if (isUsableParkedCoordinate(place.lat, place.lng) && position.accuracy > MAX_ACCURACY_METERS) {
-          setQuestion({ found: place, accuracy: position.accuracy });
-          setPhase('idle');
+          await ask({ found: place, accuracy: position.accuracy });
           return;
         }
       }
@@ -180,6 +166,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         ? t('parkingSession.start.saving')
         : t('parkingSession.start.cta');
 
+  const PinDialog = loadedParkingParts()?.ParkHerePinDialog;
   const button = (
     <Button
       type="button"
@@ -235,18 +222,13 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       </div>
 
       {button}
-      {question ? (
-        <ParkHerePinDialog
-          found={'found' in question ? question.found : null}
-          center={parseMapSearchUrlState(searchParams).center ?? undefined}
+      {question && PinDialog ? (
+        <PinDialog
+          question={question}
           saving={phase === 'saving'}
           onSave={(place) => void start(place)}
           onClose={() => setQuestion(null)}
-        >
-          {'found' in question
-            ? t('parkingSession.start.pinInaccurate', { accuracy: formatDistance(question.accuracy) })
-            : `${geoMessage(question.reason)} ${t('parkingSession.start.pinHint')}`}
-        </ParkHerePinDialog>
+        />
       ) : null}
     </div>
   );

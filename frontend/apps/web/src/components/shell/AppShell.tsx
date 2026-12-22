@@ -11,7 +11,7 @@ import { MobileNav } from './MobileNav';
 // of the card's file, as a file of its own is so small that the build folds it into the start-up files.
 // The bar is an extra: when its file cannot be loaded, the page goes on without it.
 const ActiveParkingBar = lazy<ComponentType<{ session: ParkingSessionResponse }>>(() =>
-  import('@/components/parking/ActiveParkingSessionCard').then(
+  import('@/components/parking/parkingOnDemand').then(
     (module) => ({ default: module.ActiveParkingBar }),
     () => ({ default: () => null }),
   ),

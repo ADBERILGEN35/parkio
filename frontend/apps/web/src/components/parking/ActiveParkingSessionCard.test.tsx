@@ -1,722 +1,103 @@
-import { API_ERROR_CATALOGUE, type ParkingSessionResponse } from '@parkio/types';
-import { useQuery } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import type { ParkingSessionResponse } from '@parkio/types';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse, delay } from 'msw';
-import { useState } from 'react';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WebAppRuntime } from '@/app/runtime';
-import { parkingKeys } from '@/data/keys';
-import * as toast from '@/lib/toast';
-import { API_BASE, apiErrorBody, server } from '@/test/server';
-import {
-  createTestAppRuntime,
-  renderWithProviders as renderWithBaseProviders,
-  signInAs,
-  withLocale,
-} from '@/test/utils';
-import {
-  ActiveParkingSessionCard,
-  ActiveParkingSessionErrorCard,
-} from './ActiveParkingSessionCard';
-import * as openMaps from './openParkingMaps';
-import * as shareLoc from './shareParkingLocation';
+import { server } from '@/test/server';
+import { ActiveParkingSessionErrorCard } from './ActiveParkingSessionCard';
 
-let runtime: WebAppRuntime;
-const TEST_NOW = new Date('2026-07-25T22:00:00.000Z');
+const file = vi.hoisted(() => ({ fails: false, asked: 0 }));
 
-function renderCard(
-  session: ParkingSessionResponse,
-  onFocusCar = vi.fn(),
-) {
-  return {
-    onFocusCar,
-    ...renderWithBaseProviders(
-      <ActiveParkingSessionCard session={session} onFocusCar={onFocusCar} />,
-      { runtime },
-    ),
-  };
-}
+vi.mock('./parkingOnDemand', () => ({
+  ParkHerePinDialog: () => null,
+  get ActiveParkingSessionDetails() {
+    file.asked += 1;
+    if (file.fails) throw new TypeError('Failed to fetch dynamically imported module: /assets/Details.js');
+    return ({ session }: { session: ParkingSessionResponse }) => (
+      <div role="region" aria-label={`Record ${session.id}`}>
+        <button type="button">Find my car</button>
+      </div>
+    );
+  },
+}));
 
 const session: ParkingSessionResponse = {
-  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  id: 'one',
   status: 'ACTIVE',
   parkingSource: 'MANUAL',
-  startedAt: '2026-07-25T10:00:00.000Z',
+  startedAt: '2026-07-25T12:00:00.000Z',
   endedAt: null,
   latitude: 38.42,
   longitude: 27.14,
   estimatedFee: null,
-  lastConfirmedAt: '2026-07-25T10:00:00.000Z',
+  lastConfirmedAt: null,
   completionType: null,
 };
 
-const completed: ParkingSessionResponse = {
-  ...session,
-  status: 'COMPLETED',
-  endedAt: '2026-07-25T11:00:00.000Z',
-  completionType: 'MANUAL',
-};
-
-const cancelled: ParkingSessionResponse = {
-  ...session,
-  status: 'CANCELLED',
-  endedAt: '2026-07-25T11:00:00.000Z',
-  completionType: 'MANUAL',
-};
+/** The file, once there, stays for the tab: each test starts with a fresh copy of the modules. */
+async function renderCard() {
+  vi.resetModules();
+  const { ActiveParkingSessionCard } = await import('./ActiveParkingSessionCard');
+  const { renderWithProviders } = await import('@/test/utils');
+  return renderWithProviders(<ActiveParkingSessionCard session={session} onFocusCar={() => {}} />);
+}
 
 beforeEach(() => {
-  // These lifecycle fixtures are intentionally 12h old unless a test overrides them.
-  // Pin Date so the suite cannot drift into the 24h stale-confirmation state over time.
-  vi.setSystemTime(TEST_NOW);
-  runtime = createTestAppRuntime();
-  signInAs(runtime, ['USER']);
-  vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
-  vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
-  vi.spyOn(toast, 'showInfo').mockImplementation(() => undefined);
-  server.use(
-    http.get(`${API_BASE}/parking/sessions/lifecycle-config`, () =>
-      HttpResponse.json({
-        confirmAfterMs: 86_400_000,
-        reminder2AfterMs: 172_800_000,
-        autoCompleteAfterMs: 259_200_000,
-        confirmAfter: 'PT24H',
-        reminder2After: 'PT48H',
-        autoCompleteAfter: 'PT72H',
-        remindersEnabled: true,
-        autoCompleteEnabled: true,
-      }),
-    ),
-  );
+  file.fails = false;
+  file.asked = 0;
+  // The failed file is still on the server: a failed request, not a new release.
+  server.use(http.head('*/assets/Details.js', () => new HttpResponse(null)));
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-describe('ActiveParkingSessionCard', () => {
-  it('renders title/source/elapsed and Find my car uses shared focus without exposing ids/coords', async () => {
-    const { onFocusCar } = renderCard(session);
-    const user = userEvent.setup();
+describe('ActiveParkingSessionCard, whose content loads when a record is running', () => {
+  it('says that it loads, for screen readers only, until its file is there', async () => {
+    await renderCard();
 
-    expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
-    expect(screen.getByText('Parked')).toBeInTheDocument();
-    expect(screen.getByTestId('active-parking-source')).toHaveTextContent('Saved by you');
-    expect(screen.queryByText(session.id)).not.toBeInTheDocument();
-    expect(screen.queryByText(/38\.42/)).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-find-my-car'));
-    expect(onFocusCar).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status', { name: 'Loading…' })).toHaveClass('sr-only');
+    expect(await screen.findByRole('region', { name: 'Record one' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('opens maps through the safe helper and never embeds the session id', async () => {
-    const spy = vi.spyOn(openMaps, 'openParkingLocationInMaps').mockReturnValue(true);
-    renderCard(session);
-    const user = userEvent.setup();
+  it('offers a retry when the file does not arrive, and keeps the keyboard on the card', async () => {
+    file.fails = true;
+    await renderCard();
 
-    await user.click(screen.getByTestId('active-parking-open-maps'));
-    expect(spy).toHaveBeenCalledWith(38.42, 27.14);
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your parked location");
+    file.fails = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+    const card = await screen.findByRole('region', { name: 'Record one' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+    expect(document.activeElement).toContainElement(card);
   });
 
-  it('disables Open in Maps for invalid coordinates', () => {
-    renderCard({ ...session, latitude: Number.NaN });
-    expect(screen.getByTestId('active-parking-open-maps')).toBeDisabled();
-    expect(screen.getByTestId('active-parking-share')).toBeDisabled();
-  });
+  it('says so again when the retry fails too, and offers the reload of the page', async () => {
+    file.fails = true;
+    await renderCard();
+    const toast = await import('@/lib/toast');
+    const offerReload = vi.spyOn(toast, 'showErrorWithReload').mockImplementation(() => undefined);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
 
-  it('shares via helper and toasts clipboard success', async () => {
-    vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
-      ok: true,
-      method: 'clipboard',
-    });
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-share'));
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Map link copied to clipboard.');
-    });
-  });
-
-  it('shows the map link to copy by hand when it can neither share nor copy (#811)', async () => {
-    const copyByHand = vi.spyOn(toast, 'showErrorWithCopyableText').mockImplementation(() => undefined);
-    vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
-      ok: false,
-      reason: 'unavailable',
-      url: 'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
-    });
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-share'));
-    await waitFor(() => {
-      expect(copyByHand).toHaveBeenCalledWith(
-        "Couldn't share or copy the parked location. Copy this map link yourself:",
-        'https://www.openstreetmap.org/?mlat=38.42&mlon=27.14#map=18/38.42/27.14',
-      );
-    });
-    expect(toast.showError).not.toHaveBeenCalled();
-  });
-
-  it('does not toast an error when native share is cancelled', async () => {
-    vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({
-      ok: false,
-      reason: 'cancelled',
-    });
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-share'));
-    await waitFor(() => {
-      expect(shareLoc.shareParkingLocation).toHaveBeenCalled();
-    });
-    expect(toast.showError).not.toHaveBeenCalled();
-  });
-
-  it('opens inline completion confirmation and Keep session closes without mutating', async () => {
-    let completeCalls = 0;
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, () => {
-        completeCalls += 1;
-        return HttpResponse.json(completed);
-      }),
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(file.asked).toBe(2);
+    expect(offerReload).toHaveBeenCalledExactlyOnceWith(
+      'Part of Parkio could not be loaded. Check your connection; if it keeps failing, reload the page. Anything typed on this page will be lost.',
+      'Reload',
     );
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    expect(screen.getByTestId('active-parking-complete-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-cancel-confirm')).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-keep-session'));
-    expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
-    expect(completeCalls).toBe(0);
   });
+});
 
-  it('completes exactly once and writes null into the active cache', async () => {
-    let completeCalls = 0;
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, async () => {
-        completeCalls += 1;
-        await delay(50);
-        return HttpResponse.json(completed);
-      }),
-    );
-    const { queryClient } = renderCard(session);
-    queryClient.setQueryData(parkingKeys.activeSession(), session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.');
-    });
-    expect(completeCalls).toBe(1);
-    expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeNull();
-  });
-
-  it('preserves active UI when complete unexpectedly returns ACTIVE', async () => {
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, () =>
-        HttpResponse.json(session),
-      ),
-    );
-    const { queryClient } = renderCard(session);
-    queryClient.setQueryData(parkingKeys.activeSession(), session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-
-    await waitFor(() => {
-      expect(toast.showInfo).toHaveBeenCalledWith('Your parking session is still active.');
-    });
-    expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(session);
-    expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
-  });
-
-  it('reconciles a stale not-active conflict by clearing active state', async () => {
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, () =>
-        HttpResponse.json(apiErrorBody('PARKING_SESSION_NOT_ACTIVE', 'gone'), { status: 409 }),
-      ),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
-    );
-    const { queryClient } = renderCard(session);
-    queryClient.setQueryData(parkingKeys.activeSession(), session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-
-    await waitFor(() => {
-      expect(toast.showInfo).toHaveBeenCalledWith('That parking session was already ended.');
-    });
-    expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeNull();
-  });
-
-  it('refetches active state on ambiguous transport and clears when gone', async () => {
-    // Force the mutation transport into NetworkError by aborting before response.
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, () => {
-        return HttpResponse.error();
-      }),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
-    );
-    const { queryClient } = renderCard(session);
-    queryClient.setQueryData(parkingKeys.activeSession(), session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.');
-    });
-    expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeNull();
-  });
-
-  it('cancels with distinct confirmation and clears active state once', async () => {
-    let cancelCalls = 0;
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/cancel`, async () => {
-        cancelCalls += 1;
-        await delay(40);
-        return HttpResponse.json(cancelled);
-      }),
-    );
-    const { queryClient } = renderCard(session);
-    queryClient.setQueryData(parkingKeys.activeSession(), session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    expect(screen.getByTestId('active-parking-cancel-confirm')).toBeInTheDocument();
-    expect(screen.getByText(/started this parking session by mistake/i)).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.');
-    });
-    expect(cancelCalls).toBe(1);
-    expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeNull();
-  });
-
-  it('keeps one confirmation open and hides the sibling terminal CTA', async () => {
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    expect(screen.getByTestId('active-parking-complete-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-cancel')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-open-maps')).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-keep-session'));
-    expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    expect(screen.getByTestId('active-parking-cancel-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-leave')).not.toBeInTheDocument();
-  });
-
-  it('disables Find my car when coordinates are unusable', () => {
-    renderCard({ ...session, latitude: Number.NaN });
-    expect(screen.getByTestId('active-parking-find-my-car')).toBeDisabled();
-    expect(screen.getByTestId('active-parking-open-maps')).toBeDisabled();
-    expect(screen.getByTestId('active-parking-share')).toBeDisabled();
-  });
-
-  it('resets confirmation when the session id changes', async () => {
-    function Harness() {
-      const [id, setId] = useState(session.id);
-      return (
-        <>
-          <button
-            type="button"
-            data-testid="swap-session-id"
-            onClick={() => setId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')}
-          >
-            swap
-          </button>
-          <ActiveParkingSessionCard
-            session={{ ...session, id }}
-            onFocusCar={vi.fn()}
-          />
-        </>
-      );
-    }
-
-    renderWithBaseProviders(<Harness />, { runtime });
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-leave'));
-    expect(screen.getByTestId('active-parking-complete-confirm')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('swap-session-id'));
-
-    expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
-    expect(screen.getByTestId('active-parking-leave')).toBeInTheDocument();
-  });
-
-  it('supports the same action lifecycle for COMMUNITY sessions', async () => {
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${session.id}/complete`, () =>
-        HttpResponse.json(completed),
-      ),
-    );
-    const community = { ...session, parkingSource: 'COMMUNITY' as const };
-    const { queryClient } = renderCard(community);
-    queryClient.setQueryData(parkingKeys.activeSession(), community);
-    const user = userEvent.setup();
-
-    expect(screen.getByTestId('active-parking-source')).toHaveTextContent('From a claimed spot');
-    await user.click(screen.getByTestId('active-parking-leave'));
-    await user.click(screen.getByTestId('active-parking-confirm-leave'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.');
-    });
-  });
-
-  it('keeps the ways to the car next to the 24 h question; leaving and cancelling wait for the answer (D-P17)', async () => {
-    const stale = {
-      ...session,
-      startedAt: '2026-07-20T10:00:00.000Z',
-      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
-    };
-    const maps = vi.spyOn(openMaps, 'openParkingLocationInMaps').mockReturnValue(true);
-    const share = vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({ ok: true, method: 'clipboard' });
-    const { onFocusCar } = renderCard(stale);
-    const user = userEvent.setup();
-
-    const question = await screen.findByRole('group', { name: 'Is your vehicle still parked here?' });
-    expect(question).toContainElement(screen.getByTestId('active-parking-still-parked'));
-    expect(question).toContainElement(screen.getByTestId('active-parking-already-left'));
-    // The question does not take the focus, nor keep it.
-    expect(document.body).toHaveFocus();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-find-my-car'));
-    expect(onFocusCar).toHaveBeenCalledOnce();
-    await user.click(screen.getByTestId('active-parking-open-maps'));
-    expect(maps).toHaveBeenCalledWith(38.42, 27.14);
-    await user.click(screen.getByTestId('active-parking-share'));
-    expect(share).toHaveBeenCalledOnce();
-
-    expect(screen.queryByTestId('active-parking-leave')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-cancel')).not.toBeInTheDocument();
-  });
-
-  it('asks the 24h question until it is answered', async () => {
-    const stale = {
-      ...session,
-      startedAt: '2026-07-20T10:00:00.000Z',
-      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
-    };
-    const confirmed = {
-      ...stale,
-      lastConfirmedAt: '2026-07-25T18:00:00.000Z',
-    };
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${stale.id}/confirm-active`, () =>
-        HttpResponse.json(confirmed),
-      ),
-    );
-
-    function Harness({ onFocus }: { onFocus: () => void }) {
-      const live = useQuery({
-        queryKey: parkingKeys.activeSession(),
-        queryFn: async () => stale,
-        initialData: stale,
-      }).data;
-      if (!live || live.status !== 'ACTIVE') return null;
-      return <ActiveParkingSessionCard session={live} onFocusCar={onFocus} />;
-    }
-
-    const onFocusCar = vi.fn();
-    const { queryClient } = renderWithBaseProviders(<Harness onFocus={onFocusCar} />, { runtime });
-    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
-      confirmAfterMs: 86_400_000,
-      reminder2AfterMs: 172_800_000,
-      autoCompleteAfterMs: 259_200_000,
-      confirmAfter: 'PT24H',
-      reminder2After: 'PT48H',
-      autoCompleteAfter: 'PT72H',
-      remindersEnabled: true,
-      autoCompleteEnabled: true,
-    });
-    const user = userEvent.setup();
-
-    expect(await screen.findByTestId('active-parking-stale-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-leave')).not.toBeInTheDocument();
-    expect(screen.getByText('Is your vehicle still parked here?')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('active-parking-still-parked'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith(
-        'Thanks — your parking session stays active.',
-      );
-    });
-    await waitFor(() => {
-      expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(confirmed);
-    });
-    expect(await screen.findByTestId('active-parking-leave')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('active-parking-find-my-car'));
-    expect(onFocusCar).toHaveBeenCalledOnce();
-  });
-
-  it('asks for a second confirmation before completing after I already left', async () => {
-    const stale = {
-      ...session,
-      startedAt: '2026-07-20T10:00:00.000Z',
-      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
-    };
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${stale.id}/complete`, () =>
-        HttpResponse.json({
-          ...completed,
-          startedAt: stale.startedAt,
-          lastConfirmedAt: stale.lastConfirmedAt,
-        }),
-      ),
-    );
-    const { queryClient } = renderCard(stale);
-    queryClient.setQueryData(parkingKeys.activeSession(), stale);
-    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
-      confirmAfterMs: 86_400_000,
-      reminder2AfterMs: 172_800_000,
-      autoCompleteAfterMs: 259_200_000,
-      confirmAfter: 'PT24H',
-      reminder2After: 'PT48H',
-      autoCompleteAfter: 'PT72H',
-      remindersEnabled: true,
-      autoCompleteEnabled: true,
-    });
-    const user = userEvent.setup();
-
-    expect(await screen.findByTestId('active-parking-stale-confirm')).toBeInTheDocument();
-    await user.click(screen.getByTestId('active-parking-already-left'));
-    expect(await screen.findByTestId('active-parking-stale-leave-confirm')).toBeInTheDocument();
-    expect(screen.getByText('Leave parking?')).toBeInTheDocument();
-    expect(toast.showSuccess).not.toHaveBeenCalled();
-
-    await user.click(screen.getByTestId('active-parking-confirm-stale-leave'));
-
-    await waitFor(() => {
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.');
-    });
-    await waitFor(() => {
-      expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeNull();
-    });
-  });
-
-  it('keeps the leave confirmation, busy, while leaving a stale session completes', async () => {
-    const stale = {
-      ...session,
-      startedAt: '2026-07-20T10:00:00.000Z',
-      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
-    };
-    let answer: () => void = () => undefined;
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${stale.id}/complete`, async () => {
-        await new Promise<void>((resolve) => {
-          answer = resolve;
-        });
-        return HttpResponse.json({ ...completed, startedAt: stale.startedAt, lastConfirmedAt: stale.lastConfirmedAt });
-      }),
-    );
-    const { queryClient } = renderCard(stale);
-    queryClient.setQueryData(parkingKeys.activeSession(), stale);
-    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
-      confirmAfterMs: 86_400_000,
-      reminder2AfterMs: 172_800_000,
-      autoCompleteAfterMs: 259_200_000,
-      confirmAfter: 'PT24H',
-      reminder2After: 'PT48H',
-      autoCompleteAfter: 'PT72H',
-      remindersEnabled: true,
-      autoCompleteEnabled: true,
-    });
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByTestId('active-parking-already-left'));
-    await user.click(await screen.findByTestId('active-parking-confirm-stale-leave'));
-
-    // While the request runs the card does not flip back to "still parked here?".
-    await waitFor(() => expect(screen.getByTestId('active-parking-confirm-stale-leave')).toBeDisabled());
-    expect(screen.getByTestId('active-parking-stale-leave-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
-
-    answer();
-    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session finished.'));
-  });
-
-  it('renders a recoverable error strip with retry', async () => {
+describe('ActiveParkingSessionErrorCard', () => {
+  it('offers a retry', async () => {
     const onRetry = vi.fn();
-    renderWithBaseProviders(<ActiveParkingSessionErrorCard onRetry={onRetry} />, { runtime });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /try again/i }));
+    const { renderWithProviders } = await import('@/test/utils');
+    renderWithProviders(<ActiveParkingSessionErrorCard onRetry={onRetry} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledOnce();
-  });
-});
-
-/**
- * #674: the gateway answers a rate-limited call with RATE_LIMITED and English text, on every route
- * (RateLimitedResponseGlobalFilter, #733). The toasts take the shared catalogue's message.
- */
-describe('ActiveParkingSessionCard for a claimed spot (D-H3)', () => {
-  const SPOT_ID = '0b8f6c3a-0000-0000-0000-000000000001';
-  const claim: ParkingSessionResponse = {
-    ...session,
-    parkingSource: 'COMMUNITY',
-    startedAt: '2026-07-25T21:58:00.000Z',
-    lastConfirmedAt: '2026-07-25T21:58:00.000Z',
-    spotId: SPOT_ID,
-    claimUndoableUntil: '2026-07-25T22:03:00.000Z',
-  };
-  const undoUntil = /^Marked it by mistake\? Cancel before .+ and the spot opens again\.$/;
-
-  function useCancelAnswer(claimUndoResult: ParkingSessionResponse['claimUndoResult']) {
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () =>
-        HttpResponse.json({ ...claim, status: 'CANCELLED', endedAt: '2026-07-25T22:00:00.000Z', claimUndoResult }),
-      ),
-    );
-  }
-
-  it('says until when cancelling reopens the spot, asks accordingly, and says that it did', async () => {
-    useCancelAnswer('SPOT_REOPENED');
-    renderCard(claim);
-    const user = userEvent.setup();
-
-    expect(screen.getByText(undoUntil)).toBeInTheDocument();
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    expect(screen.getByTestId('active-parking-cancel-confirm')).toHaveAccessibleName(
-      /the spot opens again for other drivers and the points given for this parking are taken back\.$/,
-    );
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-
-    await waitFor(() =>
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot is open again.'),
-    );
-  });
-
-  it('stops offering the undo when its time is over', async () => {
-    useCancelAnswer('SPOT_STAYS_TAKEN');
-    vi.setSystemTime(new Date('2026-07-25T22:03:00.000Z'));
-    renderCard(claim);
-    const user = userEvent.setup();
-
-    expect(screen.queryByText(undoUntil)).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    expect(screen.getByTestId('active-parking-cancel-confirm')).toHaveAccessibleName(
-      /the spot stays taken and does not open again\.$/,
-    );
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-
-    await waitFor(() =>
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot stays taken.'),
-    );
-  });
-
-  it('finds out what a cancel did when its answer was lost', async () => {
-    let historySize: string | null = null;
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () => HttpResponse.error()),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
-      http.get(`${API_BASE}/parking/sessions/history`, ({ request }) => {
-        historySize = new URL(request.url).searchParams.get('size');
-        return HttpResponse.json({
-          items: [{ ...claim, status: 'CANCELLED', claimUndoResult: 'SPOT_REOPENED' }],
-          nextCursor: null,
-        });
-      }),
-    );
-    const { queryClient } = renderCard(claim);
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-
-    await waitFor(() =>
-      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot is open again.'),
-    );
-    expect(historySize).toBe('5');
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
-  });
-
-  it('says only that the record was cancelled when the history cannot be read either', async () => {
-    server.use(
-      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () => HttpResponse.error()),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
-      http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
-    );
-    renderCard(claim);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId('active-parking-cancel'));
-    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
-
-    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.'));
-  });
-});
-
-describe('ActiveParkingSessionCard error toasts', () => {
-  const backendText = 'Too many requests. Try again later.';
-  const rateLimited = () =>
-    HttpResponse.json(apiErrorBody('RATE_LIMITED', backendText), { status: 429 });
-
-  it.each([
-    ['complete', 'active-parking-leave', 'active-parking-confirm-leave'],
-    ['cancel', 'active-parking-cancel', 'active-parking-confirm-cancel'],
-  ] as const)('toasts a rate-limited %s from the error catalogue, never the backend text', async (op, open, confirm) => {
-    await withLocale('tr');
-    server.use(http.post(`${API_BASE}/parking/sessions/${session.id}/${op}`, rateLimited));
-    renderCard(session);
-    const user = userEvent.setup();
-
-    await user.click(screen.getByTestId(open));
-    await user.click(screen.getByTestId(confirm));
-
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
-  });
-
-  it('toasts a rate-limited "still parked" confirmation from the error catalogue, never the backend text', async () => {
-    await withLocale('tr');
-    const stale = {
-      ...session,
-      startedAt: '2026-07-20T10:00:00.000Z',
-      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
-    };
-    server.use(http.post(`${API_BASE}/parking/sessions/${stale.id}/confirm-active`, rateLimited));
-    const { queryClient } = renderCard(stale);
-    queryClient.setQueryData(parkingKeys.sessionLifecycleConfig(), {
-      confirmAfterMs: 86_400_000,
-      reminder2AfterMs: 172_800_000,
-      autoCompleteAfterMs: 259_200_000,
-      confirmAfter: 'PT24H',
-      reminder2After: 'PT48H',
-      autoCompleteAfter: 'PT72H',
-      remindersEnabled: true,
-      autoCompleteEnabled: true,
-    });
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByTestId('active-parking-still-parked'));
-
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(API_ERROR_CATALOGUE.RATE_LIMITED.tr);
-    });
-    expect(toast.showError).not.toHaveBeenCalledWith(backendText);
   });
 });

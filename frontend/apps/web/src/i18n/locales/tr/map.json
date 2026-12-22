@@ -364,7 +364,8 @@
       "pinInaccurate": "Konumunuz ancak yaklaşık {{accuracy}} hata payıyla bulundu; arabanız haritada yanlış yerde görünebilir. Doğru noktayı işaretleyin ya da bu konumu olduğu gibi kaydedin.",
       "pinHint": "Arabanızın yerini aratabilir ya da haritada işaretleyebilirsiniz.",
       "pinSet": "Arabanızın yeri işaretlendi.",
-      "pinSave": "Bu yeri kaydet"
+      "pinSave": "Bu yeri kaydet",
+      "pinFailed": "Arabanızın yerini işaretleyeceğiniz pencere açılamadı. Bağlantınızı kontrol edip “Park ettim”e yeniden basın."
     }
   },
   "parkedCar": {

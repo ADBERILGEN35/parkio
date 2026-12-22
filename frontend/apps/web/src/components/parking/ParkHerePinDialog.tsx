@@ -1,27 +1,41 @@
 import type { LatLng } from '@parkio/geo';
 import { Button, Icon } from '@parkio/ui';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { LazyMapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
+import { parseMapSearchUrlState } from '@/lib/mapSearchUrlState';
+import { formatDistance } from '@/lib/spotDiscovery';
+import type { BrowserGeolocationFailure } from './acquireBrowserPosition';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 
+/** Why the driver is asked for the car's place: no location, or one that is only roughly right. */
+export type PinQuestion = { reason: BrowserGeolocationFailure } | { found: LatLng; accuracy: number };
+
+const REASONS = {
+  unsupported: 'parkingSession.start.geoUnsupported',
+  denied: 'parkingSession.start.pinDenied',
+  timeout: 'parkingSession.start.geoTimeout',
+  unavailable: 'parkingSession.start.geoUnavailable',
+} as const satisfies Record<BrowserGeolocationFailure, string>;
+
 interface ParkHerePinDialogProps {
-  /** Why the driver is asked: no location, or one that is only roughly right. */
-  children: ReactNode;
-  /** The rough location, marked from the start; null when there is none. */
-  found: LatLng | null;
-  /** Where the map opens without a mark; its own default without it. */
-  center?: LatLng;
+  question: PinQuestion;
   saving: boolean;
   onSave: (place: LatLng) => void;
   onClose: () => void;
 }
 
 /** Asks the driver where the car is when the browser cannot say it well enough (D-P18, WMAP-24). */
-export function ParkHerePinDialog({ children, found, center, saving, onSave, onClose }: ParkHerePinDialogProps) {
+export function ParkHerePinDialog({ question, saving, onSave, onClose }: ParkHerePinDialogProps) {
   const { t } = useTranslation(['map', 'common']);
+  const [searchParams] = useSearchParams();
+  // Where the map opens without a mark: where the driver was looking.
+  const center = parseMapSearchUrlState(searchParams).center ?? undefined;
+  // A rough location is marked from the start.
+  const found = 'found' in question ? question.found : null;
   const [place, setPlace] = useState(found);
   const titleId = useId();
   const reasonId = useId();
@@ -46,7 +60,9 @@ export function ParkHerePinDialog({ children, found, center, saving, onSave, onC
           {t('parkingSession.start.pinTitle')}
         </h2>
         <p id={reasonId} className="m-0 mb-md mt-xs text-body-md text-on-surface-variant">
-          {children}
+          {'found' in question
+            ? t('parkingSession.start.pinInaccurate', { accuracy: formatDistance(question.accuracy) })
+            : `${t(REASONS[question.reason])} ${t('parkingSession.start.pinHint')}`}
         </p>
         <PlaceSearch
           near={place ?? center}
