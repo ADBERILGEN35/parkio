@@ -1,6 +1,7 @@
 import { useEffect as mockUseEffect } from 'react';
 import { BackHandler } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { refreshSession } from '@parkio/api-client';
 import DeleteAccountScreen from '../../../../app/(main)/profile/delete-account';
 import AccountDeletionScreen from '../../../../app/(auth)/account-deletion';
 import MainLayout from '../../../../app/(main)/_layout';
@@ -363,6 +364,25 @@ describe('the deletion screen', () => {
       await signOut();
     });
     expect(outcome()).toBeNull();
+  });
+
+  it('forgets a lost answer once a refresh succeeds: a deletion would have revoked it', async () => {
+    gateway({
+      [DELETE]: () => Promise.reject(new Error('Network Error')),
+      'POST /auth/refresh-token': () => ({
+        status: 200,
+        data: { accessToken: 'access-new', refreshToken: 'refresh-new', user: person('user-a') },
+      }),
+    });
+    await openAndSubmit();
+    expect(await screen.findByText(tr['accountDeletion.unknown'])).toBeTruthy();
+    await act(async () => {
+      await refreshSession();
+    });
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    act(() => useAuthStore.getState().clearSession('expired'));
+    expect(outcome()).toBeNull();
+    expect(useAuthStore.getState().sessionEndReason).toBe('expired');
   });
 
   it('treats a first request that is refused with the session as an ordinary end of the session', async () => {

@@ -46,15 +46,23 @@ let stopUnansweredWatch: (() => void) | null = null;
 /**
  * After a request without an answer, any request of the app can be the first to learn that the
  * session is gone. That is then what became of the deletion, not "your session ended". A sign-out
- * by the person gives no reason and ends the watch.
+ * by the person gives no reason and ends the watch. So does a refresh that succeeds: a deletion
+ * revokes the refresh tokens when it starts, so none has started.
  */
 function rememberUnanswered(sessionGeneration: number): void {
   unanswered = sessionGeneration;
   stopUnansweredWatch?.();
+  // Only a refresh replaces the user within a session.
+  const { user } = useAuthStore.getState();
   stopUnansweredWatch = useAuthStore.subscribe((state) => {
-    if (state.sessionGeneration === sessionGeneration) return;
+    const refreshed = state.sessionGeneration === sessionGeneration && state.user !== user;
+    if (state.sessionGeneration === sessionGeneration && !refreshed) return;
     stopUnansweredWatch?.();
     stopUnansweredWatch = null;
+    if (refreshed) {
+      unanswered = null;
+      return;
+    }
     if (state.status !== 'anonymous' || state.sessionEndReason === null) return;
     recorded = { outcome: 'probablyStarted', sessionGeneration };
     state.consumeSessionEndReason();
