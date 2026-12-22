@@ -38,7 +38,7 @@
     "dropzoneAria": "Park yeri fotoğrafı yükle",
     "dropzoneTitle": "Bir fotoğraf sürükleyip bırakın veya seçmek için tıklayın",
     "dropzoneHint": "JPEG veya PNG · en fazla 10 MB",
-    "privacyNote": "Fotoğrafınız gizli kalır — yalnızca park yerinin sayfasında gösterilir.",
+    "privacyNote": "Yayındaki park yerinizin fotoğrafını giriş yapmış kullanıcılar görebilir.",
     "choosePhoto": "Yüklemek için bir fotoğraf seçin",
     "invalidFile": "Geçersiz dosya",
     "photoUnreadable": "Bu fotoğraf okunamadı. Başka bir JPEG veya PNG fotoğraf seçin.",

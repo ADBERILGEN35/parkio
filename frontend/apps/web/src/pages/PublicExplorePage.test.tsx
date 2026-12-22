@@ -386,7 +386,7 @@ describe('PublicExplorePage', () => {
 
     renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
     expect(await screen.findByTestId('public-explore-contribute-cta')).toHaveTextContent(
-      'Report a parking spot',
+      'Share a spot',
     );
     expect(screen.getByTestId('public-explore-contribute-support')).toHaveTextContent(
       'Contribute to the community',
@@ -396,12 +396,12 @@ describe('PublicExplorePage', () => {
       'data-auth-gate-intent',
       'contribute',
     );
-    expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent('Report a parking spot');
+    expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent('Share a spot');
     expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent(
-      'Add a new parking spot to the Parkio community and discover spots reported by other users. Sign in to continue.',
+      'Add a new parking spot to the Parkio community and discover spots shared by other users. Sign in to continue.',
     );
     expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('About registration');
-    expect(screen.queryByText(/^Sign up$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Create account$/)).not.toBeInTheDocument();
     expect(privateNearby).not.toHaveBeenCalled();
     expect(privateUpload).not.toHaveBeenCalled();
     expect(screen.getByTestId('community-spot-marker-count')).toHaveTextContent('0');
@@ -525,7 +525,7 @@ describe('PublicExplorePage', () => {
       'facilityDetail',
     );
     expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('About registration');
-    expect(screen.queryByText('Sign up')).not.toBeInTheDocument();
+    expect(screen.queryByText('Create account')).not.toBeInTheDocument();
     expect(screen.getByTestId('auth-gate-registration-support')).toHaveTextContent(
       'New account registration will open soon.',
     );
@@ -710,7 +710,7 @@ describe('PublicExplorePage', () => {
 
     renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
     expect(await screen.findByTestId('public-explore-discovery-summary')).toHaveTextContent(
-      '1 parking facilities',
+      '1 parking facility',
     );
     expect(screen.getByTestId('municipal-hidden-teaser')).toHaveTextContent('+7 more');
     expect(screen.getByTestId('community-aggregate-teaser')).toHaveTextContent(
@@ -750,7 +750,7 @@ describe('PublicExplorePage', () => {
     renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
     await screen.findByTestId('public-explore-map');
     expect(await screen.findByTestId('public-explore-discovery-summary')).toHaveTextContent(
-      '1 parking facilities',
+      '1 parking facility',
     );
     expect(screen.queryByTestId('community-aggregate-teaser')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-hidden-teaser')).not.toBeInTheDocument();
@@ -888,7 +888,7 @@ describe('PublicExplorePage', () => {
 
       const summary = await screen.findByTestId('public-explore-discovery-summary');
       await waitFor(() => expect(summary).toHaveFocus());
-      expect(summary).toHaveTextContent('1 parking facilities');
+      expect(summary).toHaveTextContent('1 parking facility');
       expect(screen.getByTestId('public-explore-retry-status')).toHaveTextContent('Parking data loaded.');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });

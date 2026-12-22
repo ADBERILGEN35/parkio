@@ -40,8 +40,8 @@
     "emptyFiltered": "No cases with status {{status}}.",
     "assigned": "assigned",
     "unassigned": "unassigned",
-    "reportCount": "{{count}} report",
-    "reportCount_plural": "{{count}} reports",
+    "reportCount_one": "{{count}} report",
+    "reportCount_other": "{{count}} reports",
     "opened": "Opened {{when}}",
     "spotEnded": "Spot ended"
   },

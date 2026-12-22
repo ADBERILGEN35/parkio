@@ -667,7 +667,7 @@ describe('LoginPage', () => {
     );
     renderLogin();
 
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Register' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Create account' })).not.toBeInTheDocument());
   });
 
   it('keeps the registration link when the registration mode check fails', async () => {
@@ -682,7 +682,7 @@ describe('LoginPage', () => {
 
     await waitFor(() => expect(calls).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
   });
 
   it('always exposes an Explore-without-account escape hatch', async () => {

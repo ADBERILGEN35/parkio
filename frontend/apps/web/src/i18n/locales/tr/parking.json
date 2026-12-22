@@ -20,12 +20,12 @@
     "source": {
       "AI_POLICY": "AI doğrulama",
       "MODERATOR": "Moderatör",
-      "SYSTEM_MIGRATION": "Sistem migrasyonu"
+      "SYSTEM_MIGRATION": "Sistem geçişi"
     },
     "sourceByVariant": {
       "AI_POLICY": "AI doğrulama",
       "MODERATOR": "Moderatör",
-      "SYSTEM_MIGRATION": "Sistem migrasyonu",
+      "SYSTEM_MIGRATION": "Sistem geçişi",
       "UNKNOWN": "Bilinmiyor"
     },
     "codes": {
@@ -51,7 +51,7 @@
     "badge": {
       "AI_POLICY": "AI",
       "MODERATOR": "Moderatör",
-      "SYSTEM_MIGRATION": "Migrasyon",
+      "SYSTEM_MIGRATION": "Sistem geçişi",
       "UNKNOWN": "Bilinmiyor",
       "ACCEPTED": "Kabul",
       "REJECTED": "Red",
@@ -102,8 +102,8 @@
     "lastUpdated": "Son güncelleme",
     "created": "Oluşturulma",
     "photoExpires": "Fotoğraf bağlantısının süresi {{time}} tarihinde doluyor. Görüntü yüklenmezse bu sayfayı yenileyin.",
-    "updatedAgo": "güncellendi {{time}}",
-    "submittedAgo": "paylaşıldı {{time}}",
+    "updatedAgo": "{{time}} güncellendi",
+    "submittedAgo": "{{time}} paylaşıldı",
     "media": "Fotoğraf",
     "signals": "Sinyaller",
     "actions": "İşlemler",
@@ -263,7 +263,8 @@
     "loadingProgress": "İlerlemeniz yükleniyor…",
     "currentLevelLabel": "Mevcut seviye",
     "levelNumber": "Seviye {{level}}",
-    "totalPointsValue": "Toplam {{count}} puan",
+    "totalPointsValue_one": "Toplam {{count}} puan",
+    "totalPointsValue_other": "Toplam {{count}} puan",
     "maxLevelReached": "En yüksek seviye",
     "ptsToLevel": "Sonraki seviyeye {{points}} puan ({{level}})",
     "totalPoints": "Toplam puan",

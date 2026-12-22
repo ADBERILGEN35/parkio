@@ -38,7 +38,7 @@
     "dropzoneAria": "Upload spot photo",
     "dropzoneTitle": "Drag & drop a photo, or click to select",
     "dropzoneHint": "JPEG or PNG · up to 10 MB",
-    "privacyNote": "Your photo stays private — it's only shown on the spot's page.",
+    "privacyNote": "While your spot is live, signed-in users can see its photo.",
     "choosePhoto": "Choose a photo to upload",
     "invalidFile": "Invalid file",
     "photoUnreadable": "This photo could not be read. Choose another JPEG or PNG photo.",

@@ -699,7 +699,7 @@ describe('SpotDetailPage', () => {
     expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
   });
 
-  it('re-requests the signed URL when "Refresh photo URL" is clicked', async () => {
+  it('re-requests the signed URL when "Refresh photo link" is clicked', async () => {
     let mediaCalls = 0;
     useMySpots();
     server.use(
@@ -718,7 +718,7 @@ describe('SpotDetailPage', () => {
     renderSpotDetail();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: 'Refresh photo URL' }));
+    await user.click(await screen.findByRole('button', { name: 'Refresh photo link' }));
 
     await waitFor(() => expect(mediaCalls).toBe(2));
   });

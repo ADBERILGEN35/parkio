@@ -358,7 +358,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   await page.getByRole('button', { name: 'Search nearby' }).click();
 
   await expect(page.getByRole('complementary', { name: 'Search results' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '1 spots' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 spot', exact: true })).toBeVisible();
   if (mobile) {
     await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible();
   }

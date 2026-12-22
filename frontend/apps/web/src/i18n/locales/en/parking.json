@@ -101,7 +101,7 @@
     "confidence": "Confidence",
     "lastUpdated": "Last updated",
     "created": "Created",
-    "photoExpires": "Photo URL expires at {{time}}. If the image stops loading, refresh this page.",
+    "photoExpires": "The photo link expires at {{time}}. If the image stops loading, refresh this page.",
     "updatedAgo": "updated {{time}}",
     "submittedAgo": "submitted {{time}}",
     "media": "Photo",
@@ -130,7 +130,7 @@
     "retry": "Retry",
     "photoAlt": "Parking spot",
     "refreshing": "Refreshing…",
-    "refreshPhoto": "Refresh photo URL",
+    "refreshPhoto": "Refresh photo link",
     "address": "Address",
     "description": "Description",
     "coordinates": "Coordinates",
@@ -263,7 +263,8 @@
     "loadingProgress": "Loading your progress…",
     "currentLevelLabel": "Current level",
     "levelNumber": "Level {{level}}",
-    "totalPointsValue": "{{count}} total points",
+    "totalPointsValue_one": "{{count}} total point",
+    "totalPointsValue_other": "{{count}} total points",
     "maxLevelReached": "Max level reached",
     "ptsToLevel": "{{points}} pts to level {{level}}",
     "totalPoints": "Total points",
@@ -356,7 +357,7 @@
       },
       "pointEarned": {
         "title": "You earned points",
-        "body": "You earned {{points}} points. Total: {{totalPoints}}."
+        "body": "Points earned: {{points}}. Total: {{totalPoints}}."
       },
       "trustIncreased": {
         "title": "Trust score up",
@@ -373,7 +374,7 @@
       "warnings": {
         "pointsDeducted": {
           "title": "Heads up",
-          "body": "You lost {{points}} points (penalty)."
+          "body": "Points lost: {{points}} (penalty)."
         },
         "trustChanged": {
           "title": "Heads up",

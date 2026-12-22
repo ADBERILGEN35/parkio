@@ -176,7 +176,7 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(await screen.findAllByText(note)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
     // Taking away one's own admin role locks one out the same way.
-    expect(screen.queryByRole('button', { name: /^(Grant|Revoke) (Moderator|Admin|Super Admin)$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Grant|Revoke) (Moderator|Admin|Super admin)$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
   });
 

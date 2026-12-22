@@ -62,7 +62,7 @@ describe('default route (/)', () => {
   it('keeps registration reachable from the login entry', async () => {
     renderAt('/login');
 
-    const registerLink = await screen.findByRole('link', { name: 'Register' });
+    const registerLink = await screen.findByRole('link', { name: 'Create account' });
     expect(registerLink).toHaveAttribute('href', '/register');
   });
 

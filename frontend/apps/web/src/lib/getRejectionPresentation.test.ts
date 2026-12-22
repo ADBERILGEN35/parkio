@@ -82,7 +82,7 @@ describe('getRejectionPresentation', () => {
       t: tr,
     });
     expect(result.title).toBe('Sistem politika geçişi');
-    expect(result.sourceLabel).toBe('Sistem migrasyonu');
+    expect(result.sourceLabel).toBe('Sistem geçişi');
     expect(result.displayStatus).toBe('Reddedildi — Sistem politika geçişi');
     expect(result.message).toMatch(/AI tarafından uygunsuz bulunduğu anlamına gelmez/);
     await i18n.changeLanguage('en');

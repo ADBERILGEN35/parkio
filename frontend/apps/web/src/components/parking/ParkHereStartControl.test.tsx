@@ -91,7 +91,7 @@ describe('ParkHereStartControl', () => {
     const region = screen.getByRole('region', { name: 'Start parking session' });
     const title = within(region).getByText('I parked', { selector: 'p' });
     const lead = within(region).getByText('Save your current location as a parking session');
-    const button = within(region).getByRole('button', { name: 'Start a parking session with your current location' });
+    const button = within(region).getByRole('button', { name: 'I parked: start a parking session with your current location' });
     expect(lead).toHaveClass('sr-only');
     // One row: the title's block and the button stand side by side.
     expect(region).toHaveClass('flex', 'items-center');

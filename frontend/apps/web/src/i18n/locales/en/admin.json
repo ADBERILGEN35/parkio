@@ -20,7 +20,7 @@
     "USER": "User",
     "MODERATOR": "Moderator",
     "ADMIN": "Admin",
-    "SUPER_ADMIN": "Super Admin"
+    "SUPER_ADMIN": "Super admin"
   },
   "status": {
     "ACTIVE": "Active",

@@ -2672,7 +2672,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent(/community spots/i);
     expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent(/municipal facilities/i);
     await openSearchOptions(user);
-    expect(screen.getByTestId('map-sheet-show-results')).toHaveTextContent(/community spots and/i);
+    expect(screen.getByTestId('map-sheet-show-results')).toHaveTextContent(/^Show results: \d+ community, \d+ municipal$/);
   });
 
   it('true empty differs from both-hidden', async () => {
@@ -4039,7 +4039,7 @@ describe('MapPage asks for roadside rows only where the server publishes them', 
 
     await expectMunicipalFacilityLoaded('Kerb 0', '100');
     expect(screen.getByTestId('municipal-facility-count')).toHaveTextContent('100 facilities');
-    expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(/^100 facilities ·/);
+    expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(/^Facilities: 100 ·/);
     // The facilities were not cut, so the list does not say they were.
     expect(screen.queryByTestId('municipal-results-capped')).not.toBeInTheDocument();
     expect(screen.getByTestId('municipal-roadside-capped')).toHaveTextContent(

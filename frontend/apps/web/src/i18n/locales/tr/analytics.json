@@ -4,7 +4,7 @@
     "title": "Genel bakış — yaşam boyu toplamlar",
     "spotsCreated": "Oluşturulan park yerleri",
     "verifications": "Doğrulamalar",
-    "claims": "Talepler",
+    "claims": "Alınan park yerleri",
     "rejections": "Reddedilenler",
     "pointsEarned": "Kazanılan puan",
     "levelUps": "Seviye atlama",
@@ -58,7 +58,7 @@
   "metricType": {
     "PARKING_CREATED": "Park oluşturuldu",
     "PARKING_VERIFIED": "Park doğrulandı",
-    "PARKING_CLAIMED": "Park talep edildi",
+    "PARKING_CLAIMED": "Park yeri alındı",
     "PARKING_REJECTED": "Park reddedildi",
     "PARKING_SESSION_STARTED_MANUAL": "Park oturumu başladı (manuel)",
     "PARKING_SESSION_STARTED_COMMUNITY": "Park oturumu başladı (topluluk park yeri)",
@@ -71,6 +71,6 @@
     "NOTIFICATION_CREATED": "Bildirim oluşturuldu",
     "POINTS_PENALTY_REFUNDED": "Ceza puanı iade edildi",
     "POINTS_REWARD_REVERSED": "Ödül puanı geri alındı",
-    "PARKING_CLAIM_UNDONE": "Park talebi geri alındı"
+    "PARKING_CLAIM_UNDONE": "Alınan park yeri yeniden açıldı"
   }
 }

@@ -40,8 +40,8 @@
     "emptyFiltered": "{{status}} durumunda vaka yok.",
     "assigned": "atanmış",
     "unassigned": "atanmamış",
-    "reportCount": "{{count}} rapor",
-    "reportCount_plural": "{{count}} rapor",
+    "reportCount_one": "{{count}} rapor",
+    "reportCount_other": "{{count}} rapor",
     "opened": "Açıldı {{when}}",
     "spotEnded": "Park yeri sona erdi"
   },

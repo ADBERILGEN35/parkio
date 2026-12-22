@@ -32,7 +32,7 @@ test.describe('WEB-MUNI-06 dual-inventory empty chrome flag default', () => {
 
     await expect(page.getByText(/municipal facilit/i)).toHaveCount(0);
     await expect(page.getByText(/No community spots nearby/i)).toHaveCount(0);
-    await expect(page.getByText(/community spots and .* municipal/i)).toHaveCount(0);
+    await expect(page.getByText(/\d+ community, \d+ municipal/i)).toHaveCount(0);
     await expect(page.getByTestId('map-sheet-show-results')).toHaveCount(0);
   });
 
