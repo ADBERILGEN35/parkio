@@ -144,8 +144,9 @@ describe('components in the dark theme', () => {
   });
 });
 
-// The fill blue is too dark for text on the dark theme's surfaces; text takes `primaryInk`.
-it('no text is written in the fill blue', () => {
+// The fill blue is too dark for text and icons on the dark theme's surfaces; they take `primaryInk`.
+// The pins on a map keep it: they stand on the map, not on a surface.
+it('no text or icon is drawn in the fill blue', () => {
   const root = join(__dirname, '..', '..', '..');
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {
@@ -154,8 +155,8 @@ it('no text is written in the fill blue', () => {
       return name.endsWith('.tsx') ? [path] : [];
     });
   const offenders = [...files(join(root, 'src')), ...files(join(root, 'app'))].flatMap((path) =>
-    [...readFileSync(path, 'utf8').matchAll(/<AppText\b[^>]*?color=\{([^}]*)\}/g)]
-      .filter(([, color]) => /colors\.primary\b/.test(color) && !/primaryFixedDim/.test(color))
+    [...readFileSync(path, 'utf8').matchAll(/<(?:AppText|MaterialCommunityIcons)\b[^>]*?color=\{([^}]*)\}/g)]
+      .filter(([tag, color]) => /colors\.primary\b/.test(color) && !/primaryFixedDim/.test(color) && !/map-marker"/.test(tag))
       .map(([, color]) => `${relative(root, path)}: ${color}`),
   );
   expect(offenders).toEqual([]);
