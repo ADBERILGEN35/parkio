@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react-native';
 import { ParkioApiError } from '@parkio/api-client';
-import { tr } from '@/i18n/translations';
+import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import CheckEmailScreen from '../../../../app/(auth)/check-email';
 import ForgotPasswordScreen from '../../../../app/(auth)/forgot-password';
@@ -47,11 +47,30 @@ describe('email link screens', () => {
     mockParams.mockReturnValue({});
   });
 
-  it('check email explains the link and leads to sign-in, not to a code screen', () => {
+  /**
+   * Which email a registration sends depends on the address: a verification link, a link to choose a
+   * password, or a note to someone who already has an account. The screen cannot know which.
+   */
+  it.each([
+    ['tr', tr],
+    ['en', en],
+  ])('check email says nothing about a link or an account (%s)', (_locale, texts) => {
+    const shown = `${texts['auth.checkEmail.body']} ${texts['auth.checkEmail.openLink']}`;
+    expect(shown).not.toMatch(/bağlantı|doğrula|hesa[bp]|şifre/i);
+    expect(shown).not.toMatch(/\blink\b|verif|account|password/i);
+    expect(shown).not.toContain('{');
+    // A resend reaches only an address that still waits for verification.
+    expect(texts['auth.checkEmail.resent']).toMatch(/^(Bu adres hâlâ doğrulanmayı bekliyorsa|If this address still needs verification)/);
+  });
+
+  it('check email leads to sign-in, not to a code screen', () => {
     mockParams.mockReturnValue({ email: 'driver@parkio.test' });
     renderWithProviders(<CheckEmailScreen />);
 
+    expect(screen.getByText(tr['auth.checkEmail.body'])).toBeOnTheScreen();
     expect(screen.getByText(tr['auth.checkEmail.openLink'])).toBeOnTheScreen();
+    // On its own line, so a typing mistake shows next to "Wrong address?".
+    expect(screen.getByText('driver@parkio.test')).toBeOnTheScreen();
     expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
 
     pressEveryButton();

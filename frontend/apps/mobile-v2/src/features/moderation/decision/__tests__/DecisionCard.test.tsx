@@ -181,7 +181,7 @@ describe('DecisionBadge', () => {
       'Moderatör',
     );
     expect(screen.getByTestId('decision-badge-SYSTEM_MIGRATION').props.accessibilityLabel).toBe(
-      'Geçiş',
+      'Sistem geçişi',
     );
   });
 });

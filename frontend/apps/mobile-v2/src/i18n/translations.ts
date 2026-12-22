@@ -252,14 +252,14 @@ export const tr = {
   'auth.passwordTooLong': 'Şifre en fazla 72 bayt olabilir; ş, ğ veya ü gibi harfler iki bayt sayılır.',
   'auth.passwordRulesUnmet': 'Şifre aşağıdaki kuralların hepsini karşılamalı.',
   'auth.checkEmail.title': 'E-postanızı kontrol edin',
-  'auth.checkEmail.body': 'Doğrulama bağlantısını {email} adresine gönderdik.',
+  'auth.checkEmail.body':
+    'Girdiğiniz adrese bir e-posta gönderdik. Devam etmek için e-postada yazanları izleyin.',
   'auth.checkEmail.resend': 'Tekrar gönder',
   'auth.checkEmail.resendIn': 'Tekrar gönder ({time})',
   'auth.checkEmail.resent':
-    'İsteğiniz alındı. Son birkaç dakikada bağlantı gönderilmediyse yenisi yolda.',
+    'Bu adres hâlâ doğrulanmayı bekliyorsa gelen kutunuzdaki bağlantıyı kontrol edin. Zaten doğruladıysanız giriş yapın.',
   'auth.checkEmail.wrongEmail': 'Yanlış adres mi? Değiştir',
-  'auth.checkEmail.openLink':
-    'E-postadaki bağlantıyı açarak hesabınızı doğrulayın, ardından bu uygulamada giriş yapın.',
+  'auth.checkEmail.openLink': 'Ardından bu uygulamaya dönüp giriş yapın.',
   'auth.verify.title': 'E-posta doğrulama',
   'auth.verify.openLinkBody':
     'Size gönderdiğimiz e-postadaki doğrulama bağlantısını açın. Hesabınız doğrulandıktan sonra bu uygulamada giriş yapın.',
@@ -520,7 +520,7 @@ export const tr = {
   'rejection.codes.UNKNOWN': 'Kayıt doğrulama politikası kapsamında reddedildi.',
   'decision.badge.AI_POLICY': 'AI',
   'decision.badge.MODERATOR': 'Moderatör',
-  'decision.badge.SYSTEM_MIGRATION': 'Geçiş',
+  'decision.badge.SYSTEM_MIGRATION': 'Sistem geçişi',
   'decision.badge.UNKNOWN': 'Bilinmiyor',
   'decision.badge.ACCEPTED': 'Kabul',
   'decision.badge.REJECTED': 'Red',
@@ -1345,7 +1345,7 @@ export const tr = {
   'assistant.reasons.highConfidence': 'Güvenilir kaynak',
   'assistant.titleFallback.community': 'Topluluk park yeri',
   'assistant.titleFallback.municipal': 'Belediye otoparkı',
-  'assistant.titleFallback.onStreet': 'Cadde üstü otopark',
+  'assistant.titleFallback.onStreet': 'Cadde üzeri otopark',
   'assistant.titleFallback.offStreet': 'Otopark',
   'assistant.communityStatus.active': 'Aktif',
   'assistant.communityStatus.verified': 'Doğrulandı',
@@ -1587,13 +1587,14 @@ export const en: Record<TranslationKey, string> = {
   'auth.passwordTooLong': 'Password must be at most 72 bytes; letters such as ş, ğ or ü count as two.',
   'auth.passwordRulesUnmet': 'The password must meet every rule below.',
   'auth.checkEmail.title': 'Check your email',
-  'auth.checkEmail.body': 'We sent a verification link to {email}.',
+  'auth.checkEmail.body':
+    'We sent an email to the address you entered. Follow the instructions in it to continue.',
   'auth.checkEmail.resend': 'Resend',
   'auth.checkEmail.resendIn': 'Resend ({time})',
   'auth.checkEmail.resent':
-    'Request received. If no link was sent in the last few minutes, a new one is on its way.',
+    'If this address still needs verification, check your inbox for a link. If you already verified, sign in instead.',
   'auth.checkEmail.wrongEmail': 'Wrong address? Change it',
-  'auth.checkEmail.openLink': 'Open the link in the email to verify your account, then sign in in this app.',
+  'auth.checkEmail.openLink': 'Then come back to this app and sign in.',
   'auth.verify.title': 'Email verification',
   'auth.verify.openLinkBody':
     'Open the verification link in the email we sent you. Once your account is verified, sign in in this app.',
