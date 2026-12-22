@@ -26,8 +26,8 @@ function strings(locale: 'tr' | 'en', except: readonly string[] = []): Array<[st
   return out;
 }
 
-function term(id: string): string | undefined {
-  return new Map(strings('tr')).get(id);
+function term(id: string, locale: 'tr' | 'en' = 'tr'): string | undefined {
+  return new Map(strings(locale)).get(id);
 }
 
 describe('Turkish voice and glossary (#680)', () => {
@@ -101,20 +101,83 @@ describe('Turkish voice and glossary (#680)', () => {
     ['common:spotStatus.FILLED', 'Dolu'],
     ['common:legalStatus.LEGAL', 'Yasal görünüyor'],
     ['common:legalStatus.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
+    ['auth:login.forgotPassword', 'Şifremi unuttum'],
+    ['auth:login.registerLink', 'Kayıt ol'],
+    ['auth:authGate.register', 'Kayıt ol'],
+    ['analytics:metricType.PARKING_CLAIMED', 'Park yeri alındı'],
   ])('names %s "%s"', (id, expected) => {
     expect(term(id)).toBe(expected);
   });
 
+  it.each([
+    ['navigation:shareSpot', 'Share a spot'],
+    ['explore:contributeCta', 'Share a spot'],
+    ['auth:authGate.contributeTitle', 'Share a spot'],
+    ['auth:login.registerLink', 'Create account'],
+    ['auth:authGate.register', 'Create account'],
+    ['common:enums.SUPER_ADMIN', 'Super admin'],
+    ['admin:roles.SUPER_ADMIN', 'Super admin'],
+  ])('names %s "%s" in English', (id, expected) => {
+    expect(term(id, 'en')).toBe(expected);
+  });
+
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
+    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin/u;
+    expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
   });
 
   // The admin console's System and Security pages name services on purpose: they are for operators.
   it.each(['tr', 'en'] as const)('keeps developer terms out of %s user copy', (locale) => {
     const jargon =
-      /backend|arka uç|ard uç|HttpOnly|jeton|token|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})API(?!\p{L})|(?<!\d)403(?!\d)/iu;
+      /backend|arka uç|ard uç|HttpOnly|jeton|token|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})(?:API|URL)(?!\p{L})|(?<!\d)403(?!\d)|migrasyon|terminal|has provenance|basemap|map tiles|harita döşeme|this build|derlemede/iu;
     expect(strings(locale, ['admin']).filter(([, value]) => jargon.test(value))).toEqual([]);
+  });
+});
+
+describe('English counts (WX-10)', () => {
+  // "1 spots": i18next picks _one or _other only for a key that has both and is given `count`.
+  it('gives every counted noun a singular', () => {
+    const en = new Map(strings('en'));
+    // A count followed by a plural noun, with up to three words between ("3 municipal facilities").
+    const counted = /\{\{count\}\}(?: [a-z-]+){0,3} [a-z]+s(?![a-z])/iu;
+    const oneForm = [...en].filter(
+      ([id, value]) =>
+        counted.test(value) &&
+        !(/_(?:one|other)$/.test(id) && ['one', 'other'].every((form) => en.has(id.replace(/_[a-z]+$/, `_${form}`)))),
+    );
+    expect(oneForm).toEqual([]);
+  });
+
+  it('has no suffix of an older i18next, which is never read', () => {
+    expect([...strings('tr'), ...strings('en')].filter(([id]) => /_plural$/.test(id))).toEqual([]);
+  });
+});
+
+describe('accessible names (WCAG 2.5.3)', () => {
+  // Voice control users say what they see, so a button's name must hold the words on the button.
+  it.each([
+    ['map:parkingSession.start.cta', 'map:parkingSession.start.a11y'],
+    ['map:parkedCar.parkHere.cta', 'map:parkedCar.parkHere.a11y'],
+    ['map:parkingSession.findMyCar', 'map:parkingSession.findMyCarAria'],
+    ['map:parkingSession.maps.cta', 'map:parkingSession.maps.a11y'],
+    ['map:parkingSession.share.cta', 'map:parkingSession.share.a11y'],
+    ['map:parkingSession.complete.cta', 'map:parkingSession.complete.a11y'],
+    ['map:parkingSession.cancel.cta', 'map:parkingSession.cancel.a11y'],
+    ['map:municipal.detail.openInMaps', 'map:municipal.detail.openInMapsA11y'],
+    ['map:assistant.entryPrompt', 'map:assistant.entryAria'],
+    ['explore:contributeCta', 'explore:contributeCtaAria'],
+    ['settings:parkingHistory.openMaps', 'settings:parkingHistory.openMapsA11y'],
+    ['settings:parkingHistory.share', 'settings:parkingHistory.shareA11y'],
+    ['settings:parkingHistory.delete', 'settings:parkingHistory.deleteA11y'],
+    ['settings:parkingHistory.deleteAll', 'settings:parkingHistory.deleteAllA11y'],
+  ])('%s is part of %s', (label, name) => {
+    for (const locale of ['tr', 'en'] as const) {
+      const shown = term(label, locale);
+      expect(shown).toBeTruthy();
+      expect(term(name, locale)?.toLocaleLowerCase(locale)).toContain(shown?.toLocaleLowerCase(locale));
+    }
   });
 });

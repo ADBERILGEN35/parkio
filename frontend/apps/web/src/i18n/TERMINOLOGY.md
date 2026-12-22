@@ -30,6 +30,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
   - No HTTP status codes, error codes such as `ILLEGAL_SPOT_REJECTED`, or field names such as `lastVerifiedAt`.
   - Say what the user can do instead. The admin console's System and Security pages may still name services, because they are written for operators.
 - **Names are in sentence case** ("Park geçmişi"), except feature names ("Akıllı Dönüş") and document titles ("Kullanım Koşulları").
+- **An accessible name holds the words on the control** (WCAG 2.5.3), because voice control users say what they see. Put the visible label first, then what it does: "Park ettim: mevcut konumunuzla park oturumu başlatın".
 
 ## Numbers and distances
 
@@ -40,6 +41,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
   - from 10 km, in whole kilometres ("12 km").
 - Radii drop a zero decimal: "1 km", "1,5 km", "2,5 km".
 - Short units: m, km, dk (minutes) and sa (hours).
+- English counts have a singular ("1 spot", "2 spots"). A key with `{{count}}` before a noun has `_one` and `_other` forms, in both languages. Text with two numbers, or a number under another name, puts the noun first: "Free spaces: 1".
 
 ## Product areas and navigation
 
@@ -91,6 +93,8 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Verify a spot | Doğrula | Verify | |
 | Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
 | Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). Mobile's claim button sits beside "Doğrula" in the spot sheet and detail bar, where the longer label is cut off on a 360 pt screen, so it says "Park ettim" / "I parked"; its confirmation keeps "Buraya park ettim". |
+| Claims (staff metrics) | Alınan park yerleri | Claims | Not "Talepler", which means requests. |
+| Parked at the roadside (source of a session) | Yol kenarı parkı | Curb parking | Not "Kaldırım parkı", which reads as parking on the pavement. Mobile says "Yol kenarında" / "At the curb". |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
 | Moderation case | Vaka | Case | |
