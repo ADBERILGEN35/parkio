@@ -1,9 +1,10 @@
 import type { AppNotification, CaseAboutMe, ModerationReport } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { reportsKeys } from '@/data/keys';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { NotificationsPage } from './NotificationsPage';
@@ -302,7 +303,10 @@ describe('ReportsPage', () => {
     expect(screen.queryByText(/has not been resolved yet/)).not.toBeInTheDocument();
   });
 
-  it('refreshes the decisions after an appeal that was already filed elsewhere', async () => {
+  it.each([
+    ['chosen in the list', '/reports'],
+    ['opened from a notification', `/reports?caseId=${DECISION_CASE_ID}`],
+  ])('refreshes the decisions after an appeal that was already filed elsewhere, %s', async (_name, address) => {
     const user = userEvent.setup();
     useReportsHandlers([], [appealableDecision]);
     let casesCalls = 0;
@@ -317,9 +321,10 @@ describe('ReportsPage', () => {
         HttpResponse.json(apiErrorBody('DUPLICATE_APPEAL', 'Already appealed.'), { status: 409 }),
       ),
     );
-    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: [address] });
 
-    await user.click(await screen.findByRole('button', { name: 'Appeal this decision' }));
+    const appeal = await screen.findByRole('button', { name: 'Appeal this decision' });
+    if (address === '/reports') await user.click(appeal);
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
     await user.click(screen.getByRole('button', { name: 'Send without a note' }));
 
@@ -328,6 +333,39 @@ describe('ReportsPage', () => {
     expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Submit appeal' })).toBeDisabled();
     expect(screen.queryByText('Could not submit appeal.')).not.toBeInTheDocument();
+  });
+
+  it('keeps a note typed for the decision of a notification when it can no longer be appealed', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision]);
+    const { queryClient } = renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
+    });
+    await user.type(await screen.findByRole('textbox', { name: /reconsidered/ }), 'It was my spot.');
+
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () =>
+        HttpResponse.json([{ ...appealableDecision, appealable: false }]),
+      ),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: reportsKeys.casesAboutMe() }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('textbox', { name: /reconsidered/ })).toHaveValue('It was my spot.');
+  });
+
+  it('opens no form for the decision of a notification that cannot be appealed', async () => {
+    useReportsHandlers([], [appealedDecision, appealableDecision]);
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${appealedDecision.id}`],
+    });
+
+    expect(await screen.findByRole('button', { name: 'Appeal this decision' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit appeal' })).not.toBeInTheDocument();
   });
 
   it('shows the error of the decisions list instead of an empty state', async () => {

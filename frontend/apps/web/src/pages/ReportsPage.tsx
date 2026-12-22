@@ -19,16 +19,15 @@ export function ReportsPage() {
   const { t } = useTranslation('parking');
   const [searchParams] = useSearchParams();
   const cases = useCasesAboutMeQuery();
-  // `null` until the user picks a case; a notification's `?caseId=` preselects it while it
-  // can still be appealed.
+  // `null` until a case is picked: by the user, or by a notification's `?caseId=` once it is known
+  // that the decision can be appealed. From then on the form stays, whatever a later read says: it
+  // holds the typed note, and the reason when the appeal is refused.
   const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
   const requestedCaseId = searchParams.get('caseId');
-  const requestedAppealable = cases.data?.some(
-    (item) => item.id === requestedCaseId && item.appealable,
-  )
-    ? requestedCaseId
-    : null;
-  const selectedCaseId = picked ? picked.caseId : requestedAppealable;
+  if (!picked && cases.data?.some((item) => item.id === requestedCaseId && item.appealable)) {
+    setPicked({ caseId: requestedCaseId });
+  }
+  const selectedCaseId = picked?.caseId ?? null;
   const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
 
   return (
