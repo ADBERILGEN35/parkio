@@ -205,6 +205,7 @@
     "target": "Target:",
     "reportedSpot": "The spot you reported",
     "caseOpened": "Case opened",
+    "caseClosed": "Case closed",
     "recorded": "Recorded",
     "caseLabel": "Case:",
     "appealHelp": "If you disagree with this decision, you can appeal it once.",
