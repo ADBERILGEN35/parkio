@@ -14,6 +14,7 @@ import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
+import com.parkio.parking.infrastructure.idempotency.RequestFingerprint;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -303,6 +304,23 @@ class ParkingIdempotencyTest {
         assertThat(countWhere("parking_spot_status_history", "reason = 'VERIFICATION_AVAILABLE'"))
                 .isEqualTo(1);
         assertThat(countWhere("outbox_events", "event_type = 'ParkingSpotVerified'")).isEqualTo(1);
+    }
+
+    /**
+     * PC-7: the web repeats a verification with its key after the service restarted. The fingerprint may
+     * not depend on the process, or the repeat is refused as another request under the same key.
+     */
+    @Test
+    void theFingerprintOfAVerificationIsTheSameInEveryProcess() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        String key = UUID.randomUUID().toString();
+
+        verify(UUID.randomUUID(), spotId, key, "AVAILABLE").andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT request_fingerprint FROM idempotency_records WHERE idempotency_key = ?",
+                String.class, key))
+                .isEqualTo(RequestFingerprint.sha256(
+                        "{\"path\":\"/api/v1/parking/spots/" + spotId + "/verify\",\"result\":\"AVAILABLE\"}"));
     }
 
     @Test

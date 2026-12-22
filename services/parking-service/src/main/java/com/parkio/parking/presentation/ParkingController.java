@@ -219,8 +219,12 @@ public class ParkingController {
                                          @Valid @RequestBody VerifySpotRequest request) {
         UUID verifierUserId = requireUserId(userId);
         String path = "/api/v1/parking/spots/" + spotId + "/verify";
-        String fingerprint = RequestFingerprint.sha256(objectMapper,
-                Map.of("path", path, "result", request.result().name()));
+        // In a fixed order: that of Map.of differs from process to process, and a repeat after a restart would
+        // be refused as another request under the same key.
+        Map<String, Object> repeatable = new LinkedHashMap<>();
+        repeatable.put("path", path);
+        repeatable.put("result", request.result().name());
+        String fingerprint = RequestFingerprint.sha256(objectMapper, repeatable);
         return idempotencyService.execute(
                 verifierUserId, "POST", path, idempotencyKey, fingerprint, PublicSpotResponse.class,
                 () -> IdempotentResponse.first(200,
