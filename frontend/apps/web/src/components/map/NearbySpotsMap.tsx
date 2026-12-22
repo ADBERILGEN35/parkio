@@ -10,6 +10,8 @@ import { communityWarningText, spotCommunityWarning } from '@/lib/communityWarni
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { DetachedAttribution } from './DetachedAttribution';
 import { MapFloatingControls } from './MapFloatingControls';
+import type { MapFlight, MapPoint, MapViewInsets } from './mapFlight';
+import { CenterInUncovered, FocusedMarkerInView } from './MapViewInsets';
 import { FitDiscoveryFrame, type FitDiscoveryFrameProps } from './FitDiscoveryFrame';
 import { MunicipalFacilityMarker } from './MunicipalFacilityMarker';
 import { fanOutMarkers } from './markerFanOut';
@@ -117,6 +119,18 @@ export interface NearbySpotsMapProps {
   fanOutCommunityMarkers?: boolean;
   /** Controls drawn over the top of the map: framing and fanned markers stay below them. */
   topOverlayRef?: MapTopOverlayRef;
+  /**
+   * How far the page's own panels reach into the map at each edge (`/map`: the top overlay, the sheet and
+   * the cards, or the sidebar). A marker that takes the keyboard focus under one of them is brought out.
+   */
+  coveredInsets?: MapViewInsets;
+  /**
+   * Centre the view in what {@link coveredInsets} leaves free, not in the whole map, and put the
+   * controls above what covers the bottom.
+   */
+  centerInUncovered?: boolean;
+  /** The selected place: it stays in view when its card opens over the map. */
+  keepInView?: MapPoint | null;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
   municipalFreshnessClock?: MunicipalFreshnessClock;
   /**
@@ -132,6 +146,7 @@ export interface NearbySpotsMapProps {
 
 type PixelOffset = [number, number];
 const NO_OFFSET: PixelOffset = [0, 0];
+const NO_INSETS: MapViewInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const NO_OFFSETS: ReadonlyMap<string, PixelOffset> = new globalThis.Map();
 
 /** Tile/source errors inside this window surface a recoverable notice (not a fatal style failure). */
@@ -341,10 +356,15 @@ export function NearbySpotsMap({
   fanOutMunicipalMarkers = false,
   fanOutCommunityMarkers = false,
   topOverlayRef,
+  coveredInsets,
+  centerInUncovered = false,
+  keepInView,
   municipalFreshnessClock,
   onViewCenterChange,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
+  const flightRef = useRef<MapFlight>({ restart: null });
+  const controlsBottomInset = centerInUncovered ? coveredInsets?.bottom : undefined;
   const mapLibreLocale = useMapLibreLocale();
   const styleReadyRef = useRef(false);
   const styleFailureReportedRef = useRef(false);
@@ -547,7 +567,7 @@ export function NearbySpotsMap({
       </div>
       <button
         type="button"
-        className="shrink-0 rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="min-h-6 shrink-0 rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         onClick={handleRetryTiles}
       >
         {t('mapTileDegradedRetry')}
@@ -593,6 +613,7 @@ export function NearbySpotsMap({
             onLocate={onLocate}
             locating={locating}
             sidebarOpen={floatingControlsSidebarOpen}
+            bottomInset={controlsBottomInset}
             zoom={false}
           />
         ) : null}
@@ -705,7 +726,23 @@ export function NearbySpotsMap({
         }}
         style={{ height: '100%', width: '100%' }}
       >
-        <Recenter lat={center.lat} lng={center.lng} zoom={zoom} requestKey={recenterRequest} />
+        {coveredInsets ? (
+          <>
+            <CenterInUncovered
+              insets={centerInUncovered ? coveredInsets : NO_INSETS}
+              flight={flightRef}
+              keepInView={centerInUncovered ? keepInView : null}
+            />
+            <FocusedMarkerInView insets={coveredInsets} />
+          </>
+        ) : null}
+        <Recenter
+          lat={center.lat}
+          lng={center.lng}
+          zoom={zoom}
+          requestKey={recenterRequest}
+          flight={flightRef}
+        />
         {attributionTarget !== undefined ? <DetachedAttribution target={attributionTarget} /> : null}
         {discoveryFrame ? (
           <FitDiscoveryFrame
@@ -726,13 +763,14 @@ export function NearbySpotsMap({
         {fanOutCommunityMarkers ? (
           <MarkerFanOut facilities={spots} topOverlayRef={topOverlayRef} onOffsets={handleSpotFanOffsets} />
         ) : null}
-        <ParkedCarFocus request={parkedCarFocusRequest} />
-        <ParkedCarFocus request={resultFocusRequest} />
+        <ParkedCarFocus request={parkedCarFocusRequest} flight={flightRef} />
+        <ParkedCarFocus request={resultFocusRequest} flight={flightRef} />
         {showFloatingControls && onLocate ? (
           <MapFloatingControls
             onLocate={onLocate}
             locating={locating}
             sidebarOpen={floatingControlsSidebarOpen}
+            bottomInset={controlsBottomInset}
             onFocusParkedCar={showParkedCar ? onFocusParkedCar : undefined}
           />
         ) : null}

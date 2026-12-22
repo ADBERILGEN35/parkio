@@ -9,10 +9,12 @@ export function scrollIntoList(element: HTMLElement | null): void {
   if (!list) return;
   const item = element.getBoundingClientRect();
   const view = list.getBoundingClientRect();
+  // The phone sheet's list reaches below the screen: its scroll padding is the part that does.
+  const bottom = view.bottom - (Number.parseFloat(getComputedStyle(list).scrollPaddingBottom) || 0);
   let top = 0;
   if (item.top < view.top) top = item.top - view.top;
   // Never past the item's own top edge, for an item taller than the list.
-  else if (item.bottom > view.bottom) top = Math.min(item.bottom - view.bottom, item.top - view.top);
+  else if (item.bottom > bottom) top = Math.min(item.bottom - bottom, item.top - view.top);
   // `scrollBy` is not implemented in jsdom, hence the optional call.
   if (top !== 0) list.scrollBy?.({ top, behavior: 'smooth' });
 }

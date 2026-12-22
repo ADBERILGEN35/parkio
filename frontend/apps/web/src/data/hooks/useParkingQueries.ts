@@ -8,7 +8,6 @@ import type {
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { parkingKeys } from '@/data/keys';
 import { DEFAULT_MUNICIPAL_RADIUS_METERS } from '@/lib/municipalDiscoveryRadius';
-import { rememberRoadsidePublished } from '@/lib/roadsideInventory';
 import {
   municipalFacilityDetailQueryOptions,
   mySpotsQueryOptions,
@@ -57,14 +56,11 @@ export function useNearbyMunicipalFacilitiesQuery(
   options?: { enabled?: boolean },
 ) {
   const sdk = useParkioSdk();
-  const filters = params ?? { lat: 0, lng: 0, radiusMeters: DEFAULT_MUNICIPAL_RADIUS_METERS };
   return useQuery({
-    ...nearbyMunicipalFacilitiesQueryOptions(sdk, filters),
-    queryFn: async ({ signal }) => {
-      const answer = await sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag(filters, signal);
-      rememberRoadsidePublished(answer.roadsidePublished);
-      return answer.facilities;
-    },
+    ...nearbyMunicipalFacilitiesQueryOptions(
+      sdk,
+      params ?? { lat: 0, lng: 0, radiusMeters: DEFAULT_MUNICIPAL_RADIUS_METERS },
+    ),
     enabled: (options?.enabled ?? true) && params !== null,
   });
 }

@@ -7,8 +7,8 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
  * attribution control on its canvas (#258 review B1); this dev server runs with public explore off, so
  * a11y/web.a11y.ts checks that on its explore-on server.
  *
- * Every supported width runs in each viewport project: 360 and 390 px get the phone sheet, 768 px and
- * wider the sidebar. The session is restored instead of signed in, so the transient sign-in toast is not
+ * Every supported size runs in each viewport project: phones, held upright or sideways, and an upright
+ * tablet get the results sheet, 1024 px and wider the sidebar. The session is restored instead of signed in, so the transient sign-in toast is not
  * on screen; toasts are not part of the layout under test.
  */
 
@@ -18,6 +18,7 @@ const user = { id: USER_ID, email: 'tester@parkio.dev', status: 'ACTIVE', roles:
 const VIEWPORTS = [
   { width: 360, height: 800 },
   { width: 390, height: 844 },
+  { width: 740, height: 360 },
   { width: 768, height: 1024 },
   { width: 1024, height: 768 },
   { width: 1280, height: 720 },
@@ -141,14 +142,14 @@ test.describe('/map attribution and sheet handle', () => {
       await page.setViewportSize(viewport);
       await openMap(page);
 
-      if (viewport.width >= 768) {
-        const sidebar = page.getByRole('complementary', { name: /^Search results$/i });
+      if (viewport.width >= 1024) {
+        const sidebar = page.getByRole('region', { name: /^Search results$/i });
         await expect(sidebar).toBeVisible();
         // The sidebar slides in for 400 ms with an overshooting ease that briefly moves it left past
         // its place; measure the settled layout.
-        await sidebar.evaluate((aside) =>
+        await sidebar.evaluate((panel) =>
           Promise.all(
-            aside
+            panel
               .getAnimations({ subtree: true })
               .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
               .map((animation) => animation.finished),

@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next';
 export interface MapFloatingControlsProps {
   onLocate: () => void;
   locating: boolean;
-  /** Offset controls left when the results sidebar is open (desktop). */
+  /** Offset controls left when the results sidebar is open (`lg`, as MapPage shows it). */
   sidebarOpen?: boolean;
+  /** Room in px a panel covers at the bottom of the map: the rail sits just above it. */
+  bottomInset?: number;
   /** When set, shows a compact recenter-on-parked-car control. */
   onFocusParkedCar?: () => void;
   /**
@@ -31,6 +33,7 @@ export function MapFloatingControls({
   onLocate,
   locating,
   sidebarOpen = true,
+  bottomInset,
   onFocusParkedCar,
   zoom = true,
 }: MapFloatingControlsProps) {
@@ -43,8 +46,12 @@ export function MapFloatingControls({
       className={`pointer-events-none absolute z-[1055] flex flex-col items-end gap-1.5 bottom-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.25rem))] right-md ${
         // At the map's right edge on desktop, the rail sits above MapLibre's bottom-right attribution.
         // Lower, its zoom-out button covered the attribution toggle (WCAG 2.5.8, Asana 1219147334320125).
-        sidebarOpen ? 'md:bottom-md md:right-[420px]' : 'md:bottom-12 md:right-md'
+        sidebarOpen ? 'lg:bottom-md lg:right-[420px]' : 'md:bottom-12 md:right-md'
       }`}
+      // Moved, not placed anew: a control that changes its place on the page is a layout shift.
+      style={
+        bottomInset === undefined ? undefined : { bottom: 8, transform: `translateY(-${bottomInset}px)` }
+      }
     >
       {onFocusParkedCar ? (
         <button

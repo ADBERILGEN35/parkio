@@ -16,6 +16,7 @@ import {
   Icon,
   Input,
   MapSearchSkeleton,
+  cn,
 } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import {
@@ -24,7 +25,19 @@ import {
   nearbySearchSchema,
   type NearbySearchFormValues,
 } from '@parkio/validation';
-import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+} from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -46,6 +59,7 @@ import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
 import { SelectedSpotPreview } from '@/components/map/SelectedSpotPreview';
+import type { MapViewInsets } from '@/components/map/mapFlight';
 import type { ParkedCarFocusRequest } from '@/components/map/parkedCarCoords';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import {
@@ -66,7 +80,6 @@ import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
-import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
@@ -136,6 +149,21 @@ const NearbySpotsMap = lazy(
   ),
 );
 
+/**
+ * From this width on the results have a sidebar. Below it they are a sheet over the map: on a tablet
+ * held upright the search panel and the sidebar would cover each other and most of the map.
+ */
+export const MAP_SIDEBAR_QUERY = '(min-width: 1024px)';
+/** How long the municipal list waits for the drivers' spots, which may come above it. */
+const LIST_ORDER_WAIT_MS = 1_500;
+/** A phone held sideways, or a page zoomed in on a laptop: the map goes beside the sheet, not above it. */
+const SHEET_BESIDE_MAP_QUERY = '(min-width: 640px) and (max-height: 480px)';
+const SHORT_SCREEN_QUERY = '(max-height: 480px)';
+/** Width of the sheet, the search row and the cards when the map is beside them. */
+const BESIDE_MAP_COLUMN = 'w-[min(26rem,55%)]';
+/** The sidebar's width in px (`w-[400px]`). */
+const SIDEBAR_WIDTH = 400;
+
 type GeoStatus = 'idle' | 'locating' | 'error';
 type DiscoverySelectionOrigin = 'map' | 'list' | 'control' | 'system';
 
@@ -187,6 +215,13 @@ function parseCoord(value: unknown): number {
 const SHEET_TOP_GAP = 8;
 /** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap. */
 const PHONE_TOAST_ROOM = 88;
+/** Gap in px between the collapsed sheet and the cards above it. */
+const PHONE_CARD_GAP = 8;
+/** Height in px of the map's control rail with a gap above and below it, and of its parked-car button. */
+const MAP_RAIL_ROOM = 150;
+const PARKED_CAR_BUTTON_ROOM = 50;
+/** Less of the map than this, in px of height, is as good as none. */
+const MIN_MAP_ROOM = 96;
 
 /**
  * "Search this area" is offered once the map settles farther from the searched centre than the
@@ -208,9 +243,11 @@ interface PhoneTopEdge {
   readonly belowBannerRoom: number;
   /** The lowest the edge may be, above the sheet's peek (none before the page is known). */
   readonly limit: number | null;
+  /** The overlay's width: with the map beside the sheet, the width of that column. */
+  readonly width: number;
 }
 
-const NO_PHONE_TOP_EDGE: PhoneTopEdge = { inset: 0, belowBannerRoom: 0, limit: null };
+const NO_PHONE_TOP_EDGE: PhoneTopEdge = { inset: 0, belowBannerRoom: 0, limit: null, width: 0 };
 
 /**
  * The {@link PhoneTopEdge} below `overlay`, kept current as the overlay or the page resizes. A resize
@@ -232,11 +269,13 @@ function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
         inset: Math.max(0, limit === null ? bottom : Math.min(bottom, limit)),
         belowBannerRoom: bottom - bannerRoom,
         limit,
+        width: overlay.offsetWidth,
       };
       setEdge((previous) =>
         previous.inset === next.inset &&
         previous.belowBannerRoom === next.belowBannerRoom &&
-        previous.limit === next.limit
+        previous.limit === next.limit &&
+        previous.width === next.width
           ? previous
           : next,
       );
@@ -252,14 +291,35 @@ function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
   return edge;
 }
 
+/** An element's height, kept current as it resizes; 0 without the element. */
+function useElementHeight(element: HTMLElement | null): number {
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setHeight(element?.offsetHeight ?? 0);
+    measure();
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return height;
+}
+
+/**
+ * The offline banner's room at the top of the page, in CSS. The banner publishes how far it reaches down
+ * the window; from `md` on this page starts below the header, which is that much less.
+ */
+const OFFLINE_ROOM = 'var(--parkio-offline-inset, 0px)';
+const OFFLINE_ROOM_BELOW_HEADER = `max(0px, ${OFFLINE_ROOM} - var(--parkio-desktop-nav-height))`;
+
 /**
  * The edge in CSS, `extra` pixels lower. The offline banner's room is read from
  * --parkio-offline-inset, which the banner sets in the commit that shows it: what is placed with this
  * moves with the overlay in that same frame, not when the overlay's ResizeObserver answers later
  * (WEBX-03: a toast lay over the overlay's bottom until then).
  */
-function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0): string {
-  const below = `var(--parkio-offline-inset, 0px) + ${edge.belowBannerRoom}px`;
+function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0, offlineRoom = OFFLINE_ROOM): string {
+  const below = `${offlineRoom} + ${edge.belowBannerRoom}px`;
   const bounded = edge.limit === null ? `calc(${below})` : `min(${below}, ${edge.limit}px)`;
   return `max(0px, ${bounded}) + ${extra}px`;
 }
@@ -267,7 +327,7 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0): string {
 /**
  * Map Experience V4 (`/map`): a map-first product. Full-bleed map canvas with a
  * floating glass search overlay, floating map controls, and a discovery surface
- * that adapts by viewport — a slide-in results sidebar on desktop (`md+`) and a
+ * that adapts by viewport — a slide-in results sidebar on desktop (`lg+`) and a
  * draggable, snap-pointed {@link BottomSheet} on mobile/tablet.
  *
  * Selecting a marker (or a result's "Show on map") raises a Google-Maps-style
@@ -459,7 +519,11 @@ export function MapPage({
   const initialUrlWriteDoneRef = useRef(false);
   const lastSeenPersistedMapUiStateKeyRef = useRef(persistedMapUiStateKey);
 
-  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const isDesktop = useMediaQuery(MAP_SIDEBAR_QUERY);
+  const belowHeader = useMediaQuery(DESKTOP_QUERY);
+  const sheetBesideMap = useMediaQuery(SHEET_BESIDE_MAP_QUERY) && !isDesktop;
+  const shortScreen = useMediaQuery(SHORT_SCREEN_QUERY);
+  const offlineRoom = belowHeader ? OFFLINE_ROOM_BELOW_HEADER : OFFLINE_ROOM;
   // On a phone a toast starts below the whole top overlay (search row, centre line, "Search this
   // area"), and the cards above the collapsed sheet make room for it while it shows.
   const toastShown = useSonner().toasts.length > 0;
@@ -526,8 +590,8 @@ export function MapPage({
   }, []);
 
   const activeSessionQuery = useActiveParkingSessionQuery({ enabled: isAuthenticated });
-  const lifecycleConfigQuery = useParkingSessionLifecycleConfigQuery({ enabled: isAuthenticated });
-  const confirmAfterMs = lifecycleConfigQuery.data?.confirmAfterMs;
+  // For the parking card: asked for together with the record, so its question is there from the start.
+  useParkingSessionLifecycleConfigQuery({ enabled: isAuthenticated });
   const activeSession =
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE'
       ? activeSessionQuery.data
@@ -537,16 +601,13 @@ export function MapPage({
     if (!isUsableParkedCoordinate(activeSession.latitude, activeSession.longitude)) return null;
     return { latitude: activeSession.latitude, longitude: activeSession.longitude };
   }, [activeSession]);
-  const activeSessionNeedsConfirmation = Boolean(
-    activeSession &&
-      confirmAfterMs != null &&
-      needsActiveConfirmation(activeSession, confirmAfterMs),
-  );
 
-  /** Shared map-focus path: card CTA, marker click, and floating recenter. */
+  /**
+   * Shared map-focus path: card CTA, marker click, and floating recenter. The question whether the car
+   * is still there does not stand between the driver and the car.
+   */
   const focusParkedCar = useCallback(() => {
-    if (!parkedCarCoords || !activeSession) return;
-    if (confirmAfterMs == null || needsActiveConfirmation(activeSession, confirmAfterMs)) return;
+    if (!parkedCarCoords) return;
     mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setParkedCarSelected(true);
@@ -555,7 +616,7 @@ export function MapPage({
       longitude: parkedCarCoords.longitude,
       token: parkedFocusTokenRef.current,
     });
-  }, [activeSession, confirmAfterMs, parkedCarCoords]);
+  }, [parkedCarCoords]);
 
   // Drop parked-car emphasis when the ACTIVE session disappears (complete/logout).
   useEffect(() => {
@@ -758,13 +819,44 @@ export function MapPage({
   // card is what scrolls away then. A newly selected place, or the stack shown again under a
   // collapsed sheet, starts at that end even after the user scrolled up. Without a selected place
   // the stack scrolls from its head, as it did before.
-  const phoneCardScrollerRef = useRef<HTMLDivElement>(null);
-  const selectedCardKey = selectedMunicipalFacility?.id ?? selectedSpot?.id ?? null;
+  const [phoneCardScroller, setPhoneCardScroller] = useState<HTMLDivElement | null>(null);
+  const selectedPlace = selectedMunicipalFacility ?? selectedSpot;
+  const selectedCardKey = selectedPlace?.id ?? null;
   useLayoutEffect(() => {
-    const scroller = phoneCardScrollerRef.current;
     // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
-    if (scroller && selectedCardKey !== null) scroller.scrollTop = scroller.scrollHeight;
-  }, [selectedCardKey, sheetState, isDesktop]);
+    if (phoneCardScroller && selectedCardKey !== null) phoneCardScroller.scrollTop = phoneCardScroller.scrollHeight;
+  }, [phoneCardScroller, selectedCardKey, sheetState]);
+
+  // How far the page's panels reach into the map. The map centres what it shows in the rest, so the
+  // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
+  // shows (the sheet fully open, the search options open), it stays as it was.
+  const [sheetSize, setSheetSize] = useState<{ height: number; state: SheetState | null }>({
+    height: COLLAPSED_PEEK,
+    state: null,
+  });
+  const handleSheetHeightChange = useCallback(
+    (height: number, state: SheetState) => setSheetSize({ height, state }),
+    [],
+  );
+  const phoneCardsHeight = useElementHeight(phoneCardScroller);
+  const { width: overlayWidth } = phoneTopEdge;
+  const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + COLLAPSED_PEEK;
+  /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
+  const overlayMaxHeight =
+    mapHeight === null ? undefined : { maxHeight: `calc(${mapHeight - 16}px - ${offlineRoom})` };
+  const nextInsets = useMemo((): MapViewInsets => {
+    if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
+    if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
+    const cards = phoneCardsHeight > 0 ? phoneCardsHeight + PHONE_CARD_GAP : 0;
+    return { top: sheetTopInset, right: 0, bottom: sheetSize.height + cards, left: 0 };
+  }, [isDesktop, overlayWidth, phoneCardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
+  const mapRoom = isDesktop || mapHeight === null ? Infinity : mapHeight - nextInsets.top - nextInsets.bottom;
+  const mapCovered = mapRoom < MIN_MAP_ROOM;
+  const [coveredInsets, setCoveredInsets] = useState(nextInsets);
+  // The sheet reports its height just after the render that changes its state: not before it has.
+  const insetsSettled = isDesktop || sheetSize.state === null || sheetSize.state === sheetState;
+  if (insetsSettled && !mapCovered && coveredInsets !== nextInsets) setCoveredInsets(nextInsets);
+  const controlsFit = mapRoom >= MAP_RAIL_ROOM + (parkedCarCoords ? PARKED_CAR_BUTTON_ROOM : 0);
 
   const selectSpot = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
@@ -797,6 +889,69 @@ export function MapPage({
     },
     [isDesktop],
   );
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  // The control the current click came from, when it was pressed with the keyboard or by a screen
+  // reader (such a click has no `detail`), and the one the open preview was chosen with.
+  const keyboardPressRef = useRef<HTMLElement | null>(null);
+  const previewTriggerRef = useRef<HTMLElement | null>(null);
+  const [previewFocusRequest, setPreviewFocusRequest] = useState(0);
+  const rememberKeyboardPress = (event: MouseEvent) => {
+    keyboardPressRef.current =
+      event.detail === 0 ? (event.target as Element).closest<HTMLElement>('button, a') : null;
+  };
+  /** A place chosen with the keyboard: its preview is next, not every marker or result after it. */
+  const moveFocusToPreview = useCallback(() => {
+    previewTriggerRef.current = keyboardPressRef.current;
+    if (keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
+  }, []);
+  useLayoutEffect(() => {
+    const card = previewFocusRequest > 0 && previewRef.current?.querySelector<HTMLElement>('[role="group"]');
+    if (!card) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+  }, [previewFocusRequest]);
+  /**
+   * Closes the preview. A keyboard focus inside it goes back to where the place was chosen, or to the
+   * results' first control when that is out of reach (the list in a collapsed sheet).
+   */
+  const closePreview = useCallback(
+    (byKeyboard = keyboardPressRef.current !== null) => {
+      if (byKeyboard && previewRef.current?.contains(document.activeElement)) {
+        const trigger = previewTriggerRef.current;
+        const reachable = trigger?.isConnected && !trigger.closest('[inert]');
+        const target = reachable
+          ? trigger
+          : pageRef.current?.querySelector<HTMLElement>('[data-map-results] button');
+        target?.focus({ preventScroll: true });
+      }
+      selectSpot(null);
+      selectMunicipalFacility(null);
+    },
+    [selectMunicipalFacility, selectSpot],
+  );
+  useEffect(() => {
+    if (selectedCardKey === null) return;
+    // On the window, after every other handler: an Escape that closed a menu or a dialog is used up.
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as Element;
+      if (event.key !== 'Escape' || event.defaultPrevented || !previewRef.current) return;
+      if (target !== document.body && !pageRef.current?.contains(target)) return;
+      if (target.closest('input, textarea, select, [role="dialog"], [role="alertdialog"]')) return;
+      closePreview(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closePreview, selectedCardKey]);
+  /** The keyboard focus reached the map while a panel covers it: the panel makes room. */
+  const showMapToKeyboard = (event: FocusEvent) => {
+    // The map's notices are drawn in the page's top overlay, but their events come here too.
+    if (!event.currentTarget.contains(event.target) || !event.target.matches(':focus-visible')) return;
+    // Beside the sheet the search options lie over the map, whatever its room is.
+    if (mapCovered || sheetBesideMap) setAdvancedOpen(false);
+    if (mapCovered && sheetState === 'expanded') setSheetState('half');
+  };
 
   /** The list's "show on map": the marker comes into view on every press, selected already or not. */
   const showResultOnMap = useCallback((result: { latitude: number; longitude: number } | undefined) => {
@@ -1510,8 +1665,92 @@ export function MapPage({
     return null;
   }, [parkedCarSelected, selectedMunicipalFacility, selectedSpot, selectionOrigin, t]);
 
+  // The drivers' own spots come first, so they show without scrolling. Where a search found none, the
+  // municipal list does. Decided once per search, with its first answer: a refresh must not swap the
+  // lists under the reader.
+  const [listOrder, setListOrder] = useState<{ search: NearbySearchParams | null; communityFirst: boolean }>({
+    search: null,
+    communityFirst: true,
+  });
+  if (spotAnswerSettled && listOrder.search !== params) {
+    setListOrder({ search: params, communityFirst: spotsWithDistance.length > 0 });
+  }
+  const { communityFirst } = listOrder;
+  // Until the first answer is there, which list leads is open: the municipal one waits for it, or it
+  // would jump. A slow answer holds it back for a moment only, and a request that failed not at all,
+  // nor do the ones that follow it.
+  const orderOpen =
+    communityLayerVisible &&
+    params !== null &&
+    search.isLoading &&
+    search.failureCount === 0 &&
+    search.errorUpdateCount === 0;
+  const [waitedFor, setWaitedFor] = useState<NearbySearchParams | null>(null);
+  useEffect(() => {
+    if (!orderOpen) return;
+    const timer = window.setTimeout(() => setWaitedFor(params), LIST_ORDER_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [orderOpen, params]);
+  const municipalResults =
+    municipalDiscoveryEnabled && municipalLayerVisible && (!orderOpen || waitedFor === params) ? (
+      <MunicipalFacilityResults
+        key="municipal"
+        search={municipalSearch}
+        params={municipalParams}
+        radiusMeters={municipalRadiusMeters}
+        onRadiusMetersChange={handleMunicipalRadiusMetersChange}
+        facilities={visibleMunicipalFacilities}
+        totalCount={municipalFacilities.length}
+        resultsCapped={municipalFacilityResultsCapped}
+        roadsideCappedAt={roadsideResultsCapped ? roadsideParams?.limit : undefined}
+        roadsideRadiusMeters={roadsideRadiusLimited ? ROADSIDE_MAX_RADIUS_METERS : undefined}
+        filters={municipalFilters}
+        onFiltersChange={setMunicipalFilters}
+        availableSourceLabels={municipalSourceLabels}
+        availableFacilityTypes={municipalFacilityTypes}
+        selectedId={selectedMunicipalId}
+        onSelect={(id) => {
+          handleSelectMunicipalWithAssistant(id, 'list');
+          moveFocusToPreview();
+          showResultOnMap(visibleMunicipalFacilities.find((facility) => facility.id === id));
+        }}
+        selectionFromMap={selectionOrigin === 'map'}
+        freshnessClock={municipalFreshnessClock}
+        showRefreshFailedNotice={isDesktop}
+      />
+    ) : null;
+  const communityResults = communityLayerVisible ? (
+    <DiscoveryResults
+      key="community"
+      search={search}
+      params={params}
+      spots={visibleSpots}
+      totalCount={spotsWithDistance.length}
+      filters={filters}
+      onFiltersChange={setFilters}
+      availableStatuses={statuses}
+      sort={effectiveSort}
+      onSortChange={setSort}
+      sortOptions={sortOptions}
+      selectedId={selectedId}
+      onSelect={(id) => {
+        handleSelectSpotWithAssistant(id, 'list');
+        moveFocusToPreview();
+        showResultOnMap(visibleSpots.find((spot) => spot.id === id));
+      }}
+      selectionFromMap={selectionOrigin === 'map'}
+      userVehicleType={vehicleQuery.data?.vehicleType ?? null}
+      // Its words point to the municipal list above: only where that list comes first.
+      siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate && !communityFirst}
+      nowMs={nowMs}
+      showRefreshFailedNotice={isDesktop}
+    />
+  ) : null;
+
   const discovery = (
-    <>
+    // `contents`: the lists stay rows of the panel around them. The small chips and selects in them are
+    // at least 24 px high, for touch (WCAG 2.5.8).
+    <div className="contents [&_button]:min-h-6 [&_select]:min-h-6">
       {smartParkingAssistantEnabled && assistant.destination ? (
         <div className="mb-md">
           <RecommendationsPanel
@@ -1557,56 +1796,17 @@ export function MapPage({
         </div>
       ) : null}
 
-      {municipalDiscoveryEnabled && municipalLayerVisible ? (
-        <MunicipalFacilityResults
-          search={municipalSearch}
-          params={municipalParams}
-          radiusMeters={municipalRadiusMeters}
-          onRadiusMetersChange={handleMunicipalRadiusMetersChange}
-          facilities={visibleMunicipalFacilities}
-          totalCount={municipalFacilities.length}
-          resultsCapped={municipalFacilityResultsCapped}
-          roadsideCappedAt={roadsideResultsCapped ? roadsideParams?.limit : undefined}
-          roadsideRadiusMeters={roadsideRadiusLimited ? ROADSIDE_MAX_RADIUS_METERS : undefined}
-          filters={municipalFilters}
-          onFiltersChange={setMunicipalFilters}
-          availableSourceLabels={municipalSourceLabels}
-          availableFacilityTypes={municipalFacilityTypes}
-          selectedId={selectedMunicipalId}
-          onSelect={(id) => {
-            handleSelectMunicipalWithAssistant(id, 'list');
-            showResultOnMap(visibleMunicipalFacilities.find((facility) => facility.id === id));
-          }}
-          selectionFromMap={selectionOrigin === 'map'}
-          freshnessClock={municipalFreshnessClock}
-          showRefreshFailedNotice={isDesktop}
-        />
-      ) : null}
-      {communityLayerVisible ? (
-        <DiscoveryResults
-          search={search}
-          params={params}
-          spots={visibleSpots}
-          totalCount={spotsWithDistance.length}
-          filters={filters}
-          onFiltersChange={setFilters}
-          availableStatuses={statuses}
-          sort={effectiveSort}
-          onSortChange={setSort}
-          sortOptions={sortOptions}
-          selectedId={selectedId}
-          onSelect={(id) => {
-            handleSelectSpotWithAssistant(id, 'list');
-            showResultOnMap(visibleSpots.find((spot) => spot.id === id));
-          }}
-          selectionFromMap={selectionOrigin === 'map'}
-          userVehicleType={vehicleQuery.data?.vehicleType ?? null}
-          siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate}
-          nowMs={nowMs}
-          showRefreshFailedNotice={isDesktop}
-        />
-      ) : null}
-    </>
+      {communityFirst
+        ? [
+            communityResults,
+            // The municipal section draws a line below itself only.
+            communityResults && municipalResults ? (
+              <hr key="divider" className="m-0 w-full border-outline-variant/30" />
+            ) : null,
+            municipalResults,
+          ]
+        : [municipalResults, communityResults]}
+    </div>
   );
   const searchAreaControl =
     viewMovedAway && !assistant.destination && !mapUnavailable ? (
@@ -1712,91 +1912,17 @@ export function MapPage({
   return (
     // `clip`, where the browser has it: a hidden overflow can still be scrolled by script or by
     // focus, which moved the search bar and the map out of the viewport for good.
-    <div className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]">
+    <div
+      ref={pageRef}
+      onClickCapture={rememberKeyboardPress}
+      className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] top-0 z-0 overflow-hidden bg-background supports-[overflow:clip]:overflow-clip md:bottom-0 md:top-[var(--parkio-desktop-nav-height)]"
+    >
       {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
       {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
       {/* Says when the selected spot leaves the results by itself: its preview just disappears. */}
       <p className="sr-only" role="status" aria-live="polite" data-testid="map-selection-gone">
         {selectedSpotGoneNotice}
       </p>
-      {/* Full-bleed map canvas */}
-      <div className="absolute inset-0 z-0">
-        <Suspense fallback={<MapSearchSkeleton />}>
-          <NearbySpotsMap
-            center={center}
-            zoom={mapZoom}
-            recenterRequest={recenterRequest}
-            spots={mapUnavailable ? [] : mapCommunitySpots}
-            municipalFacilities={mapUnavailable ? [] : mapMunicipalFacilities}
-            onPickCenter={handlePickCenter}
-            selectedId={communityLayerVisible ? selectedId : null}
-            selectedMunicipalId={
-              municipalDiscoveryEnabled && municipalLayerVisible ? selectedMunicipalId : null
-            }
-            onSelectSpot={
-              communityLayerVisible
-                ? (id) => handleSelectSpotWithAssistant(id, id === null ? 'system' : 'map')
-                : undefined
-            }
-            onSelectMunicipalFacility={
-              municipalDiscoveryEnabled && municipalLayerVisible
-                ? (id) => handleSelectMunicipalWithAssistant(id, id === null ? 'system' : 'map')
-                : undefined
-            }
-            height="100%"
-            onLocate={locate}
-            locating={geoStatus === 'locating'}
-            // Keep recenter reachable when ACTIVE even if a spot preview is selected.
-            showFloatingControls={
-              isDesktop ||
-              (selectedSpot === null && selectedMunicipalFacility === null) ||
-              Boolean(parkedCarCoords)
-            }
-            parkedCar={parkedCarCoords}
-            parkedCarSelected={parkedCarSelected}
-            attributionTarget={attributionTarget}
-            // On a phone the tile notice joins the top overlay, which would cover it on the map.
-            tileNoticeTarget={isDesktop ? undefined : tileNoticeTarget}
-            municipalFreshnessClock={municipalFreshnessClock}
-            onViewCenterChange={handleViewCenterChange}
-            onSelectParkedCar={() => {
-              setSelectionOrigin('map');
-              focusParkedCar();
-            }}
-            parkedCarFocusRequest={parkedCarFocusRequest}
-            resultFocusRequest={resultFocusRequest}
-            onFocusParkedCar={
-              activeSessionNeedsConfirmation
-                ? undefined
-                : () => {
-                    setSelectionOrigin('control');
-                    focusParkedCar();
-                  }
-            }
-            ariaLabel={t('mapRegionAria')}
-            ariaDescription={
-              municipalDiscoveryEnabled ? t('mapRegionHelpMunicipal') : t('mapRegionHelp')
-            }
-            selectionSummary={selectedMapAnnouncement}
-            destinationMarker={
-              assistant.destination
-                ? {
-                    latitude: assistant.destination.latitude,
-                    longitude: assistant.destination.longitude,
-                    label: assistant.destination.label,
-                  }
-                : null
-            }
-            recommendedRefIds={
-              assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
-            }
-            onStyleUnavailable={() => setMapUnavailable(true)}
-            onStyleRecovered={() => setMapUnavailable(false)}
-            fanOutCommunityMarkers
-          />
-        </Suspense>
-      </div>
-
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
@@ -1899,7 +2025,7 @@ export function MapPage({
 
             <details className="mt-sm border-t border-outline-variant/30 pt-sm">
               <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
-                <span className="inline-flex items-center gap-xs">
+                <span className="inline-flex min-h-6 items-center gap-xs">
                   <Icon name="tune" className="text-[16px] leading-none" />
                   {t('advanced')}
                 </span>
@@ -1918,10 +2044,19 @@ export function MapPage({
         <div
           ref={setPhoneTopOverlay}
           data-testid="map-phone-top-overlay"
+          className={cn(
+            'pointer-events-none absolute left-0 top-sm z-[1100] px-sm',
+            sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0',
+          )}
           // The offline banner's room (OfflineBanner): the row starts below it, never under it.
-          className="pointer-events-none absolute inset-x-0 top-sm z-[1100] px-sm pt-[var(--parkio-offline-inset,0px)]"
+          style={{ paddingTop: offlineRoom }}
         >
-          <div className="pointer-events-auto mx-auto flex max-w-[430px] flex-col gap-xs">
+          {/* Only the parts take the pointer: beside the "Search this area" pill the map does. No higher
+              than the page: on a short screen the search options below scroll. */}
+          <div
+            className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto"
+            style={overlayMaxHeight}
+          >
             <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
               {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
                 <AssistantEntryControl
@@ -1987,141 +2122,150 @@ export function MapPage({
               </div>
             ) : null}
 
-          {centerLabel ? (
-            <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
-              <Icon name="location_on" className="text-[14px] leading-none text-primary" />
-              <span className="truncate">{centerLine('near')}</span>
-            </p>
-          ) : null}
-
-          {searchAreaControl}
-
-          {showSmartReturnReadyBanner ? (
-            <div className="pointer-events-auto mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
-              <Icon name="home_pin" className="text-[14px] leading-none" />
-              <span className="flex-1 truncate">{t('smartReturnReady')}</span>
-              <button
-                type="button"
-                aria-label={t('dismissSmartReturn')}
-                onClick={() => setSmartReturnBannerOpen(false)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <Icon name="close" className="text-[14px] leading-none" />
-              </button>
-            </div>
-          ) : null}
-
-          {showSmartReturnSetupNotice ? (
-            <div className="pointer-events-auto mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
-              <p className="m-0">{t('smartReturnSetup')}</p>
-              <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
-                {t('smartReturnOpen')}
-              </Link>
-            </div>
-          ) : null}
-
-          {geoStatus !== 'idle' && geoError ? (
-            <div className="pointer-events-auto mx-auto mt-xs max-w-[430px]">
-              <ErrorMessage message={geoError} />
-            </div>
-          ) : null}
-
-          <div ref={setTileNoticeTarget} className="pointer-events-auto mx-auto mt-xs max-w-[430px] empty:hidden" />
-
-          {mapUnavailable ? (
-            <div
-              role="alert"
-              data-testid="map-page-map-unavailable"
-              className="pointer-events-auto mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
-            >
-              <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
-                {t('mapUnavailableTitle')}
+            {centerLabel ? (
+              <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
+                <Icon name="location_on" className="text-[14px] leading-none text-primary" />
+                <span className="truncate">{centerLine('near')}</span>
               </p>
-              <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
-                {t('mapUnavailableBody')}
-              </p>
-            </div>
-          ) : null}
+            ) : null}
 
-          {communityRefreshFailed || municipalRefreshFailed ? (
+            {/* With the map beside the sheet they lie over the map, not over the sheet. */}
             <div
-              className="pointer-events-auto mx-auto mt-xs w-full max-w-[430px]"
-              data-testid="map-refresh-failed-overlay"
+              className={cn(
+                '!pointer-events-none [&>*]:pointer-events-auto',
+                sheetBesideMap ? 'absolute left-full top-0 flex w-[calc(100vw-100%)] flex-col gap-xs px-sm' : 'contents',
+              )}
+              style={sheetBesideMap ? { ...overlayMaxHeight, paddingTop: offlineRoom } : undefined}
             >
-              <RefreshFailedNotice
-                testId="map-refresh-failed"
-                className="bg-surface/90 shadow-soft backdrop-blur-xl"
-                message={t(
-                  communityRefreshFailed ? 'discovery.refreshFailed' : 'municipal.refreshFailed',
-                )}
-                retryLabel={t('discovery.refreshRetry')}
-                onRetry={retryFailedRefreshes}
-              />
-            </div>
-          ) : null}
+              {searchAreaControl}
 
-          {advancedOpen ? (
-            <div className="pointer-events-auto mx-auto mt-xs max-w-[430px] animate-fade-in-up rounded-2xl glass-panel p-md shadow-deep">
-              <div className="mb-sm flex items-start justify-between gap-sm">
-                <div>
-                  <h2 className="m-0 text-title-lg text-on-surface">{t('advanced')}</h2>
-                  <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-                    {t('subtitle')}
+              {showSmartReturnReadyBanner ? (
+                <div className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
+                  <Icon name="home_pin" className="text-[14px] leading-none" />
+                  <span className="flex-1 truncate">{t('smartReturnReady')}</span>
+                  <button
+                    type="button"
+                    aria-label={t('dismissSmartReturn')}
+                    onClick={() => setSmartReturnBannerOpen(false)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Icon name="close" className="text-[14px] leading-none" />
+                  </button>
+                </div>
+              ) : null}
+
+              {showSmartReturnSetupNotice ? (
+                <div className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
+                  <p className="m-0">{t('smartReturnSetup')}</p>
+                  <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
+                    {t('smartReturnOpen')}
+                  </Link>
+                </div>
+              ) : null}
+
+              {geoStatus !== 'idle' && geoError ? (
+                <div className="mx-auto mt-xs max-w-[430px]">
+                  <ErrorMessage message={geoError} />
+                </div>
+              ) : null}
+
+              <div ref={setTileNoticeTarget} className="mx-auto mt-xs max-w-[430px] empty:hidden" />
+
+              {mapUnavailable ? (
+                <div
+                  role="alert"
+                  data-testid="map-page-map-unavailable"
+                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
+                >
+                  <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
+                    {t('mapUnavailableTitle')}
+                  </p>
+                  <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
+                    {t('mapUnavailableBody')}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  aria-label={t('actions.close', { ns: 'common' })}
-                  onClick={() => setAdvancedOpen(false)}
-                  className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              ) : null}
+
+              {communityRefreshFailed || municipalRefreshFailed ? (
+                <div
+                  className="mx-auto mt-xs w-full max-w-[430px]"
+                  data-testid="map-refresh-failed-overlay"
                 >
-                  <Icon name="close" className="text-[18px] leading-none" />
-                </button>
-              </div>
-              <details open>
-                <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
-                  <span className="inline-flex items-center gap-xs">
-                    <Icon name="travel_explore" className="text-[16px] leading-none" />
-                    {t('advanced')}
-                  </span>
-                </summary>
-                <div className="mt-sm">{advancedForm}</div>
-              </details>
-              {discoveryChrome.ctaMode === 'open_results' ? (
-                <button
-                  type="button"
-                  data-testid="map-sheet-show-results"
-                  onClick={() => {
-                    setSheetState('half');
-                    setAdvancedOpen(false);
-                  }}
-                  className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-surface-container px-md py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <Icon name="filter_alt" className="text-[16px] leading-none" />
-                  {formatDiscoveryChromeCtaLabel(t, discoveryChrome)}
-                </button>
-              ) : (
-                <p
-                  className="mt-sm flex items-center gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface-variant"
-                  data-testid="map-sheet-results-hint"
-                >
-                  <Icon
-                    name={discoveryChrome.ctaMode === 'both_hidden' ? 'layers' : 'search'}
-                    className="text-[16px] leading-none text-primary"
+                  <RefreshFailedNotice
+                    testId="map-refresh-failed"
+                    className="bg-surface/90 shadow-soft backdrop-blur-xl"
+                    message={t(
+                      communityRefreshFailed ? 'discovery.refreshFailed' : 'municipal.refreshFailed',
+                    )}
+                    retryLabel={t('discovery.refreshRetry')}
+                    onRetry={retryFailedRefreshes}
                   />
-                  {discoveryChrome.ctaMode === 'both_hidden'
-                    ? t('sheet.bothHiddenHint')
-                    : discoveryChrome.ctaMode === 'idle'
-                      ? t('sheet.searchPlaceHint')
-                      : discoveryChrome.ctaMode === 'error'
-                        ? t('sheet.summaryError')
-                        : municipalDiscoveryEnabled
-                          ? t('sheet.noVisibleResultsYet')
-                          : t('sheet.noMatchYet')}
-                </p>
-              )}
+                </div>
+              ) : null}
+
+              {advancedOpen ? (
+                <div className="mx-auto mt-xs max-w-[430px] animate-fade-in-up overflow-y-auto rounded-2xl glass-panel p-md shadow-deep">
+                  <div className="mb-sm flex items-start justify-between gap-sm">
+                    <div>
+                      <h2 className="m-0 text-title-lg text-on-surface">{t('advanced')}</h2>
+                      <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+                        {t('subtitle')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={t('actions.close', { ns: 'common' })}
+                      onClick={() => setAdvancedOpen(false)}
+                      className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Icon name="close" className="text-[18px] leading-none" />
+                    </button>
+                  </div>
+                  <details open>
+                    <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
+                      <span className="inline-flex items-center gap-xs">
+                        <Icon name="travel_explore" className="text-[16px] leading-none" />
+                        {t('advanced')}
+                      </span>
+                    </summary>
+                    <div className="mt-sm">{advancedForm}</div>
+                  </details>
+                  {discoveryChrome.ctaMode === 'open_results' ? (
+                    <button
+                      type="button"
+                      data-testid="map-sheet-show-results"
+                      onClick={() => {
+                        setSheetState('half');
+                        setAdvancedOpen(false);
+                      }}
+                      className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-surface-container px-md py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Icon name="filter_alt" className="text-[16px] leading-none" />
+                      {formatDiscoveryChromeCtaLabel(t, discoveryChrome)}
+                    </button>
+                  ) : (
+                    <p
+                      className="mt-sm flex items-center gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface-variant"
+                      data-testid="map-sheet-results-hint"
+                    >
+                      <Icon
+                        name={discoveryChrome.ctaMode === 'both_hidden' ? 'layers' : 'search'}
+                        className="text-[16px] leading-none text-primary"
+                      />
+                      {discoveryChrome.ctaMode === 'both_hidden'
+                        ? t('sheet.bothHiddenHint')
+                        : discoveryChrome.ctaMode === 'idle'
+                          ? t('sheet.searchPlaceHint')
+                          : discoveryChrome.ctaMode === 'error'
+                            ? t('sheet.summaryError')
+                            : municipalDiscoveryEnabled
+                              ? t('sheet.noVisibleResultsYet')
+                              : t('sheet.noMatchYet')}
+                    </p>
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
           </div>
         </div>
       )}
@@ -2169,22 +2313,27 @@ export function MapPage({
             {showParkHere ? (
               // On a phone, a place's card below takes the room: "I parked" keeps one row, so its
               // title and the place's actions both stay in view under a toast (WEBX-07, WMAP-27).
-              <ParkHereStartControl compact={!isDesktop && selectedCardKey !== null} />
+              // So it does on a short screen, where the cards share a few rows with the map.
+              <ParkHereStartControl compact={!isDesktop && (selectedCardKey !== null || shortScreen)} />
             ) : null}
-            {showSpotPreview && selectedSpot ? (
-              <SelectedSpotPreview spot={selectedSpot} onClose={() => selectSpot(null)} />
-            ) : null}
-            {showMunicipalPreview && selectedMunicipalFacility ? (
-              <SelectedMunicipalFacilityPreview
-                facility={selectedMunicipalFacility}
-                distanceMeters={selectedMunicipalDistance}
-                onClose={() => selectMunicipalFacility(null)}
-                parkHereEnabled={
-                  !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
-                }
-                showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
-                freshnessClock={municipalFreshnessClock}
-              />
+            {showSpotPreview || showMunicipalPreview ? (
+              <div ref={previewRef}>
+                {selectedSpot ? (
+                  <SelectedSpotPreview spot={selectedSpot} onClose={() => closePreview()} />
+                ) : null}
+                {selectedMunicipalFacility ? (
+                  <SelectedMunicipalFacilityPreview
+                    facility={selectedMunicipalFacility}
+                    distanceMeters={selectedMunicipalDistance}
+                    onClose={() => closePreview()}
+                    parkHereEnabled={
+                      !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
+                    }
+                    showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
+                    freshnessClock={municipalFreshnessClock}
+                  />
+                ) : null}
+              </div>
             ) : null}
           </div>
         );
@@ -2201,22 +2350,24 @@ export function MapPage({
           // Below the top overlay (and a toast), never under it: a tall card stack scrolls instead.
           <div
             data-testid="map-phone-card-stack"
-            className="pointer-events-none absolute inset-x-0 z-[1060] flex flex-col justify-end px-sm"
+            className={cn(
+              'pointer-events-none absolute left-0 z-[1060] flex flex-col justify-end px-sm',
+              sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0',
+            )}
             style={{
-              top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown ? PHONE_TOAST_ROOM : 0)})`,
-              bottom: `calc(${COLLAPSED_PEEK}px + 0.5rem)`,
+              top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
+              bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
             }}
           >
             {/* While a place is selected the stack scrolls from its end (WMAP-27): a reversed column of
                 one child, so only where scrolling starts changes, never the order of the cards or of
                 the focus. The stack must stay its only child. */}
             <div
-              ref={phoneCardScrollerRef}
-              className={
-                selectedCardKey === null
-                  ? 'max-h-full overflow-y-auto overscroll-contain'
-                  : 'flex max-h-full flex-col-reverse overflow-y-auto overscroll-contain'
-              }
+              ref={setPhoneCardScroller}
+              className={cn(
+                'mx-auto max-h-full w-full max-w-[430px] overflow-y-auto overscroll-contain',
+                selectedCardKey !== null && 'flex flex-col-reverse',
+              )}
             >
               {stack}
             </div>
@@ -2227,15 +2378,16 @@ export function MapPage({
       {/* Results — desktop sidebar vs mobile draggable bottom sheet. Exactly one
           mounts (media-query driven) so the discovery panel renders once. */}
       {isDesktop ? (
-        <aside
+        <section
           aria-label={t('sheet.searchResultsAria')}
+          data-map-results
           className="pointer-events-none absolute bottom-0 right-0 top-0 z-[1050] flex w-[400px] flex-col"
         >
           <div className="pointer-events-auto flex h-full min-h-0 flex-col glass-panel shadow-sheet-left animate-slide-in-right rounded-l-[2rem]">
             <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto p-md hide-scrollbar">{discovery}</div>
             <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm" />
           </div>
-        </aside>
+        </section>
       ) : (
         <BottomSheet
           state={sheetState}
@@ -2244,6 +2396,9 @@ export function MapPage({
           handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
           peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" />}
           topInset={sheetTopInset}
+          contentBeside={sheetBesideMap}
+          onRevealedHeightChange={handleSheetHeightChange}
+          className={sheetBesideMap ? BESIDE_MAP_COLUMN : 'mx-auto max-w-[40rem]'}
           summary={
             <span
               className="block truncate text-label-md font-semibold text-on-surface"
@@ -2259,6 +2414,88 @@ export function MapPage({
           {discovery}
         </BottomSheet>
       )}
+
+      {/* Full-bleed map canvas, under everything else. Last in the page all the same, so the keyboard
+          reaches the search field, the cards and the results before the markers, which may be many. */}
+      <div className="absolute inset-0 z-0" onFocus={showMapToKeyboard}>
+        <Suspense fallback={<MapSearchSkeleton />}>
+          <NearbySpotsMap
+            center={center}
+            zoom={mapZoom}
+            recenterRequest={recenterRequest}
+            spots={mapUnavailable ? [] : mapCommunitySpots}
+            municipalFacilities={mapUnavailable ? [] : mapMunicipalFacilities}
+            onPickCenter={handlePickCenter}
+            selectedId={communityLayerVisible ? selectedId : null}
+            selectedMunicipalId={
+              municipalDiscoveryEnabled && municipalLayerVisible ? selectedMunicipalId : null
+            }
+            onSelectSpot={
+              communityLayerVisible
+                ? (id) => {
+                    handleSelectSpotWithAssistant(id, id === null ? 'system' : 'map');
+                    if (id !== null) moveFocusToPreview();
+                  }
+                : undefined
+            }
+            onSelectMunicipalFacility={
+              municipalDiscoveryEnabled && municipalLayerVisible
+                ? (id) => {
+                    handleSelectMunicipalWithAssistant(id, id === null ? 'system' : 'map');
+                    if (id !== null) moveFocusToPreview();
+                  }
+                : undefined
+            }
+            height="100%"
+            onLocate={locate}
+            locating={geoStatus === 'locating'}
+            // Keep recenter reachable when ACTIVE even if a spot preview is selected.
+            showFloatingControls={
+              isDesktop || (controlsFit && (selectedPlace === null || Boolean(parkedCarCoords)))
+            }
+            coveredInsets={coveredInsets}
+            centerInUncovered={!isDesktop}
+            keepInView={selectedPlace}
+            parkedCar={parkedCarCoords}
+            parkedCarSelected={parkedCarSelected}
+            attributionTarget={attributionTarget}
+            // On a phone the tile notice joins the top overlay, which would cover it on the map.
+            tileNoticeTarget={isDesktop ? undefined : tileNoticeTarget}
+            municipalFreshnessClock={municipalFreshnessClock}
+            onViewCenterChange={handleViewCenterChange}
+            onSelectParkedCar={() => {
+              setSelectionOrigin('map');
+              focusParkedCar();
+            }}
+            parkedCarFocusRequest={parkedCarFocusRequest}
+            resultFocusRequest={resultFocusRequest}
+            onFocusParkedCar={() => {
+              setSelectionOrigin('control');
+              focusParkedCar();
+            }}
+            ariaLabel={t('mapRegionAria')}
+            ariaDescription={
+              municipalDiscoveryEnabled ? t('mapRegionHelpMunicipal') : t('mapRegionHelp')
+            }
+            selectionSummary={selectedMapAnnouncement}
+            destinationMarker={
+              assistant.destination
+                ? {
+                    latitude: assistant.destination.latitude,
+                    longitude: assistant.destination.longitude,
+                    label: assistant.destination.label,
+                  }
+                : null
+            }
+            recommendedRefIds={
+              assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
+            }
+            onStyleUnavailable={() => setMapUnavailable(true)}
+            onStyleRecovered={() => setMapUnavailable(false)}
+            fanOutCommunityMarkers
+          />
+        </Suspense>
+      </div>
     </div>
   );
 }
