@@ -65,6 +65,7 @@ import { dropShareDraft, keepShareDraft } from '@/lib/shareDraft';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
 import { showError, showSuccess } from '@/lib/toast';
 import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
 import { readShareDraft, type ShareDraft } from './UploadPageDraft';
@@ -287,6 +288,7 @@ export function UploadPage() {
   const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
   const authStore = useAuthStoreApi();
+  const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   // What this account had entered when its session ended here (D-P19). It lives in the page again:
   // the browser keeps no copy.
   const [restored] = useState(() => readShareDraft(authStore.getState().user?.id));
@@ -761,14 +763,15 @@ export function UploadPage() {
     };
     try {
       const spot = await createSpot(media ?? (await uploadPhoto())).catch(async (error: unknown) => {
-        if (!isPhotoGone(error)) throw error;
+        // Another account may have signed in: it must not get this photo and spot.
+        if (!isPhotoGone(error) || !isStillSignedIn()) throw error;
         // Once per press (D-E1): a second "gone" is told, and the next press uploads again.
         forgetUpload();
         return createSpot(await uploadPhoto());
       });
       createKey.reset();
       setCreatedSpot(spot);
-      showSuccess(t('upload.spotCreated'));
+      if (isStillSignedIn()) showSuccess(t('upload.spotCreated'));
     } catch (error) {
       uploadAbortRef.current = null;
       // Unmount / navigation abort is not a user-facing failure; the user's own cancel is said in a
@@ -781,7 +784,9 @@ export function UploadPage() {
       setSubmitError(error);
       // One message per failure: the page names it, the toast only adds "check the details". A
       // refused-details answer has the box alone (refusedDetails).
-      if (detailsAtFault(error) && !refusedDetails(error, media !== null)) showError(t('upload.createErrorRetry'));
+      if (detailsAtFault(error) && !refusedDetails(error, media !== null) && !isAnotherSignedIn()) {
+        showError(t('upload.createErrorRetry'));
+      }
     } finally {
       cancelRequestedRef.current = false;
       setUploadPercent(null);

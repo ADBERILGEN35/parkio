@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import {
   useCancelParkingSessionMutation,
   useCompleteParkingSessionMutation,
@@ -86,6 +87,7 @@ export function useActiveParkingSessionActions(options: {
   const completeMutation = useCompleteParkingSessionMutation();
   const cancelMutation = useCancelParkingSessionMutation();
   const confirmActiveMutation = useConfirmActiveParkingSessionMutation();
+  const { isStillSignedIn } = useSignedInAccount();
   const lifecycleConfigQuery = useParkingSessionLifecycleConfigQuery();
   const nowMs = useNowTicker(session.status === 'ACTIVE');
 
@@ -93,6 +95,11 @@ export function useActiveParkingSessionActions(options: {
   const phaseRef = useRef(phase);
   const inFlightRef = useRef(false);
   const sessionIdRef = useRef(session.id);
+  /** Whether an answer about the record still has somebody to tell: its card, and its account. */
+  const isCurrent = useCallback(
+    (id: string) => sessionIdRef.current === id && isStillSignedIn(),
+    [isStillSignedIn],
+  );
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -219,7 +226,7 @@ export function useActiveParkingSessionActions(options: {
         }
         return 'still-active';
       } catch {
-        if (kind === 'ambiguous') {
+        if (kind === 'ambiguous' || !isStillSignedIn()) {
           return 'unknown';
         }
         // Stale conflict but refetch failed — drop local active to avoid zombie UI.
@@ -227,7 +234,7 @@ export function useActiveParkingSessionActions(options: {
         return 'cleared';
       }
     },
-    [queryClient, sdk],
+    [isStillSignedIn, queryClient, sdk],
   );
 
   const runTerminal = useCallback(
@@ -245,7 +252,7 @@ export function useActiveParkingSessionActions(options: {
             ? await completeMutation.mutateAsync(targetId)
             : await cancelMutation.mutateAsync(targetId);
 
-        if (sessionIdRef.current !== targetId) {
+        if (!isCurrent(targetId)) {
           return;
         }
 
@@ -260,7 +267,7 @@ export function useActiveParkingSessionActions(options: {
         trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
         setPhase('idle');
       } catch (error) {
-        if (sessionIdRef.current !== targetId) {
+        if (!isCurrent(targetId)) {
           return;
         }
 
@@ -271,7 +278,7 @@ export function useActiveParkingSessionActions(options: {
 
         if (isStaleParkingSessionConflict(error)) {
           const outcome = await reconcileAfterTerminal(targetId, 'stale');
-          if (sessionIdRef.current !== targetId) return;
+          if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
             refreshClaimedSpot(queryClient, session.spotId);
             showInfo(t('parkingSession.terminal.alreadyEnded'));
@@ -285,12 +292,12 @@ export function useActiveParkingSessionActions(options: {
 
         if (isAmbiguousParkingTransport(error)) {
           const outcome = await reconcileAfterTerminal(targetId, 'ambiguous');
-          if (sessionIdRef.current !== targetId) return;
+          if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
             refreshClaimedSpot(queryClient, session.spotId);
             // Only a claim has more to tell than that the record ended.
             const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;
-            if (sessionIdRef.current !== targetId) return;
+            if (!isCurrent(targetId)) return;
             showSuccess(t(endedMessageKey(op, ended)));
             setPhase('idle');
             return;
@@ -320,9 +327,10 @@ export function useActiveParkingSessionActions(options: {
         setPhase('idle');
       } finally {
         inFlightRef.current = false;
+        if (!isStillSignedIn()) setPhase('idle');
       }
     },
-    [cancelMutation, completeMutation, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t],
+    [cancelMutation, completeMutation, isCurrent, isStillSignedIn, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t],
   );
 
   const confirmComplete = useCallback(async () => {
@@ -351,7 +359,7 @@ export function useActiveParkingSessionActions(options: {
 
     try {
       const result = await confirmActiveMutation.mutateAsync(targetId);
-      if (sessionIdRef.current !== targetId) return;
+      if (!isCurrent(targetId)) return;
 
       if (result.status !== 'ACTIVE') {
         showInfo(t('parkingSession.terminal.alreadyEnded'));
@@ -362,7 +370,7 @@ export function useActiveParkingSessionActions(options: {
       showSuccess(t('parkingSession.stale.confirmSuccess'));
       setPhase('idle');
     } catch (error) {
-      if (sessionIdRef.current !== targetId) return;
+      if (!isCurrent(targetId)) return;
 
       if (error instanceof UnauthorizedError) {
         setPhase('idle');
@@ -371,7 +379,7 @@ export function useActiveParkingSessionActions(options: {
 
       if (isStaleParkingSessionConflict(error)) {
         const outcome = await reconcileAfterTerminal(targetId, 'stale');
-        if (sessionIdRef.current !== targetId) return;
+        if (!isCurrent(targetId)) return;
         if (outcome === 'cleared') {
           showInfo(t('parkingSession.terminal.alreadyEnded'));
           setPhase('idle');
@@ -396,8 +404,9 @@ export function useActiveParkingSessionActions(options: {
       setPhase('idle');
     } finally {
       inFlightRef.current = false;
+      if (!isStillSignedIn()) setPhase('idle');
     }
-  }, [confirmActiveMutation, reconcileAfterTerminal, session.id, t]);
+  }, [confirmActiveMutation, isCurrent, isStillSignedIn, reconcileAfterTerminal, session.id, t]);
 
   const confirmAlreadyLeft = useCallback(() => {
     if (inFlightRef.current) return;

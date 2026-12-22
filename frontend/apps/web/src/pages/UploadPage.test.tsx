@@ -21,7 +21,7 @@ import {
   signInAs,
   withLocale,
 } from '@/test/utils';
-import { showError } from '@/lib/toast';
+import { showError, showSuccess } from '@/lib/toast';
 import { UploadPage } from './UploadPage';
 import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
 
@@ -29,6 +29,7 @@ import { prepareSpotPhoto, UnreadablePhotoError } from './UploadPagePhoto';
 vi.mock('@/lib/toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/toast')>()),
   showError: vi.fn(),
+  showSuccess: vi.fn(),
 }));
 
 vi.mock('./UploadPagePhoto', async (importOriginal) => ({
@@ -1176,6 +1177,66 @@ describe('UploadPage', () => {
       expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
       expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(3);
       expect(new Set(vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1])).size).toBe(3);
+    });
+
+    const signInNextAccount = () =>
+      act(async () => {
+        resetAuth(runtime);
+        await runtime.router.navigate('/login');
+        runtime.authStore.getState().setSession('other-access-token', {
+          id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+          email: 'other@parkio.dev',
+          status: 'ACTIVE',
+          roles: ['USER'],
+        });
+      });
+
+    it('uploads and creates nothing in the name of an account that has signed in by then', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      let refuse!: (error: Error) => void;
+      vi.mocked(parkingApi.createParkingSpot)
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)))
+        .mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1));
+
+      await signInNextAccount();
+      refuse(gone());
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect.soft(mediaApi.uploadMedia).toHaveBeenCalledTimes(1);
+      expect.soft(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1);
+      expect.soft(showError).not.toHaveBeenCalled();
+    });
+
+    it.each(['created', 'refused'])('does not tell an account that has signed in by then that the spot was %s', async (answer) => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      let settle!: () => void;
+      vi.mocked(parkingApi.createParkingSpot).mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              answer === 'created'
+                ? resolve(createdSpot)
+                : reject(new ParkioApiError(400, apiErrorBody('BAD_REQUEST', 'Refused')));
+          }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1));
+      vi.mocked(showSuccess).mockClear();
+
+      await signInNextAccount();
+      settle();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect.soft(showSuccess).not.toHaveBeenCalled();
+      expect.soft(showError).not.toHaveBeenCalled();
     });
 
     it('lets the user cancel the second upload like the first', async () => {

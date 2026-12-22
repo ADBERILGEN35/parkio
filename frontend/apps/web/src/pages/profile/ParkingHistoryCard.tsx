@@ -14,6 +14,7 @@ import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { shareParkingLocation } from '@/components/parking/shareParkingLocation';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useParkingSessionHistoryQuery } from '@/data/hooks/useParkingSessionQueries';
 import {
   useDeleteParkingSessionHistoryMutation,
@@ -117,6 +118,7 @@ export function ParkingHistoryCard() {
   const historyQuery = useParkingSessionHistoryQuery();
   const deleteOne = useDeleteParkingSessionMutation();
   const deleteAll = useDeleteParkingSessionHistoryMutation();
+  const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
 
   const [sectionPhase, setSectionPhase] = useState<SectionDeletePhase>('idle');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -165,16 +167,16 @@ export function ParkingHistoryCard() {
     try {
       // PR1 delete-history invalidates sessionHistoryRoot only — active cache stays.
       await deleteAll.mutateAsync();
-      showSuccess(t('parkingHistory.deleteAllSuccess'));
+      if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteAllSuccess'));
       setSectionPhase('idle');
       requestAnimationFrame(() => {
         emptyFocusRef.current?.focus();
       });
     } catch {
-      showError(t('parkingHistory.deleteAllError'));
+      if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));
       setSectionPhase('idle');
     }
-  }, [deleteAll, deletingId, sectionPhase, t]);
+  }, [deleteAll, deletingId, isAnotherSignedIn, isStillSignedIn, sectionPhase, t]);
 
   return (
     <SettingsSectionCard
@@ -345,6 +347,7 @@ function ParkingHistoryRow({
 }) {
   const { t } = useTranslation(['settings', 'map', 'common']);
   const queryClient = useQueryClient();
+  const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   const [phase, setPhase] = useState<RowPhase>('idle');
   const inFlight = useRef(false);
 
@@ -404,11 +407,13 @@ function ParkingHistoryRow({
     setPhase('deleting');
     try {
       await deleteMutation.mutateAsync(session.id);
-      showSuccess(t('parkingHistory.deleteSuccess'));
+      if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteSuccess'));
       setPhase('idle');
       onDeletedFocus(neighborId);
     } catch (error) {
-      if (isStaleParkingSessionConflict(error)) {
+      if (isAnotherSignedIn()) {
+        setPhase('idle');
+      } else if (isStaleParkingSessionConflict(error)) {
         removeFromParkingSessionHistory(queryClient, session.id);
         showInfo(t('parkingHistory.deleteAlreadyGone'));
         setPhase('idle');

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import {
@@ -30,7 +31,9 @@ export type ParkHereAtTargetOutcome =
   | { status: 'success'; session: ParkingSessionResponse }
   | { status: 'conflict' }
   | { status: 'error' }
-  | { status: 'busy' };
+  | { status: 'busy' }
+  /** The account has signed out meanwhile, and what is left to say is not for whoever is here now. */
+  | { status: 'signed-out' };
 
 export interface ParkHereAtTargetInput {
   latitude: number;
@@ -56,6 +59,7 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
   const authStore = useAuthStoreApi();
   const queryClient = useQueryClient();
   const startMutation = useStartParkingSessionMutation();
+  const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   const [phase, setPhase] = useState<ParkHereAtTargetPhase>('idle');
   const inFlightRef = useRef(false);
   const recentAttemptsRef = useRef(new Set<string>());
@@ -85,6 +89,11 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
           latitude: input.latitude,
           longitude: input.longitude,
         });
+        // Another account may have signed in: the recent parking below would become its own.
+        if (!isStillSignedIn()) {
+          setPhase('idle');
+          return { status: 'signed-out' };
+        }
 
         trackParkingSessionStarted(originSurface, input.target?.kind ?? null);
         if (originSurface === 'recommendation') {
@@ -107,12 +116,15 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
         setPhase('success');
         return { status: 'success', session };
       } catch (error) {
-        if (isActiveParkingSessionConflict(error)) {
-          try {
-            await refetchActiveParkingSession(queryClient, sdk);
-          } catch {
-            // ignore
-          }
+        const conflict = isActiveParkingSessionConflict(error);
+        if (conflict && isStillSignedIn()) {
+          await refetchActiveParkingSession(queryClient, sdk).catch(() => undefined);
+        }
+        if (isAnotherSignedIn()) {
+          setPhase('idle');
+          return { status: 'signed-out' };
+        }
+        if (conflict) {
           trackParkHereFailed('conflict', originSurface);
           setPhase('conflict');
           return { status: 'conflict' };
@@ -125,7 +137,7 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
         inFlightRef.current = false;
       }
     },
-    [authStore, queryClient, sdk, startMutation],
+    [authStore, isAnotherSignedIn, isStillSignedIn, queryClient, sdk, startMutation],
   );
 
   return {
