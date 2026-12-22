@@ -63,9 +63,10 @@ The rollback job then works in three steps:
 
 Only then does it run the rollback. Manifest artifacts are kept for 90 days, the
 maximum for a public repository, so a rollback can only return to an api deploy
-from that window. `rollback-manifest-acceptance.yml` has the same precondition:
-it fails closed when no such deploy exists, and warns two weeks before its source
-manifest expires.
+from that window. `rollback-manifest-acceptance.yml` reads the same artifacts. It
+warns two weeks before its source manifest expires. Once no deploy run holds a
+manifest any more, it says "Real deploy record: NOT RUN" in the job summary: then
+a rollback through this workflow has no target, until the next deploy through it.
 `hosted-beta-deploy.yml` (deprecated path) works the same way, with the
 `deploy-manifest-live-<sha>` artifact of its `Deploy (self-hosted beta)` job.
 
@@ -109,6 +110,12 @@ checks this guard and performs no rollback. It dry-runs the guard twice:
   "rollback to the newest qualifying deploy run found in the API listings at
   <time> (<run id>, commit …, created …) is NOT currently possible: compose file
   list changed (...); a post-change deploy is required."
+  This part is skipped, and the job stays green, only when that record is gone: the
+  listings are complete, and every successful run's manifest is marked expired with
+  its expiry date passed, or is no longer listed and the run is over 90 days old
+  (or there is no successful run). The unit tests, the references that must be
+  refused and the synthetic manifest still have to pass. A manifest that is missing
+  earlier, cannot be read or fails a check is an error.
 
 **A green result does not mean that a rollback to the latest deployed release
 currently works.** Operational rollback acceptance remains BLOCKED until an

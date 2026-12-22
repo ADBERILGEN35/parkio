@@ -14,6 +14,12 @@ name: Rollback manifest acceptance
 #     list must dry-run successfully; an incompatible one must be refused by the guard itself,
 #     naming the files, before anything is written. The job then states that a rollback to that
 #     deploy run is NOT currently possible.
+#
+# When no deploy run holds a manifest any more (none found, or expired after its 90 days), there is no
+# real record to check. The steps that need one are then skipped and the job summary says "NOT RUN"; the
+# unit tests, the refused references and the synthetic manifest still run and stay required. A record that
+# exists and fails, cannot be read or cannot be fetched is an error, and so is a listing that does not
+# prove the expiry (scripts/ci/select-rollback-acceptance-source.py says exactly when a record is gone).
 # This is not operational rollback acceptance. A green result does not mean that a rollback to the
 # latest deployed release currently works. That acceptance remains BLOCKED until an authorized
 # compatible release exists.
@@ -82,15 +88,15 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Install validation tools
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+
       - name: Rollback compatibility-guard unit tests (compose file list; both acceptance branches)
         run: |
           set -euo pipefail
           bash scripts/test-invite-rollback-compose-files.sh
           bash scripts/ci/test-rollback-compatibility-guard-acceptance.sh
           python3 scripts/ci/test_select_rollback_acceptance_source.py
-
-      - name: Install validation tools
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
 
       - name: Deploy workflow guards (no operator text as shell source, allowlisted uploads)
         run: python3 scripts/ci/test_deploy_workflow_guards.py
@@ -104,7 +110,8 @@ jobs:
       #
       # Manifest artifacts are kept 90 days, the maximum for a public repository. This check, like
       # a rollback itself, can therefore only reach an api deploy from that window (#204 review
-      # N5). The summary records when the source manifest expires and warns two weeks ahead.
+      # N5). The summary records when the source manifest expires and warns two weeks ahead. After
+      # that the step ends with record=none, and the steps on a real record are skipped.
       - name: Find the newest qualifying invite-production deploy run (deploy succeeded, one manifest)
         id: source
         env:
@@ -113,6 +120,7 @@ jobs:
 
       - name: Resolve that run as the rollback job does
         id: resolved
+        if: steps.source.outputs.record == 'found'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PARKIO_MANIFEST_REFERENCE: ${{ steps.source.outputs.reference }}
@@ -127,8 +135,11 @@ jobs:
           RUN_ID: ${{ steps.source.outputs.run_id }}
           ARTIFACT: ${{ steps.source.outputs.artifact }}
           BUILD_ONLY_REFERENCE: ${{ steps.source.outputs.build_only_reference }}
+          EXPIRED_REFERENCE: ${{ steps.source.outputs.expired_reference }}
         run: |
           set -euo pipefail
+          # Without a real record the name is made up; these references are refused for their run or form.
+          ARTIFACT="${ARTIFACT:-invite-production-manifest-0000000000000000000000000000000000000000}"
           refused() { # description, reference
             # The step shell runs with errexit, so the refusal's exit code is caught here.
             if ./scripts/ci/resolve-rollback-manifest-run.sh --repo "$GITHUB_REPOSITORY" \
@@ -140,8 +151,13 @@ jobs:
           refused "this run (another workflow, pull_request)" "$GITHUB_RUN_ID/$ARTIFACT"
           refused "a run id that does not exist" "1/$ARTIFACT"
           refused "an artifact name without the run id" "$ARTIFACT"
-          refused "an artifact the run does not hold" "$RUN_ID/invite-production-manifest-0000000000000000000000000000000000000000"
-          refused "a malformed SHA-256 pin" "$RUN_ID/$ARTIFACT@not-a-sha256"
+          refused "a malformed SHA-256 pin" "${RUN_ID:-1}/$ARTIFACT@not-a-sha256"
+          if [ -n "$RUN_ID" ]; then
+            refused "an artifact the run does not hold" "$RUN_ID/invite-production-manifest-0000000000000000000000000000000000000000"
+          fi
+          if [ -n "$EXPIRED_REFERENCE" ]; then
+            refused "a deploy run whose manifest has expired" "$EXPIRED_REFERENCE"
+          fi
           if [ -n "$BUILD_ONLY_REFERENCE" ]; then
             refused "a build-only run, whose deploy was skipped" "$BUILD_ONLY_REFERENCE"
           else
@@ -149,6 +165,7 @@ jobs:
           fi
 
       - name: Download the manifest from that run by artifact id
+        if: steps.source.outputs.record == 'found'
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.resolved.outputs.artifact_id }}
@@ -160,6 +177,7 @@ jobs:
 
       - name: Verify the manifest
         id: manifest
+        if: steps.source.outputs.record == 'found'
         env:
           PARKIO_MANIFEST_GIT_SHA: ${{ steps.resolved.outputs.head_sha }}
         run: |
@@ -169,6 +187,7 @@ jobs:
       # A deploy job's summary prints RUN_ID/ARTIFACT@SHA256. Pinned that way, the rollback must
       # accept this manifest and refuse any other content.
       - name: A pinned reference accepts its manifest and refuses other content
+        if: steps.source.outputs.record == 'found'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.resolved.outputs.run_id }}
@@ -204,6 +223,8 @@ jobs:
             --summary "$GITHUB_STEP_SUMMARY"
 
       - name: "Rollback compatibility-guard acceptance: the newest qualifying deploy run's manifest"
+        id: real
+        if: steps.source.outputs.record == 'found'
         env:
           PARKIO_VERIFIED_MANIFEST: ${{ steps.manifest.outputs.manifest }}
           SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
@@ -216,3 +237,15 @@ jobs:
           bash scripts/ci/rollback-compatibility-guard-acceptance.sh --manifest "$PARKIO_VERIFIED_MANIFEST" \
             --env-template docker/.env.invite-production.example --work-dir "$RUNNER_TEMP/compatibility-guard/newest" \
             --label "$label" --summary "$GITHUB_STEP_SUMMARY"
+
+      # A skipped step is green, so a selection without a verdict must not pass for "no record".
+      - name: The real-record part ran, or the record is gone
+        env:
+          RECORD: ${{ steps.source.outputs.record }}
+          REAL: ${{ steps.real.outcome }}
+        run: |
+          case "$RECORD/$REAL" in
+            found/success) echo "The checks on the newest deploy run's manifest ran." ;;
+            none/skipped) echo "NOT RUN: no deploy run holds a manifest any more (see the job summary)." ;;
+            *) echo "::error::the selection says record='$RECORD', but the real-record check ended '$REAL'"; exit 1 ;;
+          esac
