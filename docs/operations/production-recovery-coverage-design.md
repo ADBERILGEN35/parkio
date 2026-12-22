@@ -80,13 +80,16 @@ To make A provable and B's interval short and honest:
      have resumed since; the operator confirms that in the incident record.
    - B: `timeOfLoss`, only to state the interval. A time before the newest signed one is refused. A false time after
      it cannot be detected by software, so it comes from an outside source (monitoring) named in the incident record.
-   - Both are separate from the existing `--recovery-cutoff`. That one stays and may never be set earlier to get a
-     pass (contract §2, rule 2).
-5. **The person who asked can be told.** The public status stays `IN_PROGRESS`, and one additive field says whether
-   the request is recorded off the host. This is option S2 of the memo (D3.6) **plus a field**, so it is a small API
-   addition. No client calls the deletion endpoints today, so nobody is told anything until one shows the field. The
-   answer to the deletion request itself is built before the record is written; the field is meaningful only in later
-   status reads, and only while recording is on.
+   - Both are separate from the existing `--recovery-cutoff`, which stays and may never be set earlier to get a pass
+     (contract §2, rule 2). Today it compares the cutoff with the times the backups declare, and a backup is always
+     older than the stop, so it refuses every A. How signed evidence may satisfy that check is decided in the last
+     row of §6, with its own review. Until then it refuses.
+   - A record signed after the final checkpoint shows that writes resumed. The verifier reports it and refuses.
+5. **The person who asked should be told when the request is safe.** The public status stays `IN_PROGRESS` (option S2
+   of the memo, D3.6). A field on `deletion-status` would reach nobody: the deletion request ends every session and
+   sign-in is refused from then on, and no client calls these endpoints today. The information needs a channel the
+   person can still reach: the sign-in refusal, or a mail sent before the address is erased. Choosing it is part of
+   the work (§6, row 3).
 
 Situation B stays closed even when all five are in place. Whether such a copy may ever be opened, for example after
 telling every user to repeat a deletion request made in the stated interval, is a question for counsel. It belongs
@@ -100,9 +103,9 @@ next to question 10 of the memo.
 | Rotation | Once a year and on compromise, by the custody procedure. Old keys get `notAfter`, never `retired`, unless compromised | A retired key turns its whole period into an unknown tail |
 | Verifier copy | The recovery operator takes the trust document from the offline copy, never from the restored host | The restored copy must not vouch for itself |
 | Project (D3.3) | **P1**: a project of its own | Production administrators cannot change the bucket, and its lien stays out of production |
-| Region (D3.4) | **G1**: europe-west1, with the offsite backups | A backup and its evidence are available together, and neither is lost with europe-west4 |
+| Region (D3.4) | **G1**: europe-west1, with the offsite backups | A backup and its evidence are available together, and neither is lost with europe-west4. Losing europe-west1 loses both, while production itself is then intact |
 | Bucket (D3.5) | As in the memo; COMPLIANCE mode (owner decision B2) | #483 accepted the mechanism on a synthetic bucket with a two-hour lock, not a production period |
-| Lock period (D1) | **Engineering proposal: 90 days**, the floor already recorded in the [custody procedure](erasure-evidence-key-custody.md). A copy can be restored for up to 42 days **after its upload** (35 days lifecycle and 7 days soft delete, [backup-runbook.md](backup-runbook.md)); with 30 days to investigate that is 72, and 90 leaves room for a copy that is uploaded late | Not to be set before counsel answers: a lock under COMPLIANCE cannot be shortened. Raise it **before** any longer backup retention. The backups of the 2026 outage were uploaded late and held data up to about 96 days old (memo, "Copies that can bring an erased account back"); they expire around 2027-01-04, so enable only after that |
+| Lock period (D1) | **Engineering proposal: 90 days**, the recommended floor of the [custody procedure](erasure-evidence-key-custody.md); its technical floor is 45. A copy can be restored for up to 42 days **after its upload** (35 days lifecycle and 7 days soft delete, [backup-runbook.md](backup-runbook.md)); with 30 days to investigate that is 72, and 90 leaves room for a copy that is uploaded late | Not to be set before counsel answers: a lock under COMPLIANCE cannot be shortened. Raise it **before** any longer backup retention. The backups of the 2026 outage were uploaded late and held data up to about 96 days old (memo, "Copies that can bring an erased account back"); they expire around 2027-01-04, so enable only after that |
 | Lost response to a checkpoint (finding 3) | **F3b**: leave it; it converges through a new sequence | One checkpoint a day makes the extra objects negligible |
 | Writer's delete permission (finding 4) | **F4a**, with **F4c** (audit log on the bucket) | The lock protects the objects; the log shows an attempt |
 
@@ -114,8 +117,8 @@ part of this design, because it weakens the simplest property of the chain and n
 
 ## 5. The gate, in order
 
-No step may start before every earlier one has passed. Every refusal exits non-zero and leaves no
-partial state.
+No step may start before every earlier one has passed. Every refusal exits non-zero. A refusal
+in steps 1 to 5 leaves nothing behind; one in steps 6 to 10 leaves the copy closed and unexposed.
 
 | # | Step | Refuses | Today |
 |---|---|---|---|
@@ -126,8 +129,8 @@ partial state.
 | 5 | Situation A only, with a checkpoint whose `coveredThrough` is at or after `writesStoppedAt`. **Situation B always ends here**, whatever the age of the evidence | P-STALE | **New** (§3) |
 | 6 | Decrypt and restore into a **closed** system: no user traffic, schedulers, relays, mail or push | a target that is not closed | Isolated target only; a closed production start is not supported ([runbook](disaster-recovery-runbook.md), Disk snapshot restore) |
 | 7 | Backup anchor: every erasure the restored auth database marks `DURABLY_RECORDED` is in the trusted set. It needs the restored database, so it cannot come earlier | P-INCOMPLETE | Built for the isolated path |
-| 8 | Replay: auth and all eight participants acknowledge every user for this attempt, dataset and set | P-INCOMPLETE; a foreign verdict | Built for the isolated path. The replay refuses the production cluster today (`RecoveryReplayPreflight`) |
-| 9 | New lineage: the restored cluster has a new database identity, so it gets its own trust document and store prefix, and its first checkpoint is confirmed | a system that would open without recording | **New** ([custody procedure](erasure-evidence-key-custody.md), database identity) |
+| 8 | Replay: auth and all eight participants acknowledge every user for this attempt, dataset and set | P-INCOMPLETE; a foreign verdict | Built for the isolated path. The replay refuses the production cluster today (`RecoveryReplayPreflight`), which is the case of a kept auth cluster |
+| 9 | Recording works again before anyone uses the system. **Auth cluster kept** (possible in A): same database identity, same lineage, a fresh checkpoint is confirmed. **Restored into a new cluster:** a new identity and so a new lineage, with its own trust document and its own bucket (a prefix in the old bucket would need new code), and its first checkpoint is confirmed | a system that would open without recording | **New** ([custody procedure](erasure-evidence-key-custody.md), Database identity) |
 | 10 | Exposure: the owner approves opening in writing, after reading the verdict of steps 5 to 9 | P-EXPOSURE | The gate file records `OPEN` and starts nothing. The approval stays with a person |
 
 - A backup's own list, a manifest time or merged ids never count as coverage (P-LEDGER-ONLY). This stays refused.
@@ -144,15 +147,15 @@ Everything is off by default, and each row is its own pull request.
 |---|---|---|
 | 1 | Signed `coveredThrough` in the checkpoint format, both languages and fixtures | the owner's go for §3 (§7, row 2) |
 | 2 | Daily and on-demand checkpoint caller, with a metric and an alert on its age; the closed mode of auth-service for the final one | 1 |
-| 3 | The additive "recorded" field of the deletion status, and a client that shows it | §7, row 2 |
+| 3 | Choose a channel the person can still reach (§3, item 5), then build it | §7, row 2 |
 | 4 | Read-only bucket exporter with its own identity | 1 |
 | 5 | Stated times and the situation A check in the verifier and the adapter (P-STALE) | 1 |
 | 6 | Flags, six store inputs and the trust-file mount in the compose overlay, env examples and preflight | §7, row 2; still off |
 | 7 | Measure a full listing page and bound the fallback read (memo, D4) | a new synthetic test bucket (§7, row 3); the one of #483 was deleted |
-| 8 | Provision, enable recording, first checkpoint, read-only verification of the chain, burn-in | 1 to 7 and every row of §7 except the last |
+| 8 | Provision, enable recording, first checkpoint, read-only verification of the chain, burn-in | 1 to 7, every row of §7 except the last, and the outage backups gone (around 2027-01-04, §4) |
 | 9 | Closed start of a restored production system | counsel, question 10 |
-| 10 | Replay on a restored production cluster, and the start of its new evidence lineage (§5, steps 8 and 9) | 8, 9 |
-| 11 | The production gate of §5 in the restore scripts | 10 and a separate approval |
+| 10 | Replay with a kept auth cluster or into a new one, and recording afterwards (§5, steps 8 and 9) | 8, 9 |
+| 11 | The production gate of §5 in the restore scripts, including how it relates to `--recovery-cutoff` (§3, item 4) | 10 and a separate approval |
 
 Rollback of row 8 is to turn the flags off. Erasures then complete without a record, so evidence has a hole until
 recording is on again **and** a new checkpoint is published. Objects already written stay locked.
@@ -166,7 +169,7 @@ recording is on again **and** a new checkpoint is published. Objects already wri
 | 3 | Approve a short-lived synthetic test bucket and its cost | the measurement (§6, row 7) |
 | 4 | Create the evidence project and the bucket. The object lock cannot be undone; confirm cost and lien first | enabling |
 | 5 | Generate the production key, write the trust document and store the sealed offline copy. The key goes into no chat, ticket or repository | enabling |
-| 6 | Approve switching recording on, with baseline, rollback and acceptance (memo §3, step 6) | the first evidence |
+| 6 | Approve switching recording on, with baseline, rollback and acceptance (memo §3, step 6), not before the outage backups are gone (§4) | the first evidence |
 | 7 | Separately and last: approve any change to the refusal, and for each incident approve the restore and the opening | production restore |
 
 Until row 7, a production restore by the scripts stays refused, no production RPO or RTO is offered, and #365 stays open.
