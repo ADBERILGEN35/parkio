@@ -7,10 +7,11 @@ Paging architecture, secrets, silences, and the synthetic probe:
 
 ## First steps (any alert)
 
-1. Open Grafana (`http://127.0.0.1:3000` via SSH tunnel on the VPS).
-2. Check **Parkio - API Health** and **Parkio - Hosted Beta Overview** dashboards.
-3. `docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml ps`
-4. Inspect firing alert in Prometheus → **Alerts** or Alertmanager UI (`:9093`).
+1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
+2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
+3. Dashboards **Parkio - API Health** and **Parkio - Hosted Beta Overview** in Grafana (`http://127.0.0.1:3000`, SSH tunnel). Grafana belongs to the production set, but its container can be missing: it was on every release check of December 2026. Start it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB; it needs `GRAFANA_ADMIN_PASSWORD` in the env file), or put the query of the alert or of the panel (`docker/grafana/provisioning/dashboards/`) into Prometheus.
+
+On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
 
 <a id="gatewaydown"></a>
 
@@ -18,7 +19,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 
 - Confirm `gateway-service` container is up and healthy.
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
-- Review gateway logs in Loki (Grafana → **Parkio - Client and API Errors**).
+- `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
 
 <a id="coreservicedown"></a>
@@ -155,9 +156,9 @@ real load, raise the limit (step 3) before looking further.
 | Alert | Check |
 |-------|--------|
 | PostgresDown | `docker compose ps postgres-*`; disk space; volume mounts |
-| RedisDown | `docker exec parkio-redis redis-cli ping` |
+| RedisDown | `docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'` |
 | RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
-| MinIODown | `curl http://127.0.0.1:9000/minio/health/live` (tunnel) |
+| MinIODown | `docker inspect --format '{{.State.Health.Status}}' parkio-minio` |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 
 ## GatewayRateLimitSpike
@@ -198,7 +199,7 @@ Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but
 ## Host disk / memory
 
 - See `docs/architecture/observability-metrics.md` host runbooks.
-- Prune Docker images/logs, verify backup retention, check Loki/Tempo volume growth.
+- Prune Docker images/logs, verify backup retention, check the growth of the Docker volumes (`docker system df -v`).
 
 <a id="parkingsessionschedulerfailures"></a>
 
@@ -214,8 +215,8 @@ Full playbooks: [parking-session-stale-runbook.md](./parking-session-stale-runbo
 Quick checks:
 
 ```bash
-curl -fsS http://127.0.0.1:8083/actuator/prometheus | rg parking_sessions_
-docker logs parkio-parking-service-1 --tail 200 | rg -i 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions_
+docker logs parkio-parking-service-1 --tail 200 | grep -iE 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml \
   ps parking-service notification-service analytics-service kafka postgres-parking
 ```

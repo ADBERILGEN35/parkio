@@ -653,6 +653,7 @@ New runs classify I/O timeouts as `read_timeout` / `connect_timeout`. Schema/val
 7. Upstream reachability outside the app (without dumping payloads or tokens)
 
 The metrics carry the label `source_key` and are on the Grafana dashboard `parkio-municipal-source-health`.
+Where Grafana does not run ([first steps](./alert-response-runbook.md#first-steps-any-alert)), put their names into Prometheus.
 `/actuator/health` answers only `UP` and says nothing about a source.
 
 Last 20 runs of one source (read only; put the `source_key` of the alert in place of İZUM's):

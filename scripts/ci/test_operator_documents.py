@@ -70,6 +70,15 @@ class OperatorDocumentsTest(unittest.TestCase):
             with self.subTest(document=path.name):
                 self.assertNotRegex(read(path), r"(?m)^#+ .*\{#[\w-]+\}")
 
+    def test_a_runbook_of_an_alert_asks_no_port_production_does_not_publish(self):
+        published = {"3000", "9090", "9093", "9100", "9115", "9308"}
+        for name in ("alert-response-runbook.md", "parking-session-stale-runbook.md"):
+            for line in read(OPERATIONS / name).splitlines():
+                ports = set(re.findall(r"(?:127\.0\.0\.1|localhost):(\d+)", line))
+                if "docker exec" not in line and "local stack" not in line.lower():
+                    with self.subTest(document=name, line=line.strip()[:120]):
+                        self.assertEqual(set(), ports - published)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
         for path in sorted(OPERATIONS.rglob("*.md")):

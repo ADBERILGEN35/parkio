@@ -143,7 +143,7 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 - No historical fake charts — dashboard uses live counts only.
 - The dashboard's verified and unverified counts leave out accounts that are erased or being erased (erasure clears email verification, #809); the total and the status breakdown still include them. The verification rate is verified / (verified + unverified), so it leaves them out too.
 - Parking/media/notification deep lists require new ADMIN list APIs (not added); use moderation case linkage and Grafana for ops.
-- Grafana stays SSH-tunneled (not public).
+- Grafana stays SSH-tunneled (not public), and its container can be missing in production ([first steps](./alert-response-runbook.md#first-steps-any-alert)).
 - Gamification point editing is intentionally out of scope (ledger via moderation sanctions only).
 
 ## Security notes
