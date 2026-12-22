@@ -338,6 +338,29 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('keeps showing the distance under way while another preference is saved after it', async () => {
+    useProfileHandlers();
+    const sent: unknown[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        sent.push(Object.keys((await request.json()) as object));
+        await delay('infinite');
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    await waitFor(() => expect(sent).toEqual([['preferredRadiusMeters']]));
+    await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
+    await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+
+    expect(await screen.findByRole('radio', { name: '1 km' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('does not jump back to the old distance as a save ends', async () => {
     useProfileHandlers();
     server.use(
