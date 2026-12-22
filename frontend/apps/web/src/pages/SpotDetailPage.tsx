@@ -719,14 +719,13 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
           <SkeletonBlock className="h-10 w-full" rounded="xl" />
         </div>
       ) : active.isError ? (
-        <>
-          <p role="alert" className="m-0 text-body-md text-on-surface-variant">
-            {t('spotDetail.claimedRecordFailed')}
-          </p>
-          <Button variant="secondary" onClick={() => void active.refetch()} aria-busy={active.isFetching}>
-            {t('common:actions.retry')}
-          </Button>
-        </>
+        <FriendlyApiErrorMessage
+          error={active.error}
+          mapper={() => t('spotDetail.claimedRecordFailed')}
+          fallback={t('spotDetail.claimedRecordFailed')}
+          onRetry={active.refetch}
+          retrying={active.isFetching}
+        />
       ) : (
         <>
           <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedEnded')}</p>
