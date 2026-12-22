@@ -27,7 +27,8 @@ import reactor.core.publisher.Mono;
  * until the cached epoch expired (up to the cache TTL), although auth-service had already
  * revoked them. The entry is dropped before the successful answer reaches the client, so the
  * next request of any of those sessions is decided by a fresh lookup. Other gateway instances
- * keep their own entries until the TTL.
+ * keep their own entries until the TTL, and so does this one when the epoch changes without a
+ * relayed call: a suspension decided on a moderation case reaches auth-service over Kafka.
  */
 @Component
 public class SessionEpochChangeGlobalFilter implements GlobalFilter, Ordered {
@@ -85,6 +86,8 @@ public class SessionEpochChangeGlobalFilter implements GlobalFilter, Ordered {
                 new EpochChange(HttpMethod.DELETE, parser.parse("/api/v1/account"), CALLER),
                 new EpochChange(HttpMethod.POST, parser.parse("/api/v1/admin/users/{id}/suspend"), TARGET),
                 new EpochChange(HttpMethod.POST, parser.parse("/api/v1/admin/users/{id}/revoke-sessions"), TARGET),
+                new EpochChange(HttpMethod.DELETE, parser.parse("/api/v1/admin/users/{id}/sessions/{sessionId}"),
+                        TARGET),
                 new EpochChange(HttpMethod.POST, parser.parse("/api/v1/admin/users/{id}/roles"), TARGET));
     }
 
