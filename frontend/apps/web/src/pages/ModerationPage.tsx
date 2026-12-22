@@ -1189,15 +1189,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
         <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 
-        <SpotRejectionPanel
-          rejection={spotQuery.data?.rejection}
-          status={spotQuery.data?.status}
-          confidenceScore={
-            spotQuery.data && 'confidenceScore' in spotQuery.data
-              ? (spotQuery.data as { confidenceScore?: number }).confidenceScore
-              : undefined
-          }
-        />
+        <SpotRejectionPanel rejection={spotQuery.data?.rejection} status={spotQuery.data?.status} />
 
         {terminal ? (
           <div ref={closedRef} className="rounded-xl bg-surface-container-low p-md">
