@@ -2770,3 +2770,284 @@ describe('ModerationPage form errors for a screen reader (RVP-18)', () => {
     expect(within(choice).getAllByRole('radio')).toHaveLength(2);
   });
 });
+
+// The pressed button goes away with its row or its form: the next Tab must not start at the top.
+describe('ModerationPage keyboard after a decision (RVP-19)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const THIRD_SPOT_ID = '0b8f6c3a-0000-0000-0000-0000000000e3';
+
+  function acceptQueueDecisions() {
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    server.use(
+      http.post(SPOT_DECISION_URL, ({ params }) =>
+        HttpResponse.json(spotReviewCase(String(params.spotId), 'REJECT')),
+      ),
+    );
+  }
+
+  it('goes on to the next spot in the queue, to the last one, then to the heading', async () => {
+    useModerationHandlers([
+      waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 20, 10),
+      waitingSpot(THIRD_SPOT_ID, 'Newest Street 3', 15, 15),
+    ]);
+    acceptQueueDecisions();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [, newer] = await reviewQueueItems();
+    await user.click(within(newer!).getByRole('button', { name: 'Reject' }));
+    const third = screen.getByText('Newest Street 3').closest('li')!;
+    await waitFor(() => expect(third).toHaveFocus());
+
+    await user.click(within(third).getByRole('button', { name: 'Reject' }));
+    const older = screen.getByText('Older Street 1').closest('li')!;
+    await waitFor(() => expect(older).toHaveFocus());
+
+    await user.click(within(older).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Spots waiting for review' })).toHaveFocus());
+  });
+
+  it('leaves the keyboard where the moderator moved it while the decision was sent', async () => {
+    useModerationHandlers([
+      waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 20, 10),
+    ]);
+    acceptQueueDecisions();
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post(SPOT_DECISION_URL, async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'REJECT'));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [older, newer] = await reviewQueueItems();
+    await user.click(within(older!).getByRole('button', { name: 'Reject' }));
+    const note = within(newer!).getByLabelText(/Internal note/);
+    await user.click(note);
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+
+    await waitFor(() => expect(screen.queryByText('Older Street 1')).not.toBeInTheDocument());
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(note).toHaveFocus();
+  });
+
+  it('leaves the keyboard in the note of another spot when the review was over', async () => {
+    useModerationHandlers([
+      waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 20, 10),
+    ]);
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post(SPOT_DECISION_URL, async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Decided.'), { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [older, newer] = await reviewQueueItems();
+    await user.click(within(older!).getByRole('button', { name: 'Reject' }));
+    const note = within(newer!).getByLabelText(/Internal note/);
+    await user.click(note);
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+
+    await within(older!).findByRole('button', { name: 'Remove from list' });
+    expect(note).toHaveFocus();
+  });
+
+  it('goes to "Remove from list" when the review of the spot was over, then on', async () => {
+    useModerationHandlers([
+      waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 20, 10),
+    ]);
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    server.use(
+      http.post(SPOT_DECISION_URL, () =>
+        HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Decided.'), { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [older, newer] = await reviewQueueItems();
+    // Without a focus: a browser takes it from a button that becomes disabled, jsdom leaves it there.
+    fireEvent.click(within(older!).getByRole('button', { name: 'Reject' }));
+    const remove = await within(older!).findByRole('button', { name: 'Remove from list' });
+    await waitFor(() => expect(remove).toHaveFocus());
+
+    await user.click(remove);
+    await waitFor(() => expect(newer).toHaveFocus());
+  });
+
+  const closedCase: ModerationCase = {
+    ...openCase,
+    status: 'RESOLVED',
+    resolutionAction: 'REJECT',
+    resolvedAt: '2026-06-11T10:00:00Z',
+  };
+
+  function closedBlock(detail: HTMLElement) {
+    return within(detail).getByText(/it can no longer be assigned or resolved/).parentElement;
+  }
+
+  it.each([
+    ['decided', 200],
+    ['refused, as a colleague was first', 409],
+  ])('goes to the outcome of a case that was %s', async (_how, status) => {
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () => {
+        server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+        return status === 200
+          ? HttpResponse.json(closedCase)
+          : HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Closed.'), { status });
+      }),
+    );
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'REJECT');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    await within(detail).findByText(/it can no longer be assigned or resolved/);
+    await waitFor(() => expect(closedBlock(detail)).toHaveFocus());
+  });
+
+  it('goes to the outcome when assigning the case came too late', async () => {
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useModerationHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/assign`, () => {
+        server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+        return HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Closed.'), { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+    await user.click(await within(detail).findByRole('button', { name: 'Assign to me' }));
+
+    await within(detail).findByText(/it can no longer be assigned or resolved/);
+    await waitFor(() => expect(closedBlock(detail)).toHaveFocus());
+  });
+
+  it('leaves the keyboard where the moderator moved it while the case was decided', async () => {
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    useModerationHandlers();
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+        return HttpResponse.json(closedCase);
+      }),
+    );
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'REJECT');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    const filter = within(screen.getByRole('heading', { name: 'Appeals' }).parentElement!).getByRole('combobox');
+    filter.focus();
+    answer!();
+
+    await within(detail).findByText(/it can no longer be assigned or resolved/);
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(filter).toHaveFocus();
+  });
+
+  it('does not take the keyboard to a case that somebody else closed', async () => {
+    useModerationHandlers();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await within(detail).findByLabelText(/Resolve with action/);
+    (document.activeElement as HTMLElement).blur();
+
+    server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+    await act(() => queryClient.refetchQueries());
+    await within(detail).findByText(/it can no longer be assigned or resolved/);
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(document.body).toHaveFocus();
+  });
+
+  const secondAppeal: ModerationAppeal = {
+    ...openAppeal,
+    id: '0b8f6c3a-0000-0000-0000-0000000000a9',
+    note: 'The sign was hidden.',
+  };
+
+  /** Answers appeals; an answered one leaves the open list and is resolved in the full one. */
+  function useAnsweredAppeals(status = 200) {
+    vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const answered = new Set<string>();
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/appeals`, ({ request }) => {
+        const all = [openAppeal, secondAppeal].map((appeal) =>
+          answered.has(appeal.id)
+            ? { ...appeal, status: 'ACCEPTED' as const, resolvedAt: '2026-06-11T11:00:00Z' }
+            : appeal,
+        );
+        return HttpResponse.json(
+          new URL(request.url).searchParams.get('status') ? all.filter((appeal) => appeal.status === 'OPEN') : all,
+        );
+      }),
+      http.post(`${API_BASE}/moderation/appeals/:id/resolve`, ({ params }) => {
+        answered.add(String(params.id));
+        return status === 200
+          ? HttpResponse.json({ ...openAppeal, id: params.id, status: 'ACCEPTED' })
+          : HttpResponse.json(apiErrorBody('INVALID_APPEAL_STATE', 'Resolved.'), { status });
+      }),
+    );
+  }
+
+  async function accept(user: ReturnType<typeof userEvent.setup>, row: HTMLElement) {
+    await user.click(within(row).getByLabelText('Accept'));
+    await user.click(within(row).getByRole('button', { name: 'Resolve appeal' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept appeal' }));
+  }
+
+  it.each([200, 409])('goes on to the next open appeal, then to the heading (answer %d)', async (status) => {
+    useAnsweredAppeals(status);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await accept(user, (await screen.findByText('Please reconsider.')).closest('li')!);
+    const second = screen.getByText('The sign was hidden.').closest('li')!;
+    await waitFor(() => expect(second).toHaveFocus());
+
+    await accept(user, second);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Appeals' })).toHaveFocus());
+  });
+
+  it('stays on the answered appeal where the list still shows it', async () => {
+    useAnsweredAppeals();
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+    const heading = await screen.findByRole('heading', { name: 'Appeals' });
+    await user.selectOptions(within(heading.parentElement!).getByRole('combobox'), '');
+
+    const row = (await screen.findByText('Please reconsider.')).closest('li')!;
+    await accept(user, row);
+
+    await waitFor(() => expect(within(row).queryByRole('button', { name: 'Resolve appeal' })).not.toBeInTheDocument());
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+});

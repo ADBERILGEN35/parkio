@@ -53,6 +53,7 @@ import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
@@ -73,7 +74,7 @@ import {
   caseActionsFor,
 } from './ModerationPage.actions';
 import { StaffListEnd } from './ModerationPage.listEnd';
-import { useStaffPages } from './ModerationPage.paging';
+import { useAnsweredRowFocus, useStaffPages } from './ModerationPage.paging';
 import {
   AccountRef,
   CaseReportsSection,
@@ -284,8 +285,14 @@ function SpotReviewQueueCard() {
     ...fetched,
     ...[...conflictedSpots.values()].filter(({ item }) => !fetchedIds.has(item.id)),
   ];
-  const hideDecided = (spotId: string) =>
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const waitingIds = waiting.map(({ item }) => item.id);
+  const followDecided = useAnsweredRowFocus(waitingIds, waitingIds, listRef, headingRef);
+  const hideDecided = (spotId: string) => {
+    followDecided(spotId);
     setDecidedSpotIds((previous) => new Set(previous).add(spotId));
+  };
   const updateConflicted = (update: (next: Map<string, QueuedReview>) => void) =>
     setConflictedSpots((previous) => {
       const next = new Map(previous);
@@ -296,7 +303,7 @@ function SpotReviewQueueCard() {
   return (
     <Card>
       <div className="mb-md flex flex-col gap-xs">
-        <h2 id={headingId} className="m-0 text-title-lg text-on-surface">
+        <h2 ref={headingRef} id={headingId} className="m-0 text-title-lg text-on-surface">
           {t('spotReviews.title')}
         </h2>
         <p className="m-0 text-body-md text-on-surface-variant">{t('spotReviews.description')}</p>
@@ -327,7 +334,7 @@ function SpotReviewQueueCard() {
               description={t('spotReviews.emptyDescription')}
             />
           ) : (
-            <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
+            <ul ref={listRef} aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
               {waiting.map((queued) => (
                 <SpotReviewItem
                   key={queued.item.id}
@@ -452,6 +459,11 @@ function SpotReviewItem({
   });
 
   const reviewOver = decideMutation.isError && isReviewOver(decideMutation.error);
+  // The pressed button is disabled now, and a browser takes the focus from it.
+  const dismissRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (reviewOver && isFocusLost()) dismissRef.current?.focus();
+  }, [reviewOver]);
 
   const decide = (decision: SpotReviewDecision) => {
     if (inFlight.current || ownSpot || reviewOver) return;
@@ -610,7 +622,7 @@ function SpotReviewItem({
           />
         ) : null}
         {reviewOver ? (
-          <Button variant="ghost" className="self-start" onClick={onDismiss}>
+          <Button ref={dismissRef} variant="ghost" className="self-start" onClick={onDismiss}>
             {t('spotReviews.dismissDecided')}
           </Button>
         ) : null}
@@ -1021,6 +1033,17 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     onSettled: () => setConfirming(null),
   });
 
+  // The form goes away with its pressed button when the case it answered is closed: the keyboard
+  // goes on from the outcome.
+  const closedRef = useRef<HTMLDivElement>(null);
+  const closedHere =
+    query.data !== undefined &&
+    isClosedModerationStatus(query.data.status) &&
+    (resolveMutation.isSuccess || resolveMutation.isError || assignMutation.isError);
+  useEffect(() => {
+    if (closedHere && closedRef.current) moveLostFocus(closedRef.current);
+  }, [closedHere]);
+
   if (query.isPending) {
     return (
       <Card title={t('detail.title')}>
@@ -1174,7 +1197,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         />
 
         {terminal ? (
-          <div className="rounded-xl bg-surface-container-low p-md">
+          <div ref={closedRef} className="rounded-xl bg-surface-container-low p-md">
             <p className="m-0 text-body-md text-on-surface">
               {expired && moderationCase.expiryReason === 'OWNER_ERASED' ? (
                 // #841: the owner's erasure ended the spot, which may have been published.
@@ -1380,9 +1403,19 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
       moderationApi.getModerationAppeals({ status: statusFilter || undefined, ...paging }, { signal }),
   );
   const { query, rows } = list;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const followAnswered = useAnsweredRowFocus(
+    (rows ?? []).map((appeal) => appeal.id),
+    (rows ?? []).filter((appeal) => appeal.status === 'OPEN').map((appeal) => appeal.id),
+    list.listRef,
+    headingRef,
+  );
 
   return (
-    <Card title={t('appeals.title')}>
+    <Card>
+      <h2 ref={headingRef} className="m-0 mb-md text-title-lg text-on-surface">
+        {t('appeals.title')}
+      </h2>
       <label className="mb-md flex max-w-xs flex-col gap-xs text-label-sm text-on-surface-variant">
         {t('appeals.filterByStatus')}
         <select
@@ -1421,7 +1454,12 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
           ) : (
             <ul ref={list.listRef} className="m-0 flex list-none flex-col gap-sm p-0">
               {rows.map((appeal) => (
-                <AppealItem key={appeal.id} appeal={appeal} onOpenCase={onOpenCase} />
+                <AppealItem
+                  key={appeal.id}
+                  appeal={appeal}
+                  onOpenCase={onOpenCase}
+                  onAnswered={() => followAnswered(appeal.id)}
+                />
               ))}
             </ul>
           )}
@@ -1475,9 +1513,11 @@ function appealedLabel(
 function AppealItem({
   appeal,
   onOpenCase,
+  onAnswered,
 }: {
   appeal: ModerationAppeal;
   onOpenCase: (caseId: string) => void;
+  onAnswered: () => void;
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
@@ -1545,7 +1585,11 @@ function AppealItem({
       {appeal.note ? <p className="m-0 mt-xs text-body-md text-on-surface">{appeal.note}</p> : null}
       {appeal.status === 'OPEN' ? (
         admin ? (
-          <ResolveAppealForm appealId={appeal.id} givesBack={t(appealGivesBackKey(decision?.action))} />
+          <ResolveAppealForm
+            appealId={appeal.id}
+            givesBack={t(appealGivesBackKey(decision?.action))}
+            onAnswered={onAnswered}
+          />
         ) : (
           <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
             <Icon name="lock" className="text-[14px] leading-none" />
@@ -1570,7 +1614,16 @@ function AppealItem({
   );
 }
 
-function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBack: string }) {
+function ResolveAppealForm({
+  appealId,
+  givesBack,
+  onAnswered,
+}: {
+  appealId: string;
+  givesBack: string;
+  /** The appeal was answered, here or by somebody else: the next read takes this form away. */
+  onAnswered: () => void;
+}) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -1601,6 +1654,7 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
       }),
     onSuccess: () => {
       showSuccess(t('appeals.resolveSuccess'));
+      onAnswered();
       refresh();
     },
     onError: (error) => {
@@ -1611,6 +1665,7 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
       // Answered by a colleague, for example: the next read can take this form away, so the reason
       // is not only shown in it.
       showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
+      if (error.code === 'INVALID_APPEAL_STATE') onAnswered();
       refresh();
     },
     onSettled: () => setConfirming(null),
