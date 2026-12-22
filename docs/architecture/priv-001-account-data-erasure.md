@@ -32,7 +32,10 @@ Coordinator: **auth-service**. It does not write other service databases.
 
 ## API
 
-- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only
+- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only. Answers 202 with the deletion
+  state and ends every session of the account. It leaves the browser's refresh cookie in place, as `logout-all`
+  does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
+  naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`

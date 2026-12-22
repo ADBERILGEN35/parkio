@@ -338,8 +338,8 @@ public class AuthController {
      * Only for an endpoint that the browser sends the refresh cookie to (refresh-token and logout): the web app
      * lets those take turns with its sign-ins, and logout sees whose cookie it is. Any other answer can arrive
      * after another account has signed in on the browser, and would expire that account's cookie. So the answers
-     * that end every session of an account (password change and reset, logout-all) leave the cookie: its token is
-     * revoked, and the next refresh or sign-out drops it.
+     * that end every session of an account (password change and reset, logout-all, account deletion) leave the
+     * cookie: its token is revoked, and the next refresh or sign-out drops it.
      */
     private void clearRefreshCookies(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, expiredCookie(refreshCookie.getPath()).toString());

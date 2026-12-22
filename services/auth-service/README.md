@@ -221,12 +221,12 @@ restore after suspension does not resurrect old access tokens.
 refresh cookie/body token) revokes every active refresh-token family for the caller with reason
 `LOGOUT` and bumps the session epoch. It is idempotent.
 
-`logout-all`, `change-password` and `reset-password` leave the browser's refresh cookie in place. A
-browser never sends them the cookie (its paths are `refresh-token` and `logout`), and their answer can
-arrive after another account has signed in there, whose cookie it would expire. The cookie left behind
-holds a revoked token: the next `refresh-token` answers `401 INVALID_REFRESH_TOKEN` and the next `logout`
-`204`, both clear it, and neither ends another session. After a `logout-all` or a `change-password` the web
-app sends that `logout` at once.
+`logout-all`, `change-password`, `reset-password` and the account deletion (`DELETE /api/v1/account`) leave
+the browser's refresh cookie in place. A browser never sends them the cookie (its paths are `refresh-token`
+and `logout`), and their answer can arrive after another account has signed in there, whose cookie it would
+expire. The cookie left behind holds a revoked token: the next `refresh-token` answers
+`401 INVALID_REFRESH_TOKEN` and the next `logout` `204`, both clear it, and neither ends another session.
+After a `logout-all` or a `change-password` the web app sends that `logout` at once.
 
 `POST /api/v1/auth/logout` takes an optional `expectedUserId` in its body: when the presented
 refresh token is a live session of another account, it ends nothing, keeps the cookie and
