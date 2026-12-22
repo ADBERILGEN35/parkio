@@ -33,7 +33,14 @@ function stubCanvas() {
 describe('fitWithinEdge', () => {
   it('reduces the longer side to the limit and keeps the aspect ratio', () => {
     expect(fitWithinEdge(8000, 6000)).toEqual({ width: 2048, height: 1536 });
-    expect(fitWithinEdge(900, 12000)).toEqual({ width: 154, height: 2048 });
+    expect(fitWithinEdge(3000, 1000)).toEqual({ width: 2048, height: 683 });
+  });
+
+  it('reduces a long photo only until its shorter side is 480 px, the least media-service takes (D-H7)', () => {
+    expect(fitWithinEdge(900, 12000)).toEqual({ width: 480, height: 6400 });
+    expect(fitWithinEdge(5000, 1000)).toEqual({ width: 2400, height: 480 });
+    // Under 480 px already: reduced no further, and never enlarged.
+    expect(fitWithinEdge(400, 4000)).toEqual({ width: 400, height: 4000 });
   });
 
   it('never enlarges a small photo', () => {

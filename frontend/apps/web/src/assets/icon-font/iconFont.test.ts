@@ -89,6 +89,25 @@ describe('icon font subset', () => {
     }
   });
 
+  it('leaves out the event a listener is for, and only there', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
+    try {
+      writeFileSync(
+        path.join(directory, 'Listener.ts'),
+        [
+          "window.addEventListener('storage', () => show('garage'));",
+          "window.removeEventListener(\n  'close', stop);",
+          "export const icons = ['map', 'search']; notifyEventListener('home');",
+        ].join('\n'),
+      );
+      expect(iconNamesInSource([directory], fullFontNames)).toEqual(['garage', 'home', 'map', 'search']);
+      writeFileSync(path.join(directory, 'Icon.tsx'), "export const icon = 'storage';");
+      expect(iconNamesInSource([directory], fullFontNames)).toContain('storage');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('keeps every literal after a // or /* inside a string, a template or an expression in a template', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'icon-scan-'));
     try {
