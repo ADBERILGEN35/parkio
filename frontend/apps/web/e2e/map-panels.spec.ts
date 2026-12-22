@@ -85,7 +85,7 @@ const SIZES = [
 
 test.describe('/map panels', () => {
   for (const { name, width, height, sheet } of SIZES) {
-    test(`leave the place searched and the map controls free on ${name}`, async ({ page }) => {
+    test(`leave the place searched, the map controls and the first result free on ${name}`, async ({ page }) => {
       await openMap(page, { width, height });
       await expect(page.getByRole('button', { name: /Search results, half/ })).toHaveCount(sheet ? 1 : 0);
 
@@ -94,6 +94,11 @@ test.describe('/map panels', () => {
         const button = page.getByTestId('map-floating-controls').getByRole('button', { name: control });
         await button.click({ trial: true, timeout: 5_000 });
       }
+
+      // The first result shows without scrolling, clear of the navigation bar.
+      const first = page.getByRole('link', { name: '1 Harbour Road', exact: true });
+      await expect(first).toBeInViewport({ ratio: 1 });
+      await first.click({ trial: true, timeout: 5_000 });
 
       // The search row or panel and the results lie side by side or one above the other.
       const search = await page.getByRole('combobox', { name: 'Search location' }).boundingBox();
