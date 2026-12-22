@@ -289,6 +289,9 @@ Only bounded labels are used.
 - `parkio:trust_shadow:failure_rate5m`
 - `parkio:trust_shadow:eligible_ratio5m`
 
+Each is a share of the outcomes received (or of the evidence produced) in five minutes. Without any in that
+time there is no sample, and a panel shows the last share it had.
+
 Duplicates are intentionally separate from failures.
 
 ## 28. Grafana dashboard
