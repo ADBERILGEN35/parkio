@@ -156,8 +156,8 @@
       "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
       "fieldConfig": { "defaults": { "unit": "reqps", "min": 0, "custom": { "fillOpacity": 10 } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(parkio_auth_login_success_count_total[5m]))", "legendFormat": "success" },
-        { "refId": "B", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(parkio_auth_login_failure_count_total[5m]))", "legendFormat": "failure" }
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(login_success_total[5m]))", "legendFormat": "success" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(login_failures_total[5m]))", "legendFormat": "failure" }
       ]
     },
     {

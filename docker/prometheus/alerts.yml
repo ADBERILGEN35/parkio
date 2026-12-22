@@ -470,7 +470,7 @@ groups:
         # Sustained high absolute login-failure rate (>0.2/s ~= 12/min) for 10m -> likely
         # credential stuffing or a broken login path. Ratio-based would under-fire at the
         # very low volumes typical of a closed beta, so this uses an absolute rate.
-        expr: sum(rate(parkio_auth_login_failure_count_total[5m])) > 0.2
+        expr: sum(rate(login_failures_total[5m])) > 0.2
         for: 10m
         labels:
           severity: warning

@@ -77,7 +77,7 @@ Disabling IZUM leaves facility inventory intact; occupancy ages to STALE and
 1. Confirm property in deployed env / `application.yml` overlay.
 2. Recreate the service (all switches above are read at the start only).
 3. Check metrics: shadow counters should stop increasing (`parkio_parking_*_shadow_*`).
-4. For authority: confirm `parkio_parking_decision_authority_apply_total` not incrementing.
+4. For authority: confirm `parkio_parking_decision_authority_applied_total` not incrementing.
 
 ## Rollback Interaction
 

@@ -1,0 +1,22 @@
+# promtool unit tests for the alerts on failures inside the services (docker/prometheus/alerts.yml), at the
+# traffic the service really has: a handful of events in a window.
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: many failed sign-ins fire, a usual number does not
+    interval: 1m
+    input_series:
+      - series: 'login_failures_total{service="auth-service"}'
+        values: "0+15x30 450+6x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing"}
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing"}
+        eval_time: 60m
+        exp_samples: []

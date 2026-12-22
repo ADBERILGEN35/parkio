@@ -35,7 +35,7 @@ automatically in addition to the custom metrics below.
 ## Custom metric catalogue
 
 Prometheus rendering replaces dots with underscores and suffixes counters with
-`_total` (e.g. `parkio.auth.login.success.count` → `parkio_auth_login_success_count_total`).
+`_total` (e.g. `parkio.media.upload.count` → `parkio_media_upload_count_total`).
 
 ### Outbox / inbox (every service with an outbox and/or inbox)
 
@@ -256,11 +256,11 @@ Bounded enum tags only — never spot IDs or user IDs. See
 
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
-| `parkio_parking_outcome_evaluation_total` | counter | `policy_version` | Evaluations recorded |
 | `parkio_parking_outcome_classification_total` | counter | `policy_version`, `classification` | `OutcomeClassification` |
 | `parkio_parking_outcome_validation_window_total` | counter | `policy_version`, `open` | Evaluations while window open |
 | `parkio_parking_outcome_expired_without_evidence_total` | counter | `policy_version` | Expired with no post-publish evidence |
-| `parkio_parking_outcome_evaluation_duration_seconds_*` | timer | `policy_version` | Evaluation duration |
+| `parkio_parking_outcome_evaluation_failure_total` | counter | `policy_version`, `failure_stage` | Triggers that could not be processed |
+| `parkio_parking_outcome_processing_duration_seconds_*` | timer | see the class | Duration of the processing of one trigger |
 
 Hot-path orchestration is not wired in WP-05.10; metrics activate when an observer records evaluations.
 
@@ -445,8 +445,9 @@ Validation:
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `parkio.auth.login.success.count` | counter | Successful logins. |
-| `parkio.auth.login.failure.count` | counter | Failed logins (bad credentials, suspended account, ...). A spike suggests credential stuffing. |
+| `login_success` | counter | Successful logins (`login_success_total`). |
+| `login_failures` | counter | Failed logins (bad credentials, suspended account, ...) (`login_failures_total`). A spike suggests credential stuffing. |
+| `login_lockouts` | counter | Logins refused because the account is locked after too many failures (`login_lockouts_total`). |
 
 No email, user id, or other PII is ever used as a tag.
 
@@ -567,7 +568,7 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `HostHighCpuUsage` | warning | CPU used % > 85 | host CPU averaged >85% for 10m |
 | `HighJvmMemoryUsage` | warning | heap used/max > 0.9 | heap >90% for 10m |
 | `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5 | >50% uploads rejected over 15m |
-| `AuthLoginFailuresHigh` | warning | `rate(login_failure) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `AuthLoginFailuresHigh` | warning | `rate(login_failures_total) > 0.2/s` | ~>12 failed logins/min for 10m |
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
 | `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
