@@ -223,6 +223,19 @@ function acceptDecimalComma(value: unknown): unknown {
   return typeof value === 'string' ? value.trim().replace(',', '.') : value;
 }
 
+/** The ids of the texts that describe a field, as `aria-describedby` takes them. */
+function describedBy(...ids: (string | false | undefined)[]): string | undefined {
+  return ids.filter(Boolean).join(' ') || undefined;
+}
+
+/** What the server stores of each text; `createCreateSpotFormSchema` refuses a longer one. */
+const ADDRESS_MAX_LENGTH = 512;
+const DESCRIPTION_MAX_LENGTH = 1000;
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || String(value).trim() === '';
+}
+
 /** A finite coordinate from a form value; an empty field is "not set", not 0. */
 function parseCoordinate(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -309,6 +322,8 @@ export function UploadPage() {
     trigger,
     setValue,
     getValues,
+    getFieldState,
+    setFocus,
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
     resolver: zodResolver(createSpotSchema),
@@ -336,6 +351,23 @@ export function UploadPage() {
   });
   const blocker = useUnsavedChangesGuard({ when: wizardDirty });
 
+  // Until the first submit react-hook-form checks a field on "Continue" only: a message would stay
+  // after its field was put right, and a screen reader would still hear "invalid entry".
+  const recheck = (...names: (keyof CreateSpotFormValues)[]) => {
+    const refused = names.filter((name) => getFieldState(name).invalid);
+    if (refused.length > 0) void trigger(refused);
+  };
+
+  // "All vehicles" stands alone, as in the mobile app: it clears the sizes, and a size clears it.
+  const handleVehicleType = ({ target }: ChangeEvent<HTMLInputElement>) => {
+    const chosen = getValues('suitableVehicleTypes');
+    if (target.checked && chosen.length > 1 && chosen.includes('ANY')) {
+      const kept = chosen.filter((type) => (type === 'ANY') === (target.value === 'ANY'));
+      setValue('suitableVehicleTypes', kept, { shouldDirty: true });
+    }
+    recheck('suitableVehicleTypes');
+  };
+
   // Editing a coordinate field or clicking the map both count as a manual edit.
   const markManual = () => setValue('manualLocationEdited', true, { shouldDirty: true });
 
@@ -346,8 +378,14 @@ export function UploadPage() {
     latValue !== null && lngValue !== null && Math.abs(latValue) <= 90 && Math.abs(lngValue) <= 180;
   const pickerLat = hasCoords ? latValue : null;
   const pickerLng = hasCoords ? lngValue : null;
-  const locationMissing = !hasCoords && Boolean(errors.latitude || errors.longitude);
+  // A typed coordinate that is wrong has its own message, by its field.
+  const locationMissing =
+    isBlank(values.latitude) && isBlank(values.longitude) && Boolean(errors.latitude || errors.longitude);
   const locationErrorRef = useRef<HTMLParagraphElement>(null);
+  const coordinatesRef = useRef<HTMLDetailsElement>(null);
+  const addressId = useId();
+  const addressCountId = useId();
+  const vehicleTypesId = useId();
   const fileErrorRef = useRef<HTMLParagraphElement>(null);
 
   // The address the wizard filled from a place search; replaced or cleared when the pin moves,
@@ -380,6 +418,7 @@ export function UploadPage() {
   // (every key fires this; "38.460" for 38.46 is no move).
   const handleTypedCoordinate = () => {
     markManual();
+    recheck('latitude', 'longitude');
     const place = placeRef.current;
     if (
       place &&
@@ -509,10 +548,17 @@ export function UploadPage() {
       return ready;
     }
     if (current === STEP_LOCATION) {
-      const valid = await trigger(['latitude', 'longitude', 'addressText']);
-      // The coordinate inputs sit in a collapsed panel, so the visible message takes the focus.
-      if (!valid) requestAnimationFrame(() => locationErrorRef.current?.focus());
-      return valid;
+      if (await trigger(['latitude', 'longitude', 'addressText'])) return true;
+      const wrong = (['latitude', 'longitude'] as const).find((name) => getFieldState(name).invalid);
+      const typed = !isBlank(getValues('latitude')) || !isBlank(getValues('longitude'));
+      // The coordinate inputs sit in a collapsed panel. A wrong one is shown there; with no location
+      // at all the step's visible message takes the focus instead.
+      if (wrong && typed && coordinatesRef.current) coordinatesRef.current.open = true;
+      requestAnimationFrame(() => {
+        if (wrong && !typed) locationErrorRef.current?.focus();
+        else setFocus(wrong ?? 'addressText');
+      });
+      return false;
     }
     if (current === STEP_DETAILS) {
       // Full validation here also covers the illegal/risky → violation-reasons
@@ -853,14 +899,19 @@ export function UploadPage() {
                 </p>
               ) : null}
 
-              <Input
-                label={t("upload.addressOptional")}
-                error={errors.addressText?.message}
-                {...register('addressText')}
-              />
+              <div className="flex flex-col gap-xs">
+                <Input
+                  id={addressId}
+                  label={t("upload.addressOptional")}
+                  error={errors.addressText?.message}
+                  aria-describedby={describedBy(errors.addressText && `${addressId}-error`, addressCountId)}
+                  {...register('addressText', { onChange: () => recheck('addressText') })}
+                />
+                <CharacterCount id={addressCountId} text={values.addressText} max={ADDRESS_MAX_LENGTH} />
+              </div>
 
               {/* Advanced: manual coordinate fallback for testers/developers */}
-              <details className="border-t border-outline-variant/30 pt-sm">
+              <details ref={coordinatesRef} className="border-t border-outline-variant/30 pt-sm">
                 <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                   <span className="inline-flex items-center gap-xs">
                     <Icon name="tune" className="text-[16px] leading-none" />
@@ -906,10 +957,13 @@ export function UploadPage() {
                 label={t("upload.descriptionOptional")}
                 placeholder={t("upload.descriptionPlaceholder")}
                 error={errors.description?.message}
-                registration={register('description')}
+                registration={register('description', { onChange: () => recheck('description') })}
+                text={values.description}
+                max={DESCRIPTION_MAX_LENGTH}
               />
 
               <FieldGroup
+                id={vehicleTypesId}
                 label={t("upload.vehicleTypes")}
                 hint={t("upload.vehicleTypesHint")}
                 error={errors.suitableVehicleTypes?.message}
@@ -919,12 +973,13 @@ export function UploadPage() {
                     <SelectionCard
                       key={type}
                       type="checkbox"
+                      errorId={errors.suitableVehicleTypes && `${vehicleTypesId}-error`}
                       value={type}
                       icon={VEHICLE_ICONS[type]}
                       label={enumLabel(type, t)}
                       // #811: the profile's name for the same size ("Small car" under "Hatchback").
                       description={vehicleFitCaption(type, t)}
-                      registration={register('suitableVehicleTypes')}
+                      registration={register('suitableVehicleTypes', { onChange: handleVehicleType })}
                     />
                   ))}
                 </div>
@@ -933,11 +988,12 @@ export function UploadPage() {
               <SelectField
                 label={t("upload.parkingContext")}
                 error={errors.parkingContext?.message}
-                registration={register('parkingContext')}
+                registration={register('parkingContext', { onChange: () => recheck('parkingContext') })}
                 options={PARKING_CONTEXTS}
               />
 
               <FieldGroup
+                role="radiogroup"
                 label={t("upload.legalStatus")}
                 hint={t("upload.legalStatusHint")}
                 error={errors.legalStatus?.message}
@@ -952,7 +1008,7 @@ export function UploadPage() {
                       label={enumLabel(status, t, ['legalStatus'])}
                       description={t(LEGAL_STATUS_META[status].descriptionKey)}
                       tone={LEGAL_STATUS_META[status].tone}
-                      registration={register('legalStatus')}
+                      registration={register('legalStatus', { onChange: () => recheck('legalStatus') })}
                     />
                   ))}
                 </div>
@@ -1132,6 +1188,7 @@ function WizardHeader({
 }) {
   const { t } = useTranslation('media');
   const progress = ((step + 1) / TOTAL_STEPS) * 100;
+  const stepCountId = useId();
   const stepTitles = [
     t('upload.stepPhoto'),
     t('upload.stepLocation'),
@@ -1148,11 +1205,13 @@ function WizardHeader({
         <h1
           ref={headingRef}
           tabIndex={-1}
+          // Each new step moves the focus here: the title is read with its place in the four steps.
+          aria-describedby={stepCountId}
           className="m-0 text-headline-lg-mobile text-on-surface focus:outline-none md:text-headline-lg"
         >
           {stepTitles[step]}
         </h1>
-        <span className="text-label-md font-semibold text-on-surface-variant">
+        <span id={stepCountId} className="text-label-md font-semibold text-on-surface-variant">
           {t('upload.stepOf', { current: step + 1, total: TOTAL_STEPS })}
         </span>
       </div>
@@ -1430,23 +1489,67 @@ function SuccessPanel({ spot }: { spot: Spot }) {
 /* Field building blocks                                                      */
 /* ------------------------------------------------------------------------- */
 
+/** A field's message: announced when it appears, and read with the field through its `id`. */
+function FieldError({ id, error }: { id: string; error?: string }) {
+  if (!error) return null;
+  return (
+    <span id={id} role="alert" className="text-label-sm text-error">
+      {error}
+    </span>
+  );
+}
+
+/** How much of its limit a text uses. Nothing is cut off: a longer text is refused on "Continue". */
+function CharacterCount({ id, text = '', max }: { id: string; text?: string; max: number }) {
+  const { t } = useTranslation('media');
+  const count = text.trim().length;
+  return (
+    <span
+      id={id}
+      className={cn('self-end text-label-sm', count > max ? 'text-error' : 'text-on-surface-variant')}
+    >
+      {t('upload.characterCount', { count, max })}
+    </span>
+  );
+}
+
+/**
+ * A set of options under one name. A message belongs to a `radiogroup` as a whole; a plain
+ * `group` cannot be invalid, so there each checkbox carries it (`<id>-error`).
+ */
 function FieldGroup({
+  id: givenId,
+  role = 'group',
   label,
   hint,
   error,
   children,
 }: {
+  id?: string;
+  role?: 'group' | 'radiogroup';
   label: string;
   hint?: string;
   error?: string;
   children: ReactNode;
 }) {
+  const ownId = useId();
+  const id = givenId ?? ownId;
+  const errorId = `${id}-error`;
+  const radios = role === 'radiogroup';
   return (
-    <div className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
-      {hint ? <span className="text-label-sm text-on-surface-variant">{hint}</span> : null}
+    <div
+      role={role}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={describedBy(hint && `${id}-hint`, radios && error && errorId)}
+      aria-invalid={radios && error ? true : undefined}
+      className="flex flex-col gap-xs"
+    >
+      <span id={`${id}-label`} className="text-label-md font-semibold text-on-surface">{label}</span>
+      {hint ? (
+        <span id={`${id}-hint`} className="text-label-sm text-on-surface-variant">{hint}</span>
+      ) : null}
       <div className="mt-xs">{children}</div>
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
+      <FieldError id={errorId} error={error} />
     </div>
   );
 }
@@ -1468,6 +1571,7 @@ function SelectionCard({
   label,
   description,
   tone = 'primary',
+  errorId,
   registration,
 }: {
   type: 'checkbox' | 'radio';
@@ -1476,11 +1580,20 @@ function SelectionCard({
   label: string;
   description?: string;
   tone?: BadgeTone;
+  /** The message of a refused checkbox group. */
+  errorId?: string;
   registration: UseFormRegisterReturn;
 }) {
   return (
     <label className="cursor-pointer">
-      <input type={type} value={value} className="peer sr-only" {...registration} />
+      <input
+        type={type}
+        value={value}
+        className="peer sr-only"
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        {...registration}
+      />
       <span
         className={cn(
           'flex h-full flex-col gap-xs rounded-xl border border-outline-variant bg-surface p-md text-on-surface-variant transition-colors duration-std',
@@ -1535,10 +1648,15 @@ function SelectField({
   options: readonly string[];
 }) {
   const { t } = useTranslation('media');
+  const id = useId();
+  const errorId = `${id}-error`;
   return (
-    <label className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
+    <div className="flex flex-col gap-xs">
+      <label htmlFor={id} className="text-label-md font-semibold text-on-surface">{label}</label>
       <select
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         className={cn(
           'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
           'focus:outline-none focus:ring-2',
@@ -1553,8 +1671,8 @@ function SelectField({
           </option>
         ))}
       </select>
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
-    </label>
+      <FieldError id={errorId} error={error} />
+    </div>
   );
 }
 
@@ -1563,17 +1681,27 @@ function TextAreaField({
   placeholder,
   error,
   registration,
+  text,
+  max,
 }: {
   label: string;
   placeholder?: string;
   error?: string;
   registration: UseFormRegisterReturn;
+  text?: string;
+  max: number;
 }) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const countId = `${id}-count`;
   return (
-    <label className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
+    <div className="flex flex-col gap-xs">
+      <label htmlFor={id} className="text-label-md font-semibold text-on-surface">{label}</label>
       <textarea
+        id={id}
         rows={3}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(error && errorId, countId)}
         placeholder={placeholder}
         className={cn(
           'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
@@ -1582,7 +1710,8 @@ function TextAreaField({
         )}
         {...registration}
       />
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
-    </label>
+      <CharacterCount id={countId} text={text} max={max} />
+      <FieldError id={errorId} error={error} />
+    </div>
   );
 }

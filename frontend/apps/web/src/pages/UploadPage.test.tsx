@@ -324,6 +324,196 @@ describe('UploadPage', () => {
     expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
   });
 
+  describe('what a screen reader and the keyboard get (E2E-WE-22)', () => {
+    it('describes each step heading, which takes the focus, with its place in the four steps', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+
+      await completePhotoStep(user);
+      const heading = screen.getByRole('heading', { level: 1, name: 'Location' });
+      expect(heading).toHaveFocus();
+      expect(heading).toHaveAccessibleDescription('Step 2 of 4');
+      await completeLocationStep(user);
+      expect(screen.getByRole('heading', { level: 1, name: 'Details' })).toHaveAccessibleDescription('Step 3 of 4');
+    });
+
+    it('names the option groups and ties each refused field to its message', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+
+      const vehicles = screen.getByRole('group', { name: 'Suitable vehicle types' });
+      const legal = screen.getByRole('radiogroup', { name: 'Legal status' });
+      expect(within(vehicles).getAllByRole('checkbox')).toHaveLength(6);
+      expect(within(legal).getAllByRole('radio')).toHaveLength(3);
+      expect(legal).toHaveAccessibleDescription('Spots marked illegal or risky cannot be shared.');
+      expect(legal).not.toHaveAttribute('aria-invalid');
+
+      await clickNext(user);
+
+      const vehicleError = await screen.findByText('Select at least one vehicle type');
+      expect(vehicleError).toHaveAttribute('role', 'alert');
+      const sedan = within(vehicles).getByRole('checkbox', { name: 'Sedan' });
+      expect(sedan).toHaveAttribute('aria-invalid', 'true');
+      expect(sedan).toHaveAccessibleDescription('Select at least one vehicle type');
+      const context = screen.getByRole('combobox', { name: 'Parking context' });
+      expect(context).toHaveAttribute('aria-invalid', 'true');
+      expect(context).toHaveAccessibleDescription('Parking context is required');
+      expect(legal).toHaveAttribute('aria-invalid', 'true');
+      expect(legal).toHaveAccessibleDescription(
+        'Spots marked illegal or risky cannot be shared. Legal status is required',
+      );
+    });
+
+    it('moves the focus to the first refused field of the details, in the order of the page', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+
+      await clickNext(user);
+      const vehicles = screen.getByRole('group', { name: 'Suitable vehicle types' });
+      await vi.waitFor(() => expect(within(vehicles).getAllByRole('checkbox')[0]).toHaveFocus());
+
+      await user.click(screen.getByText('Sedan'));
+      await clickNext(user);
+      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Parking context' })).toHaveFocus());
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await clickNext(user);
+      await vi.waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
+
+      // The first field of the step is refused last here: the order of the page decides.
+      await user.click(screen.getByText('Looks legal'));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Description (optional)' }), {
+        target: { value: 'a'.repeat(1001) },
+      });
+      await clickNext(user);
+      await vi.waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Description (optional)' })).toHaveFocus(),
+      );
+      expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+    });
+
+    it('drops a message as soon as its field is right, not on the next "Continue"', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+      await clickNext(user);
+      await screen.findByText('Select at least one vehicle type');
+
+      await user.click(screen.getByText('Sedan'));
+      await waitFor(() => expect(screen.queryByText('Select at least one vehicle type')).not.toBeInTheDocument());
+      expect(screen.getByRole('checkbox', { name: 'Sedan' })).not.toHaveAttribute('aria-invalid');
+      // The other two are still missing, and still said.
+      expect(screen.getByText('Parking context is required')).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await waitFor(() => expect(screen.queryByText('Parking context is required')).not.toBeInTheDocument());
+      await user.click(screen.getByText('Looks legal'));
+      await waitFor(() => expect(screen.queryByText('Legal status is required')).not.toBeInTheDocument());
+      expect(screen.getByRole('radiogroup', { name: 'Legal status' })).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('opens the coordinate fields and focuses the wrong one, instead of asking for a location', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      const summary = screen.getByText('Advanced coordinates');
+      await user.click(summary);
+      await user.type(screen.getByLabelText('Latitude'), '41.01');
+      await user.type(screen.getByLabelText('Longitude'), '290');
+      await user.click(summary);
+      const panel = summary.closest('details')!;
+      expect(panel.open).toBe(false);
+
+      await clickNext(user);
+
+      const longitude = screen.getByRole('textbox', { name: /^Longitude/ });
+      await vi.waitFor(() => expect(longitude).toHaveFocus());
+      expect(panel.open).toBe(true);
+      expect(longitude).toHaveAccessibleDescription('Longitude must be between -180 and 180');
+      expect(screen.queryByText(/Choose the location: search/)).not.toBeInTheDocument();
+
+      // Right again: the message goes while the user types.
+      await user.clear(longitude);
+      await user.type(longitude, '29.02');
+      await waitFor(() => expect(screen.queryByText(/Longitude must be between/)).not.toBeInTheDocument());
+    });
+
+    it('focuses the address when only the address is refused', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      const address = screen.getByRole('textbox', { name: /^Address/ });
+      fireEvent.change(address, { target: { value: 'a'.repeat(513) } });
+
+      await clickNext(user);
+
+      await vi.waitFor(() => expect(address).toHaveFocus());
+      expect(address).toHaveAttribute('aria-invalid', 'true');
+      expect(address).toHaveAccessibleDescription('Address must be at most 512 characters 513 / 512 characters');
+      expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    });
+  });
+
+  it('counts the characters of the address and the description, and cuts nothing off (E2E-WC-36)', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    const address = screen.getByLabelText('Address (optional)');
+    expect(address).toHaveAccessibleDescription('0 / 512 characters');
+    await user.type(address, 'Gate 4');
+    expect(address).toHaveAccessibleDescription('6 / 512 characters');
+    await completeLocationStep(user);
+
+    const description = screen.getByLabelText('Description (optional)');
+    expect(description).toHaveAccessibleDescription('0 / 1000 characters');
+    // A pasted text over the limit stays whole, and the page says how much is too much.
+    fireEvent.change(description, { target: { value: 'a'.repeat(1003) } });
+    expect(description).toHaveValue('a'.repeat(1003));
+    expect(description).toHaveAccessibleDescription('1003 / 1000 characters');
+    // Spaces around the text are not sent, so they do not count.
+    fireEvent.change(description, { target: { value: `  ${'a'.repeat(1000)} ` } });
+    expect(description).toHaveAccessibleDescription('1000 / 1000 characters');
+  });
+
+  it('takes "All vehicles" alone: it clears the sizes, and a size clears it (E2E-WC-36)', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+    expect(screen.getByRole('group', { name: 'Suitable vehicle types' })).toHaveAccessibleDescription(
+      'Select all that fit. “All vehicles” is chosen on its own.',
+    );
+    await user.click(box(/^Sedan/));
+    await user.click(box(/^SUV/));
+    await user.click(box(/^All vehicles/));
+    expect(box(/^Sedan/)).not.toBeChecked();
+    expect(box(/^SUV/)).not.toBeChecked();
+    expect(box(/^All vehicles/)).toBeChecked();
+
+    await user.click(box(/^Van/));
+    expect(box(/^All vehicles/)).not.toBeChecked();
+    expect(box(/^Van/)).toBeChecked();
+
+    await user.click(box(/^All vehicles/));
+    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.click(screen.getByText('Looks legal'));
+    await clickNext(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0].suitableVehicleTypes).toEqual(['ANY']);
+  });
+
   // #811: the suitable sizes name the profile vehicle they serve on a second line, so a sharer can
   // match the two lists: a hatchback is the profile's small car, and only "All vehicles" takes a
   // truck. The option names stay short so the two-column grid fits a phone.
