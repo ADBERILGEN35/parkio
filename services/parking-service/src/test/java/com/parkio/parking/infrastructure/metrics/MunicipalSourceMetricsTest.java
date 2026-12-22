@@ -57,6 +57,11 @@ class MunicipalSourceMetricsTest {
         MunicipalSourceMetrics metrics = new MunicipalSourceMetrics(registry, healthService, properties);
         metrics.registerGauges();
 
+        // Prometheus sees no increase in a series that starts at 1, so each has to be there at 0 before.
+        assertThat(registry.find("parkio.municipal.source.recoveries").counters())
+                .hasSize(6)
+                .allSatisfy(counter -> assertThat(counter.count()).isZero());
+
         assertThat(registry.find("parkio.municipal.source.seconds_since_success")
                         .tag("source_key", "istanbul-ispark-parks")
                         .gauge())
@@ -92,6 +97,7 @@ class MunicipalSourceMetricsTest {
                 Duration.ofMillis(40));
 
         assertThat(registry.find("parkio.municipal.source.recoveries").counters())
+                .hasSize(6)
                 .anySatisfy(c -> assertThat(c.count()).isGreaterThanOrEqualTo(1.0));
         assertThat(registry.find("parkio.municipal.sync.retries_exhausted")
                         .tag("error_category", "read_timeout")
