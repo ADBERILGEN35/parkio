@@ -254,8 +254,9 @@ function SpotReviewQueueCard() {
   // parking-service applies a decision asynchronously, so a decided spot can come back in the
   // next fetch for a moment: it stays hidden here instead of offering a second decision.
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
-  // Spots someone else decided while this moderator was deciding them: they stay listed, with
-  // the refusal and the typed note, until the moderator removes them.
+  // Spots whose review was over when this moderator decided them (someone else had decided, it had
+  // ended, the spot was gone): they stay listed, with the refusal and the typed note, until the
+  // moderator removes them.
   const [conflictedSpots, setConflictedSpots] = useState<ReadonlyMap<string, QueuedReview>>(
     () => new Map(),
   );
@@ -327,7 +328,7 @@ function SpotReviewQueueCard() {
                   key={queued.item.id}
                   queued={queued}
                   onDecided={() => hideDecided(queued.item.id)}
-                  onDecidedByOther={() => updateConflicted((next) => next.set(queued.item.id, queued))}
+                  onReviewOver={() => updateConflicted((next) => next.set(queued.item.id, queued))}
                   onDismiss={() => {
                     updateConflicted((next) => next.delete(queued.item.id));
                     hideDecided(queued.item.id);
@@ -369,12 +370,12 @@ function useNearViewport<T extends Element>(): [RefObject<T | null>, boolean] {
 function SpotReviewItem({
   queued,
   onDecided,
-  onDecidedByOther,
+  onReviewOver,
   onDismiss,
 }: {
   queued: QueuedReview;
   onDecided: () => void;
-  onDecidedByOther: () => void;
+  onReviewOver: () => void;
   onDismiss: () => void;
 }) {
   const { item } = queued;
@@ -434,13 +435,10 @@ function SpotReviewItem({
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: (error) => {
-      // A 409 means another moderator decided first, or the spot's review already ended
-      // (CASE_EXPIRED, #814): the next fetch leaves the spot out.
-      if (decidedByOther(error)) {
-        // The row stays, with the note, until the moderator removes it.
-        onDecidedByOther();
-        showError(t('spotReviews.decidedByOther'));
-      }
+      // The next fetch leaves the spot out. The row stays, with the reason and the note, until the
+      // moderator removes it.
+      if (isReviewOver(error)) onReviewOver();
+      if (decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -448,10 +446,10 @@ function SpotReviewItem({
     },
   });
 
-  const decidedElsewhere = decideMutation.isError && decidedByOther(decideMutation.error);
+  const reviewOver = decideMutation.isError && isReviewOver(decideMutation.error);
 
   const decide = (decision: SpotReviewDecision) => {
-    if (inFlight.current || ownSpot || decidedElsewhere) return;
+    if (inFlight.current || ownSpot || reviewOver) return;
     if (decision === 'APPROVE' && !photoShown) return;
     // The countdown can lag behind the clock: check the time again before sending a decision.
     if (!(refresh() > 0)) return;
@@ -459,7 +457,7 @@ function SpotReviewItem({
     decideMutation.mutate(decision);
   };
 
-  const disabled = decideMutation.isPending || !windowOpen || ownSpot || decidedElsewhere;
+  const disabled = decideMutation.isPending || !windowOpen || ownSpot || reviewOver;
   const publishBlockedByPhoto = !disabled && (mediaQuery.isError || imageFailed);
   const describedBy = ownSpot ? ownSpotId : undefined;
 
@@ -566,9 +564,9 @@ function SpotReviewItem({
           maxLength={SPOT_REVIEW_NOTE_MAX_LENGTH}
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          // Refused because someone else decided: the note stays readable, to copy elsewhere.
-          readOnly={decidedElsewhere}
-          disabled={disabled && !decidedElsewhere}
+          // Refused because the review is over: the note stays readable, to copy elsewhere.
+          readOnly={reviewOver}
+          disabled={disabled && !reviewOver}
           aria-describedby={describedBy}
           className={TEXTAREA_CLASS}
         />
@@ -606,7 +604,7 @@ function SpotReviewItem({
             }
           />
         ) : null}
-        {decidedElsewhere ? (
+        {reviewOver ? (
           <Button variant="ghost" className="self-start" onClick={onDismiss}>
             {t('spotReviews.dismissDecided')}
           </Button>
@@ -619,6 +617,14 @@ function SpotReviewItem({
 /** A decision refused because the spot already has one; other 409s keep their own text. */
 function decidedByOther(error: unknown): boolean {
   return isParkioApiError(error) && error.status === 409 && error.code === 'INVALID_CASE_STATE';
+}
+
+/** A decision no retry can record: the spot has one, its review ended (#814), or the spot is gone. */
+function isReviewOver(error: unknown): boolean {
+  return (
+    decidedByOther(error) ||
+    (isParkioApiError(error) && (error.code === 'CASE_EXPIRED' || error.code === 'SPOT_NOT_FOUND'))
+  );
 }
 
 /**

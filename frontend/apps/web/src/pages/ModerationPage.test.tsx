@@ -2650,3 +2650,44 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     showError.mockRestore();
   });
 });
+
+describe('ModerationPage queue decision on a review that is over (RVP-4)', () => {
+  it.each([
+    ['CASE_EXPIRED', 409, "This spot's review ended before a decision"],
+    ['SPOT_NOT_FOUND', 404, 'Not found — it may have been removed.'],
+  ])('keeps the row with the reason of %s and the note, until it is removed', async (code, status, reason) => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    server.use(
+      http.post(SPOT_DECISION_URL, () => {
+        // By now the spot is no longer waiting.
+        server.use(http.get(`${API_BASE}/parking/review-queue`, () => HttpResponse.json([])));
+        return HttpResponse.json(apiErrorBody(code, 'Refused.'), { status });
+      }),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/moderation'],
+    });
+
+    const [item] = await reviewQueueItems();
+    await user.type(within(item!).getByLabelText(/Internal note/), 'Blocks the ramp');
+    await user.click(within(item!).getByRole('button', { name: 'Reject' }));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toMatchObject({ items: [] }),
+    );
+    const [kept] = await reviewQueueItems();
+    expect(within(kept!).getByText(new RegExp(reason))).toBeInTheDocument();
+    expect(within(kept!).getByLabelText(/Internal note/)).toHaveValue('Blocks the ramp');
+    expect(within(kept!).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    // Nobody else decided it.
+    expect(within(kept!).queryByText('This spot already has a decision.')).not.toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalled();
+
+    await user.click(within(kept!).getByRole('button', { name: 'Remove from list' }));
+    expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
+    showError.mockRestore();
+  });
+});
