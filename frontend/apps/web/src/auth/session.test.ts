@@ -11,7 +11,7 @@ import {
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse, LogoutOutcome, User } from '@parkio/types';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
 import type { CrossTabSessionSync } from './crossTabSync';
 import {
@@ -2251,6 +2251,29 @@ describe('a sign-out while a refresh is in flight', () => {
       setRefreshHandler(nextVisit.session.refreshThroughSdk);
       await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('authenticated');
       expect(nextVisit.store.getState().user?.id).toBe(replacementUser.id);
+    });
+
+    it('names the account on a page served over plain HTTP, which has no crypto.randomUUID', async () => {
+      vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const { tabA } = await supersededTab();
+      const values = new Set<string | null>();
+      for (let i = 0; i < 2; i += 1) {
+        server.hold('logout');
+        void tabA.session.logout();
+        await settle();
+        values.add(localStorage.getItem('parkio.signOutPending'));
+        const revoke = server.take('logout');
+        revoke.handle();
+        revoke.answer();
+        await settle();
+        await tabA.session.signIn(() => server.signInAs(user, `access-again-${i}`));
+      }
+
+      // Two sign-outs, two values, each with the account after the space.
+      expect([...values].map((value) => value?.split(' ')[1])).toEqual([user.id, user.id]);
     });
 
     // A request this tab sent with X's token gets its 401 after the sign-out, and the SDK refreshes.

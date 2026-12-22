@@ -97,10 +97,8 @@ function isSignOutPending(): boolean {
 
 /** A value that no other sign-out has, in any tab or visit. */
 function newSignOutValue(): string {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  // Not crypto.randomUUID: a page served over plain HTTP has none.
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
 }
 
 /** The account that a pending sign-out's value names, if any. */
