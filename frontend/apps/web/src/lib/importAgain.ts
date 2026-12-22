@@ -6,8 +6,8 @@ let requests = 0;
  * Imports a file of the app, and asks once more under a new address when that fails. Chromium
  * remembers a failed import for the life of the page: the same address fails again without a
  * request, so a retry of `load` alone never works there. An error that names no file (WebKit) is
- * passed on. So is a second failure: the file is gone, the connection is, or a file that this one
- * imports failed too, and then only a reload of the page helps.
+ * passed on. So is the first failure when the second request fails too: the file is gone, the
+ * connection is, or a file that this one imports has failed, and then only a reload helps.
  */
 export async function importAgain<T>(
   load: () => Promise<T>,
@@ -19,6 +19,8 @@ export async function importAgain<T>(
     const file = failedFileUrl(error);
     if (!file?.endsWith('.js')) throw error;
     requests += 1;
-    return importAddress(`${file}?again=${requests}`);
+    return importAddress(`${file}?again=${requests}`).catch(() => {
+      throw error;
+    });
   }
 }

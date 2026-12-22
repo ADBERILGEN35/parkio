@@ -2,6 +2,7 @@ import { Button, Icon } from '@parkio/ui';
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { failedFileState, isChunkLoadError, withFailedStylesheets } from '@/lib/chunkReload';
+import { importAgain } from '@/lib/importAgain';
 import type { MapPickerProps } from './MapPicker';
 import type { SpotMapProps } from './SpotMap';
 
@@ -16,9 +17,13 @@ import type { SpotMapProps } from './SpotMap';
  * (D955-02): the page keeps its text and inputs, the box says the map could not load and offers
  * a retry, which asks for the file again. When the server says the file is gone, the box offers
  * the page reload instead, as an action the user chooses (the page may hold what was typed).
+ *
+ * Both maps are one file. Apart, each is so small that the build folds it into a file that every
+ * visitor of the big map downloads (`signedInMapGzip` in bundle-budget.json).
  */
-const loadSpotMap = () => import('./SpotMap').then((module) => ({ default: module.SpotMap }));
-const loadMapPicker = () => import('./MapPicker').then((module) => ({ default: module.MapPicker }));
+const loadSmallMaps = () => importAgain(() => import('./smallMaps'));
+const loadSpotMap = () => loadSmallMaps().then((module) => ({ default: module.SpotMap }));
+const loadMapPicker = () => loadSmallMaps().then((module) => ({ default: module.MapPicker }));
 
 /** Holds the map's place while MapLibre loads, so nothing moves when it arrives. */
 function MapPlaceholder({ height }: { height: number }) {

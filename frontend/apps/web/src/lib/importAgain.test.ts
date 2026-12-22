@@ -22,9 +22,11 @@ describe('importAgain', () => {
     expect(second).not.toBe(first);
   });
 
-  it('passes on the failure of the second request', async () => {
-    const again = failure(`${FILE}?again=9`);
-    await expect(importAgain(() => Promise.reject(failure(FILE)), () => Promise.reject(again))).rejects.toBe(again);
+  it('passes on the first failure, which names the file, when the second request fails too', async () => {
+    const first = failure(FILE);
+    await expect(
+      importAgain(() => Promise.reject(first), (address) => Promise.reject(failure(address))),
+    ).rejects.toBe(first);
   });
 
   it.each([
