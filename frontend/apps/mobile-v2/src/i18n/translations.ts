@@ -705,6 +705,11 @@ export const tr = {
   'mySpots.filter.closed': 'Kapanan',
   'mySpots.confidence': 'Yer güvenilirliği: %{percent}',
   'mySpots.filledReports': '{count} doluluk bildirimi',
+  'mySpots.lateRejection': 'Yayını sona erdikten sonra bir moderatör bu yeri reddetti.',
+  'mySpots.lateRejectionReason':
+    'Yayını sona erdikten sonra bir moderatör bu yeri reddetti. Gerekçe: {reason}.',
+  'mySpots.appealDecision': 'Bu karara itiraz et',
+  'mySpots.seeDecision': 'Kararı gör',
 
   // ── Leaderboard ──────────────────────────────────────────────────────────
   'leaderboard.title': 'Sıralama',
@@ -2032,6 +2037,11 @@ export const en: Record<TranslationKey, string> = {
   'mySpots.filter.closed': 'Closed',
   'mySpots.confidence': 'Spot reliability: {percent}%',
   'mySpots.filledReports': 'Filled reports: {count}',
+  'mySpots.lateRejection': 'A moderator rejected this spot after its listing ended.',
+  'mySpots.lateRejectionReason':
+    'A moderator rejected this spot after its listing ended. Reason: {reason}.',
+  'mySpots.appealDecision': 'Appeal this decision',
+  'mySpots.seeDecision': 'See the decision',
 
   'leaderboard.title': 'Leaderboard',
   'leaderboard.period': 'All time',

@@ -10,9 +10,11 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SpotCard } from '@/components/spots/SpotCard';
+import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
 import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
+import { casesAboutMeQueryOptions } from '@/data/query-options/reports';
 import { useT } from '@/i18n/LocaleProvider';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -67,8 +69,12 @@ export default function MySpotsScreen() {
   const refetchMySpots = mySpots.refetch;
   const pullToRefresh = useCallback(() => {
     setPulling(true);
-    void refetchMySpots().finally(() => setPulling(false));
-  }, [refetchMySpots]);
+    // The decisions too, where a row reads them: a rejection can come after the listing has ended.
+    void Promise.all([
+      refetchMySpots(),
+      queryClient.refetchQueries({ queryKey: casesAboutMeQueryOptions().queryKey, type: 'active' }),
+    ]).finally(() => setPulling(false));
+  }, [queryClient, refetchMySpots]);
 
   const state = queryScreenState(mySpots);
   const spots = useMemo(() => {
@@ -165,26 +171,30 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
   });
 
   return (
-    <SpotCard
-      spot={spot}
-      photoUri={photo.data ?? null}
-      clockPaused={paused}
-      onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
-      footer={
-        <View style={styles.ownerFooter}>
-          <Chip
-            icon="check-circle-outline"
-            label={t('spot.verifications', { count: spot.verificationCount })}
-            size="sm"
-          />
-          <Chip
-            icon="chart-arc"
-            label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
-            size="sm"
-          />
-        </View>
-      }
-    />
+    <View style={styles.row}>
+      <SpotCard
+        spot={spot}
+        photoUri={photo.data ?? null}
+        clockPaused={paused}
+        onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
+        footer={
+          <View style={styles.ownerFooter}>
+            <Chip
+              icon="check-circle-outline"
+              label={t('spot.verifications', { count: spot.verificationCount })}
+              size="sm"
+            />
+            <Chip
+              icon="chart-arc"
+              label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
+              size="sm"
+            />
+          </View>
+        }
+      />
+      {/* Outside the card: the card is one button, and a screen reader could not reach a link in it. */}
+      <LateRejectionNote spot={spot} />
+    </View>
   );
 }
 
@@ -195,5 +205,6 @@ const styles = StyleSheet.create({
   loading: { padding: 20, gap: 14 },
   list: { padding: 20, paddingTop: 6, gap: 14, paddingBottom: 28 },
   emptyList: { flexGrow: 1, justifyContent: 'center' },
+  row: { gap: 6 },
   ownerFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 },
 });
