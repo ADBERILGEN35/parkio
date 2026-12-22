@@ -437,7 +437,7 @@ export function UploadPage() {
     setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
   };
 
-  // The browser's position (E2E-WC-05). Only the last question counts: a point the user sets in the
+  // The browser's position. Only the last question counts: a point the user sets in the
   // meantime, or another step, drops an answer that is still on its way.
   const [mapView, setMapView] = useState<ComponentProps<typeof MapPicker>['view']>(null);
   const [locateNote, setLocateNote] = useState<keyof typeof LOCATE_NOTE_KEYS | null>(null);
