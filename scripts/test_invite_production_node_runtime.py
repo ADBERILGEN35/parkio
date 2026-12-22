@@ -129,7 +129,7 @@ class NodeRuntimeContractTest(unittest.TestCase):
         self.assertRegex(EXPECTED, r"^22\.\d+\.\d+$")
 
     def test_version_contract_is_the_certified_pin(self) -> None:
-        self.assertEqual(EXPECTED, "22.23.2")
+        self.assertEqual(EXPECTED, "22.24.0")
 
     def test_workflow_sets_up_and_verifies_node_before_production_secrets(self) -> None:
         workflow = WORKFLOW.read_text()
