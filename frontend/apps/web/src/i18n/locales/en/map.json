@@ -326,9 +326,14 @@
       "a11y": "Cancel parking session started by mistake",
       "confirmAria": "Confirm cancel parking session",
       "confirmBody": "Cancel only if you started this parking session by mistake. The saved parking record will be cancelled.",
+      "confirmBodyUndo": "If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.",
+      "confirmBodyStaysTaken": "Your parking record is cancelled; the spot stays taken and does not open again.",
+      "undoUntil": "Marked it by mistake? Cancel before {{time}} and the spot opens again.",
       "confirmCta": "Confirm cancellation",
       "busy": "Cancelling…",
-      "success": "Parking session cancelled."
+      "success": "Parking session cancelled.",
+      "spotReopened": "Parking record cancelled. The spot is open again.",
+      "spotStaysTaken": "Parking record cancelled. The spot stays taken."
     },
     "terminal": {
       "stillActive": "Your parking session is still active.",

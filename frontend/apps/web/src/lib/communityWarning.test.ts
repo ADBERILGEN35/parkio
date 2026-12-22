@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { communityWarningText, spotCommunityWarning } from './communityWarning';
+import { communityWarningText, isListedSpot, spotCommunityWarning } from './communityWarning';
 
 describe('spotCommunityWarning (C4 / D-B1)', () => {
   it('reads the warnings this build knows', () => {
@@ -13,6 +13,18 @@ describe('spotCommunityWarning (C4 / D-B1)', () => {
     expect(spotCommunityWarning({})).toBeNull();
     expect(spotCommunityWarning({ communityWarning: 'SOMETHING_NEWER' })).toBeNull();
     expect(spotCommunityWarning({ communityWarning: '' })).toBeNull();
+  });
+});
+
+describe('isListedSpot', () => {
+  it('follows the status, and the warning of a suspicious spot', () => {
+    expect(isListedSpot({ status: 'ACTIVE' })).toBe(true);
+    expect(isListedSpot({ status: 'VERIFIED' })).toBe(true);
+    expect(isListedSpot({ status: 'SUSPICIOUS', communityWarning: 'MAYBE_TAKEN' })).toBe(true);
+    expect(isListedSpot({ status: 'SUSPICIOUS', communityWarning: null })).toBe(false);
+    for (const status of ['FILLED', 'EXPIRED', 'REJECTED', 'REVIEW_FAILED', 'PENDING_REVIEW', 'PENDING_VALIDATION'] as const) {
+      expect(isListedSpot({ status })).toBe(false);
+    }
   });
 });
 

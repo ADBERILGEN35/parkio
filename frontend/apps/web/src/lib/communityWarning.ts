@@ -1,4 +1,4 @@
-import { isCommunityWarning, type CommunityWarning } from '@parkio/types';
+import { isCommunityWarning, type CommunityWarning, type ParkingStatus } from '@parkio/types';
 import type { TFunction } from 'i18next';
 
 /**
@@ -13,6 +13,16 @@ import type { TFunction } from 'i18next';
  */
 export function spotCommunityWarning(spot: { communityWarning?: string | null }): CommunityWarning | null {
   return isCommunityWarning(spot.communityWarning) ? spot.communityWarning : null;
+}
+
+/**
+ * Whether the map lists the spot, so that its remaining time still means something: published and
+ * confirmed or unreported, or suspicious through one report, which the server marks with a warning.
+ * A suspicious spot without a warning has left the map, although its answer still carries `expiresAt`.
+ */
+export function isListedSpot(spot: { status: ParkingStatus; communityWarning?: string | null }): boolean {
+  if (spot.status === 'SUSPICIOUS') return spotCommunityWarning(spot) !== null;
+  return spot.status === 'ACTIVE' || spot.status === 'VERIFIED';
 }
 
 /**

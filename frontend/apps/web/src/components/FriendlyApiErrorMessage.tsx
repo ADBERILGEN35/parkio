@@ -1,4 +1,6 @@
+import { isParkioApiError } from '@parkio/api-client';
 import { ApiErrorAlert, type ApiErrorMapper } from './ApiErrorAlert';
+import { ErrorMessage } from './ErrorMessage';
 import { RetryableErrorAlert } from './RetryableErrorAlert';
 
 export type { ApiErrorMapper };
@@ -22,10 +24,10 @@ export interface FriendlyApiErrorMessageProps {
 }
 
 /**
- * Single error renderer for the web app. For a ParkioApiError it shows the
- * mapped friendly message (or, when the mapper returns null, the shared error
- * catalogue's message for its code) together with the error code and traceId;
- * otherwise it shows `fallback`. With `onRetry` it is the RetryableErrorAlert, which offers "Try again"
+ * Single error renderer for the web app. A refusal (4xx) the page expects, one its mapper has a
+ * sentence for, is only that sentence: there is nothing to report to support. For any other
+ * ParkioApiError it shows the shared error catalogue's message for its code (or the mapper's)
+ * together with the error code and traceId; otherwise it shows `fallback`. With `onRetry` it is the RetryableErrorAlert, which offers "Try again"
  * under the message (E2E-WE-41).
  */
 export function FriendlyApiErrorMessage({
@@ -35,7 +37,11 @@ export function FriendlyApiErrorMessage({
   onRetry,
   retrying = false,
 }: FriendlyApiErrorMessageProps) {
-  if (!onRetry) return <ApiErrorAlert error={error} mapper={mapper} fallback={fallback} />;
+  if (!onRetry) {
+    const expected = isParkioApiError(error) && error.status < 500 ? mapper?.(error) : null;
+    if (expected) return <ErrorMessage message={expected} />;
+    return <ApiErrorAlert error={error} mapper={mapper} fallback={fallback} />;
+  }
   return (
     <RetryableErrorAlert error={error} mapper={mapper} fallback={fallback} onRetry={onRetry} retrying={retrying} />
   );

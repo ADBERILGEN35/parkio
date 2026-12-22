@@ -28,12 +28,13 @@ import {
   type VerifySpotFormValues,
 } from '@parkio/validation';
 import { useRef, useState, type ReactNode } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { useNowTicker } from '@/components/parking/useNowTicker';
+import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
   useOwnSpotQuery,
@@ -45,11 +46,14 @@ import {
   useReportSpotMutation,
   useVerifySpotMutation,
 } from '@/data/hooks/useParkingMutations';
+import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
+import { claimUndoTime } from '@/data/parking/claimUndo';
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
-import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
+import { isListedSpot } from '@/lib/communityWarning';
+import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
@@ -89,8 +93,8 @@ export function SpotDetailPage() {
   const backToMap = { pathname: '/map', search: mapSearch };
 
   const spotQuery = useSpotDetailQuery(spotId ?? '');
-  // Whose spot it is needs only the id: ask together with the detail, not after it.
-  useOwnSpotQuery(spotId ?? '');
+  // Held here, so that what was typed stays when the spot ends and the page changes around the form.
+  const report = useSpotReport(spotId ?? '');
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
   // A spot that expired or was taken answers 404; a malformed id never reaches the server.
   const gone =
@@ -115,16 +119,20 @@ export function SpotDetailPage() {
         // A failed background refresh keeps the loaded spot on screen; only "gone" replaces it.
         <Surface level="raised" className="rounded-3xl p-xl">
           {gone ? (
-            <EmptyState
-              icon="search_off"
-              title={t('spotDetail.notFound')}
-              description={t('spotDetail.spotGone')}
-              action={
-                <Link to={backToMap} className="text-primary">
-                  {t('spotDetail.backToMap')}
-                </Link>
-              }
-            />
+            <>
+              <EmptyState
+                icon="search_off"
+                title={t('spotDetail.notFound')}
+                description={t('spotDetail.spotGone')}
+                action={
+                  <Link to={backToMap} className="text-primary">
+                    {t('spotDetail.backToMap')}
+                  </Link>
+                }
+              />
+              {/* It ended while the page was open: what was wrong with it can still be reported. */}
+              {spotQuery.data ? <EndedSpotReport spot={spotQuery.data} report={report} /> : null}
+            </>
           ) : (
             <FriendlyApiErrorMessage error={spotQuery.error} onRetry={spotQuery.refetch} retrying={spotQuery.isFetching} />
           )}
@@ -150,7 +158,7 @@ export function SpotDetailPage() {
           <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
             <div className="flex flex-col gap-lg lg:sticky lg:top-20">
               <TrustStatusPanel spot={spotQuery.data} now={now} distanceMeters={distanceMeters} />
-              <PremiumActionCard spot={spotQuery.data} />
+              <PremiumActionCard spot={spotQuery.data} report={report} />
             </div>
           </aside>
         </div>
@@ -169,9 +177,14 @@ const REMAINING_TICK_MS = 15_000;
  * So a live spot whose time is up on this clock reads "less than a minute left", not "expired".
  */
 function lifetimeText(spot: PublicSpot, now: number, t: (key: string) => string): string {
-  if (spot.status === 'REVIEW_FAILED') return t('spotDetail.notPublished');
-  if (isPendingModeration(spot.status) || !spot.expiresAt) return t('spotDetail.lifetimeNotStarted');
+  if (spot.status === 'REVIEW_FAILED' || (spot.status === 'REJECTED' && !spot.expiresAt)) {
+    return t('spotDetail.notPublished');
+  }
+  // A taken or expired spot keeps its `expiresAt`: the status decides, not the date.
   if (TERMINAL_STATUSES.includes(spot.status)) return t('spotDetail.lifetimeEnded');
+  if (isPendingModeration(spot.status)) return t('spotDetail.lifetimeNotStarted');
+  if (!isListedSpot(spot)) return t('spotDetail.notListed');
+  if (!spot.expiresAt) return t('spotDetail.lifetimeNotStarted');
   const remainingMs = Date.parse(spot.expiresAt) - now;
   if (remainingMs < 60_000) return t('spotDetail.lessThanMinuteLeft');
   return formatRemaining(spot.expiresAt, undefined, new Date(now));
@@ -233,9 +246,9 @@ function TrustStatusPanel({
   const awaitingReview = isPendingModeration(spot.status);
   const reviewFailed = spot.status === 'REVIEW_FAILED';
   const lifetime = lifetimeText(spot, now, t);
-  // Nobody has confirmed a spot that is still waiting on moderation, or whose review failed, so
-  // it has no freshness: it shows its real age, the time since it was submitted (#808).
-  const showsSubmissionAge = awaitingReview || reviewFailed;
+  // Nobody has confirmed a spot that is still waiting on moderation, whose review failed or that was
+  // rejected, so it has no freshness: it shows its real age, the time since it was submitted (#808).
+  const showsSubmissionAge = awaitingReview || reviewFailed || spot.status === 'REJECTED';
   const age = showsSubmissionAge
     ? t('spotDetail.submittedAgo', { time: formatRelativeAgo(spot.createdAt) })
     : t('spotDetail.updatedAgo', { time: formatRelativeAgo(spot.updatedAt) });
@@ -280,6 +293,8 @@ function TrustStatusPanel({
         {lifetime} · {age}
       </p>
 
+      <CommunityWarningNote spot={spot} className="mt-sm" />
+
       {reviewFailed ? (
         // Not phrased as a rejection: the review did not finish in time, which is the
         // platform's failure, so the owner is invited to share again (as on mobile).
@@ -314,7 +329,14 @@ function TrustStatusPanel({
           value={enumLabel(spot.parkingContext, t, ['parkingContext'])}
         />
         {metrics.confidenceScore !== undefined ? (
-          <TrustTile label={t('spotDetail.confidence')} value={String(metrics.confidenceScore)} />
+          <TrustTile
+            label={t('spotDetail.confidence')}
+            value={
+              metrics.confidenceScore <= 1
+                ? formatNumber(metrics.confidenceScore, { style: 'percent' })
+                : String(metrics.confidenceScore)
+            }
+          />
         ) : null}
         {metrics.verificationCount !== undefined ? (
           <TrustTile
@@ -519,11 +541,9 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
           icon="timer"
           label={t("spotDetail.expires")}
           value={
-            spot.status === 'REVIEW_FAILED'
-              ? t('spotDetail.notPublished')
-              : isPendingModeration(spot.status) || !spot.expiresAt
-                ? t("spotDetail.lifetimeNotStarted")
-                : formatInstant(spot.expiresAt)
+            spot.expiresAt && (isListedSpot(spot) || spot.status === 'EXPIRED')
+              ? formatInstant(spot.expiresAt)
+              : lifetimeText(spot, Date.now(), t)
           }
         />
         {metrics.verificationCount !== undefined ? (
@@ -571,7 +591,13 @@ function SpotMapSection({ spot }: { spot: PublicSpot }) {
       description={t("spotDetail.locationDesc")}
     >
       <div className="overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
-        <SpotMap latitude={spot.latitude} longitude={spot.longitude} />
+        <SpotMap
+          latitude={spot.latitude}
+          longitude={spot.longitude}
+          ariaLabel={t('spotDetail.mapAria', {
+            address: spot.addressText ?? `${spot.latitude}, ${spot.longitude}`,
+          })}
+        />
       </div>
     </PremiumSection>
   );
@@ -597,32 +623,134 @@ const TERMINAL_STATUSES: ReadonlyArray<PublicSpot['status']> = [
 ];
 
 /**
- * Premium sticky action card — verify, claim, and report grouped in one raised surface.
- * Owner restrictions stay backend-enforced (OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM). The
- * public spot payload carries no owner id, so the owner is recognised by the spot being one of
- * their own (`/parking/my-spots/{id}`, which does not depend on the capped list) and is told why instead of offered verify and
- * claim (#810). Until that list answers, the actions show and the backend guard still applies.
+ * Whether the viewer shared this spot. Its answer says so (`viewerOwnsSpot`); an older server does
+ * not, and then the owner-only read of the spot does (`/parking/my-spots/{id}`, which does not depend
+ * on the capped list). Null while that read runs. After a failed read, false: the server refuses an
+ * owner anyway, so a failing read never takes the actions from everybody else.
  */
-function PremiumActionCard({ spot }: { spot: PublicSpot }) {
+function useViewerOwnsSpot(spot: PublicSpot): boolean | null {
+  const stated = spot.viewerOwnsSpot ?? null;
+  const ownSpot = useOwnSpotQuery(stated === null ? spot.id : '');
+  if (stated !== null) return stated;
+  return ownSpot.isPending ? null : ownSpot.data === true;
+}
+
+/** A refused action usually means the spot changed under the user: reload it so the page tells the truth. */
+function useRefreshAfterRefusal(spotId: string) {
+  const queryClient = useQueryClient();
+  return (error: unknown) => {
+    if (isParkioApiError(error) && (error.status === 404 || error.status === 409)) {
+      void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
+    }
+  };
+}
+
+/** The report form's state and its request. */
+function useSpotReport(spotId: string) {
+  const { t } = useTranslation('parking');
+  const form = useForm<ReportSpotFormValues>({
+    resolver: zodResolver(reportSpotFormSchema),
+    defaultValues: { description: '' },
+  });
+  const mutation = useReportSpotMutation(spotId);
+  const refreshAfterRefusal = useRefreshAfterRefusal(spotId);
+  const onSubmit = form.handleSubmit((values) => {
+    mutation.mutate(values, {
+      onSuccess: () => {
+        form.reset();
+        showSuccess(t('spotDetail.reportSubmitted'));
+      },
+      onError: (error) => {
+        refreshAfterRefusal(error);
+        showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
+      },
+    });
+  });
+  return { form, mutation, onSubmit };
+}
+
+type SpotReport = ReturnType<typeof useSpotReport>;
+
+const LINK_BUTTON_CLASSES =
+  'inline-flex items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold ' +
+  'text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none ' +
+  'focus-visible:ring-4 focus-visible:ring-primary/30';
+
+/**
+ * What the driver who took this spot sees instead of the forms: their parking record, while it runs
+ * or after it ended (`parkingSessionId` is set only in that driver's answer).
+ */
+function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
+  const { t } = useTranslation(['parking', 'map', 'common']);
+  const active = useActiveParkingSessionQuery();
+  const now = useNowTicker(true, REMAINING_TICK_MS);
+  const running = active.data?.id === spot.parkingSessionId;
+  const undoTime = running
+    ? claimUndoTime(active.data?.claimUndoableUntil ?? spot.claimUndoableUntil, now)
+    : null;
+
+  return (
+    <div className="mt-lg flex flex-col items-start gap-sm rounded-2xl bg-surface-container-low p-md">
+      <p className="m-0 flex items-center gap-xs text-body-md font-semibold text-on-surface">
+        <Icon name="local_parking" className="text-[18px] leading-none text-primary" />
+        {t('spotDetail.claimedTitle')}
+      </p>
+      {active.isPending ? (
+        <div role="status" aria-label={t('common:actions.loading')} className="w-full">
+          <SkeletonBlock className="h-10 w-full" rounded="xl" />
+        </div>
+      ) : active.data === undefined ? (
+        <>
+          <p role="alert" className="m-0 text-body-md text-on-surface-variant">
+            {t('spotDetail.claimedRecordFailed')}
+          </p>
+          <Button variant="secondary" onClick={() => void active.refetch()} aria-busy={active.isFetching}>
+            {t('common:actions.retry')}
+          </Button>
+        </>
+      ) : running ? (
+        <>
+          <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedBody')}</p>
+          {undoTime ? (
+            <p className="m-0 text-body-md text-on-surface-variant">
+              {t('map:parkingSession.cancel.undoUntil', { time: undoTime })}
+            </p>
+          ) : null}
+          <Link to="/map" className={LINK_BUTTON_CLASSES}>
+            {t('spotDetail.openActiveSession')}
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedEnded')}</p>
+          <Link to="/profile?section=parking-history" className={LINK_BUTTON_CLASSES}>
+            {t('spotDetail.openHistory')}
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Premium sticky action card — verify, claim, and report grouped in one raised surface.
+ * Owner restrictions stay backend-enforced (OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM); the owner is
+ * told why instead of offered verify and claim (#810).
+ */
+function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotReport }) {
   const { t } = useTranslation(['parking', 'common']);
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  const ownSpot = useOwnSpotQuery(spot.id);
-  // Unknown while the read is in flight; after a failed read, the non-owner forms (the server
-  // refuses an owner anyway), so a failing read never takes the actions from everybody else.
-  const isOwnSpot = ownSpot.isPending ? null : ownSpot.data === true;
+  const isOwnSpot = useViewerOwnsSpot(spot);
+  // Only the driver whose record took the spot gets the record's id.
+  const claimedByViewer = isOwnSpot !== true && Boolean(spot.parkingSessionId);
   const [claimed, setClaimed] = useState(false);
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
   const [confirmingClaim, setConfirmingClaim] = useState(false);
   // A double click must not send the irreversible claim twice before the pending state renders.
   const claimInFlight = useRef(false);
-  // A refused action usually means the spot changed under the user: reload it so the page tells the truth.
-  const refreshAfterRefusal = (error: unknown) => {
-    if (isParkioApiError(error) && (error.status === 404 || error.status === 409)) {
-      void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spot.id) });
-    }
-  };
+  const refreshAfterRefusal = useRefreshAfterRefusal(spot.id);
 
   const {
     register: registerVerify,
@@ -633,20 +761,9 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
 
   const verifyMutation = useVerifySpotMutation(spot.id);
   const claimMutation = useClaimSpotMutation(spot.id);
-  const {
-    register: registerReport,
-    handleSubmit: handleReportSubmit,
-    reset: resetReport,
-    watch: watchReport,
-    formState: { errors: reportErrors },
-  } = useForm<ReportSpotFormValues>({
-    resolver: zodResolver(reportSpotFormSchema),
-    defaultValues: { description: '' },
-  });
-  const reportMutation = useReportSpotMutation(spot.id);
 
   const pending =
-    verifyMutation.isPending || claimMutation.isPending || reportMutation.isPending;
+    verifyMutation.isPending || claimMutation.isPending || report.mutation.isPending;
   const terminal = TERMINAL_STATUSES.includes(spot.status);
   const disabled = pending || terminal;
 
@@ -689,18 +806,6 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
     });
   };
 
-  const onReport = handleReportSubmit((values) => {
-    reportMutation.mutate(values, {
-      onSuccess: () => {
-        resetReport();
-        showSuccess(t('spotDetail.reportSubmitted'));
-      },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
-      },
-    });
-  });
 
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
@@ -712,7 +817,7 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         {t('spotDetail.actionsHint')}
       </p>
 
-      {terminal ? (
+      {terminal && !claimedByViewer ? (
         <p className="m-0 mt-md rounded-2xl bg-surface-container-low px-md py-sm text-body-md text-on-surface-variant">
           {t('spotDetail.terminalStatus', {
             status: spotDisplayStatusLabel(spot.status, spot.rejection, t),
@@ -720,7 +825,9 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
         </p>
       ) : null}
 
-      {isOwnSpot === null ? (
+      {claimedByViewer ? (
+        <ClaimedByViewer spot={spot} />
+      ) : isOwnSpot === null ? (
         <div role="status" aria-label={t('common:actions.loading')} className="mt-lg">
           {/* About the height of the verify, claim and report forms that usually replace it. */}
           <SkeletonBlock className="h-[35rem] w-full" rounded="xl" />
@@ -745,7 +852,13 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
               <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
               <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
                 {t('spotDetail.verifyObserve')}
-                <select defaultValue="" className={FIELD_CLASSES} {...registerVerify('result')}>
+                <select
+                  defaultValue=""
+                  className={FIELD_CLASSES}
+                  aria-invalid={verifyErrors.result ? true : undefined}
+                  aria-describedby={verifyErrors.result ? 'verify-effect verify-error' : 'verify-effect'}
+                  {...registerVerify('result')}
+                >
                   <option value="">{t('spotDetail.select')}</option>
                   {VERIFICATION_RESULTS.map((result) => (
                     <option key={result} value={result}>
@@ -755,8 +868,13 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
                 </select>
               </label>
               {verifyErrors.result ? (
-                <p className="m-0 text-label-sm text-error">{verifyErrors.result.message}</p>
+                <p id="verify-error" className="m-0 text-label-sm text-error">
+                  {t('spotDetail.selectResult')}
+                </p>
               ) : null}
+              <p id="verify-effect" className="m-0 text-label-sm text-on-surface-variant">
+                {t(spot.status === 'SUSPICIOUS' ? 'spotDetail.reportEffectWarned' : 'spotDetail.reportEffect')}
+              </p>
               <Button type="submit" disabled={disabled} className="w-full">
     {verifyMutation.isPending ? t('spotDetail.submitting') : t('spotDetail.submitVerification')}
               </Button>
@@ -824,25 +942,57 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
             {claimMutation.isError ? (
               <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
             ) : null}
+            {isActiveParkingSessionConflict(claimMutation.error) ? (
+              <Link to="/map" className="text-label-md font-semibold text-primary">
+                {t('spotDetail.openActiveSession')}
+              </Link>
+            ) : null}
           </div>
         </>
       )}
 
       {/* Report issue — not on the user's own spot */}
-      {isOwnSpot !== false ? null : (
-        <>
-      <form onSubmit={onReport} className="mt-lg border-t border-outline-variant/30 pt-lg">
-        <fieldset
-          disabled={reportMutation.isPending}
-          className="m-0 flex flex-col gap-sm border-0 p-0"
-        >
+      {isOwnSpot === false ? <ReportForm report={report} ended={terminal} /> : null}
+    </Surface>
+  );
+}
+
+/** The report form of a spot that ended while the page was open; not for its owner. */
+function EndedSpotReport({ spot, report }: { spot: PublicSpot; report: SpotReport }) {
+  return useViewerOwnsSpot(spot) === false ? <ReportForm report={report} ended /> : null;
+}
+
+/** `ended`: the spot is over, and a report is still taken for a day (D-P6). */
+function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
+  const { t } = useTranslation(['parking', 'validation']);
+  const {
+    form: {
+      control,
+      register,
+      formState: { errors },
+    },
+    mutation,
+    onSubmit,
+  } = report;
+  const description = useWatch({ control, name: 'description' });
+
+  return (
+    <>
+      <form onSubmit={onSubmit} className="mt-lg border-t border-outline-variant/30 pt-lg">
+        <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
           <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.report')}</h3>
           <p className="m-0 text-label-sm text-on-surface-variant">
-            {t('spotDetail.reportHint')}
+            {t(ended ? 'spotDetail.reportEndedHint' : 'spotDetail.reportHint')}
           </p>
           <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
             {t('spotDetail.reportWhatWrong')}
-            <select defaultValue="" className={FIELD_CLASSES} {...registerReport('reason')}>
+            <select
+              defaultValue=""
+              className={FIELD_CLASSES}
+              aria-invalid={errors.reason ? true : undefined}
+              aria-describedby={errors.reason ? 'report-reason-error' : undefined}
+              {...register('reason')}
+            >
               <option value="">{t('spotDetail.selectReason')}</option>
               {MODERATION_REASONS.map((reason) => (
                 <option key={reason} value={reason}>
@@ -851,8 +1001,8 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
               ))}
             </select>
           </label>
-          {reportErrors.reason ? (
-            <p className="m-0 text-label-sm text-error">
+          {errors.reason ? (
+            <p id="report-reason-error" className="m-0 text-label-sm text-error">
               {/* In the app language, never the schema's English text. Importing fieldErrorMessage here
                   regrouped shared chunks so that on-demand modules folded into the start-up files. */}
               {t('spotDetail.selectReason')}
@@ -866,16 +1016,16 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
               maxLength={REPORT_DESCRIPTION_MAX}
               aria-describedby="report-description-count"
               className={cn(FIELD_CLASSES, 'font-sans')}
-              {...registerReport('description')}
+              {...register('description')}
             />
           </label>
           <p id="report-description-count" className="m-0 text-right text-label-sm text-on-surface-variant">
             {t('spotDetail.reportDescriptionCount', {
-              count: (watchReport('description') ?? '').length,
+              count: (description ?? '').length,
               max: REPORT_DESCRIPTION_MAX,
             })}
           </p>
-          {reportErrors.description ? (
+          {errors.description ? (
             <p className="m-0 text-label-sm text-error">
               {t('validation:field.textMax', {
                 label: t('spotDetail.detailsOptional'),
@@ -887,19 +1037,19 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
           <Button
             type="submit"
             variant="destructive-soft"
-            disabled={reportMutation.isPending}
+            disabled={mutation.isPending}
             className="w-full"
           >
-{reportMutation.isPending ? t('spotDetail.reporting') : t('spotDetail.reportThisSpot')}
+            {mutation.isPending ? t('spotDetail.reporting') : t('spotDetail.reportThisSpot')}
           </Button>
         </fieldset>
       </form>
-      {reportMutation.isError ? (
+      {mutation.isError ? (
         <div className="mt-sm">
-          <FriendlyApiErrorMessage error={reportMutation.error} mapper={mapParkingReportError} />
+          <FriendlyApiErrorMessage error={mutation.error} mapper={mapParkingReportError} />
         </div>
       ) : null}
-      {reportMutation.isSuccess ? (
+      {mutation.isSuccess ? (
         <p className="m-0 mt-sm text-body-md font-medium text-secondary">
           {t('spotDetail.reportThanks')}{' '}
           <Link to="/reports" className="text-primary">
@@ -907,8 +1057,6 @@ function PremiumActionCard({ spot }: { spot: PublicSpot }) {
           </Link>
         </p>
       ) : null}
-        </>
-      )}
-    </Surface>
+    </>
   );
 }

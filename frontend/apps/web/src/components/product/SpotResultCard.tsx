@@ -19,10 +19,12 @@ import {
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
+import { isListedSpot } from '@/lib/communityWarning';
+import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
+import { CommunityWarningNote } from './CommunityWarningNote';
 import { ProductCard } from './ProductCard';
 
 const LEGAL_STATUS_TONES: Record<LegalStatus, BadgeTone> = {
@@ -91,6 +93,7 @@ function SpotResultCardImpl({
   // A rejected spot was never published either: no freshness, no lifetime.
   const showsSubmissionAge =
     awaitingReview || spot.status === 'REVIEW_FAILED' || spot.status === 'REJECTED';
+  const listed = isListedSpot(spot);
   const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
@@ -152,12 +155,14 @@ function SpotResultCardImpl({
       )}
 
       {note}
+      <CommunityWarningNote spot={spot} className="mt-xs" />
 
-      {/* A spot that never got a lifetime shows none, not "— · ends —". */}
-      {spot.expiresAt ? (
+      {/* The status decides whether time is left: a taken spot keeps its `expiresAt`, and a spot that
+          never got a lifetime has none. */}
+      {spot.expiresAt && (listed || spot.status === 'EXPIRED') ? (
         <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
           <Icon name="schedule" className="text-[14px] leading-none" />
-          {formatRemaining(spot.expiresAt, undefined, now)} ·{' '}
+          {listed ? `${formatRemaining(spot.expiresAt, undefined, now)} · ` : ''}
           {t('spotDetail.expiresAt', { ns: 'parking', time: formatInstant(spot.expiresAt) })}
         </p>
       ) : null}
@@ -217,7 +222,7 @@ function SpotResultCardImpl({
               <Icon name="speed" className="text-[14px] leading-none" />
               {t('spotDetail.confidenceValue', {
                 ns: 'parking',
-                score: ownerMetrics.confidenceScore,
+                score: confidenceText(ownerMetrics.confidenceScore),
               })}
             </span>
           ) : null}
@@ -260,6 +265,11 @@ function SpotResultCardImpl({
 
 /** Memoized: discovery lists re-render on sort/filter; only changed cards repaint. */
 export const SpotResultCard = memo(SpotResultCardImpl);
+
+/** The server's score is a share (1 is full confidence), shown as a percentage. */
+function confidenceText(score: number): string {
+  return score <= 1 ? formatNumber(score, { style: 'percent' }) : String(score);
+}
 
 /** The badge for the saved vehicle; the fit itself is the shared mapping in `@parkio/types` (#811). */
 function getVehicleCompatibility(

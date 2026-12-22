@@ -1,6 +1,8 @@
 import { Icon, IconButton, StatusBadge, cn, getTrustFreshnessVisual } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
+import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
+import { isListedSpot } from '@/lib/communityWarning';
 import { enumLabel, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
@@ -26,6 +28,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
   const { search: mapSearch } = useLocation();
   const freshness = getTrustFreshnessVisual(spot.updatedAt);
   const address = spot.addressText ?? `${spot.latitude.toFixed(5)}, ${spot.longitude.toFixed(5)}`;
+  const remaining = isListedSpot(spot) && spot.expiresAt ? formatRemaining(spot.expiresAt) : null;
 
   return (
     <div
@@ -76,9 +79,11 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
             </span>
           </div>
 
+          <CommunityWarningNote spot={spot} className="mt-sm" />
+
           <p className="m-0 mt-sm flex items-center gap-xs text-label-sm font-medium text-on-surface-variant">
-            <Icon name="schedule" className="text-[14px] leading-none" />
-            {spot.expiresAt ? formatRemaining(spot.expiresAt) : '—'} ·{' '}
+            <Icon name={remaining ? 'schedule' : 'local_parking'} className="text-[14px] leading-none" />
+            {remaining ? `${remaining} · ` : ''}
             {enumLabel(spot.parkingContext, t, ['parkingContext'])}
           </p>
         </div>

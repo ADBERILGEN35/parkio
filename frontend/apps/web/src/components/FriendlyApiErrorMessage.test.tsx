@@ -7,6 +7,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { failNextRead } from '@/test/failedRead';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
+import { ParkioApiError } from '@parkio/api-client';
 import { FriendlyApiErrorMessage } from './FriendlyApiErrorMessage';
 
 function Box() {
@@ -16,6 +17,35 @@ function Box() {
   if (query.isPending && !query.isError) return <p>Loading</p>;
   return <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />;
 }
+
+describe('FriendlyApiErrorMessage for an expected refusal', () => {
+  const refusal = (status: number) =>
+    new ParkioApiError(status, {
+      timestamp: '2026-06-11T09:00:00Z',
+      status,
+      code: 'ALREADY_VERIFIED',
+      message: 'Internal text',
+      traceId: 'trace-1',
+    } as never);
+
+  it('shows only the sentence the page has for it', () => {
+    renderWithProviders(<FriendlyApiErrorMessage error={refusal(409)} mapper={() => 'You did this already.'} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('You did this already.');
+    expect(alert).not.toHaveTextContent(/ALREADY_VERIFIED|trace-1/);
+  });
+
+  it.each([
+    ['a refusal the page has no sentence for', 409, () => null],
+    ['a server failure', 503, () => 'Something mapped.'],
+  ])('keeps the code and the trace id on %s', (_, status, mapper) => {
+    renderWithProviders(<FriendlyApiErrorMessage error={refusal(status)} mapper={mapper} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('ALREADY_VERIFIED');
+    expect(screen.getByRole('alert')).toHaveTextContent('trace-1');
+  });
+});
 
 /** E2E-WE-41: the shared retry of a page's failed read. */
 describe('FriendlyApiErrorMessage with a retry', () => {
