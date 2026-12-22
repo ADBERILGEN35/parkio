@@ -648,6 +648,57 @@ describe('MapPage', () => {
     });
   });
 
+  describe('Smart Return started from a map that is open already (WM-3)', () => {
+    function openPlainMap() {
+      const asked = { preferences: 0 };
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, () => {
+          asked.preferences += 1;
+          return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      return { router, asked };
+    }
+    const atHome = () => waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+
+    it('goes home, and stays there when a position asked for before comes late', async () => {
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router, asked } = openPlainMap();
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Use my location' }));
+      // The stored distance is asked for only where it is used.
+      expect(asked.preferences).toBe(0);
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+      expect(asked.preferences).toBe(1);
+
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    });
+
+    it('goes home again when it is started once more, after a search elsewhere', async () => {
+      const { router } = openPlainMap();
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+
+      await act(() => router.navigate('/map'));
+      await act(() => router.navigate('/map?smartReturn=1'));
+
+      await atHome();
+    });
+  });
+
   describe('a position the browser knows only roughly (WM-22)', () => {
     const approximate = 'Your location is only approximate. Search for a place for more accurate results.';
 
@@ -4109,6 +4160,27 @@ describe('MapPage searches where the user points the map', () => {
       await waitFor(() => expect(radii).toEqual(['50000']));
     });
 
+    it('does not search around the saved home with the default radius instead', async () => {
+      const radii = countSearches();
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await typeRadius(userEvent.setup(), '50.000');
+
+      answer();
+
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([]);
+    });
+
     it('does not search this area with the default radius instead', async () => {
       const radii = countSearches();
       locateAt(38.5, 27.2);
@@ -5336,6 +5408,26 @@ describe('MapPage panels, order and keyboard', () => {
     renderAt(390, 844);
 
     expect(follows(await screen.findByText('Stub Address 7'), await screen.findByText('Municipal Lot'))).toBe(true);
+  });
+
+  it('orders the lists anew when closing the Smart Return notice narrows the search', async () => {
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' }),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+        HttpResponse.json(new URL(request.url).searchParams.has('radius') ? [spot] : []),
+      ),
+    );
+    screenSize = stubWindowSize(390, 844);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: ['/map?smartReturn=1'] });
+    expect(follows(await screen.findByText('Stub Address 7'), await screen.findByText('Municipal Lot'))).toBe(true);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+    const nothing = await screen.findByText(/Municipal facilities above/);
+    expect(follows(await screen.findByText('Municipal Lot'), nothing)).toBe(true);
   });
 
   it('lists the municipal car parks first where the drivers have shared nothing', async () => {

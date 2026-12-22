@@ -134,6 +134,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       >
         User drags the map
       </button>
+      <button
+        type="button"
+        data-testid="user-drags-far"
+        onClick={() => onViewCenterChange?.({ lat: 38.5, lng: 27.3 }, 4_000, true)}
+      >
+        User drags the map far
+      </button>
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button
         type="button"
@@ -1431,14 +1438,32 @@ describe('PublicExplorePage', () => {
       expect(last.frameEnabled).toBe(false);
     });
 
-    it('frames the first answer of the next search', async () => {
+    it('frames the first answer of the next search, not the points of the one before', async () => {
       const { last } = await openAndRefresh([facility], [facility, farFacility]);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [farFacility] }));
+        }),
+      );
       await userEvent.click(screen.getByTestId('user-drags-map'));
       await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+      await screen.findByTestId('public-explore-loading');
+      expect(mapRenders.at(-1)!.frameEnabled).toBe(false);
+      // Moved on while the answer is awaited: the frame is the page's move, so the offer goes.
+      await userEvent.click(screen.getByTestId('user-drags-far'));
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
 
-      await waitFor(() => expect(mapRenders.at(-1)!.framePoints).toEqual([at(facility), at(farFacility)]));
+      answer();
+
+      await waitFor(() => expect(mapRenders.at(-1)!.framePoints).toEqual([at(farFacility)]));
       expect(mapRenders.at(-1)!.frameEnabled).toBe(true);
       expect(mapRenders.at(-1)!.frameRevision).not.toBe(last.frameRevision);
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
     });
   });
 
@@ -1502,6 +1527,20 @@ describe('PublicExplorePage', () => {
       // The same element: a status that comes back is read out again.
       expect(screen.getByTestId('public-explore-empty')).toBe(empty);
       act(() => answer());
+    });
+
+    it('leaves the focus where the visitor has put it when the results come', async () => {
+      const feed = serveInTurn(failure, failure, list(facility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      const search = screen.getByRole('combobox', { name: 'Search destination' });
+      act(() => search.focus());
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+      expect(await screen.findByTestId('public-explore-discovery-summary')).toBeInTheDocument();
+      expect(feed.calls).toBe(3);
+      expect(search).toHaveFocus();
     });
 
     it('hands the focus of the Retry button to the results that came without it', async () => {

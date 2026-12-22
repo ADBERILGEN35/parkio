@@ -614,6 +614,20 @@ describe('NearbySpotsMap', () => {
         expect(camera[move]).toHaveBeenCalledTimes(1);
       });
 
+      it('still frames results that were awaited when the button was pressed', () => {
+        renderWithProviders(<Page />);
+        act(() => change({ discoveryFrame: { ...frame, revision: 'second', enabled: false } }));
+        moveTo(32.85, 39.92, 11);
+        failTilesAndRetry();
+        act(() => vi.runAllTimers());
+        camera.fitBounds.mockClear();
+
+        act(() => change({ discoveryFrame: { ...frame, revision: 'second' } }));
+        act(() => vi.runAllTimers());
+
+        expect(camera.fitBounds).toHaveBeenCalledTimes(1);
+      });
+
       it('goes on to the place the map was flying to when the button was pressed', () => {
         renderWithProviders(<Page />);
         moveTo(32.85, 39.92, 11);
