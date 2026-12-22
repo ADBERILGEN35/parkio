@@ -382,7 +382,36 @@ describe('ActiveParkingSessionCard', () => {
     });
   });
 
-  it('shows the 24h confirmation dialog and blocks Find my car until confirmed', async () => {
+  it('keeps the ways to the car next to the 24 h question; leaving and cancelling wait for the answer (D-P17)', async () => {
+    const stale = {
+      ...session,
+      startedAt: '2026-07-20T10:00:00.000Z',
+      lastConfirmedAt: '2026-07-20T10:00:00.000Z',
+    };
+    const maps = vi.spyOn(openMaps, 'openParkingLocationInMaps').mockReturnValue(true);
+    const share = vi.spyOn(shareLoc, 'shareParkingLocation').mockResolvedValue({ ok: true, method: 'clipboard' });
+    const { onFocusCar } = renderCard(stale);
+    const user = userEvent.setup();
+
+    const question = await screen.findByRole('group', { name: 'Is your vehicle still parked here?' });
+    expect(question).toContainElement(screen.getByTestId('active-parking-still-parked'));
+    expect(question).toContainElement(screen.getByTestId('active-parking-already-left'));
+    // The question does not take the focus, nor keep it.
+    expect(document.body).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('active-parking-find-my-car'));
+    expect(onFocusCar).toHaveBeenCalledOnce();
+    await user.click(screen.getByTestId('active-parking-open-maps'));
+    expect(maps).toHaveBeenCalledWith(38.42, 27.14);
+    await user.click(screen.getByTestId('active-parking-share'));
+    expect(share).toHaveBeenCalledOnce();
+
+    expect(screen.queryByTestId('active-parking-leave')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('active-parking-cancel')).not.toBeInTheDocument();
+  });
+
+  it('asks the 24h question until it is answered', async () => {
     const stale = {
       ...session,
       startedAt: '2026-07-20T10:00:00.000Z',
@@ -423,7 +452,7 @@ describe('ActiveParkingSessionCard', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByTestId('active-parking-stale-confirm')).toBeInTheDocument();
-    expect(screen.queryByTestId('active-parking-find-my-car')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('active-parking-leave')).not.toBeInTheDocument();
     expect(screen.getByText('Is your vehicle still parked here?')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('active-parking-still-parked'));
@@ -436,7 +465,8 @@ describe('ActiveParkingSessionCard', () => {
     await waitFor(() => {
       expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(confirmed);
     });
-    expect(await screen.findByTestId('active-parking-find-my-car')).toBeInTheDocument();
+    expect(await screen.findByTestId('active-parking-leave')).toBeInTheDocument();
+    expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('active-parking-find-my-car'));
     expect(onFocusCar).toHaveBeenCalledOnce();
   });
@@ -540,6 +570,104 @@ describe('ActiveParkingSessionCard', () => {
  * #674: the gateway answers a rate-limited call with RATE_LIMITED and English text, on every route
  * (RateLimitedResponseGlobalFilter, #733). The toasts take the shared catalogue's message.
  */
+describe('ActiveParkingSessionCard for a claimed spot (D-H3)', () => {
+  const SPOT_ID = '0b8f6c3a-0000-0000-0000-000000000001';
+  const claim: ParkingSessionResponse = {
+    ...session,
+    parkingSource: 'COMMUNITY',
+    startedAt: '2026-07-25T21:58:00.000Z',
+    lastConfirmedAt: '2026-07-25T21:58:00.000Z',
+    spotId: SPOT_ID,
+    claimUndoableUntil: '2026-07-25T22:03:00.000Z',
+  };
+  const undoUntil = /^Marked it by mistake\? Cancel before .+ and the spot opens again\.$/;
+
+  function useCancelAnswer(claimUndoResult: ParkingSessionResponse['claimUndoResult']) {
+    server.use(
+      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () =>
+        HttpResponse.json({ ...claim, status: 'CANCELLED', endedAt: '2026-07-25T22:00:00.000Z', claimUndoResult }),
+      ),
+    );
+  }
+
+  it('says until when cancelling reopens the spot, asks accordingly, and says that it did', async () => {
+    useCancelAnswer('SPOT_REOPENED');
+    renderCard(claim);
+    const user = userEvent.setup();
+
+    expect(screen.getByText(undoUntil)).toBeInTheDocument();
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    expect(screen.getByTestId('active-parking-cancel-confirm')).toHaveAccessibleName(
+      /the spot opens again for other drivers and the points given for this parking are taken back\.$/,
+    );
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+
+    await waitFor(() =>
+      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot is open again.'),
+    );
+  });
+
+  it('stops offering the undo when its time is over', async () => {
+    useCancelAnswer('SPOT_STAYS_TAKEN');
+    vi.setSystemTime(new Date('2026-07-25T22:03:00.000Z'));
+    renderCard(claim);
+    const user = userEvent.setup();
+
+    expect(screen.queryByText(undoUntil)).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    expect(screen.getByTestId('active-parking-cancel-confirm')).toHaveAccessibleName(
+      /the spot stays taken and does not open again\.$/,
+    );
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+
+    await waitFor(() =>
+      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot stays taken.'),
+    );
+  });
+
+  it('finds out what a cancel did when its answer was lost', async () => {
+    let historySize: string | null = null;
+    server.use(
+      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () => HttpResponse.error()),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/history`, ({ request }) => {
+        historySize = new URL(request.url).searchParams.get('size');
+        return HttpResponse.json({
+          items: [{ ...claim, status: 'CANCELLED', claimUndoResult: 'SPOT_REOPENED' }],
+          nextCursor: null,
+        });
+      }),
+    );
+    const { queryClient } = renderCard(claim);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+
+    await waitFor(() =>
+      expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot is open again.'),
+    );
+    expect(historySize).toBe('5');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
+  });
+
+  it('says only that the record was cancelled when the history cannot be read either', async () => {
+    server.use(
+      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, () => HttpResponse.error()),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
+    );
+    renderCard(claim);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.'));
+  });
+});
+
 describe('ActiveParkingSessionCard error toasts', () => {
   const backendText = 'Too many requests. Try again later.';
   const rateLimited = () =>

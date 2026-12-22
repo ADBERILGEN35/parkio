@@ -1,7 +1,7 @@
 import type { ParkingSessionResponse } from '@parkio/types';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
@@ -341,6 +341,32 @@ describe('ParkingHistoryCard', () => {
       const focused = document.activeElement as HTMLElement | null;
       expect(focused?.getAttribute('data-history-session-id')).toBe(cancelled.id);
     });
+  });
+
+  it('takes the row away at once, while the list is still being read again', async () => {
+    let deleted = false;
+    server.use(
+      http.get(historyUrl(), async () => {
+        if (deleted) await delay('infinite');
+        return HttpResponse.json({ items: [completed, cancelled], nextCursor: null });
+      }),
+      http.delete(`${API_BASE}/parking/sessions/${completed.id}`, () => {
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+
+    const row = (await screen.findByText('Completed')).closest<HTMLElement>('[data-testid="parking-history-row"]')!;
+    await user.click(within(row).getByTestId('parking-history-delete'));
+    await user.click(screen.getByTestId('parking-history-confirm-delete'));
+
+    await waitFor(() => expect(screen.queryByText('Completed')).not.toBeInTheDocument());
+    expect(toast.showSuccess).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    // The other row is usable again: nothing waits for the second read.
+    expect(screen.getByTestId('parking-history-delete')).toBeEnabled();
   });
 
   it('preserves the row when single delete fails', async () => {

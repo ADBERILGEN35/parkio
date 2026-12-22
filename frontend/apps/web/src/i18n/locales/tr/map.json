@@ -289,7 +289,6 @@
       "alreadyLeft": "Zaten ayrıldım",
       "confirmBusy": "Onaylanıyor…",
       "confirmSuccess": "Teşekkürler — park oturumunuz aktif kalmaya devam ediyor.",
-      "requiredBeforeFind": "Arabanızı bulmadan önce hâlâ park halinde olup olmadığınızı onaylayın.",
       "leaveTitle": "Park yerinden ayrılıyor musunuz?",
       "leaveBody": "Ayrıldıktan sonra bu park konumuna geri navigasyon yapamazsınız.",
       "leaveConfirmAria": "Hâlâ park halinde kontrolünden sonra ayrılmayı onaylayın",
@@ -326,9 +325,14 @@
       "a11y": "Yanlışlıkla başlatılan park oturumunu iptal et",
       "confirmAria": "Park oturumu iptalini onayla",
       "confirmBody": "Yalnızca bu park oturumunu yanlışlıkla başlattıysanız iptal edin. Kayıtlı park kaydı iptal edilir.",
+      "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+      "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
+      "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
       "confirmCta": "İptali onayla",
       "busy": "İptal ediliyor…",
-      "success": "Park oturumu iptal edildi."
+      "success": "Park oturumu iptal edildi.",
+      "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
+      "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı."
     },
     "terminal": {
       "stillActive": "Park oturumunuz hâlâ aktif.",
@@ -349,13 +353,18 @@
       "success": "Park konumu kaydedildi.",
       "alreadyActive": "Zaten aktif bir park oturumunuz var.",
       "geoUnsupported": "Bu tarayıcıda konum desteklenmiyor.",
-      "geoDenied": "Park etmek için konum izni gerekli.",
       "geoTimeout": "Konum isteği zaman aşımına uğradı. Tekrar deneyin.",
       "geoUnavailable": "Konumunuz alınamadı. Tekrar deneyin.",
       "invalidCoordinates": "Bu konum kullanılamadı. Tekrar deneyin.",
       "unauthorized": "Park oturumu başlatmak için tekrar giriş yapın.",
       "serverError": "Park oturumu başlatılamadı. Tekrar deneyin.",
-      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin."
+      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin.",
+      "pinTitle": "Arabanız nerede?",
+      "pinDenied": "Parkio’nun konum izni kapalı. Açmak için tarayıcınızın adres çubuğundaki site ayarlarından konuma izin verin ve “Park ettim”e yeniden basın.",
+      "pinInaccurate": "Konumunuz ancak yaklaşık {{accuracy}} hata payıyla bulundu; arabanız haritada yanlış yerde görünebilir. Doğru noktayı işaretleyin ya da bu konumu olduğu gibi kaydedin.",
+      "pinHint": "Arabanızın yerini aratabilir ya da haritada işaretleyebilirsiniz.",
+      "pinSet": "Arabanızın yeri işaretlendi.",
+      "pinSave": "Bu yeri kaydet"
     }
   },
   "parkedCar": {

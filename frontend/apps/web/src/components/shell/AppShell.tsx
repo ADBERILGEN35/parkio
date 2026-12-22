@@ -1,9 +1,21 @@
-import type { MouseEvent } from 'react';
+import type { ParkingSessionResponse } from '@parkio/types';
+import { Suspense, lazy, type ComponentType, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { focusPageContent } from '@/components/routeFocus';
+import { useHeldParkingSession } from '@/data/hooks/useHeldParkingSession';
 import { DesktopNav } from './DesktopNav';
 import { MobileNav } from './MobileNav';
+
+// Only a driver with a running record downloads the bar, and has mostly done so on the map: it is part
+// of the card's file, as a file of its own is so small that the build folds it into the start-up files.
+// The bar is an extra: when its file cannot be loaded, the page goes on without it.
+const ActiveParkingBar = lazy<ComponentType<{ session: ParkingSessionResponse }>>(() =>
+  import('@/components/parking/ActiveParkingSessionCard').then(
+    (module) => ({ default: module.ActiveParkingBar }),
+    () => ({ default: () => null }),
+  ),
+);
 
 /**
  * Persistent authenticated app shell — fixed desktop top nav, fixed mobile bottom
@@ -12,6 +24,8 @@ import { MobileNav } from './MobileNav';
  */
 export function AppShell() {
   const { t } = useTranslation('navigation');
+  const { pathname } = useLocation();
+  const parked = useHeldParkingSession();
   // Focus moves without a URL hash, which would add a history entry for the same page.
   const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -40,6 +54,12 @@ export function AppShell() {
         tabIndex={0}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-desktop-nav pb-mobile-nav focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
+        {/* The map shows the record in a card of its own. */}
+        {parked && pathname !== '/map' ? (
+          <Suspense fallback={null}>
+            <ActiveParkingBar session={parked} />
+          </Suspense>
+        ) : null}
         <Outlet />
       </main>
       <MobileNav />
