@@ -8,7 +8,7 @@ import {
 import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -3049,5 +3049,29 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
 
     await waitFor(() => expect(within(row).queryByRole('button', { name: 'Resolve appeal' })).not.toBeInTheDocument());
     await waitFor(() => expect(row).toHaveFocus());
+  });
+});
+
+describe('ModerationPage choosing the selected case again (RVP-20)', () => {
+  it('brings the detail back, from the list and from an appeal', async () => {
+    const before = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = before;
+    });
+    useModerationHandlers();
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+    expect(detail).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Fake photo/ }));
+    expect(detail).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+    await user.click(await screen.findByRole('button', { name: `${CASE_ID.slice(0, 8)}…` }));
+    expect(detail).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(3);
   });
 });

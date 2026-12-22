@@ -140,7 +140,10 @@ function moderationLabel(t: TFunction<'moderation'>, group: string, value: strin
  */
 export function ModerationPage() {
   const { t } = useTranslation('moderation');
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  // An object, so that choosing the selected case again brings its detail back into view.
+  const [selected, setSelected] = useState<{ caseId: string } | null>(null);
+  const selectedCaseId = selected?.caseId ?? null;
+  const selectCase = (caseId: string) => setSelected({ caseId });
   const detailRef = useRef<HTMLDivElement>(null);
   const detailLabelId = useId();
 
@@ -148,10 +151,10 @@ export function ModerationPage() {
   // view and move focus there, so the selection visibly (and audibly) opens the case.
   useEffect(() => {
     const detail = detailRef.current;
-    if (!selectedCaseId || !detail) return;
+    if (!selected || !detail) return;
     detail.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     detail.focus({ preventScroll: true });
-  }, [selectedCaseId]);
+  }, [selected]);
 
   return (
     <PageShell title={t('title')}>
@@ -159,7 +162,7 @@ export function ModerationPage() {
         <SpotReviewQueueCard />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
           <div className="lg:col-span-1">
-            <CasesCard selectedCaseId={selectedCaseId} onSelect={setSelectedCaseId} />
+            <CasesCard selectedCaseId={selectedCaseId} onSelect={selectCase} />
           </div>
           <div
             ref={detailRef}
@@ -185,7 +188,7 @@ export function ModerationPage() {
             )}
           </div>
         </div>
-        <AppealsCard onOpenCase={setSelectedCaseId} />
+        <AppealsCard onOpenCase={selectCase} />
         <ReportsWithoutCaseCard />
       </div>
     </PageShell>
