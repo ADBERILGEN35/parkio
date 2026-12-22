@@ -691,6 +691,18 @@ describe('geocoding search contract', () => {
     expect(geocodeSearchResponseSchema.parse({ results: [] })).toEqual({ results: [] });
     expect(geocodeSearchResponseSchema.safeParse({ results: [], degraded: 'yes' }).success).toBe(false);
   });
+
+  it('keeps the province of a place and accepts an answer without it', () => {
+    const place = { id: 'p', displayName: 'Derik, Mardin', primary: 'Derik', secondary: 'Derik', lat: 37.36, lng: 40.27 };
+    const provincesOf = (results: unknown[]) =>
+      geocodeSearchResponseSchema.parse({ results }).results.map((result) => result.province);
+    expect(provincesOf([{ ...place, province: 'Mardin' }, { ...place, province: null }, place])).toEqual([
+      'Mardin',
+      null,
+      undefined,
+    ]);
+    expect(geocodeSearchResponseSchema.safeParse({ results: [{ ...place, province: 47 }] }).success).toBe(false);
+  });
 });
 
 describe('admin audit contract', () => {

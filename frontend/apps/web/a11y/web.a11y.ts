@@ -616,9 +616,12 @@ test.describe('explore: dense and coincident car parks (Asana 1219147334320125)'
       const markers = page.locator(FACILITY_MARKER);
       await expect(markers).toHaveCount(DENSE_EXPLORE.facilities.length);
       await waitForStillMarkers(page);
-      // The accessible names stay the facilities' names.
+      // The accessible names are the facilities' names and what their pins show.
       expect(await markers.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(
-        DENSE_EXPLORE.facilities.map((facility) => `Municipal parking facility: ${facility.displayName}`),
+        DENSE_EXPLORE.facilities.map(
+          (facility) =>
+            `Municipal parking facility: ${facility.displayName}, ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
+        ),
       );
       const targets = await measureMarkerTargets(page);
       await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
@@ -756,7 +759,12 @@ if (process.env.A11Y_WEB_URL) {
         writeReport(testInfo, `${testInfo.project.name}-${name}-list`, { page: name, stops });
         expect
           .soft(stops.map((stop) => stop.name), `${name}: Tab reaches every car park in the list, in the API's order`)
-          .toEqual(DENSE_EXPLORE.facilities.map((facility) => facility.displayName));
+          .toEqual(
+            DENSE_EXPLORE.facilities.map(
+              (facility) =>
+                `${facility.displayName} ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
+            ),
+          );
         expect
           .soft(stops.filter((stop) => !stop.onTop).map((stop) => stop.name), `${name}: focused list entries that something covers`)
           .toEqual([]);

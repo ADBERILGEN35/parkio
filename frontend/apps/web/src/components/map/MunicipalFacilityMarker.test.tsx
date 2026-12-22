@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityMarker } from './MunicipalFacilityMarker';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
@@ -73,6 +73,53 @@ describe('MunicipalFacilityMarker', () => {
     expect(fresh).toHaveClass('ring-secondary/40');
     expect(aged).toHaveAttribute('data-occupancy', 'stale_live');
     expect(aged).not.toHaveClass('ring-secondary/40');
-    expect(aged).toHaveClass('opacity-75');
+    expect(fresh).toHaveTextContent('45');
+    // Out of date is a grey pin with a clock and no number, not a faded one: fading the whole pin
+    // took its white letter below 4.5:1.
+    expect(aged).not.toHaveTextContent('45');
+    expect(aged.querySelector('[data-pin-tone="muted"]')).toBeInTheDocument();
+    expect(fresh.querySelector('[data-pin-tone="muted"]')).not.toBeInTheDocument();
+    expect(aged.className).not.toMatch(/opacity-/);
+  });
+
+  describe('occupancy on the pin (E2E-WB-29)', () => {
+    const base = {
+      displayName: 'Konak Otopark',
+      capacityTotal: 200,
+      availableSpaces: 57,
+      freshness: 'LIVE' as const,
+      availabilityFreshness: 'LIVE' as const,
+    };
+    function pin(overrides: Parameters<typeof makeMunicipalFacility>[0]) {
+      renderWithProviders(
+        <MunicipalFacilityMarker
+          facility={makeMunicipalFacility({ ...base, ...overrides })}
+          selected={false}
+          onSelect={() => undefined}
+        />,
+      );
+      return screen.getByTestId('municipal-facility-marker');
+    }
+
+    it.each([
+      ['live', {}, '57', '57 open / 200 spaces'],
+      ['full', { availableSpaces: 0 }, 'Full', 'Full · 200 spaces'],
+      ['ageing', { availabilityFreshness: 'AGING' as const }, '~57', '57 open / 200 spaces · Live occupancy (aging)'],
+    ])('shows a %s reading and names it', (_, overrides, shown, named) => {
+      const marker = pin(overrides);
+      expect(within(marker).getByTestId('municipal-facility-marker-occupancy')).toHaveTextContent(shown);
+      expect(marker).toHaveAccessibleName(`Municipal parking facility: Konak Otopark, ${named}`);
+    });
+
+    it.each([
+      ['out of date', { availabilityFreshness: 'STALE' as const }, 'Occupancy out of date'],
+      ['unknown', { availabilityFreshness: 'UNAVAILABLE' as const }, 'Occupancy unknown'],
+      ['invalid', { availabilityFreshness: 'INVALID' as const }, 'Occupancy unknown'],
+    ])('shows no number for an %s one, and says so in its name', (_, overrides, named) => {
+      const marker = pin(overrides);
+      expect(marker).not.toHaveTextContent('57');
+      expect(marker).toHaveAccessibleName(`Municipal parking facility: Konak Otopark, ${named}`);
+      expect(marker.className).not.toMatch(/opacity-/);
+    });
   });
 });

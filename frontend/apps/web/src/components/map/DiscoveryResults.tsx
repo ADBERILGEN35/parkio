@@ -116,7 +116,13 @@ export function DiscoveryResults({
   }
 
   if (search.isError && !refreshFailed) {
-    return <FriendlyApiErrorMessage error={search.error} />;
+    return (
+      <FriendlyApiErrorMessage
+        error={search.error}
+        onRetry={() => search.refetch()}
+        retrying={search.isFetching}
+      />
+    );
   }
 
   if (totalCount === 0) {
@@ -285,7 +291,7 @@ function FilterBar({
     <div
       role="group"
       aria-label={t('discovery.filterResultsAria')}
-      className="-mx-md flex shrink-0 items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
+      className="flex shrink-0 flex-wrap items-center gap-xs pb-xs"
     >
       {availableStatuses.map((status) => {
         const visual = getSpotStatusVisual(status);

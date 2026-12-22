@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicExploreFacility } from '@parkio/types';
-import { toMunicipalFacilityFromPublicExplore } from './publicExploreFacilityAdapter';
+import { publicExploreAnswerTime, toMunicipalFacilityFromPublicExplore } from './publicExploreFacilityAdapter';
+
+describe('publicExploreAnswerTime', () => {
+  const readAt = Date.parse('2026-12-22T10:00:00Z');
+
+  it('is when the server built an answer that the browser cache handed over later', () => {
+    expect(publicExploreAnswerTime(readAt, '2026-12-22T09:58:30Z')).toBe(readAt - 90_000);
+  });
+
+  it('is never after the answer was read, whatever the server clock says', () => {
+    expect(publicExploreAnswerTime(readAt, '2026-12-22T10:20:00Z')).toBe(readAt);
+  });
+
+  it('goes back no further than the cache may keep an answer: the rest is a wrong device clock', () => {
+    expect(publicExploreAnswerTime(readAt, '2026-12-22T08:00:00Z')).toBe(readAt - 150_000);
+  });
+
+  it.each([undefined, null, '', 'yesterday'])('is when it was read when the server says %j', (generatedAt) => {
+    expect(publicExploreAnswerTime(readAt, generatedAt)).toBe(readAt);
+  });
+
+  it('stays unknown while there is no answer', () => {
+    expect(publicExploreAnswerTime(0, '2026-12-22T09:58:30Z')).toBe(0);
+  });
+});
 
 describe('toMunicipalFacilityFromPublicExplore', () => {
   it('maps public explore DTO onto canonical municipal fields without inventing live occupancy', () => {

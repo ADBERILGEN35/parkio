@@ -166,6 +166,26 @@ describe('PlaceSearch', () => {
     });
   });
 
+  it('names the province of places that share a name (E2E-WC-27)', async () => {
+    serveSearch({
+      results: [
+        { ...place('1', 'Konak'), secondary: 'Konak', province: 'İzmir' },
+        { ...place('2', 'Konak'), secondary: 'Derik', province: 'Mardin' },
+        { ...place('3', 'Konak'), secondary: 'Banaz, Uşak', province: 'Uşak' },
+        { ...place('4', 'Konak'), secondary: 'Ulus' },
+      ],
+    });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await typeKonak();
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.lastElementChild?.textContent)).toEqual([
+      'Konak, İzmir',
+      'Derik, Mardin',
+      'Banaz, Uşak',
+      'Ulus',
+    ]);
+  });
+
   describe('as a combobox', () => {
     it('owns a named listbox of options, says how many there are, and passes axe', async () => {
       serveSearch({ results: [place('1', 'Konak'), { ...place('2', 'Alsancak'), secondary: 'Alsancak' }] });

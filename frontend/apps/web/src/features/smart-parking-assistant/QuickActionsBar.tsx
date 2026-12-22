@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Icon } from '@parkio/ui';
 import type {
@@ -62,6 +62,20 @@ function labelKey(kind: QuickActionKind, availability: QuickActionAvailability):
   }
 }
 
+/** The list a button opens, or null for one that acts at once. A single saved place is chosen directly. */
+function pickerFor(kind: QuickActionKind, count: number | undefined): PickerKind {
+  switch (kind) {
+    case 'FAVOURITE_DESTINATIONS':
+      return count === 1 ? null : 'favourite_destinations';
+    case 'FAVOURITE_PARKING':
+      return 'favourite_parking';
+    case 'RECENT_DESTINATIONS':
+      return count === 1 ? null : 'recent_destinations';
+    default:
+      return null;
+  }
+}
+
 function iconFor(kind: QuickActionKind): string {
   switch (kind) {
     case 'HOME':
@@ -105,6 +119,13 @@ export function QuickActionsBar({
   const sdk = useParkioSdk();
   const sources = useQuickActionSources({ enabled, authenticated });
   const [picker, setPicker] = useState<PickerKind>(null);
+  const pickerId = useId();
+  // The button that opened the list or the address search: the focus goes back to it.
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const closePicker = useCallback(() => {
+    triggerRef.current?.focus();
+    setPicker(null);
+  }, []);
   // "Ev ekle" / "İş ekle": pick a place and save it as home or work (#684).
   const savedPlaceActions = useSavedPlaceActions();
   const [savingKind, setSavingKind] = useState<'HOME' | 'WORK' | null>(null);
@@ -237,6 +258,8 @@ export function QuickActionsBar({
         {sources.descriptors.map((descriptor) => {
           const disabled = isDisabled(descriptor.availability);
           const label = t(labelKey(descriptor.kind, descriptor.availability));
+          const list = disabled ? null : pickerFor(descriptor.kind, descriptor.count);
+          const listOpen = list !== null && picker === list;
           const a11yExtra =
             descriptor.availability === 'ERROR'
               ? t('assistant.quickActions.unavailable')
@@ -250,7 +273,13 @@ export function QuickActionsBar({
               data-testid={`qa-${descriptor.kind.toLowerCase()}`}
               disabled={disabled && descriptor.availability !== 'UNCONFIGURED'}
               aria-label={a11yExtra ? `${label}. ${a11yExtra}` : label}
-              onClick={() => handleAction(descriptor)}
+              aria-expanded={list ? listOpen : undefined}
+              aria-controls={listOpen ? pickerId : undefined}
+              onClick={(event) => {
+                triggerRef.current = event.currentTarget;
+                if (listOpen) closePicker();
+                else handleAction(descriptor);
+              }}
               className="inline-flex min-h-11 max-w-full items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Icon name={iconFor(descriptor.kind)} className="shrink-0 text-[16px] leading-none text-primary" />
@@ -270,6 +299,7 @@ export function QuickActionsBar({
                 : 'assistant.quickActions.pickWork',
             )}
             onClose={() => {
+              triggerRef.current?.focus();
               saveMutation.reset();
               setSavingKind(null);
             }}
@@ -277,6 +307,7 @@ export function QuickActionsBar({
               const kind = savingKind;
               saveMutation.mutate(item.destination, {
                 onSuccess: () => {
+                  triggerRef.current?.focus();
                   setSavingKind(null);
                   setSavedNotice(
                     t(kind === 'HOME' ? 'assistant.quickActions.homeSaved' : 'assistant.quickActions.workSaved'),
@@ -305,7 +336,8 @@ export function QuickActionsBar({
                 ? t('assistant.quickActions.favouriteParking')
                 : t('assistant.quickActions.recentDestinations')
           }
-          onClose={() => setPicker(null)}
+          id={pickerId}
+          onClose={closePicker}
         >
           {picker === 'favourite_destinations'
             ? (sources.favouriteDestinations.data ?? []).map((item: FavouriteDestination) => (
@@ -314,7 +346,7 @@ export function QuickActionsBar({
                   title={item.label}
                   subtitle={item.subtitle}
                   onSelect={() => {
-                    setPicker(null);
+                    closePicker();
                     onSelectDestination(
                       destinationFromFavouriteDestination(item),
                       'FAVOURITE_DESTINATION_QUICK_ACTION',
@@ -330,7 +362,7 @@ export function QuickActionsBar({
                   title={item.label}
                   subtitle={item.subtitle}
                   onSelect={() => {
-                    setPicker(null);
+                    closePicker();
                     onSelectDestination(
                       destinationFromRecentDestination(item),
                       'RECENT_DESTINATION_QUICK_ACTION',
@@ -358,7 +390,7 @@ export function QuickActionsBar({
                     disabled={unavailable || Boolean(q?.isPending)}
                     onSelect={() => {
                       if (unavailable || q?.isPending) return;
-                      setPicker(null);
+                      closePicker();
                       onSelectFavouriteParking(fav.targetId);
                     }}
                   />
@@ -371,22 +403,38 @@ export function QuickActionsBar({
   );
 }
 
+/**
+ * A list that opens in the page under the buttons, so it is a group and not a dialog: Tab may leave
+ * it. It takes the focus when it opens, and Escape closes it from anywhere inside.
+ */
 function QuickActionPicker({
+  id,
   title,
   onClose,
   children,
 }: {
+  id: string;
   title: string;
   onClose: () => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation('map');
+  const groupRef = useRef<HTMLDivElement>(null);
+  // Another button can switch the open list to a different one: it is announced as well.
+  useEffect(() => groupRef.current?.focus(), [title]);
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      ref={groupRef}
+      id={id}
+      role="group"
       aria-label={title}
-      className="mt-sm rounded-2xl border border-outline-variant/40 bg-surface p-sm shadow-deep"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        onClose();
+      }}
+      className="mt-sm rounded-2xl border border-outline-variant/40 bg-surface p-sm shadow-deep focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       data-testid="assistant-quick-action-picker"
     >
       <div className="mb-xs flex items-center justify-between gap-sm">
@@ -394,10 +442,10 @@ function QuickActionPicker({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-full px-sm py-xs text-label-sm text-on-surface-variant hover:bg-surface-container"
-          aria-label={t('assistant.closeSearch')}
+          className="min-h-11 rounded-full px-md py-xs text-label-sm text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          aria-label={t('assistant.quickActions.closeList', { title })}
         >
-          {t('assistant.closeSearch')}
+          {t('common:actions.close')}
         </button>
       </div>
       <ul className="max-h-64 space-y-xs overflow-y-auto">{children}</ul>
@@ -422,7 +470,7 @@ function PickerRow({
         type="button"
         disabled={disabled}
         onClick={onSelect}
-        className="flex w-full min-h-11 flex-col items-start rounded-xl px-md py-sm text-left hover:bg-surface-container disabled:opacity-45"
+        className="flex w-full min-h-11 flex-col items-start rounded-xl px-md py-sm text-left hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:opacity-45"
       >
         <span className="text-body-md text-on-surface">{title}</span>
         {subtitle ? (

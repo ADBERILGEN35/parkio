@@ -133,7 +133,7 @@ describe('NearbySpotsMap fan-out (Public Explore)', () => {
     const buttons = within(map).getAllByRole('button');
     expect(buttons.map((button) => button.getAttribute('data-facility-id'))).toEqual(['twin-a', 'twin-b', 'near', 'far']);
     expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(
-      facilities.map((facility) => `Municipal parking facility: ${facility.displayName}`),
+      facilities.map((facility) => `Municipal parking facility: ${facility.displayName}, Occupancy unknown`),
     );
   });
 

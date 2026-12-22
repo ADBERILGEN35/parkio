@@ -32,6 +32,7 @@ import {
   type MunicipalAvailabilityFilter,
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
+import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 export interface MunicipalFacilityResultsProps {
@@ -199,7 +200,11 @@ export function MunicipalFacilityResults({
 
       {search.isError && !refreshFailed ? (
         <div data-testid="municipal-facility-error">
-          <FriendlyApiErrorMessage error={search.error} />
+          <FriendlyApiErrorMessage
+            error={search.error}
+            onRetry={() => search.refetch()}
+            retrying={search.isFetching}
+          />
         </div>
       ) : null}
 
@@ -344,6 +349,7 @@ export function MunicipalFacilityResults({
                   params={params}
                   selected={facility.id === selectedId}
                   selectionFromMap={selectionFromMap}
+                  freshnessClock={freshnessClock}
                   onSelect={() => onSelect(facility.id === selectedId ? null : facility.id)}
                 />
               ))}
@@ -355,20 +361,29 @@ export function MunicipalFacilityResults({
   );
 }
 
+function occupancyTextClass({ kind, full }: MunicipalOccupancyText): string {
+  if (kind === 'aging') return 'font-semibold text-tertiary';
+  if (kind === 'live') return full ? 'font-semibold text-error' : 'font-semibold text-secondary';
+  return '';
+}
+
 function MunicipalFacilityListItem({
   facility,
   params,
   selected,
   selectionFromMap,
+  freshnessClock,
   onSelect,
 }: {
   facility: MunicipalFacility;
   params: MunicipalFacilityNearbyParams;
   selected: boolean;
   selectionFromMap: boolean;
+  freshnessClock: MunicipalFreshnessClock | undefined;
   onSelect: () => void;
 }) {
   const { t } = useTranslation('map');
+  const occupancy = municipalOccupancyText(facility, freshnessClock, t);
   const ref = useRef<HTMLLIElement>(null);
   const title =
     facility.displayName?.trim() ||
@@ -397,6 +412,7 @@ function MunicipalFacilityListItem({
           name: title,
           inventory: t('municipal.inventoryLabel'),
           distance: formatDistance(distance),
+          occupancy: occupancy.text,
         })}
         aria-pressed={selected}
         onClick={onSelect}
@@ -411,14 +427,29 @@ function MunicipalFacilityListItem({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-label-md font-semibold text-on-surface">{title}</span>
           <span className="mt-xs flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
-            <span className="font-semibold text-secondary">{formatDistance(distance)}</span>
-            {source ? <span title={source}>· {source}</span> : null}
-            {facility.accessClassification ? (
-              <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
-                · {t(`municipal.access.${facility.accessClassification}`)}
+            <span className="font-semibold text-on-surface">{formatDistance(distance)}</span>
+            <span>
+              ·{' '}
+              <span
+                data-testid="municipal-result-occupancy"
+                data-occupancy={occupancy.kind}
+                className={occupancyTextClass(occupancy)}
+              >
+                {occupancy.text}
               </span>
-            ) : null}
+            </span>
           </span>
+          {source || facility.accessClassification ? (
+            <span className="mt-xs block text-label-sm text-on-surface-variant">
+              {source ? <span title={source}>{source}</span> : null}
+              {source && facility.accessClassification ? ' · ' : null}
+              {facility.accessClassification ? (
+                <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
+                  {t(`municipal.access.${facility.accessClassification}`)}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </span>
       </button>
     </li>
@@ -465,7 +496,7 @@ function MunicipalFilterBar({
       role="group"
       aria-label={t('municipal.filterResultsAria')}
       data-testid="municipal-facility-filters"
-      className="-mx-md flex items-center gap-xs overflow-x-auto px-md pb-xs hide-scrollbar"
+      className="flex flex-wrap items-center gap-xs pb-xs"
     >
       {MUNICIPAL_AVAILABILITY_FILTERS.filter((value) => value !== 'all').map((value) => {
         const pressed = filters.availability === value;
@@ -493,7 +524,7 @@ function MunicipalFilterBar({
             testId="municipal-filter-source"
             title={displayLabel}
           >
-            <span className="max-w-[10rem] truncate">{displayLabel}</span>
+            <span className="min-w-0 truncate">{displayLabel}</span>
           </FilterChip>
         );
       })}
@@ -563,7 +594,7 @@ function FilterChip({
       data-testid={testId}
       onClick={onClick}
       className={cn(
-        'inline-flex shrink-0 items-center gap-xs whitespace-nowrap rounded-full border px-sm py-xs text-label-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary',
+        'inline-flex max-w-full shrink-0 items-center gap-xs whitespace-nowrap rounded-full border px-sm py-xs text-label-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary',
         pressed
           ? 'border-secondary bg-secondary/10 text-secondary'
           : 'border-outline-variant/40 bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container',
