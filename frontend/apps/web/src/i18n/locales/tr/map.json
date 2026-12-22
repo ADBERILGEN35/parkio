@@ -407,6 +407,7 @@
     "candidateCount": "{{count}} seçenek",
     "partialInventory": "Bazı park kaynakları şu anda kullanılamıyor.",
     "recommendationsError": "Park önerileri yüklenemedi. Tekrar deneyin.",
+    "recommendationsLoading": "Park önerileri yükleniyor",
     "retry": "Tekrar dene",
     "emptyTitle": "Bu hedefin yakınında uygun park seçeneği bulunamadı.",
     "emptyDescription": "Farklı bir hedef deneyin veya haritada yakındaki keşfe dönün.",
@@ -421,6 +422,17 @@
     "freshnessAging": "Güncellenen doluluk",
     "freshnessStale": "Eski doluluk verisi",
     "freshnessStatic": "Canlı doluluk paylaşılmıyor",
+    "titleFallback": {
+      "community": "Topluluk park yeri",
+      "municipal": "Belediye otoparkı",
+      "onStreet": "Cadde üzeri otopark",
+      "offStreet": "Otopark"
+    },
+    "communityStatus": {
+      "active": "Aktif",
+      "verified": "Doğrulandı",
+      "suspicious": "Topluluk uyarısı var"
+    },
     "reasonsAria": "Öneri nedenleri",
     "reasons": {
       "closeToDestination": "Hedefe yakın",
@@ -448,6 +460,7 @@
       "empty": "Henüz yok",
       "loading": "Yükleniyor…",
       "parkingFallback": "Favori otopark",
+      "closeList": "Kapat: {{title}}",
       "pickHome": "Ev adresinizi seçin",
       "pickWork": "İş adresinizi seçin",
       "homeSaved": "Ev adresiniz kaydedildi.",

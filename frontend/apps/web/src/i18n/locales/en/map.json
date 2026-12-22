@@ -407,6 +407,7 @@
     "candidateCount": "{{count}} options",
     "partialInventory": "Some parking sources are temporarily unavailable.",
     "recommendationsError": "Could not load parking recommendations. Try again.",
+    "recommendationsLoading": "Loading parking options",
     "retry": "Retry",
     "emptyTitle": "No suitable parking options near this destination.",
     "emptyDescription": "Try another destination or return to nearby map discovery.",
@@ -421,6 +422,17 @@
     "freshnessAging": "Recently updated availability",
     "freshnessStale": "Stale availability data",
     "freshnessStatic": "Live availability not shared",
+    "titleFallback": {
+      "community": "Community parking spot",
+      "municipal": "Municipal facility",
+      "onStreet": "On-street car park",
+      "offStreet": "Car park"
+    },
+    "communityStatus": {
+      "active": "Active",
+      "verified": "Verified",
+      "suspicious": "Community warning"
+    },
     "reasonsAria": "Recommendation reasons",
     "reasons": {
       "closeToDestination": "Close to destination",
@@ -448,6 +460,7 @@
       "empty": "None yet",
       "loading": "Loading…",
       "parkingFallback": "Favourite parking",
+      "closeList": "Close {{title}}",
       "pickHome": "Choose your home address",
       "pickWork": "Choose your work address",
       "homeSaved": "Your home address is saved.",

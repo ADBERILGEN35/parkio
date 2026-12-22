@@ -1,3 +1,4 @@
+import { axe } from 'jest-axe';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import type { ParkingCandidate, RecommendationResponse } from '@parkio/types';
@@ -76,6 +77,32 @@ describe('RecommendationsPanel occupancy ageing', () => {
     renderPanelAt(16 * 60_000);
     expect(screen.getByText('Stale availability data')).toBeInTheDocument();
     expect(screen.queryByText(/12 \/ 100 free/)).not.toBeInTheDocument();
+  });
+});
+
+describe('RecommendationsPanel while loading', () => {
+  it('says so in the panel, and does not cover the page', async () => {
+    const loading = {
+      ...answer,
+      data: undefined,
+      isFetching: true,
+      isSuccess: false,
+    } as unknown as UseQueryResult<RecommendationResponse, Error>;
+    const { container } = renderWithProviders(
+      <RecommendationsPanel
+        destination={destination}
+        recommendations={loading}
+        selectedCandidateId={null}
+        onSelectCandidate={vi.fn()}
+        onClearDestination={vi.fn()}
+        onChangeDestination={vi.fn()}
+      />,
+    );
+    const status = screen.getByRole('status', { name: 'Loading parking options' });
+    expect(screen.getByTestId('assistant-recommendations-panel')).toContainElement(status);
+    // The map page's skeleton is a fixed, viewport-sized layer.
+    expect(status.querySelector('.fixed')).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });
 

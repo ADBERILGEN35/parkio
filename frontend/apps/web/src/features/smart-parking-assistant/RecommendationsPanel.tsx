@@ -1,4 +1,4 @@
-import { Button, EmptyState, Icon, MapSearchSkeleton } from '@parkio/ui';
+import { Button, EmptyState, Icon, SpotCardSkeleton } from '@parkio/ui';
 import { useMemo } from 'react';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import type { Destination, ParkingCandidate } from '@parkio/types';
@@ -85,8 +85,9 @@ export function RecommendationsPanel({
       </header>
 
       {isLoading ? (
-        <div aria-busy="true" aria-live="polite">
-          <MapSearchSkeleton />
+        <div role="status" aria-label={t('assistant.recommendationsLoading')} className="flex flex-col gap-sm">
+          <SpotCardSkeleton />
+          <SpotCardSkeleton />
         </div>
       ) : null}
 
