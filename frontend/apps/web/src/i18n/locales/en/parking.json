@@ -340,6 +340,7 @@
     "readAt": " · Read {{when}}",
     "filterEmptyTitle": "Nothing in this filter",
     "filterEmptyDescription": "Try a different filter to see more of your activity.",
+    "filterEmptySoFar": "Older ones are not loaded yet. Load them or try a different filter.",
     "groupNew": "New",
     "groupEarlier": "Earlier",
     "loadOlder": "Show older notifications",

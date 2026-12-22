@@ -340,6 +340,7 @@
     "readAt": " · Okundu {{when}}",
     "filterEmptyTitle": "Bu filtrede bir şey yok",
     "filterEmptyDescription": "Etkinliğinizin daha fazlasını görmek için farklı bir filtre deneyin.",
+    "filterEmptySoFar": "Daha eski bildirimler henüz yüklenmedi. Onları yükleyin veya farklı bir filtre deneyin.",
     "groupNew": "Yeni",
     "groupEarlier": "Daha önce",
     "loadOlder": "Daha eski bildirimleri göster",

@@ -767,6 +767,53 @@ describe('older notifications (E2E-WC-19)', () => {
     expect(requests.readAll).toBe(1);
   });
 
+  it('leaves nothing unread when older ones are asked for right after marking all read', async () => {
+    const all = unreadNotifications(60);
+    usePagingServer(all);
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await showOlder();
+    // The refetch after the PATCH stays on its way, so that loading older ones takes its place.
+    let refetched = () => {};
+    server.use(
+      http.get(
+        `${API_BASE}/notifications/me`,
+        async () => {
+          refetched();
+          await new Promise(() => {});
+        },
+        { once: true },
+      ),
+    );
+    const refetch = new Promise<void>((resolve) => {
+      refetched = resolve;
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+    await refetch;
+    await user.click(await showOlder());
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the focus where the user went while the last older ones were on their way', async () => {
+    const { older } = usePagingServer(readThenUnread(60, 0));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    await user.click(await showOlder());
+    await user.click(screen.getByRole('button', { name: /^All/ }));
+    answer();
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveFocus();
+  });
+
   it('keeps a notification read that was marked while older ones were on their way', async () => {
     const all = readThenUnread(60, 0);
     Object.assign(all[0]!, { status: 'SENT', readAt: null });
@@ -831,6 +878,7 @@ describe('older notifications (E2E-WC-19)', () => {
     await screen.findByText('Update 0');
     await user.click(screen.getByRole('button', { name: /^Unread/ }));
     expect(screen.getByText('Nothing in this filter')).toBeInTheDocument();
+    expect(screen.getByText(/Older ones are not loaded yet/)).toBeInTheDocument();
 
     await user.click(await showOlder());
 
