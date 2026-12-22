@@ -138,7 +138,8 @@ test('compose overlay precedence: last web.image wins', () => {
 
 test('azure hosted-beta example documents Explore on for live rebuilds', () => {
   const env = readKv('docker/.env.azure-hosted-beta.example');
-  assert.equal(env.VITE_API_BASE_URL, WEB_API);
+  // The host env keeps the API host: a deploy tree from before D-F4 release 2 accepts only that one.
+  assert.equal(env.VITE_API_BASE_URL, 'https://api.parkio.dev/api/v1');
   assert.equal(env.VITE_PUBLIC_EXPLORE_ENABLED, 'true');
   assert.equal(env.VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED, 'false');
 });

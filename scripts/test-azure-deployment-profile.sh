@@ -117,7 +117,7 @@ env_has_exact() {
 }
 
 env_has_exact 'PARKIO_DOMAIN=api.parkio.dev' || fail "canonical API host"
-env_has_exact 'VITE_API_BASE_URL=https://app.parkio.dev/api/v1' || fail "web API URL"
+env_has_exact 'VITE_API_BASE_URL=https://api.parkio.dev/api/v1' || fail "web API URL"
 env_has_exact 'EXPO_PUBLIC_API_BASE_URL=https://api.parkio.dev/api/v1' || fail "mobile API URL"
 env_has_exact 'VITE_WAITLIST_INTAKE_MODE=api' || fail "Azure waitlist mode"
 pass "Azure web/mobile hostname and waitlist mode are canonical"

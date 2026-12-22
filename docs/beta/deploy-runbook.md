@@ -238,7 +238,7 @@ running `deploy-hosted-beta.sh` by hand.
 
 1. **Web runs the production web image.**
    - The profile no longer builds web on the host. It runs the digest pin from `docker/docker-compose.web-release-pin.yml` (`ghcr.io/…/web@sha256:aacf9dc9…`, from PR #91).
-   - That image has production's public configuration baked in, including the API base URL `https://api.parkio.dev`.
+   - That image has production's public configuration baked in, including the API base URL: `https://api.parkio.dev/api/v1`, or `https://app.parkio.dev/api/v1` from D-F4 release 2 on.
    - On a host whose `PARKIO_DOMAIN` is not production's, the hosted-beta web app calls production's API. The edge CSP blocks those calls, or, if it allows them, beta users reach production.
    - The preflight and the smoke checks do not catch this: they check the env file and the API, not the pinned bundle.
    - **The deploy and the rollback now refuse it (H2).** The web API endpoint check compares the bound image's baked `VITE_API_BASE_URL` with the env's, and stops before anything starts ("web API endpoint check failed; nothing was started"). See `docs/operations/container-hardening-inventory.md`.

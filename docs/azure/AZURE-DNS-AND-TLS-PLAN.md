@@ -23,7 +23,7 @@ PARKIO_DOMAIN=api.parkio.dev
 PARKIO_MEDIA_DOMAIN=media.parkio.dev
 PARKIO_WEB_UPSTREAM=web:80
 PARKIO_CORS_ALLOWED_ORIGINS=https://app.parkio.dev
-VITE_API_BASE_URL=https://app.parkio.dev/api/v1
+VITE_API_BASE_URL=https://api.parkio.dev/api/v1
 PARKIO_MEDIA_STORAGE_ENDPOINT=http://minio:9000
 PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT=https://media.parkio.dev
 ```

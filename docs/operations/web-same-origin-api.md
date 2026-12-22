@@ -92,6 +92,10 @@ What changes for users:
 - A page that is still open from the old image keeps working until it reloads. If the same browser opens
   the new image in another tab, the failed restore there also signs the old tab out, and a sign-in made
   in the old tab is asked for once more after its reload.
+- **Signing out in the new image does not end the session from before the switch.** Its cookie belongs to the
+  API host and is not sent to the web host, so that session stays valid on the server until it expires (30
+  days without use). The new image cannot use it; an old open page and a rolled-back image can. "Sign out
+  everywhere" ends it.
 
 The pages send only their origin as the referrer (`<meta name="referrer" content="strict-origin">` in both
 HTML entries). A same-origin request would otherwise carry the full page URL, with the one-time token of a
@@ -116,7 +120,8 @@ build scripts refuse its bake file.
 2. Deploy as usual: build and publish the web image from a commit that has the new bake file, pin it, update
    the deploy tree to the pin commit, then recreate `web` through `scripts/parkio-prod-compose.sh`. The deploy
    tree has to come first: the deploy guard of an earlier tree refuses the new image.
-3. **Leave `VITE_API_BASE_URL` in the host env file as it is.** It only feeds a build on the host and the
+3. **Leave `VITE_API_BASE_URL` in the host env file as it is**, on the API host like
+   `docker/.env.azure-hosted-beta.example`. It only feeds a build on the host and the
    deploy guard. The guard prints that the image uses the environment's other address, and starts it. An
    earlier deploy tree refuses an env file that names the web host, so a changed env file would block a
    rollback of the tree.
@@ -166,11 +171,12 @@ user is expected; a rate that keeps rising is not.
 ## Rollback
 
 - **Release 2:** pin and start the previous web image (API host address). The deploy guard accepts it with the
-  env file as it is; nothing else has to change. Browsers go back to the refresh cookie of the API host: where
-  that cookie is still valid, the user is signed in with the session from before release 2, also when another
-  account signed in on the web host in between; the others sign in once more. On a shared computer, use "sign
-  out everywhere" of the earlier account to end its session. The web host's cookie stays unused until it
-  expires.
+  env file as it is; nothing else has to change. Browsers go back to the refresh cookie of the API host:
+  - A browser that is signed in on the web host, or never opened the new image, goes back to the session from
+    before release 2 while its API-host cookie is valid, **also when another account signed in on the web host
+    in between**. On a shared computer, "sign out everywhere" of the earlier account ends that session.
+  - A browser that opened the new image and is signed out there signs in once more.
+  - The web host's cookie stays unused until it expires.
 - **Release 1:** only after release 2 is rolled back. Check out the previous Caddyfile in the deploy
   tree, then run the three steps of "Applying release 1 on the host": `docker restart
   parkio-caddy`, compare the two checksums, and curl both hosts. After the rollback the web

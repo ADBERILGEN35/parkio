@@ -14,8 +14,8 @@ For each it requires:
   * VITE_API_BASE_URL removed: Compose refuses the render, so nothing can start;
   * VITE_API_BASE_URL set to either address of the other environment: the guard refuses the model
     before it reads any image;
-  * VITE_API_BASE_URL set to this environment's other address: the same two images pass. A host env
-    file from before the web build moved to the web host needs no change, and neither does a rollback.
+  * VITE_API_BASE_URL set to this environment's other address: the same two images pass. So the host env
+    file needs no change when the web build moves to the web host, nor in a rollback.
 Other variables that a render requires get non-secret placeholders; VITE_API_BASE_URL and
 PARKIO_DOMAIN never do. Nothing is started and no real image is read.
 """
@@ -44,7 +44,7 @@ PROD_WEB = "https://app.parkio.dev/api/v1"
 BETA_WEB = "https://app.beta.example.com/api/v1"
 MODELS = {  # model: (example env file, the API it intends, its other address, the other environment's two)
     "hosted-beta": ("docker/.env.hosted-beta.example", BETA, BETA_WEB, (PROD, PROD_WEB)),
-    "civo-wrapper": ("docker/.env.azure-hosted-beta.example", PROD_WEB, PROD, (BETA, BETA_WEB)),
+    "civo-wrapper": ("docker/.env.azure-hosted-beta.example", PROD, PROD_WEB, (BETA, BETA_WEB)),
 }
 
 

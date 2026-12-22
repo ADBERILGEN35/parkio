@@ -84,7 +84,8 @@ require_kv "$MUNI_BAKE" VITE_API_BASE_URL "$WEB_API"
 
 # Example env stays fail-closed for municipal (omit/false); live release-bake is on.
 require_kv "$AZURE_EX" VITE_PUBLIC_EXPLORE_ENABLED true
-require_kv "$AZURE_EX" VITE_API_BASE_URL "$WEB_API"
+# The host env keeps the API host: a deploy tree from before D-F4 release 2 accepts only that one.
+require_kv "$AZURE_EX" VITE_API_BASE_URL 'https://api.parkio.dev/api/v1'
 require_kv "$AZURE_EX" VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED false
 
 RELEASE_YML=".github/workflows/release.yml"

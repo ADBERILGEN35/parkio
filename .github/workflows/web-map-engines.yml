@@ -98,7 +98,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends --no-upgrade xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
 
       - name: Point the real API and map hosts at a closed local port
-        run: echo "127.0.0.1 api.parkio.dev api.maptiler.com tile.openstreetmap.org" | sudo tee -a /etc/hosts
+        run: echo "127.0.0.1 app.parkio.dev api.parkio.dev api.maptiler.com tile.openstreetmap.org" | sudo tee -a /etc/hosts
 
       # The release bake's flags, with the preview server as the API base and the candidate
       # scenarios' synthetic map key (playwright.candidate.config.ts).

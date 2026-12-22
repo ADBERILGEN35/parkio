@@ -80,7 +80,7 @@ Deploy and rollback manifests record `deploymentProfile`, `runtimeServices`, `di
 
 | Platform | Variable | Local value | Azure hosted-beta value | Production value/requirement | Source |
 |---|---|---|---|---|---|
-| Web | `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | `https://app.parkio.dev/api/v1` | explicit HTTPS release URL; no implicit production fallback | `frontend/apps/web/.env.example`, `frontend/apps/web/src/config/env.ts`, Azure env template |
+| Web | `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | release image: `https://app.parkio.dev/api/v1`; env file: `https://api.parkio.dev/api/v1` | explicit HTTPS release URL; no implicit production fallback | `frontend/apps/web/.env.example`, `frontend/apps/web/src/config/env.ts`, Azure env template |
 | Mobile | `EXPO_PUBLIC_API_BASE_URL` | Android emulator `http://10.0.2.2:8080/api/v1` | `https://api.parkio.dev/api/v1` | current EAS production profile uses the canonical URL; production-like builds fail if unset | `frontend/apps/mobile/eas.json`, `frontend/apps/mobile/src/config/env.ts` |
 | Caddy/backend edge | `PARKIO_DOMAIN` | operator/local Compose domain as selected | `api.parkio.dev` | explicit public API hostname | `docker/caddy/Caddyfile`, Azure env template |
 | Media edge | `PARKIO_MEDIA_DOMAIN` | local/internal MinIO as selected | `media.parkio.dev` | explicit public media hostname | `docker/caddy/Caddyfile`, Azure env template |
