@@ -16,7 +16,18 @@ import org.springframework.data.repository.query.Param;
 
 public interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UUID> {
 
-    List<NotificationEntity> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
+    List<NotificationEntity> findByUserIdOrderByCreatedAtDescIdDesc(UUID userId, Pageable pageable);
+
+    /**
+     * The user's notifications after the given position, in the order of the query above. The first condition on
+     * {@code createdAt} follows from the second; it is what lets PostgreSQL start at that position in
+     * {@code idx_notifications_user (user_id, created_at DESC)} instead of reading all newer entries first.
+     */
+    @Query("select n from NotificationEntity n where n.userId = :userId and n.createdAt <= :createdAt"
+            + " and (n.createdAt < :createdAt or n.id < :id)"
+            + " order by n.createdAt desc, n.id desc")
+    List<NotificationEntity> findByUserIdBefore(@Param("userId") UUID userId, @Param("createdAt") Instant createdAt,
+                                                @Param("id") UUID id, Pageable pageable);
 
     /** The notification, with its row locked until the transaction ends ({@code SELECT ... FOR UPDATE}). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

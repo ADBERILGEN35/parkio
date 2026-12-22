@@ -1,7 +1,7 @@
 import type { AppNotification } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -356,7 +356,13 @@ describe('NotificationsPage', () => {
     expect(screen.getByText(`spot:/spots/${spotId}`)).toBeInTheDocument();
   });
 
-  it('opens My reports from an accepted appeal, filed under Moderation', async () => {
+  it.each([
+    ['appealAccepted', 'Your appeal was accepted.'],
+    [
+      'appealAcceptedNotRestored',
+      'Your appeal was accepted and the suspension decision was reversed. If a later decision has suspended your account, that suspension stays in force.',
+    ],
+  ])('opens My reports from an accepted appeal (%s), filed under Moderation', async (messageKey, body) => {
     useNotificationHandlers([
       ...makeNotifications(),
       {
@@ -365,7 +371,7 @@ describe('NotificationsPage', () => {
         channel: 'IN_APP',
         title: 'İtiraz güncellemesi',
         body: 'İtirazınız kabul edildi.',
-        metadata: { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' },
+        metadata: { messageKey, outcome: 'accepted', deeplink: '/reports' },
         status: 'SENT',
         createdAt: '2026-06-11T09:00:00Z',
         readAt: null,
@@ -374,9 +380,9 @@ describe('NotificationsPage', () => {
     renderNotifications();
     const user = userEvent.setup();
 
-    expect(await screen.findByText('Your appeal was accepted.')).toBeInTheDocument();
+    expect(await screen.findByText(body)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Moderation/ }));
-    const row = screen.getByText('Your appeal was accepted.').closest('li')!;
+    const row = screen.getByText(body).closest('li')!;
     expect(within(row).getByText('Moderation')).toBeInTheDocument();
     await user.click(within(row).getByRole('button', { name: 'View the decision' }));
 
@@ -454,8 +460,9 @@ function unreadNotifications(count: number): AppNotification[] {
 }
 
 /**
- * The server's notifications, newest first: `GET /me` returns the 50 most recent, the count covers
- * all of them, and the PATCHes mark one, or every unread one, read.
+ * The server's notifications, newest first: `GET /me` returns the 50 most recent, whatever it is
+ * asked for, as a server without paging does; the count covers all of them, and the PATCHes mark
+ * one, or every unread one, read. {@link usePagingServer} answers the older pages too.
  */
 function useServerNotifications(all: AppNotification[]) {
   const requests = { list: 0, readOne: 0, readAll: 0 };
@@ -665,6 +672,266 @@ describe('NotificationsPage and the nav badge', () => {
     expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeEnabled();
     expect(within(desktopHeader()).getByText('2')).toBeInTheDocument();
+  });
+});
+
+/** {@link useServerNotifications} with the older pages: `limit`, and `before` with `beforeId`. */
+function usePagingServer(all: AppNotification[]) {
+  const requests = useServerNotifications(all);
+  const pages: string[] = [];
+  /** Set to hold back the answer to the next request for an older page. */
+  const older: { wait: Promise<void> | null } = { wait: null };
+  server.use(
+    http.get(`${API_BASE}/notifications/me`, async ({ request }) => {
+      requests.list += 1;
+      const params = new URL(request.url).searchParams;
+      const last = params.get('beforeId');
+      const start = last ? all.findIndex((n) => n.id === last) + 1 : 0;
+      if (last) expect(params.get('before')).toBe(all[start - 1]?.createdAt);
+      pages.push(last ?? 'newest');
+      const rows = structuredClone(all.slice(start, start + Number(params.get('limit') ?? 50)));
+      if (last) await older.wait;
+      return HttpResponse.json(rows);
+    }),
+  );
+  return { requests, pages, older };
+}
+
+describe('older notifications (E2E-WC-19)', () => {
+  const showOlder = () => screen.findByRole('button', { name: 'Show older notifications' });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('loads them page by page to the last one, each once, and the badge stays as it is', async () => {
+    const { pages } = usePagingServer(unreadNotifications(120));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    expect(await screen.findByText('Your 50 most recent notifications are loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Update 50')).not.toBeInTheDocument();
+
+    await user.click(await showOlder());
+    expect(await screen.findByText('Your 100 most recent notifications are loaded.')).toBeInTheDocument();
+    expect(within(desktopHeader()).getByText('120')).toBeInTheDocument();
+
+    await user.click(await showOlder());
+    expect(await screen.findByText('Your 120 most recent notifications are loaded.')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Update \d+$/).map((title) => title.textContent)).toEqual(
+      Array.from({ length: 120 }, (_, index) => `Update ${index}`),
+    );
+    expect(pages).toEqual(['newest', 'n-49', 'n-99']);
+    expect(within(desktopHeader()).getByText('120')).toBeInTheDocument();
+    // Nothing older is left: the button is gone, and the keyboard keeps its place.
+    expect(screen.queryByRole('button', { name: 'Show older notifications' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveFocus();
+  });
+
+  it('offers none when the list ends exactly with the page', async () => {
+    usePagingServer(unreadNotifications(50));
+    renderInShell(['/notifications']);
+
+    expect(await screen.findByText('Your 50 most recent notifications are loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show older notifications' })).not.toBeInTheDocument();
+  });
+
+  it('offers none against a server without paging', async () => {
+    useServerNotifications(unreadNotifications(120));
+    renderInShell(['/notifications']);
+
+    expect(await screen.findByText('Update 49')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show older notifications' })).not.toBeInTheDocument();
+  });
+
+  it('marks an older one as read in place, and the badge counts one fewer', async () => {
+    const { requests } = usePagingServer(readThenUnread(50, 2));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await user.click(await showOlder());
+    const row = (await screen.findByText('Update 51')).closest('li')!;
+
+    await user.click(within(row).getByRole('button', { name: 'Mark as read' }));
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Mark as read' })).toHaveLength(1));
+    expect(await within(desktopHeader()).findByText('1')).toBeInTheDocument();
+    expect(screen.getByText('Update 51')).toBeInTheDocument();
+    expect(requests).toEqual({ list: 2, readOne: 1, readAll: 0 });
+  });
+
+  it('marks all of them read, the loaded older ones too', async () => {
+    const { requests } = usePagingServer(unreadNotifications(60));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await user.click(await showOlder());
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument());
+    expect(screen.getByText('Update 59')).toBeInTheDocument();
+    expect(within(desktopHeader()).queryByText('60')).not.toBeInTheDocument();
+    expect(requests.readAll).toBe(1);
+  });
+
+  it('leaves nothing unread when older ones are asked for right after marking all read', async () => {
+    const { pages } = usePagingServer(unreadNotifications(60));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await showOlder();
+    let refetched = () => {};
+    const refetch = new Promise<void>((resolve) => {
+      refetched = resolve;
+    });
+    let answer = () => {};
+    const wait = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    // Holds the refetch after the PATCH back, then lets the paging server answer it.
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, async () => {
+        refetched();
+        await wait;
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+    await refetch;
+    // Loading older ones now would take the refetch's place and keep the rows unread.
+    await user.click(await showOlder());
+    expect(pages).toEqual(['newest']);
+    answer();
+    await waitFor(async () => expect(await showOlder()).toHaveAttribute('aria-disabled', 'false'));
+    await user.click(await showOlder());
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the focus where the user went while the last older ones were on their way', async () => {
+    const { older } = usePagingServer(readThenUnread(60, 0));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    await user.click(await showOlder());
+    await user.click(screen.getByRole('button', { name: /^All/ }));
+    answer();
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^All/ })).toHaveFocus();
+  });
+
+  it('keeps the place of a user who was in another window while the last older ones arrived', async () => {
+    const { older } = usePagingServer(readThenUnread(60, 0));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    const button = await showOlder();
+    await user.click(button);
+    fireEvent.blur(button); // the window's, the button stays the active element
+    answer();
+
+    const line = await screen.findByText('Your 60 most recent notifications are loaded.');
+    await waitFor(() => expect(line).toHaveFocus());
+  });
+
+  it('does not take the focus when the row marked as read meanwhile gave its own up', async () => {
+    const all = readThenUnread(60, 0);
+    Object.assign(all[0]!, { status: 'SENT', readAt: null });
+    const { older } = usePagingServer(all);
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    await user.click(await showOlder());
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument());
+    answer();
+
+    const line = await screen.findByText('Your 60 most recent notifications are loaded.');
+    expect(line).not.toHaveFocus();
+  });
+
+  it('keeps a notification read that was marked while older ones were on their way', async () => {
+    const all = readThenUnread(60, 0);
+    Object.assign(all[0]!, { status: 'SENT', readAt: null });
+    const { older } = usePagingServer(all);
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    await user.click(await showOlder());
+    expect(await screen.findByRole('button', { name: 'Loading…' })).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument());
+    answer();
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the list and offers them again when they fail to load', async () => {
+    usePagingServer(unreadNotifications(60));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await showOlder();
+    failNextRead('/notifications/me');
+
+    await user.click(await showOlder());
+
+    expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
+    expect(screen.getByText('Update 0')).toBeInTheDocument();
+
+    await user.click(await showOlder());
+
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+    expect(screen.queryByText(/An unexpected error occurred/)).not.toBeInTheDocument();
+  });
+
+  it('polls every loaded page, so an arrival leaves no gap between them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = unreadNotifications(60);
+    const { pages } = usePagingServer(all);
+    renderInShell(['/notifications'], createWebQueryClient());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await showOlder());
+    expect(await screen.findByText('Update 59')).toBeInTheDocument();
+
+    all.unshift({ ...unreadNotifications(1)[0]!, id: 'n-new', title: 'Update new' });
+    await vi.advanceTimersByTimeAsync(61_000);
+
+    expect(await screen.findByText('Update new')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Update \d+$/)).toHaveLength(60);
+    // The older page now starts one earlier: what the arrival pushed off the first page is on it.
+    expect(pages).toEqual(['newest', 'n-49', 'newest', 'n-48']);
+  });
+
+  it('offers them while the filter shows none of the loaded ones', async () => {
+    usePagingServer(readThenUnread(50, 3));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    await screen.findByText('Update 0');
+    await user.click(screen.getByRole('button', { name: /^Unread/ }));
+    expect(screen.getByText('Nothing in this filter')).toBeInTheDocument();
+    expect(screen.getByText(/Older ones are not loaded yet/)).toBeInTheDocument();
+
+    await user.click(await showOlder());
+
+    expect(await screen.findByText('Update 52')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Mark as read' })).toHaveLength(3);
   });
 });
 

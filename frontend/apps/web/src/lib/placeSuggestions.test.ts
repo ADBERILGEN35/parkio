@@ -1,9 +1,32 @@
 import type { GeocodeResult } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
-import { rankPlaceSuggestions } from './placeSuggestions';
+import { placeAreaLabel, rankPlaceSuggestions } from './placeSuggestions';
 
 /** The visible map over Konak, İzmir (the default map centre). */
 const IZMIR = { lat: 38.4237, lng: 27.1428 };
+
+describe('placeAreaLabel', () => {
+  const konak = (secondary: string, province?: string | null) => place({ id: 'k', secondary, province });
+
+  it('adds the province to a town that does not name it', () => {
+    expect(placeAreaLabel(konak('Derik', 'Mardin'))).toBe('Derik, Mardin');
+    expect(placeAreaLabel(konak('Konak', 'İzmir'))).toBe('Konak, İzmir');
+  });
+
+  it('does not say the province twice, whatever its case', () => {
+    expect(placeAreaLabel(konak('Konak, İzmir', 'İzmir'))).toBe('Konak, İzmir');
+    expect(placeAreaLabel(konak('KONAK, IĞDIR', 'Iğdır'))).toBe('KONAK, IĞDIR');
+    expect(placeAreaLabel(konak('izmir', 'İzmir'))).toBe('izmir');
+  });
+
+  it('reads an answer without a province as before', () => {
+    expect(placeAreaLabel(konak('Derik'))).toBe('Derik');
+    expect(placeAreaLabel(konak('Derik', null))).toBe('Derik');
+    expect(placeAreaLabel(konak('Derik', ' '))).toBe('Derik');
+    // Without a town the full address is shown, which names the province itself.
+    expect(placeAreaLabel(konak('', 'İzmir'))).toBe('Konak, İzmir, Türkiye');
+  });
+});
 
 function place(overrides: Partial<GeocodeResult> & Pick<GeocodeResult, 'id'>): GeocodeResult {
   return {

@@ -2,7 +2,7 @@ import { ParkioApiError } from '@parkio/api-client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { initI18n } from '@/i18n';
 import { apiErrorBody } from '@/test/server';
-import { mapParkingReportError } from './errors';
+import { mapParkingActionError, mapParkingReportError } from './errors';
 
 describe('mapParkingReportError', () => {
   beforeEach(async () => {
@@ -17,5 +17,34 @@ describe('mapParkingReportError', () => {
   it('says a spot that is gone is gone', () => {
     const gone = new ParkioApiError(404, apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'));
     expect(mapParkingReportError(gone)).toBe('This spot was not found — it may have expired or been removed.');
+  });
+
+  it('says that the time to report an ended spot is over', () => {
+    const late = new ParkioApiError(409, apiErrorBody('SPOT_REPORT_WINDOW_CLOSED', 'Too late'));
+    expect(mapParkingReportError(late)).toBe('This spot ended too long ago to be reported.');
+  });
+});
+
+describe('mapParkingActionError', () => {
+  beforeEach(async () => {
+    await initI18n('en');
+  });
+
+  const refused = (status: number, code: string) =>
+    mapParkingActionError(new ParkioApiError(status, apiErrorBody(code, 'Internal text')));
+
+  it('puts every expected refusal in a sentence', () => {
+    expect(refused(404, 'SPOT_NOT_FOUND')).toBe('This spot was not found — it may have expired or been removed.');
+    expect(refused(409, 'ALREADY_VERIFIED')).toBe('You have already verified this spot.');
+    expect(refused(409, 'ACTIVE_PARKING_SESSION_EXISTS')).toMatch(/^You already have an active parking session/);
+    expect(refused(403, 'OWNER_CANNOT_VERIFY')).toBe('You cannot verify or claim a spot you shared. Other drivers do that.');
+    expect(refused(403, 'OWNER_CANNOT_CLAIM')).toBe('You cannot verify or claim a spot you shared. Other drivers do that.');
+  });
+
+  it('does not call a spot unavailable because the same request is still running', () => {
+    expect(refused(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS')).toBe(
+      'Your request is still being processed. Please wait a moment.',
+    );
+    expect(refused(409, 'SPOT_NOT_CLAIMABLE')).toBe('This spot is no longer available for this action.');
   });
 });

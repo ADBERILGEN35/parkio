@@ -11,6 +11,7 @@ import {
   unreadNotificationCountResponseSchema,
 } from '@parkio/validation';
 import { ContractValidationError } from './errors';
+import type { NotificationCursor } from './notification-pages';
 import type { RequestOptions } from './request-options';
 
 type ContractSchema<T> = {
@@ -25,18 +26,31 @@ function parseContract<T>(schema: ContractSchema<T>, data: unknown): T {
   return parsed.data;
 }
 
+export type NotificationListOptions = RequestOptions & {
+  /** How many to answer, up to the server's 100. */
+  limit?: number;
+  /** The last notification already held; the answer continues right after it. */
+  before?: NotificationCursor;
+};
+
 export function createNotificationsApi(client: AxiosInstance) {
   return {
-    /** Most recent notifications (backend caps the list at 50 — no pagination params). */
-    getMyNotifications(options?: RequestOptions): Promise<AppNotification[]> {
+    /**
+     * The caller's notifications, newest first: the 50 most recent, or the page `limit` and `before` ask for.
+     * A server without paging ignores both and answers the 50 most recent.
+     */
+    getMyNotifications({ signal, limit, before }: NotificationListOptions = {}): Promise<AppNotification[]> {
       return client
-        .get<AppNotification[]>('/notifications/me', { signal: options?.signal })
+        .get<AppNotification[]>('/notifications/me', {
+          signal,
+          params: { limit, before: before?.createdAt, beforeId: before?.id },
+        })
         .then((r) => r.data);
     },
 
     /**
      * How many of the caller's notifications are unread, counted by the backend with no cap, unlike
-     * the 50 that `getMyNotifications` returns. A body that is not a whole count rejects with
+     * the pages of `getMyNotifications`. A body that is not a whole count rejects with
      * `ContractValidationError`, so a badge never shows a number it did not get.
      */
     getMyUnreadCount(options?: RequestOptions): Promise<UnreadNotificationCountResponse> {
@@ -55,8 +69,8 @@ export function createNotificationsApi(client: AxiosInstance) {
     },
 
     /**
-     * Marks every unread notification of the caller read in one request, including those older than the 50
-     * that `getMyNotifications` returns, so the unread count reaches zero. Idempotent on the backend.
+     * Marks every unread notification of the caller read in one request, including those older than any page
+     * loaded so far, so the unread count reaches zero. Idempotent on the backend.
      */
     markAllRead(): Promise<MarkAllNotificationsReadResponse> {
       return client

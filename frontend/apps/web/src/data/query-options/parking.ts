@@ -34,7 +34,8 @@ export function mySpotsQueryOptions(sdk: ParkioSdk) {
 
 /**
  * Whether the viewer shared this spot, from the owner-only single read: a 404 means it is
- * someone else's. The my-spots list is capped, so it cannot answer this for every owner.
+ * someone else's. The my-spots list is capped, so it cannot answer this for every owner. Only for a
+ * spot whose own answer does not say (`viewerOwnsSpot`); an empty id asks nothing.
  */
 export function ownSpotQueryOptions(sdk: ParkioSdk, spotId: string) {
   return queryOptions({
@@ -48,6 +49,7 @@ export function ownSpotQueryOptions(sdk: ParkioSdk, spotId: string) {
         throw error;
       }
     },
+    enabled: spotId !== '',
     // A failed read falls back to the non-owner forms at once; the server still refuses owners.
     retry: false,
   });
@@ -184,8 +186,9 @@ export function spotDetailQueryOptions(sdk: ParkioSdk, spotId: string) {
   return queryOptions({
     queryKey: parkingKeys.spot(spotId),
     queryFn: ({ signal }) => sdk.parkingApi.getSpot(spotId, { signal }),
+    // Nothing more happens on a spot that is gone, or that the viewer took (`parkingSessionId`).
     refetchInterval: (query) =>
-      isParkioApiError(query.state.error) && query.state.error.status === 404
+      (isParkioApiError(query.state.error) && query.state.error.status === 404) || query.state.data?.parkingSessionId
         ? false
         : DISCOVERY_REFETCH_INTERVAL_MS,
   });

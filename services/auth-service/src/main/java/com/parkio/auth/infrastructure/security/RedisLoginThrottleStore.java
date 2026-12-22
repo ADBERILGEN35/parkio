@@ -17,10 +17,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * Redis primitives for the login throttle (CL-F15). Counters are INCR + PEXPIRE (the window restarts on
- * every failure) and plain sets are SADD + PEXPIRE, each sent as one Lua script, so a write never lands
- * without its lifetime: a connection lost between two separate commands could leave a counter or set
- * that lives until its next write (#606). Markers are SET with a lifetime, and {@link #tryHold} is one
- * Lua script, so checking and claiming the running waits is atomic across auth-service instances.
+ * every failure) and plain sets are SADD + PEXPIRE when that extends the set's lifetime, each sent as one Lua
+ * script, so a write never lands without its lifetime: a connection lost between two separate commands could
+ * leave a counter or set that lives until its next write (#606). Markers are SET with a lifetime, and
+ * {@link #tryHold} is one Lua script, so checking and claiming the running waits is atomic across auth-service
+ * instances.
  * That script touches several keys; on a Redis Cluster they would need a common hash tag (Parkio runs a
  * single Redis).
  */
@@ -58,15 +59,33 @@ public class RedisLoginThrottleStore implements LoginThrottleStore {
             """, Long.class);
 
     /**
+     * KEYS: the counter; ARGV: its windows in milliseconds, for the values 1, 2, ... and the last one from there
+     * on (all checked first, as in {@link #INCREMENT}). Increments, starts the new value's window and returns it.
+     */
+    static final RedisScript<Long> INCREMENT_STEPPED = RedisScript.of("""
+            for i = 1, #ARGV do
+              if not string.find(ARGV[i], '^[1-9]%d*$') or #ARGV[i] > 18 then
+                return redis.error_reply('ERR throttle lifetime must be 1 to 18 decimal digits of milliseconds')
+              end
+            end
+            local value = redis.call('INCR', KEYS[1])
+            redis.call('PEXPIRE', KEYS[1], ARGV[math.min(value, #ARGV)])
+            return value
+            """, Long.class);
+
+    /**
      * KEYS: the set; ARGV: the member, then the set's lifetime in milliseconds (checked first, as in
-     * {@link #INCREMENT}). Adds the member, restarts the lifetime and returns the number of members added.
+     * {@link #INCREMENT}). Adds the member, extends the set's lifetime to the given one unless it already runs
+     * longer (PTTL is negative for a set without a lifetime), and returns the number of members added.
      */
     static final RedisScript<Long> ADD_TO_SET = RedisScript.of("""
             if not string.find(ARGV[2], '^[1-9]%d*$') or #ARGV[2] > 18 then
               return redis.error_reply('ERR throttle lifetime must be 1 to 18 decimal digits of milliseconds')
             end
             local added = redis.call('SADD', KEYS[1], ARGV[1])
-            redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[2]) then
+              redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            end
             return added
             """, Long.class);
 
@@ -79,6 +98,16 @@ public class RedisLoginThrottleStore implements LoginThrottleStore {
     @Override
     public long increment(String key, Duration window) {
         Long value = redis.execute(INCREMENT, List.of(key), lifetimeMillis(window));
+        return value == null ? 1L : value;
+    }
+
+    @Override
+    public long increment(String key, List<Duration> windows) {
+        if (windows.isEmpty()) {
+            throw new IllegalArgumentException("A throttle counter needs a lifetime");
+        }
+        Object[] millis = windows.stream().map(RedisLoginThrottleStore::lifetimeMillis).toArray();
+        Long value = redis.execute(INCREMENT_STEPPED, List.of(key), millis);
         return value == null ? 1L : value;
     }
 

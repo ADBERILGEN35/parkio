@@ -37,6 +37,10 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      * No claim hands out an outcome of a spot whose owner was erased: erasure moves the spot to the
      * shared erased-user id ({@code erasedOwner}) and deletes the owner's shadow rows (owner
      * decision D-C1), so one synthetic reporter must not collect everyone's outcomes again.
+     *
+     * Each claim starts at {@code evaluatedFrom}, the start of the period outcomes are kept for: the
+     * outcomes that already have their ledger row are read again at every tick, so without a bound a
+     * tick costs more the longer the service runs.
      */
 
     /**
@@ -52,7 +56,8 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE (oh.classification || '/' || oh.primary_reason) IN (:evidenceOutcomes)
+                    WHERE oh.evaluated_at >= :evaluatedFrom
+                      AND (oh.classification || '/' || oh.primary_reason) IN (:evidenceOutcomes)
                       AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
                         SELECT 1
@@ -78,6 +83,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
             @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
             @Param("policyVersion") String policyVersion,
             @Param("erasedOwner") UUID erasedOwner,
+            @Param("evaluatedFrom") Instant evaluatedFrom,
             @Param("limit") int limit);
 
     @Query(
@@ -85,7 +91,8 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE oh.classification IN ('CONFIRMED_CORRECT', 'CONFIRMED_INCORRECT', 'EXPIRED_WITHOUT_EVIDENCE')
+                    WHERE oh.evaluated_at >= :evaluatedFrom
+                      AND oh.classification IN ('CONFIRMED_CORRECT', 'CONFIRMED_INCORRECT', 'EXPIRED_WITHOUT_EVIDENCE')
                       AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
                         SELECT 1
@@ -108,14 +115,17 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForRewardRow> claimPendingReporterRewards(
-            @Param("erasedOwner") UUID erasedOwner, @Param("limit") int limit);
+            @Param("erasedOwner") UUID erasedOwner,
+            @Param("evaluatedFrom") Instant evaluatedFrom,
+            @Param("limit") int limit);
 
     @Query(
             value = """
                     SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
                     FROM outcome_history oh
                     JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE ps.owner_user_id <> :erasedOwner
+                    WHERE oh.evaluated_at >= :evaluatedFrom
+                      AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
                         SELECT 1
                         FROM fraud_evaluation_ledger fel
@@ -137,5 +147,7 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterFraudCandidates(
-            @Param("erasedOwner") UUID erasedOwner, @Param("limit") int limit);
+            @Param("erasedOwner") UUID erasedOwner,
+            @Param("evaluatedFrom") Instant evaluatedFrom,
+            @Param("limit") int limit);
 }

@@ -6,14 +6,7 @@ import {
   createConfirmActiveParkingSessionMutationOptions,
   createDeleteParkingSessionHistoryMutationOptions,
   createDeleteParkingSessionMutationOptions,
-  createStartParkingSessionMutationOptions,
 } from '@/data/mutation-options/parkingSession';
-
-export function useStartParkingSessionMutation() {
-  const sdk = useParkioSdk();
-  const queryClient = useQueryClient();
-  return useMutation(createStartParkingSessionMutationOptions(sdk, queryClient));
-}
 
 export function useCompleteParkingSessionMutation() {
   const sdk = useParkioSdk();

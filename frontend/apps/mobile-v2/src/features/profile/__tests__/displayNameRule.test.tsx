@@ -13,7 +13,7 @@ const NAME_ERROR = 'Görünen ad: bu değeri kontrol edin.';
 
 /**
  * C22 (profile edit): a name the form sends follows user-service's rule, the shared
- * `createProfileUpdateSchema`: a control character anywhere is refused before anything is sent, never
+ * `isValidDisplayName`: a control character anywhere is refused before anything is sent, never
  * trimmed away. The stored name passes as it is, even one saved before the rule, and is sent only when
  * it changed.
  */
@@ -59,6 +59,33 @@ describe('display name (C22)', () => {
     expect(screen.queryByText(NAME_ERROR)).toBeNull();
     fireEvent.press(screen.getByText('Kaydet'));
     await waitFor(() => expect(patches(gateway)[0]?.body).toEqual({ displayName: 'Deniz Kaya' }));
+  });
+
+  // user-service keeps the no-break spaces that JavaScript's trim() removes.
+  it.each([
+    ['a letter between no-break spaces', '\u00a0A\u00a0'],
+    ['two no-break spaces', '\u00a0\u00a0'],
+  ])('saves a changed name the server accepts: %s', async (_case, typed) => {
+    const gateway = renderAccount('Deniz');
+
+    fireEvent.changeText(await screen.findByDisplayValue('Deniz'), typed);
+    fireEvent.press(screen.getByText('Kaydet'));
+
+    await waitFor(() => expect(patches(gateway)[0]?.body).toEqual({ displayName: typed }));
+  });
+
+  it.each([
+    ['empty', ''],
+    ['one character', 'D'],
+    ['only spaces the server strips', '\u3000  '],
+  ])('does not send a changed name that is too short for the server: %s', async (_case, typed) => {
+    const gateway = renderAccount('Deniz');
+
+    fireEvent.changeText(await screen.findByDisplayValue('Deniz'), typed);
+    fireEvent.press(screen.getByText('Kaydet'));
+    await act(async () => undefined);
+
+    expect(patches(gateway)).toHaveLength(0);
   });
 
   it.each([

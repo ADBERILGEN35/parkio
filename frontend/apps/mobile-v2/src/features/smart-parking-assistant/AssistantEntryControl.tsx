@@ -24,7 +24,7 @@ export function AssistantEntryControl({ onPress }: AssistantEntryControlProps) {
       style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
     >
       <Glass radius={999} contentStyle={styles.content}>
-        <MaterialCommunityIcons name="map-marker-path" size={18} color={colors.primary} />
+        <MaterialCommunityIcons name="map-marker-path" size={18} color={colors.primaryInk} />
         <AppText variant="labelMd" color={colors.onSurface} numberOfLines={1} style={styles.label}>
           {label}
         </AppText>

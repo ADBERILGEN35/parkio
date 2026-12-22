@@ -27,6 +27,35 @@ function renderCheckEmail(
   );
 }
 
+/**
+ * Which mail a registration sends depends on the address: a verification link, a link to choose a
+ * password (an unverified address registered again), or a note without a link (an address that has an
+ * account). The page is the same for all three, so its text must be true for each and hint at none.
+ */
+describe('CheckEmailPage after a registration', () => {
+  it.each([
+    [
+      'tr',
+      'Giriş yapmadan önce bir adım kaldı.',
+      'Girdiğiniz adrese bir e-posta gönderdik. Devam etmek için e-postada yazanları izleyin.',
+    ],
+    [
+      'en',
+      'One more step before you sign in.',
+      'We sent an email to the address you entered. Follow the instructions in it to continue.',
+    ],
+  ] as const)('says that an e-mail was sent, not which one (%s)', async (locale, subtitle, body) => {
+    await withLocale(locale);
+    renderCheckEmail();
+
+    expect(await screen.findByText(body)).toBeInTheDocument();
+    expect(screen.getByText(subtitle)).toBeInTheDocument();
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/doğrulama bağlantısı|verification link|bağlantı|\blink\b/i);
+    expect(text).not.toMatch(/hesap varsa|has an account|parola|şifre|password/i);
+  });
+});
+
 describe('CheckEmailPage resend feedback', () => {
   it('shows enumeration-safe conditional copy after accepted resend (EN)', async () => {
     let calls = 0;
@@ -40,7 +69,7 @@ describe('CheckEmailPage resend feedback', () => {
     await withLocale('en');
     renderCheckEmail();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Resend verification' }));
+    await user.click(screen.getByRole('button', { name: 'Resend the email' }));
 
     await waitFor(() => expect(calls).toBe(1));
     expect(screen.getByText(CONDITIONAL_RESENT_EN)).toBeInTheDocument();
@@ -56,7 +85,7 @@ describe('CheckEmailPage resend feedback', () => {
     await withLocale('tr');
     renderCheckEmail({ pathname: '/check-email', state: { email: 'verified@parkio.dev' } });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Doğrulamayı yeniden gönder' }));
+    await user.click(await screen.findByRole('button', { name: 'E-postayı yeniden gönder' }));
 
     expect(await screen.findByText(CONDITIONAL_RESENT_TR)).toBeInTheDocument();
     expect(screen.queryByText(/gönderildi/i)).not.toBeInTheDocument();
@@ -90,7 +119,7 @@ describe('CheckEmailPage address handling (CL-F39.1)', () => {
     await withLocale('en');
     renderCheckEmail('/check-email');
     const user = userEvent.setup();
-    const button = await screen.findByRole('button', { name: 'Resend verification' });
+    const button = await screen.findByRole('button', { name: 'Resend the email' });
 
     expect(screen.getByLabelText('Email')).toHaveValue('');
     expect(button).toBeDisabled();

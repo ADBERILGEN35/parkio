@@ -10,16 +10,21 @@ import {
   parseEnvFile,
 } from './check-release-flags.mjs';
 
-/** A synthetic, aligned set of sources: every flag on, every profile and template mapped. */
+const HOSTED_BETA_API = WEB_ENVIRONMENTS.find((entry) => entry.environment === 'hosted-beta').api;
+
+/**
+ * A synthetic, aligned set of sources: every flag on, every profile and template mapped, the web
+ * builds on the web host and the mobile builds on the API host.
+ */
 function alignedSources() {
   const webEnvs = {};
   for (const environment of WEB_ENVIRONMENTS) {
-    const web = { VITE_APP_ENV: environment.environment, VITE_API_BASE_URL: 'https://api.example.test/api/v1' };
+    const web = { VITE_APP_ENV: environment.environment, VITE_API_BASE_URL: HOSTED_BETA_API.webHost };
     for (const flag of FEATURE_FLAGS) web[flag.web] = 'true';
     webEnvs[environment.environment] = web;
   }
   const mobileFor = (appEnv) => {
-    const mobile = { EXPO_PUBLIC_APP_ENV: appEnv, EXPO_PUBLIC_API_BASE_URL: 'https://api.example.test/api/v1' };
+    const mobile = { EXPO_PUBLIC_APP_ENV: appEnv, EXPO_PUBLIC_API_BASE_URL: HOSTED_BETA_API.apiHost };
     for (const flag of FEATURE_FLAGS) mobile[flag.mobile] = 'true';
     return mobile;
   };
@@ -114,6 +119,27 @@ test('reports a different API or app environment', () => {
   const drift = findReleaseFlagDrift(sources).join('\n');
   assert.match(drift, /production.*EXPO_PUBLIC_API_BASE_URL/);
   assert.match(drift, /preview.*EXPO_PUBLIC_APP_ENV=production/);
+});
+
+test('the hosted-beta web build calls the API on the web host, mobile on the API host (D-F4)', () => {
+  assert.deepEqual(HOSTED_BETA_API, {
+    apiHost: 'https://api.parkio.dev/api/v1',
+    webHost: 'https://app.parkio.dev/api/v1',
+  });
+  for (const other of [HOSTED_BETA_API.apiHost, 'https://app.example.test/api/v1', undefined]) {
+    const sources = alignedSources();
+    sources.webEnvs['hosted-beta'].VITE_API_BASE_URL = other;
+    const drift = findReleaseFlagDrift(sources);
+    assert.equal(drift.length, 1, String(other));
+    assert.match(drift[0], /release-bake\.env: VITE_API_BASE_URL=.*but the hosted-beta API on the web host is https:\/\/app\./);
+  }
+  const sources = alignedSources();
+  sources.easProfiles.production.env.EXPO_PUBLIC_API_BASE_URL = HOSTED_BETA_API.webHost;
+  delete sources.easProfiles.preview.env.EXPO_PUBLIC_API_BASE_URL;
+  const drift = findReleaseFlagDrift(sources);
+  assert.equal(drift.length, 2);
+  assert.match(drift[0], /preview: EXPO_PUBLIC_API_BASE_URL=\(unset\), but the hosted-beta API host is https:\/\/api\./);
+  assert.match(drift[1], /production: EXPO_PUBLIC_API_BASE_URL=https:\/\/app\..*, but the hosted-beta API host is https:\/\/api\./);
 });
 
 test('reports a build profile that no environment maps', () => {

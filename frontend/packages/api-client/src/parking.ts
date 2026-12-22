@@ -56,6 +56,12 @@ function toDefinedParams(
   return Object.keys(query).length > 0 ? query : undefined;
 }
 
+/**
+ * A search around a place: past this the answer is of little use, and the client's default of
+ * 30 s, asked twice, would leave a list loading for a minute.
+ */
+export const DISCOVERY_TIMEOUT_MS = 10_000;
+
 /** Mirrors parking-service's largest my-spots `limit`. */
 export const MY_SPOTS_MAX_LIMIT = 200;
 
@@ -99,6 +105,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
         ...(radiusMeters !== undefined ? { radiusMeters } : {}),
       },
       signal,
+      timeout: DISCOVERY_TIMEOUT_MS,
     });
   };
 
@@ -108,6 +115,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
         .get<unknown>('/parking/spots/nearby', {
           params: { ...params, lng: wrapLongitude(params.lng) },
           signal,
+          timeout: DISCOVERY_TIMEOUT_MS,
         })
         .then((r) => discoveryList<PublicSpot>(r.data));
     },
@@ -159,7 +167,7 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
         ...(params.radiusMeters !== undefined ? { radiusMeters: params.radiusMeters } : {}),
       };
       return client
-        .get<unknown>('/parking/roadside/nearby', { params: query, signal })
+        .get<unknown>('/parking/roadside/nearby', { params: query, signal, timeout: DISCOVERY_TIMEOUT_MS })
         .then((r) => discoveryList<RoadsideSegment>(r.data));
     },
 

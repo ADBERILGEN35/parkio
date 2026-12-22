@@ -26,6 +26,7 @@ public enum AuthErrorCode {
     PRIVILEGE_ESCALATION("This role change is not permitted."),
     INVALID_ADMIN_ACTION("The administrative action is invalid."),
     SESSION_NOT_FOUND("Session not found."),
+    RATE_LIMITED("Too many requests. Try again later."),
     BOOTSTRAP_DISABLED("Admin bootstrap is disabled."),
     ACCOUNT_ERASURE_DISABLED("Account deletion is not available."),
     ACCOUNT_ERASURE_IN_PROGRESS("Account deletion is already in progress."),

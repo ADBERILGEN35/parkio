@@ -3,6 +3,7 @@ package com.parkio.auth.presentation;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.RateLimitedException;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
@@ -71,9 +72,19 @@ public class GlobalExceptionHandler {
         if (!distinctThrottleResponse) {
             return handleAuth(ex);
         }
-        ApiError body = ApiError.of("RATE_LIMITED", defaultMessageFor(HttpStatus.TOO_MANY_REQUESTS), clock.instant());
+        return rateLimited(defaultMessageFor(HttpStatus.TOO_MANY_REQUESTS), ex.retryAfter());
+    }
+
+    /** An admin action repeated within its cooldown: 429 with the wait, not an invalid action. */
+    @ExceptionHandler(RateLimitedException.class)
+    public ResponseEntity<ApiError> handleRateLimited(RateLimitedException ex) {
+        return rateLimited(ex.getMessage(), ex.retryAfter());
+    }
+
+    private ResponseEntity<ApiError> rateLimited(String message, Duration wait) {
+        ApiError body = ApiError.of(AuthErrorCode.RATE_LIMITED.name(), message, clock.instant());
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                .header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds(ex.retryAfter())))
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds(wait)))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body);
     }
@@ -276,6 +287,7 @@ public class GlobalExceptionHandler {
             case INVALID_VERIFICATION_TOKEN, INVALID_RESET_TOKEN, WEAK_PASSWORD, PASSWORD_TOO_LONG, INVALID_ADMIN_ACTION,
                     CURRENT_PASSWORD_INCORRECT, PASSWORD_UNCHANGED -> HttpStatus.BAD_REQUEST;
             case USER_NOT_FOUND, SESSION_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
         };
     }
 }

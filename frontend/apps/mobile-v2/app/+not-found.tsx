@@ -15,7 +15,7 @@ export default function NotFound() {
         {t('spot.notFound')}
       </AppText>
       <Link href="/" style={styles.link}>
-        <AppText variant="titleMd" color={theme.colors.primary}>
+        <AppText variant="titleMd" color={theme.colors.primaryInk}>
           {t('tabs.map')}
         </AppText>
       </Link>

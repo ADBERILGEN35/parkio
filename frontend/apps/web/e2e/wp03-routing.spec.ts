@@ -393,9 +393,12 @@ class MockWp03Backend {
       }
       if (
         method === 'GET' &&
-        ['/analytics/daily', '/analytics/parking', '/analytics/metrics'].includes(
-          path,
-        )
+        [
+          '/analytics/daily',
+          '/analytics/points-refunds',
+          '/analytics/parking',
+          '/analytics/metrics',
+        ].includes(path)
       ) {
         return json([]);
       }

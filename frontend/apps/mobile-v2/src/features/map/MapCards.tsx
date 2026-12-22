@@ -27,7 +27,7 @@ export function LocationPermissionCard({
       <View style={styles.iconWrap}>
         <PulseMotif size={72} rings={2} animated={false} style={styles.pulse} />
         <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="map-marker-off-outline" size={22} color={colors.primary} />
+          <MaterialCommunityIcons name="map-marker-off-outline" size={22} color={colors.primaryInk} />
         </View>
       </View>
       <AppText variant="titleMd" align="center">

@@ -9,8 +9,8 @@ import {
   createConfirmActiveParkingSessionMutationOptions,
   createDeleteParkingSessionHistoryMutationOptions,
   createDeleteParkingSessionMutationOptions,
-  createStartParkingSessionMutationOptions,
 } from './parkingSession';
+import { createStartParkingSessionMutationOptions } from './startParkingSession';
 
 const sessionId = '11111111-1111-4111-8111-111111111111';
 
@@ -101,6 +101,39 @@ describe('ParkingSession mutation options', () => {
     expect(client.getQueryData(parkingKeys.activeSession())).toEqual(activeSession);
   });
 
+  it('refreshes the claimed spot and the map lists after a record of a claim ends', async () => {
+    const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const options = createCancelParkingSessionMutationOptions(createSdk(), client);
+    const ended = { ...completedSession, status: 'CANCELLED', spotId: 'spot-1' } as ParkingSessionResponse;
+
+    await options.onSuccess(ended);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot('spot-1') });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
+
+    invalidate.mockClear();
+    await options.onSuccess({ ...ended, spotId: null });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
+  });
+
+  it('delete takes the record out of every loaded page at once', async () => {
+    const client = createTestQueryClient();
+    const key = [...parkingKeys.sessionHistoryRoot(), 20];
+    const other = { ...completedSession, id: '22222222-2222-4222-8222-222222222222' };
+    client.setQueryData(key, {
+      pages: [{ items: [other], nextCursor: 'next' }, { items: [completedSession], nextCursor: null }],
+      pageParams: [undefined, 'next'],
+    });
+    const options = createDeleteParkingSessionMutationOptions(createSdk(), client);
+
+    options.onSuccess(undefined, sessionId);
+
+    expect(client.getQueryData(key)).toEqual({
+      pages: [{ items: [other], nextCursor: 'next' }, { items: [], nextCursor: null }],
+      pageParams: [undefined, 'next'],
+    });
+  });
+
   it('delete session invalidates history and preserves the active entry', async () => {
     const sdk = createSdk();
     const client = createTestQueryClient();
@@ -109,7 +142,7 @@ describe('ParkingSession mutation options', () => {
     const options = createDeleteParkingSessionMutationOptions(sdk, client);
 
     await options.mutationFn(sessionId);
-    await options.onSuccess();
+    options.onSuccess(undefined, sessionId);
 
     expect(sdk.parkingApi.deleteParkingSession).toHaveBeenCalledWith(sessionId);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.sessionHistoryRoot() });

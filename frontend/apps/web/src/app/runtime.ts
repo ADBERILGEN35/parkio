@@ -4,6 +4,7 @@ import { createParkioSdk, type ParkioSdk } from './sdk';
 import { createAuthStore, type AuthStore } from '@/auth/auth-store';
 import { createAuthSession, type AuthSession } from '@/auth/session';
 import { frontendConfig } from '@/config/env';
+import { guardShareDraft } from '@/lib/shareDraft';
 import { MemoryOnlyTokenStorage } from '@/platform/browser/token-storage';
 import { createWebQueryClient } from '@/providers/query-client';
 import {
@@ -57,6 +58,8 @@ export function createWebAppRuntime(options: WebAppRuntimeOptions = {}): WebAppR
       synchronizeToken(state.accessToken);
     }
   });
+  // Share details kept over an ended session wait for their own account only (D-P19).
+  const unguardShareDraft = guardShareDraft(authStore);
 
   let authSession: AuthSession | null = null;
   const sdk = createParkioSdk({
@@ -88,6 +91,7 @@ export function createWebAppRuntime(options: WebAppRuntimeOptions = {}): WebAppR
       router.dispose();
       authSession?.dispose();
       unsubscribeFromAuth();
+      unguardShareDraft();
       tokenStorage.clearTokens();
       setRefreshHandler(null);
       configureRankingEvaluationApi(null);

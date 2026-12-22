@@ -37,6 +37,39 @@ describe('placeSecondaryLine', () => {
   });
 });
 
+describe('the province of a place', () => {
+  it('follows the town the server names', () => {
+    const place = { primary: 'Atatürk Caddesi', secondary: 'Çeşme', province: 'İzmir' };
+    expect(placeSecondaryLine(place)).toBe('Çeşme, İzmir');
+    expect(placeFullText(place)).toBe('Atatürk Caddesi, Çeşme, İzmir');
+  });
+
+  it('is the whole line when the server names no town', () => {
+    expect(placeSecondaryLine({ primary: 'Çeşme', secondary: '', province: 'İzmir' })).toBe('İzmir');
+    expect(placeSecondaryLine({ primary: 'Çeşme', secondary: 'Çeşme', province: 'İzmir' })).toBe('İzmir');
+  });
+
+  it('is not repeated when the line or the name already has it', () => {
+    expect(placeSecondaryLine({ primary: 'Kordon', secondary: 'Konak, İzmir', province: 'İzmir' })).toBe('Konak, İzmir');
+    expect(placeSecondaryLine({ primary: 'Kordon', secondary: 'Konak,İZMİR', province: 'İzmir' })).toBe('Konak,İZMİR');
+    expect(placeSecondaryLine({ primary: 'İzmir', secondary: '', province: 'İzmir' })).toBe('');
+    expect(placeSecondaryLine({ primary: 'Konak, İzmir', secondary: '', province: 'İzmir' })).toBe('');
+  });
+
+  it('is added when a street only starts with its name', () => {
+    expect(placeSecondaryLine({ primary: 'İzmir Caddesi', secondary: 'Çankaya', province: 'Ankara' })).toBe(
+      'Çankaya, Ankara',
+    );
+    expect(placeSecondaryLine({ primary: 'İzmir Caddesi', secondary: 'Çeşme', province: 'İzmir' })).toBe('Çeşme, İzmir');
+  });
+
+  it('changes nothing while the server does not send it', () => {
+    for (const province of [undefined, null, '', '  ']) {
+      expect(placeSecondaryLine({ primary: 'Kordon', secondary: 'Çeşme', province })).toBe('Çeşme');
+    }
+  });
+});
+
 /** VM-N3: the provider sent "Alsancak Gar" five times, two neighbourhoods alternating. */
 describe('placeRows', () => {
   const hit = (id: string, secondary: string, lat: number, displayName = `Alsancak Gar, ${secondary}`) => ({
@@ -72,6 +105,14 @@ describe('placeRows', () => {
       'Mimar Sinan Mahallesi, Konak, İzmir',
       'Bostanlı Mahallesi, Karşıyaka, İzmir',
     ]);
+  });
+
+  it('keeps the same name in two provinces as two rows with their own line', () => {
+    const rows = placeRows([
+      { ...hit('a', 'Merkez', 38.4385), province: 'Manisa' },
+      { ...hit('b', 'Merkez', 39.6484), province: 'Balıkesir' },
+    ]);
+    expect(rows.map((row) => row.line)).toEqual(['Merkez, Manisa', 'Merkez, Balıkesir']);
   });
 
   it('leaves a list without repeats as it is', () => {

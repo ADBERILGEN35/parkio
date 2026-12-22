@@ -19,8 +19,9 @@
  *
  * --app-env defaults to the VITE_APP_ENV baked into the bundle. Passing it explicitly also
  * asserts the bundle was built for that environment, which catches build-arg mis-wiring.
- * Hosted-beta bundles targeting https://api.parkio.dev/api/v1 must bake public Explore on
- * (P01F recurrence guard).
+ * Hosted-beta bundles targeting the live API, on the web host (https://app.parkio.dev/api/v1, D-F4)
+ * or on the API host (https://api.parkio.dev/api/v1), must bake public Explore on (P01F recurrence
+ * guard).
  */
 
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -34,8 +35,14 @@ const PRODUCTION_LIKE = new Set(['hosted-beta', 'invite-production', 'production
 /** Public vars that src/config/env.ts throws on when absent in a production-like build. */
 const REQUIRED_IN_PRODUCTION_LIKE = ['VITE_API_BASE_URL', 'VITE_MAPTILER_KEY'];
 
-/** Live hosted-beta API base — P01F Explore recurrence guard target. */
-const LIVE_HOSTED_BETA_API_BASE = 'https://api.parkio.dev/api/v1';
+/**
+ * Live hosted-beta API bases — P01F Explore recurrence guard targets. Releases bake the web host's
+ * address (D-F4); the API host serves the same API to earlier web images and the mobile apps.
+ */
+const LIVE_HOSTED_BETA_API_BASES = new Set([
+  'https://app.parkio.dev/api/v1',
+  'https://api.parkio.dev/api/v1',
+]);
 
 function parseArgs(argv) {
   const out = {
@@ -266,12 +273,12 @@ function main() {
   // An API-base-only rebuild that omits VITE_PUBLIC_EXPLORE_ENABLED defaults to false.
   if (
     appEnv === 'hosted-beta' &&
-    apiBase === LIVE_HOSTED_BETA_API_BASE &&
+    LIVE_HOSTED_BETA_API_BASES.has(apiBase) &&
     !publicExploreEnabled
   ) {
     failures.push(
       'VITE_PUBLIC_EXPLORE_ENABLED must be true when hosted-beta targets ' +
-        `${LIVE_HOSTED_BETA_API_BASE} (P01F public Explore recurrence guard)`,
+        `${apiBase} (P01F public Explore recurrence guard)`,
     );
   }
 
@@ -280,12 +287,12 @@ function main() {
   // disables /map municipal UI after an Explore-only or API-base-only rebuild.
   if (
     appEnv === 'hosted-beta' &&
-    apiBase === LIVE_HOSTED_BETA_API_BASE &&
+    LIVE_HOSTED_BETA_API_BASES.has(apiBase) &&
     !municipalEnabled
   ) {
     failures.push(
       'VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED must be true when hosted-beta targets ' +
-        `${LIVE_HOSTED_BETA_API_BASE} (hosted-beta municipal discovery recurrence guard)`,
+        `${apiBase} (hosted-beta municipal discovery recurrence guard)`,
     );
   }
 

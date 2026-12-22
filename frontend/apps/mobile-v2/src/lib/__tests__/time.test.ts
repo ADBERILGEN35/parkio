@@ -1,12 +1,15 @@
+import { en, tr } from '@/i18n/translations';
 import {
   formatCountdown,
   formatDistance,
   formatRadius,
+  formatRelative,
   formatShortDuration,
   parseTimeOfDay,
   remainingFraction,
   remainingMs,
 } from '../time';
+import { formatTerminalSessionDuration } from '@/features/parking/parkingHistoryModel';
 
 describe('formatCountdown', () => {
   it('renders mm:ss with zero padding', () => {
@@ -53,6 +56,38 @@ describe('formatShortDuration', () => {
     expect(formatShortDuration(3 * 60_000, 'en')).toBe('3 min');
     expect(formatShortDuration(90 * 60_000, 'tr')).toBe('1 sa 30 dk');
     expect(formatShortDuration(120 * 60_000, 'en')).toBe('2 h');
+  });
+});
+
+describe('formatRelative', () => {
+  const NOW = Date.parse('2026-07-18T12:00:00.000Z');
+  const before = (ms: number) => new Date(NOW - ms).toISOString();
+
+  it('says now, how long ago, then the date', () => {
+    expect(formatRelative(before(20_000), NOW, 'tr')).toBe('şimdi');
+    expect(formatRelative(before(20_000), NOW, 'en')).toBe('now');
+    expect(formatRelative(before(5 * 60_000), NOW, 'tr')).toBe('5 dk önce');
+    expect(formatRelative(before(90 * 60_000), NOW, 'en')).toBe('1 h 30 min ago');
+    expect(formatRelative(before(48 * 3_600_000), NOW, 'tr')).toBe('16.07.2026');
+  });
+});
+
+// One place for the words of the app: a changed unit in the catalogue changes every duration.
+describe('the words of a duration', () => {
+  it.each([
+    ['tr', tr],
+    ['en', en],
+  ] as const)('come from the %s catalogue', (locale, table) => {
+    const NOW = Date.parse('2026-07-18T12:00:00.000Z');
+    const units = [table['common.hourShort'], table['common.minuteShort']];
+    expect(formatShortDuration(90 * 60_000, locale)).toBe(`1 ${units[0]} 30 ${units[1]}`);
+    expect(formatRelative(new Date(NOW).toISOString(), NOW, locale)).toBe(table['common.justNow']);
+    expect(formatRelative(new Date(NOW - 5 * 60_000).toISOString(), NOW, locale)).toBe(
+      table['common.timeAgo'].replace('{time}', `5 ${units[1]}`),
+    );
+    expect(formatTerminalSessionDuration(new Date(NOW - 93_000).toISOString(), new Date(NOW).toISOString(), locale)).toBe(
+      `1 ${units[1]} 33 ${table['common.secondShort']}`,
+    );
   });
 });
 

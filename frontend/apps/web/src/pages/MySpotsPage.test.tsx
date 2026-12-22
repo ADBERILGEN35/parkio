@@ -1,7 +1,7 @@
-import type { Spot } from '@parkio/types';
+import type { CaseAboutMe, Spot } from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
@@ -30,11 +30,17 @@ const spot: Spot = {
   filledReportCount: 0,
 };
 
-function useMySpotsHandlers(spots: Spot[]) {
+function useMySpotsHandlers(spots: Spot[], decisions: unknown[] = []) {
+  const reads = { decisions: 0 };
   server.use(
     http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json(spots)),
+    http.get(`${API_BASE}/moderation/cases/me`, () => {
+      reads.decisions += 1;
+      return HttpResponse.json(decisions);
+    }),
   );
+  return reads;
 }
 
 describe('MySpotsPage', () => {
@@ -166,6 +172,31 @@ describe('MySpotsPage', () => {
     expect(getSpotStatusVisual('REJECTED').className).toMatch(/error/);
   });
 
+  it.each([
+    ['PENDING_VALIDATION', 'Your photo is being checked', null, null],
+    ['PENDING_REVIEW', 'Waiting for a moderator', null, null],
+    ['ACTIVE', 'On the map; other drivers can see it.', 'Show 12 Curb Lane on map', `/map?lat=41.01&lng=28.97&spot=${spot.id}`],
+    ['VERIFIED', 'another driver confirmed', 'Show 12 Curb Lane on map', `/map?lat=41.01&lng=28.97&spot=${spot.id}`],
+    ['SUSPICIOUS', 'after two it leaves the map', null, null],
+    ['FILLED', 'taken', null, null],
+    ['REVIEW_FAILED', 'not reviewed in time', 'Share a spot', '/upload'],
+  ] as const)('says what a %s spot means and what to do next (E2E-WC-14)', async (status, note, action, href) => {
+    const dated = status === 'ACTIVE' || status === 'VERIFIED' || status === 'SUSPICIOUS' || status === 'FILLED';
+    useMySpotsHandlers([{ ...spot, status, expiresAt: dated ? spot.expiresAt : null }]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const item = await screen.findByRole('listitem');
+    expect(item).toHaveTextContent(note);
+    expect(item).not.toHaveTextContent(/— ·|ends —/);
+    const links = within(item).getAllByRole('link');
+    expect(links[0]).toHaveAccessibleName('12 Curb Lane');
+    if (action) {
+      expect(within(item).getByRole('link', { name: action })).toHaveAttribute('href', href);
+    } else {
+      expect(links).toHaveLength(1);
+    }
+  });
+
   it('lists each shared spot as a list item', async () => {
     useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}9`, addressText: '9 Pier Road' }]);
     renderWithProviders(<MySpotsPage />, {
@@ -177,6 +208,104 @@ describe('MySpotsPage', () => {
     const list = screen.getByRole('list');
     expect(list.children).toHaveLength(2);
     expect([...list.children].every((child) => child.tagName === 'LI')).toBe(true);
+  });
+});
+
+describe('MySpotsPage with a rejection that came after the listing ended (D-B6)', () => {
+  const decision: CaseAboutMe = {
+    id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+    reason: 'FAKE_PHOTO',
+    resolutionAction: 'REJECT',
+    resolvedAt: '2026-06-13T13:00:00Z',
+    appealable: true,
+    appealStatus: null,
+    targetType: 'PARKING_SPOT',
+    spotId: spot.id,
+    appealDeadline: '2026-07-13T13:00:00Z',
+  };
+
+  const decisionPage = `/reports?caseId=${decision.id}`;
+
+  function renderPage() {
+    return renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+  }
+
+  it.each(['EXPIRED', 'FILLED'] as const)('says why on the %s spot, and where to appeal', async (status) => {
+    const other = { ...spot, id: `${spot.id.slice(0, -1)}6`, addressText: '6 Dock Lane' };
+    useMySpotsHandlers([{ ...spot, status }, { ...other, status }], [decision]);
+    renderPage();
+
+    expect(
+      await screen.findByText('A moderator rejected this spot after its listing ended. Reason: Fake photo.'),
+    ).toBeInTheDocument();
+    const [rejected, untouched] = screen.getAllByRole('listitem');
+    if (status === 'EXPIRED') expect(rejected).toHaveTextContent('Shown on the map; its listing has ended.');
+    expect(within(rejected!).getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', decisionPage);
+    expect(untouched).not.toHaveTextContent(/moderator/);
+  });
+
+  it('links to the decision when it cannot be appealed any more', async () => {
+    useMySpotsHandlers(
+      [{ ...spot, status: 'EXPIRED' }],
+      [{ ...decision, appealable: false, appealStatus: 'REJECTED' }],
+    );
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: 'See the decision' })).toHaveAttribute('href', decisionPage);
+    expect(screen.queryByRole('link', { name: 'Appeal this decision' })).not.toBeInTheDocument();
+  });
+
+  it('names a misuse in the words for the person it is about', async () => {
+    useMySpotsHandlers([{ ...spot, status: 'EXPIRED' }], [{ ...decision, reason: 'ABUSE_REPORT' }]);
+    renderPage();
+
+    expect(await screen.findByText(/Reason: Misuse of the service\.$/)).toBeInTheDocument();
+  });
+
+  it.each(['AI_UNCERTAIN', 'SOMETHING_NEW'])('gives no reason it cannot name (%s)', async (reason) => {
+    useMySpotsHandlers([{ ...spot, status: 'EXPIRED' }], [{ ...decision, reason }]);
+    renderPage();
+
+    expect(await screen.findByText('A moderator rejected this spot after its listing ended.')).toBeInTheDocument();
+    expect(screen.queryByText(/Reason|Unknown|SOMETHING_NEW/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an appeal took the decision back', { appealable: false, appealStatus: 'ACCEPTED' }],
+    ['the decision is about the account', { targetType: 'USER', spotId: null }],
+    ['the decision is one this build does not know', { resolutionAction: 'SOMETHING_NEW' }],
+  ])('stays an ended spot when %s', async (_case, change) => {
+    const reads = useMySpotsHandlers([{ ...spot, status: 'EXPIRED' }], [{ ...decision, ...change }]);
+    renderPage();
+
+    await waitFor(() => expect(reads.decisions).toBe(1));
+    expect(await screen.findByText('Shown on the map; its listing has ended.')).toBeInTheDocument();
+    expect(screen.queryByText(/moderator/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the page as it is when the decisions cannot be read', async () => {
+    useMySpotsHandlers([{ ...spot, status: 'EXPIRED' }]);
+    let failed = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () => {
+        failed += 1;
+        return HttpResponse.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+      }),
+    );
+    renderPage();
+
+    await waitFor(() => expect(failed).toBeGreaterThan(0));
+    expect(await screen.findByText('Shown on the map; its listing has ended.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks for the decisions only when a listing has ended', async () => {
+    const reads = useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}6`, status: 'PENDING_REVIEW' }]);
+    const { queryClient } = renderPage();
+
+    expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(reads.decisions).toBe(0);
   });
 });
 

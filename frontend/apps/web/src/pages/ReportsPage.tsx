@@ -1,4 +1,4 @@
-import type { ModerationAppeal, ModerationReport } from '@parkio/types';
+import { isReportCaseClosed, type ModerationAppeal, type ModerationReport } from '@parkio/types';
 import { Card, EmptyState, Icon, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -158,13 +158,17 @@ function ReportItem({ report }: { report: ModerationReport }) {
       ) : null}
 
       <div className="mt-sm flex flex-wrap items-center gap-xs">
-        {report.caseId ? (
-          <SoftBadge tone="primary" icon="gavel">
-            {t('reports.caseOpened')}
-          </SoftBadge>
-        ) : (
+        {!report.caseId ? (
           <SoftBadge tone="neutral" icon="check_circle">
             {t('reports.recorded')}
+          </SoftBadge>
+        ) : isReportCaseClosed(report) ? (
+          <SoftBadge tone="neutral" icon="gavel">
+            {t('reports.caseClosed')}
+          </SoftBadge>
+        ) : (
+          <SoftBadge tone="primary" icon="gavel">
+            {t('reports.caseOpened')}
           </SoftBadge>
         )}
         <span className="text-label-sm text-on-surface-variant">

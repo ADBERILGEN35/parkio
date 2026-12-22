@@ -41,7 +41,9 @@ Exact configuration keys, defaults, and disable behavior. Source:
 |-----|---------|------------------|
 | `parkio.lifecycle.parking-expiry.enabled` | `true` | Stale spots remain visible |
 | `parkio.lifecycle.moderation-timeout.enabled` | `true` | Spots stuck in moderation |
+| `parkio.parking.retention.ended-spots-enabled` | `true` (dry run) | Ended spots, their history and their photos are kept past 365 days |
 | `parkio.lifecycle.retention.outbox-enabled` | `true` | Outbox table growth |
+| `parkio.lifecycle.outcome-history-retention.enabled` | `true` (dry run) | Outcomes and their shadow rows are kept past 365 days; the shadow claims stay bounded |
 
 ## Municipal parking sources (DATA-WP-01)
 

@@ -32,6 +32,30 @@ function SpotPageProbe() {
 }
 
 describe('SelectedSpotPreview', () => {
+  const inTwoHours = () => new Date(Date.now() + 2 * 3_600_000 + 30_000).toISOString();
+
+  it('shows the community warning of a spot that is still listed, with its remaining time', () => {
+    renderWithProviders(
+      <SelectedSpotPreview
+        spot={{ ...spot, status: 'SUSPICIOUS', communityWarning: 'REPORTED_RISKY', expiresAt: inTwoHours() }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('A driver reported a problem with this spot. Check before you park.')).toBeInTheDocument();
+    expect(screen.getByText(/2h left/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a taken spot', { status: 'FILLED' as const, expiresAt: inTwoHours() }],
+    ['a spot without an end', { expiresAt: null }],
+  ])('counts nothing down on %s', (_, change) => {
+    renderWithProviders(<SelectedSpotPreview spot={{ ...spot, ...change }} onClose={vi.fn()} />);
+
+    expect(screen.getByText('Street parking')).toBeInTheDocument();
+    expect(screen.queryByText(/left|—/)).not.toBeInTheDocument();
+  });
+
   it('hands its distance over to the spot page, as the result card does (VWB-01)', async () => {
     renderWithProviders(
       <Routes>

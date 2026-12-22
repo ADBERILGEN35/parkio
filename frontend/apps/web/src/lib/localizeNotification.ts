@@ -227,6 +227,21 @@ function localizeSystem(
         ),
       };
     }
+    case 'appealAcceptedNotRestored': {
+      // The suspension was reversed, but the account stays suspended by a later decision, if there is one.
+      const points = pointsSentence(meta, `${CONTENT}.system.appealAccepted.points`, t);
+      const trust = trustSentence(meta, 'increased', t);
+      if (points === null || trust === null) return null;
+      return {
+        title: t(`${CONTENT}.system.appealResolved.title`),
+        body: sentences(
+          t(`${CONTENT}.system.appealAcceptedNotRestored.body`),
+          points,
+          trust,
+          t(`${CONTENT}.system.appealAcceptedNotRestored.laterSuspension`),
+        ),
+      };
+    }
     case 'spotClaimUndone': {
       const points = pointsSentence(meta, `${CONTENT}.system.spotClaimUndone.points`, t);
       const trust = trustSentence(meta, 'decreased', t);
@@ -301,6 +316,7 @@ const MODERATION_SYSTEM_KEYS = new Set([
   'moderationCaseResolved',
   'appealResolved',
   'appealAccepted',
+  'appealAcceptedNotRestored',
   'accountRestored',
 ]);
 

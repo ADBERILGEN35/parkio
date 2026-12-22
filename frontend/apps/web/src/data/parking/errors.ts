@@ -9,6 +9,9 @@ export function mapParkingReportError(error: ParkioApiError): string | null {
   if (error.status === 404) {
     return i18n.t('parking:spotDetail.spotGone');
   }
+  if (error.code === 'SPOT_REPORT_WINDOW_CLOSED') {
+    return i18n.t('errors:code.SPOT_REPORT_WINDOW_CLOSED');
+  }
   // moderation-service refuses a report of the reporter's own spot with 403.
   if (error.status === 403) {
     return i18n.t('parking:spotDetail.reportOwnSpot');
@@ -21,8 +24,15 @@ export function mapParkingActionError(error: ParkioApiError): string | null {
   if (error.status === 404) {
     return i18n.t('parking:spotDetail.spotGone');
   }
+  if (error.code === 'OWNER_CANNOT_VERIFY' || error.code === 'OWNER_CANNOT_CLAIM') {
+    return i18n.t('parking:spotDetail.ownSpotBody');
+  }
   if (error.status === 409 && error.code === 'ACTIVE_PARKING_SESSION_EXISTS') {
     return i18n.t('parking:spotDetail.claimAlreadyActive');
+  }
+  // The same request is still running: nothing is known about the spot yet.
+  if (error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
+    return i18n.t('errors:code.IDEMPOTENCY_REQUEST_IN_PROGRESS');
   }
   if (error.status === 409) {
     return error.code === 'ALREADY_VERIFIED'

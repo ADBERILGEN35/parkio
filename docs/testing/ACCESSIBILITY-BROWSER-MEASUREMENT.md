@@ -51,6 +51,7 @@ Later commits change only the measurement harness and this document, not the web
 | `/gamification` | yes | pass | pass | |
 | `/leaderboard` | yes | pass | pass | |
 | `/reports` | yes | pass | pass | |
+| Suspended account (any signed-in route) | refused | pass | pass | Added after the measurement above. The server refuses the session's refresh. Three states: the page itself, the decisions about the account behind its password, and the open appeal form, measured once the pressed button's colours have settled. |
 
 | Marketing page | TR | EN | Notes |
 |---|---|---|---|

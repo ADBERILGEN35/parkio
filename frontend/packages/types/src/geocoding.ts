@@ -16,6 +16,8 @@ export interface GeocodeResult {
   primary: string;
   /** Secondary label, e.g. "Konak, İzmir"; empty when unavailable. */
   secondary: string;
+  /** Province (il), which `secondary` may leave out ("Derik"). Absent when the server has none. */
+  province?: string | null;
   lat: number;
   lng: number;
 }

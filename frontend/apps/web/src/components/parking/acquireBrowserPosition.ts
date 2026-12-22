@@ -6,7 +6,8 @@ export type BrowserGeolocationFailure =
   | 'timeout';
 
 export type BrowserGeolocationResult =
-  | { ok: true; latitude: number; longitude: number }
+  /** `accuracy`: the radius in metres the browser is about 95% sure of. */
+  | { ok: true; latitude: number; longitude: number; accuracy: number }
   | { ok: false; reason: BrowserGeolocationFailure };
 
 const DEFAULT_OPTIONS: PositionOptions = {
@@ -34,6 +35,7 @@ export function acquireBrowserPosition(
           ok: true,
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
         });
       },
       (error) => {

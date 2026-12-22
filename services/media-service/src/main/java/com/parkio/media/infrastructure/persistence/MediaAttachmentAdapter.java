@@ -20,10 +20,11 @@ public class MediaAttachmentAdapter implements MediaAttachments {
 
     static final String ATTACH_TYPE = "ParkingSpotCreated";
     static final String RELEASE_TYPE = "ParkingSpotReviewFailed";
+    static final String SPOT_DELETED_TYPE = "ParkingSpotDeleted";
 
     // An attach older than the row's last attach or release is a late event of an earlier spot.
     private static final String ATTACH = """
-            UPDATE media_files SET attached_spot_id = ?, attached_at = ?
+            UPDATE media_files SET attached_spot_id = ?, attached_at = ?, spot_deleted_at = NULL
             WHERE id = ?
               AND (attached_at IS NULL OR attached_at <= ?)
               AND (released_at IS NULL OR released_at <= ?)
@@ -31,6 +32,16 @@ public class MediaAttachmentAdapter implements MediaAttachments {
     private static final String RELEASE = """
             UPDATE media_files SET attached_spot_id = NULL, released_at = ?
             WHERE id = ? AND attached_spot_id = ?
+            """;
+    // A photo stored before attachments were recorded, or freed by a failed review, has no spot here. A deleted
+    // photo the spot held is one the clean-up withdrew and then kept for it (the owner had stored the file again,
+    // and owners cannot delete an attached photo): it counts as withdrawn again, from now on.
+    private static final String SPOT_DELETED = """
+            UPDATE media_files
+            SET unattached_expired_at = CASE WHEN status = 'DELETED' AND attached_spot_id IS NOT NULL
+                                             THEN COALESCE(unattached_expired_at, ?) ELSE unattached_expired_at END,
+                attached_spot_id = NULL, released_at = ?, spot_deleted_at = ?
+            WHERE id = ? AND (attached_spot_id = ? OR attached_spot_id IS NULL)
             """;
 
     private final JdbcTemplate jdbc;
@@ -62,6 +73,18 @@ public class MediaAttachmentAdapter implements MediaAttachments {
                 return false;
             }
             jdbc.update(RELEASE, Timestamp.from(releasedAt), mediaId, spotId);
+            return true;
+        }));
+    }
+
+    @Override
+    public boolean spotDeleted(UUID eventId, UUID mediaId, UUID spotId, Instant deletedAt) {
+        Timestamp at = Timestamp.from(deletedAt);
+        return Boolean.TRUE.equals(tx.execute(status -> {
+            if (!firstDelivery(eventId, SPOT_DELETED_TYPE)) {
+                return false;
+            }
+            jdbc.update(SPOT_DELETED, Timestamp.from(clock.instant()), at, at, mediaId, spotId);
             return true;
         }));
     }

@@ -143,8 +143,11 @@ Privilege boundaries / enforcement notes:
   whose invite was moved away takes the caller's invite, and one that never had an
   invite takes none, so an invite holder cannot take away the owner's way to finish.
   Residual: when the invite holder registered the address first, their invite is the
-  account's own; spending it elsewhere stops the owner's finish once, and one
-  registration with the owner's own invite restores it for good.
+  account's own. Spending it elsewhere stops every way to finish: the mailed links are
+  refused, and neither "forgot password" nor a resend sends a link that works. One
+  registration with the owner's own invite restores them for good; if that invite has
+  expired meanwhile the registration is refused, and only a new invite from an operator
+  helps. An invite already reserved for the account keeps working past its expiry.
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
   accounts. An unverified account gets a reset link too, and completing the reset

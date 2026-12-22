@@ -3,6 +3,7 @@ import { ConflictError, ParkioApiError, RateLimitError, ServerError, ValidationE
 import type { Translator } from '@/i18n/LocaleProvider';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { draftPhotoExists } from '../prepareImage';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { PhotoStep } from '../steps/PhotoStep';
 import { useDraftUpload } from '../useDraftUpload';
@@ -92,6 +93,7 @@ describe('a photo the server refuses', () => {
   it.each([
     ['a too large file', new ParkioApiError(413, envelope('FILE_TOO_LARGE')), 'FILE_TOO_LARGE'],
     ['an empty file at the server', new ValidationError(400, envelope('EMPTY_FILE')), 'EMPTY_FILE'],
+    ['a photo below the server minimum', new ValidationError(422, envelope('IMAGE_TOO_SMALL')), 'IMAGE_TOO_SMALL'],
     [
       'a progressive photo the server cannot decode within its limits',
       new ValidationError(422, envelope('PROGRESSIVE_IMAGE_TOO_LARGE')),
@@ -207,5 +209,56 @@ describe('a photo the server refuses', () => {
     expect(after.mediaId).toBeNull();
     expect(after.uploadPhase).toBe('duplicate');
     expect(after.description).toBe('Synthetic note');
+  });
+
+  describe('publishing with a photo the server no longer has', () => {
+    const t: Translator = (key) => tr[key];
+
+    beforeEach(() => {
+      const store = useShareDraftStore.getState();
+      store.setUploadKey('first-key');
+      store.setMediaId('media-1');
+      store.setUpload('ready', 1);
+      store.setDescription('Synthetic note');
+      store.setStep('review');
+    });
+
+    afterEach(() => jest.mocked(draftPhotoExists).mockReturnValue(true));
+
+    it('uploads the same photo again under a new key and keeps the rest of the draft', async () => {
+      uploadDraftPhoto.mockResolvedValue({ mediaId: 'media-2', status: 'READY' });
+      renderHook(() => useDraftUpload());
+      await flush();
+      expect(uploadDraftPhoto).not.toHaveBeenCalled();
+
+      let message = '';
+      act(() => {
+        message = publishErrorMessage(new ValidationError(422, envelope('MEDIA_UNAVAILABLE')), t);
+      });
+      expect(message).toBe(tr['share.upload.uploadingAgain']);
+      await flush();
+
+      expect(uploadDraftPhoto).toHaveBeenCalledTimes(1);
+      expect(uploadDraftPhoto.mock.calls[0][0]).toMatchObject({ uri: 'file://draft/photo.jpg' });
+      // The old key would replay the first upload's answer: the media that is gone.
+      expect(uploadDraftPhoto.mock.calls[0][1]).not.toBe('first-key');
+      const after = useShareDraftStore.getState();
+      expect(after.mediaId).toBe('media-2');
+      expect(after.uploadPhase).toBe('ready');
+      expect(after.step).toBe('review');
+      expect(after.description).toBe('Synthetic note');
+    });
+
+    it('asks for a new photo when the draft file is gone from the phone too', () => {
+      jest.mocked(draftPhotoExists).mockReturnValue(false);
+      expect(publishErrorMessage(new ValidationError(422, envelope('MEDIA_UNAVAILABLE')), t)).toBe(
+        tr['share.draft.photoMissing'],
+      );
+      const after = useShareDraftStore.getState();
+      expect(after.photo).toBeNull();
+      expect(after.mediaId).toBeNull();
+      expect(after.step).toBe('photo');
+      expect(after.description).toBe('Synthetic note');
+    });
   });
 });

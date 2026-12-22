@@ -1,9 +1,9 @@
 import { createIdempotencyKey } from '@parkio/api-client';
-import type { ParkingSessionResponse, StartParkingSessionRequest } from '@parkio/types';
+import type { ParkingSessionResponse } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ParkioSdk } from '@/app/sdk';
 import {
-  invalidateParkingSessionHistory,
+  removeFromParkingSessionHistory,
   setActiveParkingSession,
   syncAfterParkingSessionTerminal,
 } from '@/data/parking/sessionCache';
@@ -14,16 +14,6 @@ import {
  * on success. Higher-level flow state (geolocation, ambiguous retry) is layered
  * on top in the feature hooks — this module never bypasses the SDK.
  */
-
-export function createStartParkingSessionMutationOptions(sdk: ParkioSdk, queryClient: QueryClient) {
-  return {
-    mutationFn: (body: StartParkingSessionRequest): Promise<ParkingSessionResponse> =>
-      sdk.parkingApi.startParkingSession(body, createIdempotencyKey()),
-    onSuccess: (session: ParkingSessionResponse) => {
-      setActiveParkingSession(queryClient, session);
-    },
-  };
-}
 
 export function createCompleteParkingSessionMutationOptions(
   sdk: ParkioSdk,
@@ -65,8 +55,8 @@ export function createDeleteParkingSessionMutationOptions(sdk: ParkioSdk, queryC
   return {
     mutationFn: (sessionId: string): Promise<void> =>
       sdk.parkingApi.deleteParkingSession(sessionId),
-    onSuccess: async () => {
-      await invalidateParkingSessionHistory(queryClient);
+    onSuccess: (_answer: void, sessionId: string) => {
+      removeFromParkingSessionHistory(queryClient, sessionId);
     },
   };
 }
@@ -77,8 +67,8 @@ export function createDeleteParkingSessionHistoryMutationOptions(
 ) {
   return {
     mutationFn: (): Promise<void> => sdk.parkingApi.deleteParkingSessionHistory(),
-    onSuccess: async () => {
-      await invalidateParkingSessionHistory(queryClient);
+    onSuccess: () => {
+      removeFromParkingSessionHistory(queryClient);
     },
   };
 }

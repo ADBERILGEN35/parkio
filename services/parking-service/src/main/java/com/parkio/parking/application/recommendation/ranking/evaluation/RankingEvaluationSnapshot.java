@@ -5,7 +5,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Privacy-safe durable evaluation snapshot (no identity / location / candidate IDs). */
+/**
+ * Privacy-safe durable evaluation snapshot (no identity / location / candidate IDs). The traffic class
+ * says what kind of traffic caused it, never whose.
+ */
 public record RankingEvaluationSnapshot(
         UUID evaluationId,
         Instant createdAt,
@@ -21,7 +24,8 @@ public record RankingEvaluationSnapshot(
         List<Integer> shadowOrderByOrdinal,
         String featuresJson,
         Boolean top1Agreement,
-        Integer top3Overlap) {
+        Integer top3Overlap,
+        RankingEvaluationTrafficClass trafficClass) {
 
     public RankingEvaluationSnapshot {
         Objects.requireNonNull(evaluationId, "evaluationId");
@@ -33,6 +37,7 @@ public record RankingEvaluationSnapshot(
         Objects.requireNonNull(inventoryComposition, "inventoryComposition");
         Objects.requireNonNull(deterministicOrderByOrdinal, "deterministicOrderByOrdinal");
         Objects.requireNonNull(featuresJson, "featuresJson");
+        Objects.requireNonNull(trafficClass, "trafficClass");
         deterministicOrderByOrdinal = List.copyOf(deterministicOrderByOrdinal);
         shadowOrderByOrdinal =
                 shadowOrderByOrdinal == null ? null : List.copyOf(shadowOrderByOrdinal);

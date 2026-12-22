@@ -193,6 +193,58 @@ describe('product card components', () => {
     }
   });
 
+  it('shows the community warning and keeps counting down while the spot is listed', () => {
+    renderWithProviders(
+      <SpotResultCard
+        spot={{
+          ...publicSpot,
+          status: 'SUSPICIOUS',
+          communityWarning: 'MAYBE_TAKEN',
+          expiresAt: new Date(Date.now() + 5 * 60_000 + 30_000).toISOString(),
+        }}
+      />,
+    );
+
+    expect(screen.getByText('A driver reported that this spot may be taken.')).toBeInTheDocument();
+    expect(screen.getByText(/5m left/)).toBeInTheDocument();
+  });
+
+  it.each(['FILLED', 'EXPIRED', 'REJECTED', 'SUSPICIOUS'] as const)(
+    'counts nothing down on a %s spot, whose stored end stays in the answer',
+    (status) => {
+      renderWithProviders(
+        <SpotResultCard
+          spot={{
+            ...publicSpot,
+            status,
+            communityWarning: null,
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          }}
+        />,
+      );
+
+      expect(screen.getByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
+      expect(screen.queryByText(/left/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the remaining time of a reported spot for its owner, whose answer carries no warning', () => {
+    renderWithProviders(
+      <SpotResultCard
+        spot={{ ...ownerSpot, status: 'SUSPICIOUS', expiresAt: new Date(Date.now() + 5.5 * 60_000).toISOString() }}
+        showOwnerMetrics
+      />,
+    );
+
+    expect(screen.getByText(/5m left/)).toBeInTheDocument();
+  });
+
+  it('shows a confidence share as a percentage', () => {
+    renderWithProviders(<SpotResultCard spot={{ ...ownerSpot, confidenceScore: 0.6 } as Spot} showOwnerMetrics />);
+
+    expect(screen.getByText('Confidence 60%')).toBeInTheDocument();
+  });
+
   it('renders owner spot metrics only when requested and available', () => {
     renderWithProviders(<SpotResultCard spot={ownerSpot} showOwnerMetrics />);
 

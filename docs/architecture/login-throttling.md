@@ -69,9 +69,19 @@ inside one /64 is one client), an IPv4-mapped IPv6 address as the IPv4 client, a
 
 | Counter | Window | Effect |
 |---|---|---|
-| (account, client) failures | 24 h after the last failure | the pair waits 30 s from the 5th failure, 5 min from the 10th, 1 h from the 20th |
+| (account, client) failures | after the last failure: 1, 2, 3 or 4 h while it holds that many failures, 24 h from the 5th | the pair waits 30 s from the 5th failure, 5 min from the 10th, 1 h from the 20th |
 | account failures (all clients) | 1 h after the last failure | from the 50th failure each further failure makes the account's **unknown** clients wait 10 s; from the 100th, 60 s; from the 200th, 5 min |
 | known client of the account (one marker per client) | 14 days after that client's last login, password change, completed reset or successful refresh-token rotation | exempt from the account wait (its own pair tiers still apply) |
+
+**Memory.** A flood of made-up addresses leaves a pair counter, an account counter and a client set per
+attempt, each holding one failure. All three now expire after an hour; the pair counter and the set lived
+24 h before, so such a flood leaves about 24 times less in Redis (its limit is `PARKIO_REDIS_MAXMEMORY`). The
+window grows by an hour per failure, instead of being one hour for every small counter, so that waiting for
+a counter to expire never pays: with a flat hour a client could try 4 passwords every hour, about 96 a day,
+without ever meeting a wait. As it is, that client gets 24 a day (D3), fewer than one that sits the waits out
+(43, D2). The client set lives as long as the longest pair counter it names: a reset or an erasure finds the
+pairs through it. auth-service exports the server's memory and its refused writes for the alerts
+(`parkio_redis_memory_used_bytes`, `parkio_redis_memory_max_bytes`, `parkio_redis_oom_errors_total`).
 
 A client becomes **known** for an account when it logs in successfully (or changes the password with the
 right current password) or completes the account's password reset, and stays known while it rotates the
@@ -171,6 +181,7 @@ for the 10 s delay). The test asserts the v2 bounds and writes this table to
 | C2 | same: guesses per hour, hours 3-24 (max) | 12 | 12 |
 | D1 | One IPv4 address: guesses in hour 1 | 20 | 20 |
 | D2 | same: guesses in 24 h | 43 | 43 |
+| D3 | same, stopping before the first wait until its counter expires: guesses in 24 h | 4 | 24 |
 | E1 | IPv6 attacker with one /64, new address per attempt: guesses in 24 h | 8689 | 43 |
 | E2 | same: owner on a network used before, 144 logins: refused | 144/144 | 0/144 |
 | F1 | IPv6 attacker with one /48, new /64 per attempt: guesses in 24 h | 8689 | 466 |

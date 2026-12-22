@@ -780,7 +780,8 @@ how `notification-service` consumes it.
   by `source`. A `reasonCode` the service does not know is stored as `OTHER`.
 - **One notice per rejection:** the notice's id is derived from this event's `eventId`
   (`nameUUIDFromBytes("DecisionNotice|notification|" + eventId)`), which gamification-service
-  names as the `relatedEventId` of the owner's penalty. moderation-service's
+  names as the `relatedEventId` of the owner's penalty, whichever of this event and the
+  moderator's decision it handles first. moderation-service's
   `ParkingSpotRejectedByModerator` tells nothing itself. This event and the legacy
   `ParkingSpotRejected` still claim the per-spot inbox key `nameUUIDFromBytes("SpotRejectionNotice|"
   + parkingSpotId)` (event type `SpotRejectionNotice`), so the legacy event adds nothing after it.
@@ -850,10 +851,6 @@ that belong to no decision are notices of their own, as before.
   never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
   deactivates the user's device tokens. A moderator's `SUSPEND_USER` decision is always told:
   it names the case to appeal.
-- **Known limit:** when gamification-service handles `ParkingSpotRejectionApplied` before
-  `ParkingSpotRejectedByModerator`, it names the latter's `eventId` as the penalty's
-  `relatedEventId`, so the penalty arrives as a notice of its own beside the rejection's. A
-  gamification-service change (keep the applied rejection's `eventId`) closes it.
 - **Held facts:** a fact held for a decision whose notice never comes (the undo was lost, or
   its owner was erased) is removed by notification retention (`held_at` older than the
   notification retention, counted in its gauge) or, with the user's other data, by account
@@ -928,6 +925,30 @@ that belong to no decision are notices of their own, as before.
 | `occurredAt` | timestamp (UTC) | yes | When the spot failed; for reason `OWNER_ERASED`, when the spot's status history records its end. |
 
 - **Version:** 1. **Compatibility:** append-only.
+
+## ParkingSpotDeletedEvent
+
+- **Producer:** `parking-service` (`EndedSpotRetention`), when its retention deleted a spot that ended more than
+  `parkio.parking.retention.ended-spots` ago (default `P365D`), in the transaction of the deletion. None is sent
+  while that retention is in dry run (the default). Account erasure does not send it: media-service deletes an
+  erased owner's photos itself.
+- **Consumers:** `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`, inbox dedupe): marks
+  the photo for its clean-up, unless another spot holds it. The clean-up asks parking-service whether a spot uses
+  the photo, withdraws it, asks again after `parkio.media.unattached-cleanup.removal-grace` and deletes every
+  stored version. An event without `mediaId` is ignored. The other consumers of the topic ignore the type.
+- **Release order:** a media-service image without this consumer acknowledges the event and keeps the photo for
+  good, so parking's dry run goes off only once media-service handles it, and media-service is rolled back only
+  with that dry run on, no unpublished event and no consumer lag.
+- **Envelope:** `eventType=ParkingSpotDeleted`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key; random, so a spot deleted again after a database restore is a new event. |
+| `parkingSpotId` | UUID (string) | yes | The deleted spot (partition key). |
+| `mediaId` | UUID (string) | no | The spot's photo. Null when the spot had none (an erased owner's). |
+| `occurredAt` | timestamp (UTC) | yes | When the spot was deleted. |
+
+It names no user. **Version:** 1. **Compatibility:** append-only.
 
 ## ParkingSpotRejectionAppliedEvent
 
@@ -1132,7 +1153,7 @@ not an implemented restore guard.
 | `points` | integer | yes | Positive magnitude deducted. |
 | `sourceType` | string (enum) | yes | Why: `PENALTY_ILLEGAL_RISK`, `PENALTY_FAKE`, `PENALTY_SPAM`. A reversed reward carries the reward's type (`PARKING_CLAIMED` for an undone claim); see "Refunds and the trust ledger". |
 | `totalPoints` | integer | yes | New lifetime total after deduction (never below 0). |
-| `relatedEventId` | UUID (string) | no | The upstream event that triggered the penalty; for a reversed reward the `ParkingSpotClaimUndone` event; may be `null`. |
+| `relatedEventId` | UUID (string) | no | The upstream event that triggered the penalty; for a reversed reward the `ParkingSpotClaimUndone` event; may be `null`. For the penalty of a rejected spot (`PENALTY_ILLEGAL_RISK`) it is the `eventId` of the `ParkingSpotRejectionApplied`, which notification-service relies on. |
 | `occurredAt` | timestamp (UTC) | yes | When the deduction was applied. |
 | `aggregateVersion` | integer | yes (since U12) | `user_level_progress` row version after this change; see Ordering. |
 | `refund` | boolean | no (since the refunds release) | `true` when the change gives back an earlier one (accepted appeal or undone claim); `relatedEventId` is then the reversal or undo event. analytics-service leaves such events out of earned and deducted counts; notification-service sends no separate notice for them. Absent or `false` otherwise. |
@@ -1397,19 +1418,24 @@ closed, review failed, stale decision) and publishes `ParkingSpotRejectionApplie
 (topic `parkio.parking.spot`, sources `AI` and `MODERATOR`, #917) only for a rejection that
 ended the spot. The two consumers below join both events per `parkingSpotId`.
 
-- **Producer milestone.** Each service keeps the earliest `occurredAt` of a
+- **Producer milestone (analytics-service).** It keeps the earliest `occurredAt` of a
   `ParkingSpotRejectionApplied` it has consumed (`event_producer_milestones`). A moderator
   decision with `occurredAt` at or after it was handled by a parking-service that publishes the
   applied event; an earlier one, or any while none has been consumed, may have been handled by
-  an older parking-service that publishes nothing.
+  an older parking-service that publishes nothing. gamification-service has a table of the same
+  name that it no longer reads or writes; its image before V22 does.
 - **gamification-service** (owner penalty: `PARKING_REJECTED_OWNER` points, clamped at 0, and
   `TRUST_SPOT_REJECTED_OWNER`): who is penalised still comes only from a moderator decision that
   names the owner. Per spot, under a row lock (`spot_rejection_penalties`), the penalty is taken
-  once, when the spot has an owner-naming decision and either a `MODERATOR` applied event or a
-  decision older than the milestone. The ledger key is `spot:<parkingSpotId>:PARKING_REJECTED_OWNER`;
+  once, when both an owner-naming decision and a `MODERATOR` applied event were handled, in
+  either order. The row keeps the applied event's id (`applied_event_id`, V22), and the penalty's
+  `PointsDeducted` and `TrustScoreUpdated` name it as `relatedEventId` in both orders and after a
+  redelivery, so notification-service adds them to the rejection's notice. Only a row in which an
+  image before V22 recorded the applied event has no id; its penalty names the moderator's
+  decision and arrives as a notice of its own. The ledger key is `spot:<parkingSpotId>:PARKING_REJECTED_OWNER`;
   a ledger row of the same source type for the same owner and spot, including one keyed by the
   moderator's event id from before this change, also blocks it, so a late redelivery takes
-  nothing twice. An `AI` applied event penalises no one and only feeds the milestone. An erased
+  nothing twice. An `AI` applied event penalises no one. An erased
   owner is fenced and their rows are deleted. Both handlers take the owner fence before the spot
   row, in erasure's order. Rows are deleted after the inbox retention plus 15 days; decisions
   waiting over an hour are the gauge `parkio.gamification.rejection.penalty.waiting.count`.
@@ -1424,11 +1450,11 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   count per spot (`spot_rejection_counts`, kept without a retention). `PARKING_REJECTED` includes
   AI rejections from the release on, with no backfill. The optional `appliedAfterEnd` and
   `wasPublished` fields change nothing here: an applied rejection counts whatever their values.
-- **Release order.** Either order is safe: before parking-service publishes the applied event
-  both services behave as before (decision penalised and counted as it arrives, now once per
-  spot); after it, from the first applied event consumed. Until then a decision parking-service
-  ignored is still penalised and counted. Rolling parking-service back to an image without the
-  event leaves real rejections decided after the milestone unpenalised and uncounted; the
+- **Release order.** gamification-service charges nothing without the applied event, so it needs
+  a parking-service that publishes it (#917). analytics-service
+  is safe in either order: until the first applied event is consumed it counts a decision as it
+  arrives, also one parking-service ignored. Rolling parking-service back to an image without the
+  event leaves real rejections unpenalised, and uncounted when decided after the milestone; the
   alert `GamificationRejectionPenaltiesWaiting` fires when owner-naming decisions keep waiting
   and gamification-service handled no moderator applied event for 6h
   (`parkio.gamification.rejection.applied.moderator`, a counter from 0 at startup).
@@ -1475,9 +1501,11 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 > Erased users (D-P7): where a case or an appeal still names an erased user, moderation-service sends the
 > erasure sentinel (`00000000-0000-4000-8000-000000000001`) in their place, never their id:
 > `ModerationCaseResolved.targetId` of a USER case and `AppealResolved.userId`. A spot decision names no
-> owner when the owner was erased (`ownerUserId` absent, as for a review-queue decision, here and in
+> owner when the owner was erased (`ownerUserId` is `null`, as for a review-queue decision, here and in
 > `ParkingSpotRejectedByModerator`), and no `UserRestored` is sent for an erased account.
-> notification-service creates no notice for the sentinel.
+> notification-service creates no notice for the sentinel, and gamification-service takes nothing from
+> it (`ModerationCaseResolved`) and gives nothing back to it (`ModerationDecisionReversed`). Images of
+> both from before #995 act on it like on a user, so deploy them with or before moderation-service.
 
 ## ModerationDecisionReversedEvent
 
@@ -1520,7 +1548,10 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
   revokes the user's active refresh tokens; restoration re-enables login without
-  resurrecting old tokens), `notification-service` (inform the user; a suspension also
+  resurrecting old tokens; a decision of moderation-service is also a row in the admin audit
+  log, with `caseId`, `caseReason` and `moderatorId`; for a SUPER_ADMIN account it applies only
+  an active SUPER_ADMIN's decision, and never one that suspends the last SUPER_ADMIN who can
+  sign in), `notification-service` (inform the user; a suspension also
   deactivates the user's active device tokens registered no later than its `occurredAt`),
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on

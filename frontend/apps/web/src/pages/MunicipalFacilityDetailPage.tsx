@@ -126,6 +126,16 @@ function FacilityOccupancySection({
           {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
         </SoftBadge>
 
+        {isLive && facility.availableSpaces === 0 ? (
+          <SoftBadge
+            tone={occupancyKind === 'live' ? 'danger' : 'warning'}
+            className="w-fit"
+            data-testid="municipal-full"
+          >
+            {t('municipal.full')}
+          </SoftBadge>
+        ) : null}
+
         {facility.accessClassification ? (
           <SoftBadge
             tone={

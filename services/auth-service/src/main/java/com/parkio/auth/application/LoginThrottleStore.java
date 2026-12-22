@@ -2,6 +2,7 @@ package com.parkio.auth.application;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -20,6 +21,13 @@ public interface LoginThrottleStore {
      */
     long increment(String key, Duration window);
 
+    /**
+     * As {@link #increment(String, Duration)} with a lifetime that depends on the new value: the first of
+     * {@code windows} at 1, the second at 2, and the last one from there on. At least one window, each at least
+     * 1 ms.
+     */
+    long increment(String key, List<Duration> windows);
+
     /** The counter's value; zero when it is absent. */
     long read(String key);
 
@@ -37,8 +45,9 @@ public interface LoginThrottleStore {
     Duration tryHold(Map<String, Duration> markers);
 
     /**
-     * Adds {@code member} to the plain set {@code key} and (re)sets the set's lifetime to {@code keyTtl} in
-     * one atomic step. {@code keyTtl} is at least 1 ms; a shorter one is refused with
+     * Adds {@code member} to the plain set {@code key} and makes the set live at least {@code keyTtl} from now,
+     * in one atomic step: a lifetime that still runs longer is kept, since an earlier member may need it.
+     * {@code keyTtl} is at least 1 ms; a shorter one is refused with
      * {@link IllegalArgumentException} before anything is written.
      */
     void addToSet(String key, String member, Duration keyTtl);

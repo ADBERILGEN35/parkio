@@ -1,8 +1,8 @@
 import type { AnalyticsOverview } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { AnalyticsPage } from './AnalyticsPage';
@@ -22,6 +22,7 @@ function useAnalyticsHandlers() {
     http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/analytics/overview`, () => HttpResponse.json(overview)),
     http.get(`${API_BASE}/analytics/daily`, () => HttpResponse.json([])),
+    http.get(`${API_BASE}/analytics/points-refunds`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/analytics/parking`, () => HttpResponse.json([])),
     http.get(`${API_BASE}/analytics/metrics`, () => HttpResponse.json([])),
   );
@@ -46,7 +47,7 @@ describe('AnalyticsPage', () => {
       initialEntries: ['/analytics'],
     });
 
-    expect(await screen.findByText('No daily snapshots yet')).toBeInTheDocument();
+    expect(await screen.findByText('No daily snapshots in this range')).toBeInTheDocument();
   });
 
   // #809: the six ParkingSession metrics showed "Bilinmiyor"/"Unknown" in the metrics table.
@@ -165,5 +166,126 @@ describe('AnalyticsPage round 3', () => {
 
     expect(await screen.findByText('Tam bir kullanıcı kimliği (UUID) girin.')).toBeInTheDocument();
     expect(screen.queryByText(/Enter a valid user id/)).not.toBeInTheDocument();
+  });
+});
+
+describe('AnalyticsPage daily range', () => {
+  /** Evening in New York, already the next day in UTC: the range is in UTC days. */
+  const NOW = new Date('2026-12-22T01:30:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** Every range asked for, in order, for the daily rows and for the refunds. */
+  function useRangeHandlers() {
+    const asked = { daily: [] as string[], refunds: [] as string[] };
+    useAnalyticsHandlers();
+    server.use(
+      http.get(`${API_BASE}/analytics/daily`, ({ request }) => {
+        asked.daily.push(new URL(request.url).search);
+        return HttpResponse.json([]);
+      }),
+      http.get(`${API_BASE}/analytics/points-refunds`, ({ request }) => {
+        asked.refunds.push(new URL(request.url).search);
+        return HttpResponse.json([
+          {
+            date: '2026-12-01',
+            penaltyRefunds: 1,
+            penaltyRefundPoints: 20,
+            rewardReversals: 0,
+            rewardReversalPoints: 0,
+          },
+          {
+            date: '2026-12-09',
+            penaltyRefunds: 2,
+            penaltyRefundPoints: 1250,
+            rewardReversals: 3,
+            rewardReversalPoints: 45,
+          },
+        ]);
+      }),
+    );
+    return asked;
+  }
+
+  function renderPage() {
+    renderWithProviders(<AnalyticsPage />, { authRoles: ['ADMIN'], initialEntries: ['/analytics'] });
+  }
+
+  it('asks for the last 30 UTC days first', async () => {
+    const asked = useRangeHandlers();
+    renderPage();
+
+    await waitFor(() => expect(asked.daily).toEqual(['?from=2026-11-23&to=2026-12-22']));
+    expect(asked.refunds).toEqual(['?from=2026-11-23&to=2026-12-22']);
+    expect(screen.getByLabelText('First day (UTC)')).toHaveValue('2026-11-23');
+    expect(screen.getByLabelText('Last day (UTC)')).toHaveValue('2026-12-22');
+  });
+
+  it('lists the points given back and taken back, newest day first', async () => {
+    useRangeHandlers();
+    renderPage();
+
+    const table = (await screen.findByRole('columnheader', { name: 'Penalties given back' })).closest('table')!;
+    const rows = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['Dec 9, 2026', '2', '1,250', '3', '45'],
+      ['Dec 1, 2026', '1', '20', '0', '0'],
+    ]);
+  });
+
+  it('asks for a chosen range once it is submitted', async () => {
+    const asked = useRangeHandlers();
+    renderPage();
+    const user = userEvent.setup();
+    await waitFor(() => expect(asked.daily).toHaveLength(1));
+
+    fireEvent.change(screen.getByLabelText('First day (UTC)'), { target: { value: '2025-12-22' } });
+    expect(asked.daily).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+
+    // 366 days, both included: the longest range the server accepts.
+    await waitFor(() => expect(asked.daily.at(-1)).toBe('?from=2025-12-22&to=2026-12-22'));
+    await waitFor(() => expect(asked.refunds.at(-1)).toBe('?from=2025-12-22&to=2026-12-22'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['2026-12-23', '2026-12-22', 'The first day cannot be after the last day.'],
+    ['', '2026-12-22', 'Enter the first and the last day.'],
+    ['2025-12-21', '2026-12-22', 'Choose a range of at most 366 days.'],
+  ])('sends nothing for a range from "%s" to "%s"', async (from, to, problem) => {
+    const asked = useRangeHandlers();
+    renderPage();
+    const user = userEvent.setup();
+    await waitFor(() => expect(asked.daily).toHaveLength(1));
+
+    fireEvent.change(screen.getByLabelText('First day (UTC)'), { target: { value: from } });
+    fireEvent.change(screen.getByLabelText('Last day (UTC)'), { target: { value: to } });
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(problem);
+    expect(screen.getByLabelText('First day (UTC)')).toHaveAccessibleDescription(problem);
+    expect(asked.daily).toHaveLength(1);
+    expect(asked.refunds).toHaveLength(1);
+  });
+
+  it('keeps the daily rows when only the refunds cannot be read', async () => {
+    useRangeHandlers();
+    server.use(
+      http.get(`${API_BASE}/analytics/points-refunds`, () =>
+        HttpResponse.json(apiErrorBody('FORBIDDEN', 'No.'), { status: 403 }),
+      ),
+    );
+    renderPage();
+
+    expect(await screen.findByText('No daily snapshots in this range')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });

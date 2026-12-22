@@ -149,6 +149,14 @@ PARKING_FEED_DEFAULTS = {
     "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME": "30s",
 }
 PARKING_ALLOWED |= set(PARKING_FEED_DEFAULTS)
+# #523: İZUM waits 45s for the first byte, because most requests ran into the former 27s in slow hours, with
+# one retry instead of two. The check below pins the three keys to exactly these defaults.
+PARKING_IZUM_TIMING_DEFAULTS = {
+    "PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT": "45s",
+    "PARKIO_MUNICIPAL_IZUM_MAX_RETRIES": "1",
+    "PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME": "50s",
+}
+PARKING_ALLOWED |= set(PARKING_IZUM_TIMING_DEFAULTS)
 # #523: the optional CONNECT proxy of the İSPARK source. The check below pins both keys to exactly these
 # defaults; an empty host means a direct connection, so no deploy turns the proxy on by default.
 PARKING_ISPARK_PROXY_DEFAULTS = {
@@ -159,6 +167,20 @@ PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
 # PKREC-02: the ranking's favourite factor stays off while user-service favourites are off (application.yml
 # says true; with favourites off every lookup answers 404). The check below pins both off together.
 PARKING_ALLOWED |= {"PARKIO_SPA_RANKING_FAVOURITES_ENABLED"}
+# Ranking evaluations: the traffic class of this installation and the test accounts. The check below pins the
+# defaults, so no deploy declares its traffic organic by default.
+PARKING_EVALUATION_TRAFFIC_DEFAULTS = {
+    "PARKIO_SPA_RANKING_EVALUATION_TRAFFIC_CLASS": "UNKNOWN",
+    "PARKIO_SPA_RANKING_EVALUATION_CONTROLLED_QA_USER_IDS": "",
+}
+PARKING_ALLOWED |= set(PARKING_EVALUATION_TRAFFIC_DEFAULTS)
+# Recommendations: how long one channel's queries and the whole favourites lookup may take. The check below
+# pins both defaults.
+PARKING_RECOMMENDATION_BUDGET_DEFAULTS = {
+    "PARKIO_SPA_RECOMMENDATIONS_QUERY_TIMEOUT": "3s",
+    "PARKIO_USER_CLIENT_LOOKUP_BUDGET": "300ms",
+}
+PARKING_ALLOWED |= set(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -208,6 +230,13 @@ MODERATION_DEFAULTS = {
     "PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED": "true",
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
+# D-C4: before the ended-spot retention deletes any spot, parking-service asks moderation-service which ones a
+# case or an appeal still needs, and deletes nothing without an answer. Only parking-service may gain the key;
+# the check below pins it to exactly this default, the moderation-service of the production Compose network.
+PARKING_MODERATION_DEFAULTS = {
+    "PARKIO_MODERATION_SERVICE_URI": "http://moderation-service:8087",
+}
+PARKING_ALLOWED |= set(PARKING_MODERATION_DEFAULTS)
 # D-E1/D-E2: media-service asks parking-service which photos a spot uses before the owner's delete and the
 # unattached-photo clean-up delete anything. Only media-service may gain the key; the check below pins it
 # to exactly this default, the parking-service of the production Compose network.
@@ -393,8 +422,12 @@ YAML_PINNED = {
         "PARKIO_OUTBOX_DEADLETTER_RETENTION", "PARKIO_OUTBOX_DEADLETTER_RETENTION_BATCH_SIZE",
         "PARKIO_DECISION_AUDIT_RETENTION_ENABLED", "PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN",
         "PARKIO_DECISION_AUDIT_RETENTION", "PARKIO_DECISION_AUDIT_RETENTION_BATCH_SIZE",
+        "PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED", "PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN",
+        "PARKIO_OUTCOME_HISTORY_RETENTION", "PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE",
         "PARKIO_CALIBRATION_RETENTION_ENABLED", "PARKIO_CALIBRATION_RETENTION_DRY_RUN",
         "PARKIO_CALIBRATION_RETENTION", "PARKIO_CALIBRATION_RETENTION_BATCH_SIZE",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
@@ -645,12 +678,22 @@ feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.g
 check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s by example/default",
       not feed_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
+izum_drift = {k: penv.get(k) for k, v in PARKING_IZUM_TIMING_DEFAULTS.items() if penv.get(k) != v}
+check("parking İZUM read timeout 45s, one retry, whole response 50s by example/default",
+      not izum_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(izum_drift.items())) or f"{len(PARKING_IZUM_TIMING_DEFAULTS)} keys")
 proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
 uenv = dis["services"].get("user-service", {}).get("environment", {})
 check("ranking favourite factor off with user-service favourites off by example/default",
       penv.get("PARKIO_SPA_RANKING_FAVOURITES_ENABLED") == "false"
       and uenv.get("PARKIO_SPA_FAVOURITES_ENABLED") == "false",
       f"ranking={penv.get('PARKIO_SPA_RANKING_FAVOURITES_ENABLED')} favourites={uenv.get('PARKIO_SPA_FAVOURITES_ENABLED')}")
+traffic_drift = sorted(k for k, v in PARKING_EVALUATION_TRAFFIC_DEFAULTS.items() if penv.get(k) != v)
+check("parking ranking evaluations unclassified, no test accounts by example/default",
+      not traffic_drift, ", ".join(traffic_drift) or f"{len(PARKING_EVALUATION_TRAFFIC_DEFAULTS)} keys")
+budget_drift = sorted(k for k, v in PARKING_RECOMMENDATION_BUDGET_DEFAULTS.items() if penv.get(k) != v)
+check("parking recommendation budgets: channel queries 3s, favourites lookup 300ms by example/default",
+      not budget_drift, ", ".join(budget_drift) or f"{len(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)} keys")
 check("parking İSPARK proxy off (no host, port 3128) by example/default",
       not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})
@@ -684,6 +727,10 @@ check("moderation-service reaches parking-service at http://parking-service:8083
       "reversals on by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+spot_holds_drift = {k: penv.get(k) for k, v in PARKING_MODERATION_DEFAULTS.items() if penv.get(k) != v}
+check("parking-service reaches moderation-service at http://moderation-service:8087 by example/default",
+      not spot_holds_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(spot_holds_drift.items())) or f"{len(PARKING_MODERATION_DEFAULTS)} keys")
 mdenv = dis["services"].get("media-service", {}).get("environment", {})
 media_drift = {k: mdenv.get(k) for k, v in MEDIA_DEFAULTS.items() if mdenv.get(k) != v}
 check("media-service reaches parking-service at http://parking-service:8083 by example/default",

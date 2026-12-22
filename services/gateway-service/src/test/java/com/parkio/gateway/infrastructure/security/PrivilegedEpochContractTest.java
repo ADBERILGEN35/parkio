@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.admin.AdminApplicationService;
+import com.parkio.auth.application.admin.AdminAuditRecorder;
 import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.InboxEventRepository;
@@ -111,7 +112,7 @@ class PrivilegedEpochContractTest {
                 mock(RefreshTokenRepository.class), mock(RoleRepository.class),
                 mock(AdminAuditEventRepository.class), mock(OutboxEventAppender.class),
                 mock(InboxEventRepository.class), mock(AuthApplicationService.class),
-                mock(AdminMetrics.class), Clock.systemUTC());
+                mock(AdminAuditRecorder.class), mock(AdminMetrics.class), Clock.systemUTC());
         admin.revokeRole(UUID.randomUUID(), Set.of("SUPER_ADMIN"), adminAccount.id(), RoleName.ADMIN,
                 "synthetic demotion");
         assertThat(adminAccount.hasRole(RoleName.ADMIN)).isFalse();

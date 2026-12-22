@@ -7,6 +7,8 @@ import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.EmailLocale;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,6 +43,9 @@ public interface AuthUserRepository {
     boolean existsByEmail(String email);
 
     PageResult<AuthUser> search(AdminUserSearchQuery query);
+
+    /** The addresses of these accounts, read at once; an account that is unknown, erased or being erased is absent. */
+    Map<UUID, String> findEmails(Collection<UUID> ids);
 
     long count();
 

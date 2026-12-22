@@ -2,6 +2,7 @@ package com.parkio.notification.infrastructure.delivery;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.notification.application.NotificationCursor;
 import com.parkio.notification.application.port.DeviceTokenRepository;
 import com.parkio.notification.application.port.NotificationDeliveryAttemptRepository;
 import com.parkio.notification.application.port.NotificationPreferenceRepository;
@@ -480,6 +481,11 @@ class PushDeliveryWorkerTest {
             }
 
             @Override
+            public List<Notification> findByUserIdBefore(UUID userId, NotificationCursor before, int limit) {
+                return notifications.findByUserIdBefore(userId, before, limit);
+            }
+
+            @Override
             public long countUnreadByUserId(UUID userId) {
                 return notifications.countUnreadByUserId(userId);
             }
@@ -814,6 +820,12 @@ class PushDeliveryWorkerTest {
                     .filter(n -> n.userId().equals(userId))
                     .limit(limit)
                     .toList();
+        }
+
+        /** Paging is the database's order and its comparison of ids: {@code NotificationPagingHttpTest} covers it. */
+        @Override
+        public List<Notification> findByUserIdBefore(UUID userId, NotificationCursor before, int limit) {
+            throw new UnsupportedOperationException();
         }
 
         @Override

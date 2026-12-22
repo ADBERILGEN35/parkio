@@ -34,8 +34,8 @@ Consequences:
 
 - **Access token:** RS256 JWT, **~15 min TTL**, sent as `Authorization: Bearer <token>` on every non-public call. Validated at the edge against the JWKS; claims include `roles` and a `session_epoch`.
 - **Refresh token:** opaque, rotated on every refresh (family revocation on reuse). Two transports, selected by the `X-Parkio-Client` header:
-  - **Web transport (default):** HttpOnly refresh cookie set on login/refresh; the SPA calls the auth endpoints with `credentials: 'include'` and never sees the refresh token. `AuthResponse.refreshToken` is omitted.
-  - **Token transport (`X-Parkio-Client: mobile`):** `AuthResponse` includes the rotated `refreshToken`; the client stores it securely and sends it in the body of `/auth/refresh-token` and `/auth/logout`. Works from any runtime (native, server, scripts) — this is the practical mode for prototypes.
+  - **Web transport (default):** HttpOnly refresh cookie set on login/refresh; the SPA calls the auth endpoints with `credentials: 'include'` and never sees the refresh token. `AuthResponse.refreshToken` is omitted. Refresh and logout also need the CSRF token in an `X-XSRF-TOKEN` header, or they answer `403 CSRF_TOKEN_REQUIRED`: take it from `csrfToken` in the login or refresh answer, or from `token` in `GET /auth/csrf`.
+  - **Token transport (`X-Parkio-Client: mobile`):** `AuthResponse` includes the rotated `refreshToken`; the client stores it securely and sends it in the body of `/auth/refresh-token` and `/auth/logout`. Works from native apps, servers and scripts — this is the practical mode for prototypes. It does not work from a web page: auth-service ignores the header on a request that carries `Origin` or `Referer`, and answers as for the web transport.
 - **Revocation is live, not just expiry:** after JWT validation the gateway checks (cached ~30 s) the account's **current status** (suspended/banned → `403 ACCOUNT_NOT_ACTIVE`) and the **session epoch** (logout-all / reuse detection / suspension bumps it → old access tokens die within ~30 s). Both checks fail closed with `503` if the backing service is down.
 - **Registration flow:** `register` → account is `PENDING_VERIFICATION` → user clicks emailed link → `verify-email` → `login`. Unverified accounts cannot log in. No OAuth/social login exists.
 
@@ -62,7 +62,7 @@ Everything else requires a valid Bearer token.
 | `/analytics/**` (platform) | ADMIN / SUPER_ADMIN |
 | `/admin/**` (user/session/role administration) | ADMIN / SUPER_ADMIN |
 | `/ai-validations/**` | MODERATOR / ADMIN / SUPER_ADMIN |
-| `GET /waitlist/export` | ADMIN / SUPER_ADMIN |
+| `GET /waitlist/export` (`lang=tr`: semicolon-separated CSV; otherwise commas) | ADMIN / SUPER_ADMIN |
 | everything else | any authenticated user |
 
 ## 4. Rate limits (Redis token bucket, keyed by userId, else client IP)
@@ -146,10 +146,10 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Notifications
 | Call | Endpoint |
 |---|---|
-| Inbox | `GET /notifications/me` → `AppNotification[]` (server caps at 50, no pagination) |
-| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, not capped at 50. Use it for a badge rather than counting the inbox; it drops after a mark-read |
+| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
+| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, whichever inbox pages are loaded. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
-| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones older than the inbox's 50 included, so the unread count reaches 0. Idempotent: a second call marks `0` |
+| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones on inbox pages not loaded included, so the unread count reaches 0. Idempotent: a second call marks `0` |
 | Device tokens | `POST /notifications/device-token` `{token, platform: 'IOS'\|'ANDROID'\|'WEB'}` · `DELETE /notifications/device-token/{tokenId}` |
 
 ### Gamification
@@ -184,7 +184,9 @@ A moderator cannot decide on a spot they submitted: a queue decision or a resolu
 `GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`
 
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
-`GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
+`GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
+
+Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
 
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)
@@ -199,7 +201,7 @@ interface AuthResponse {
   tokenType: string;                     // "Bearer"
   accessTokenExpiresAt: string | null;   // ISO
   refreshTokenExpiresAt: string | null;
-  refreshToken?: string | null;          // ONLY in token mode (X-Parkio-Client: mobile)
+  refreshToken?: string | null;          // ONLY in token mode (X-Parkio-Client: mobile, no Origin or Referer)
   user: User;
 }
 
@@ -257,7 +259,7 @@ interface AppNotification {
 }
 
 interface UnreadNotificationCountResponse {
-  count: number; // every status but READ, all of them (the inbox lists only the 50 most recent)
+  count: number; // every status but READ, all of them (the inbox answers page by page)
 }
 
 interface MarkAllNotificationsReadResponse {
@@ -275,7 +277,7 @@ interface LeaderboardEntry { rank: number; userId: string; totalPoints: number; 
 
 ## 8. Ready-to-use standalone client (zero dependencies, fetch-based)
 
-Works in Node 18+, React Native, and browsers (browser origin must be CORS-allow-listed — §2). Uses the **token transport** (`X-Parkio-Client: mobile`) so refresh works from any runtime. Trade-off vs the cookie flow: the refresh token is held in client memory — acceptable for a beta prototype, not for the production SPA.
+Works in Node 18+ and React Native. Uses the **token transport** (`X-Parkio-Client: mobile`), so the client itself holds and refreshes the session. Not for web pages, even on an allowed origin: the browser adds `Origin`, so `login` returns no `refreshToken`, the session ends with the access token (~15 min) and `logout` is refused. A web app uses the web transport (§3). Trade-off vs the cookie flow: the refresh token is held in client memory — acceptable for a prototype, not for a production app.
 
 ```ts
 // parkio-api.ts — standalone client for the live Parkio API.
@@ -402,7 +404,7 @@ export class ParkioClient {
   mySpot = (spotId: string) => this.send<any>('GET', `/parking/my-spots/${spotId}`);
 
   // ---------- media ----------
-  /** file: browser File/Blob, or RN { uri, name, type } */
+  /** file: File/Blob, or RN { uri, name, type } */
   uploadPhoto = (file: any) => {
     const form = new FormData();
     form.append('file', file);
@@ -428,7 +430,9 @@ export class ParkioClient {
   smartReturnCancelToday = () => this.send<any>('POST', '/users/me/smart-return/today/cancel');
 
   // ---------- notifications ----------
-  myNotifications = () => this.send<any[]>('GET', '/notifications/me');
+  /** The 50 most recent, or the ones older than `after`, the last one shown. */
+  myNotifications = (after?: { createdAt: string; id: string }) =>
+    this.send<any[]>('GET', `/notifications/me${after ? `?${new URLSearchParams({ before: after.createdAt, beforeId: after.id })}` : ''}`);
   myUnreadNotificationCount = () => this.send<{ count: number }>('GET', '/notifications/me/unread-count');
   markNotificationRead = (id: string) => this.send<any>('PATCH', `/notifications/${id}/read`);
   markAllNotificationsRead = () => this.send<{ markedRead: number }>('PATCH', '/notifications/me/read-all');

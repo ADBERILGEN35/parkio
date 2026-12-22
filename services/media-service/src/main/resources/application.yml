@@ -212,6 +212,8 @@ parkio:
     # parkio.media.unattached.candidates, parkio_media_unattached_cleanup_dry_run_candidates and
     # parkio_media_unattached_cleanup_usage_unknown) and deletes nothing. retention: the 24-hour
     # mobile draft plus a margin for an outage.
+    # The same job deletes the photo of a spot parking-service deleted (ParkingSpotDeleted, D-C4), whatever
+    # its age and also in dry run: the switch for that is the dry run of parking's ended-spot retention.
     unattached-cleanup:
       enabled: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:true}
       dry-run: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN:true}

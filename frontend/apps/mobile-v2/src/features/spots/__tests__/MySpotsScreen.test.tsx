@@ -80,6 +80,13 @@ describe('MySpotsScreen', () => {
     getPhotoUrl.mockResolvedValue({ accessUrl: 'https://example.test/photo.jpg' });
   });
 
+  it('says how reliable a spot is as a percentage, not as the owner’s trust score', async () => {
+    getMySpots.mockResolvedValue([{ ...SPOTS[39], confidenceScore: 0.8 }]);
+    renderWithProviders(<MySpotsScreen />);
+    expect(await screen.findByText('Yer güvenilirliği: %80')).toBeOnTheScreen();
+    expect(screen.queryByText(/Güven puanı/)).toBeNull();
+  });
+
   it('asks for photo links only for the rows on screen', async () => {
     renderWithProviders(<MySpotsScreen />);
     await screen.findByText('Synthetic street 39');

@@ -1,4 +1,4 @@
-import type { Translator } from '@/i18n/LocaleProvider';
+import { translatorFor, type Translator } from '@/i18n/translate';
 
 /**
  * Time material for "The Living Signal": countdowns, freshness fractions and
@@ -35,13 +35,14 @@ export function remainingMs(expiresAt: string, now: number): number {
 /** "3 dk" / "1 sa 12 dk" style short relative durations. */
 export function formatShortDuration(ms: number, locale: 'tr' | 'en'): string {
   const totalMinutes = Math.max(0, Math.round(ms / 60_000));
-  const minuteUnit = locale === 'tr' ? 'dk' : 'min';
+  const t = translatorFor(locale);
+  const minuteUnit = t('common.minuteShort');
   if (totalMinutes < 60) {
     return `${totalMinutes} ${minuteUnit}`;
   }
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  const hourUnit = locale === 'tr' ? 'sa' : 'h';
+  const hourUnit = t('common.hourShort');
   return minutes > 0 ? `${hours} ${hourUnit} ${minutes} ${minuteUnit}` : `${hours} ${hourUnit}`;
 }
 
@@ -110,11 +111,10 @@ export function formatRelative(iso: string, now: number, locale: 'tr' | 'en'): s
   }
   const elapsed = Math.max(0, now - then);
   if (elapsed < 60_000) {
-    return locale === 'tr' ? 'şimdi' : 'now';
+    return translatorFor(locale)('common.justNow');
   }
   if (elapsed < 24 * 3_600_000) {
-    const dur = formatShortDuration(elapsed, locale);
-    return locale === 'tr' ? `${dur} önce` : `${dur} ago`;
+    return translatorFor(locale)('common.timeAgo', { time: formatShortDuration(elapsed, locale) });
   }
   return formatDate(iso, locale);
 }

@@ -63,6 +63,7 @@ function staleMapLocation(overrides: Partial<LocationState> = {}): LocationState
     getCanAskAgain: () => true,
     position: HOME,
     accuracy: 30,
+    getAccuracy: () => 30,
     request: jest.fn(async () => GRANT_FIX),
     refresh: jest.fn(async () => HOME),
     ...overrides,

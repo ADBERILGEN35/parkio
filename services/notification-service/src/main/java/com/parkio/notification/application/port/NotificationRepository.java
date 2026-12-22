@@ -1,5 +1,6 @@
 package com.parkio.notification.application.port;
 
+import com.parkio.notification.application.NotificationCursor;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationType;
 import java.time.Instant;
@@ -21,7 +22,11 @@ public interface NotificationRepository {
      */
     Optional<Notification> findByIdForUpdate(UUID id);
 
+    /** The user's newest notifications, newest first; those of one instant by id, so the order never changes. */
     List<Notification> findRecentByUserId(UUID userId, int limit);
+
+    /** The user's notifications that come right after {@code before} in the order of {@link #findRecentByUserId}. */
+    List<Notification> findByUserIdBefore(UUID userId, NotificationCursor before, int limit);
 
     /** How many of the user's notifications are unread (any status but READ), all of them, not only recent ones. */
     long countUnreadByUserId(UUID userId);

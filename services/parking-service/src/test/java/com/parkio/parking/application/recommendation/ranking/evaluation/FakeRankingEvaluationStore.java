@@ -2,6 +2,7 @@ package com.parkio.parking.application.recommendation.ranking.evaluation;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,7 +72,8 @@ final class FakeRankingEvaluationStore implements RankingEvaluationStore {
                         shadowOrderByOrdinal,
                         existing.featuresJson(),
                         top1Agreement,
-                        top3Overlap));
+                        top3Overlap,
+                        existing.trafficClass()));
     }
 
     @Override
@@ -108,6 +110,24 @@ final class FakeRankingEvaluationStore implements RankingEvaluationStore {
         }
         result.sort(Comparator.comparing(RankingEvaluationSnapshot::createdAt));
         return List.copyOf(result);
+    }
+
+    @Override
+    public List<RankingEvaluationSnapshot> listSnapshots(Collection<UUID> evaluationIds) {
+        return evaluationIds.stream().distinct().map(snapshots::get).filter(Objects::nonNull).toList();
+    }
+
+    @Override
+    public Optional<Instant> findOldestCreatedAt() {
+        return snapshots.values().stream().map(RankingEvaluationSnapshot::createdAt).min(Comparator.naturalOrder());
+    }
+
+    @Override
+    public List<RankingEvaluationOutcomeRecord> listOutcomesOccurredBetween(
+            Instant fromInclusive, Instant toExclusive) {
+        return outcomes.stream()
+                .filter(o -> !o.occurredAt().isBefore(fromInclusive) && o.occurredAt().isBefore(toExclusive))
+                .toList();
     }
 
     @Override

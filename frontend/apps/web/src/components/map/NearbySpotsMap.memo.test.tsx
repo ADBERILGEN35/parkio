@@ -145,7 +145,7 @@ describe('NearbySpotsMap marker memoisation (WMAP-16)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tick' }));
 
     fireEvent.click(screen.getByRole('button', { name: /near Third Spot/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Municipal parking facility: Lot Two' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Municipal parking facility: Lot Two, Occupancy unknown' }));
 
     expect(onSpot).toHaveBeenCalledWith('spot-3', 2);
     expect(onFacility).toHaveBeenCalledWith('fac-2', 2);

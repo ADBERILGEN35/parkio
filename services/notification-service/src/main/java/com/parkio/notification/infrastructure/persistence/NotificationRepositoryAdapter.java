@@ -1,5 +1,6 @@
 package com.parkio.notification.infrastructure.persistence;
 
+import com.parkio.notification.application.NotificationCursor;
 import com.parkio.notification.application.port.NotificationRepository;
 import com.parkio.notification.domain.Notification;
 import com.parkio.notification.domain.NotificationType;
@@ -40,7 +41,14 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
 
     @Override
     public List<Notification> findRecentByUserId(UUID userId, int limit) {
-        return jpa.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream()
+        return jpa.findByUserIdOrderByCreatedAtDescIdDesc(userId, PageRequest.of(0, limit)).stream()
+                .map(NotificationPersistenceMapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<Notification> findByUserIdBefore(UUID userId, NotificationCursor before, int limit) {
+        return jpa.findByUserIdBefore(userId, before.createdAt(), before.id(), PageRequest.of(0, limit)).stream()
                 .map(NotificationPersistenceMapper::toDomain)
                 .toList();
     }

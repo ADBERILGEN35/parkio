@@ -40,7 +40,7 @@ describe('MOBILE-V2-PHYSICAL-UX-FIX-02', () => {
       '{count} topluluk park yeri de mevcut',
     );
     expect(en['publicExplore.summary.communitySupport']).toBe(
-      '{count} community-reported parking spots are also available',
+      '{count} community parking spots are also available',
     );
     expect(SUMMARY).toContain('communitySpotCountInScope != null');
     expect(SCREEN).toContain('communitySpotCountInScope={communitySpotCountInScope}');

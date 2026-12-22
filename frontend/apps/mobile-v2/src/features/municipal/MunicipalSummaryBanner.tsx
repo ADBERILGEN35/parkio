@@ -69,7 +69,7 @@ export function MunicipalSummaryBanner({
             accessibilityRole="button"
             accessibilityLabel={t('map.municipal.summary.retryA11y')}
           >
-            <AppText variant="labelSm" color={colors.primary}>
+            <AppText variant="labelSm" color={colors.primaryInk}>
               {t('map.state.retry')}
             </AppText>
           </PressableScale>
@@ -95,7 +95,7 @@ export function MunicipalSummaryBanner({
             accessibilityRole="button"
             accessibilityLabel={t('map.municipal.filters.reset')}
           >
-            <AppText variant="labelSm" color={colors.primary}>
+            <AppText variant="labelSm" color={colors.primaryInk}>
               {t('map.municipal.filters.reset')}
             </AppText>
           </PressableScale>

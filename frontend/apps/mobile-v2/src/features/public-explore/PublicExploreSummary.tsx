@@ -139,7 +139,7 @@ export function PublicExploreSummary({
               hitSlop={8}
               style={styles.secondaryPress}
             >
-              <AppText variant="bodySm" color={colors.primary}>
+              <AppText variant="bodySm" color={colors.primaryInk}>
                 {hiddenLabel}
               </AppText>
             </Pressable>

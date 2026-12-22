@@ -26,6 +26,8 @@ export interface LocationState {
   getCanAskAgain: () => boolean;
   position: LatLng | null;
   accuracy: number | null;
+  /** Sync read after await request()/refresh(): the accuracy of the fix they returned. */
+  getAccuracy: () => number | null;
   /** Device time of the fix behind {@link position}; a failed background re-read keeps an older one. */
   fixedAt?: number | null;
   /**
@@ -77,6 +79,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
   const [position, setPosition] = useState<LatLng | null>(null);
   const positionRef = useRef<LatLng | null>(null);
   const [accuracy, setAccuracy] = useState<number | null>(null);
+  const accuracyRef = useRef<number | null>(null);
   const [fixedAt, setFixedAt] = useState<number | null>(null);
   const [error, setError] = useState<LocationError | null>(null);
   const [coarsePermission, setCoarsePermission] = useState(false);
@@ -99,7 +102,8 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     const next = { lat: location.coords.latitude, lng: location.coords.longitude };
     const previous = positionRef.current;
     setError(null);
-    setAccuracy(location.coords.accuracy ?? null);
+    accuracyRef.current = location.coords.accuracy ?? null;
+    setAccuracy(accuracyRef.current);
     setFixedAt(Date.now());
     if (keepIfClose && previous && haversineMeters(previous, next) < LOCATION_MOVE_THRESHOLD_M) {
       return previous;
@@ -173,6 +177,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
         lastReadAtRef.current = 0;
         positionRef.current = null;
         setPosition(null);
+        accuracyRef.current = null;
         setAccuracy(null);
         setFixedAt(null);
         // A refusal already shown stays `denied`.
@@ -223,6 +228,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     getCanAskAgain: () => canAskAgainRef.current,
     position,
     accuracy,
+    getAccuracy: () => accuracyRef.current,
     fixedAt,
     error,
     approximate:

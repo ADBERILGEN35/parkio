@@ -17,11 +17,23 @@ Database-per-service is preserved. Auth never queries parking/media DBs; admin U
 
 ### Suspend / reactivate sync
 
-Admin status changes apply in auth-service, then emit `UserSuspended` / `UserRestored` on `parkio.moderation.action` (nil moderation case id) so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event or audit row is written. The client then gets `409 CONFLICT`; only the refresh endpoint answers its own lost race as `401 INVALID_REFRESH_TOKEN`.
+Admin status changes apply in auth-service, then emit `UserSuspended` (with a fresh case id, which moderation-service records as a decided case the user can appeal) / `UserRestored` (with the all-zero case id: it lifts whatever suspension is in place) on `parkio.moderation.action` so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event is written and the audit log gets only the attempt's `FAILURE` row (see "Audit log"). The client then gets `409 CONFLICT`; only the refresh endpoint answers its own lost race as `401 INVALID_REFRESH_TOKEN`.
 
 ### Accounts being deleted or deleted
 
-An account in `ERASURE_IN_PROGRESS` or `ERASED` refuses suspend, reactivate, resend verification and role grants with `400 INVALID_ADMIN_ACTION`, and writes no event, audit row or email for them. Revoking sessions or roles still works, because it only takes access away. The user detail page shows only those actions for such an account.
+An account in `ERASURE_IN_PROGRESS` or `ERASED` refuses suspend, reactivate, resend verification and role grants with `400 INVALID_ADMIN_ACTION`: no event and no email, only the attempt's `FAILURE` audit row. Revoking sessions or roles still works, because it only takes access away. The user detail page shows only those actions for such an account.
+
+### Ending sessions
+
+Suspending, "end all sessions", ending one session and every role change raise the account's session epoch. An access token carries the epoch it was issued with, and the gateway refuses an older one with `401 TOKEN_REVOKED`.
+
+- The gateway that relays the admin's request drops the account's cached epoch at once (`SessionEpochChangeGlobalFilter`), so the next request of an ended session is refused.
+- When the epoch changes without a relayed request, the cached one lasts up to its TTL, 30 s (`SessionEpochProperties`): a suspension decided on a moderation case (it reaches auth-service over Kafka), and any other gateway instance (production runs one).
+- Ending **one** session raises the epoch as well, because an access token does not name its session. The ended device is out: its refresh token is revoked. The account's other devices keep their refresh tokens, and the apps renew the access token by themselves; their users notice nothing.
+
+### Resend verification
+
+One verification mail per address per cooldown. Within it the resend answers `429 RATE_LIMITED` with `Retry-After` (whole seconds); it was `400 INVALID_ADMIN_ACTION` before. The public resend still says nothing about a cooldown.
 
 ## Roles
 
@@ -40,9 +52,20 @@ An account in `ERASURE_IN_PROGRESS` or `ERASED` refuses suspend, reactivate, res
 - ADMIN cannot grant ADMIN/SUPER_ADMIN
 - Cannot remove or demote the final SUPER_ADMIN, nor the last one who can still sign in (suspended holders do not count)
 - Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`)
-- A moderation `UserSuspended` for a SUPER_ADMIN account applies only when the deciding moderator is an active SUPER_ADMIN; auth-service ignores it otherwise (user-service and gamification still apply it, so moderation should refuse such a decision up front). A moderation event never changes a `BANNED` account
+- Cannot remove the `USER` role (`400 INVALID_ADMIN_ACTION`): an account without it is refused by the whole app; suspending is what takes access away
+- A moderation decision keeps the same rules for a SUPER_ADMIN account: auth-service applies its `UserSuspended` / `UserRestored` only when the deciding moderator is an active SUPER_ADMIN, and never suspends the last SUPER_ADMIN who can sign in. A refused one is logged and is a `FAILURE` row in the audit log. The other services do not know the account's role and still apply the event (user-service shows it suspended, gamification hides it, parking-service ends its open spots; after a refused restore, such as an appeal an ADMIN accepted, they treat it as active again while it still cannot sign in), so **suspend and restore SUPER_ADMIN accounts from the admin panel**, not from a moderation case. moderation-service refuses suspending one's own account on a case, also to a SUPER_ADMIN (`403 OWN_CASE_DECISION`). A moderation event never changes a `BANNED` account
 - Cannot suspend, reactivate, resend verification to or grant a role to an account being deleted or deleted
-- Role changes and state mutations write immutable `admin_audit_events` rows
+- Suspend, reactivate, "end all sessions" and role changes need a reason (`400` without one). It is optional for "resend verification" and for ending one session
+
+### Audit log
+
+`GET /api/v1/admin/audit-events` (and the last 10 rows on a user's page) lists `admin_audit_events` rows. Nobody can edit or delete them; only an account deletion takes something out (below):
+
+- **Every action, refused ones too.** A done action's row is written in the action's own transaction. When the action is refused or fails, a `FAILURE` row is written after its rollback, with the answer's error code. Only callers with an admin role are recorded; a request refused before it reaches the action (no reason, no role, the rate limit) is not.
+- **Account decisions made on moderation cases.** A suspension or restore from moderation-service is recorded when auth-service applies or refuses it, under the moderator who decided, with `origin: "MODERATION"`, the case id and the case's reason code. A decision it ignores leaves only a log line: one that is older than the account's current state, one about another case, or one about a banned, deleted or being-deleted account.
+- **Account deletion.** The rows stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made.
+- **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database.
+- **`actorEmail` / `targetEmail`** are the accounts' current addresses, read when the page is served and never stored with the row. They are null for an account that is deleted, being deleted or unknown.
 
 ## First SUPER_ADMIN bootstrap (Azure / VPS)
 
@@ -118,7 +141,7 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 ## Known limitations
 
 - No historical fake charts — dashboard uses live counts only.
-- The dashboard's verified and unverified counts leave out accounts that are erased or being erased (erasure clears email verification, #809); the total and the status breakdown still include them.
+- The dashboard's verified and unverified counts leave out accounts that are erased or being erased (erasure clears email verification, #809); the total and the status breakdown still include them. The verification rate is verified / (verified + unverified), so it leaves them out too.
 - Parking/media/notification deep lists require new ADMIN list APIs (not added); use moderation case linkage and Grafana for ops.
 - Grafana stays SSH-tunneled (not public).
 - Gamification point editing is intentionally out of scope (ledger via moderation sanctions only).
@@ -132,6 +155,6 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 - Audit APIs do not allow edit/delete.
 - Passwords, token hashes, and raw refresh tokens are never returned.
 - Waitlist admin/export never returns verification/withdrawal tokens or hash fields; CSV is confirmed-only with formula-injection escaping and `Cache-Control: no-store`.
-- The confirmed CSV is filtered by confirmation date (`confirmedFrom` inclusive, `confirmedTo` exclusive; the old `createdFrom`/`createdTo` are refused with 400 `WAITLIST_EXPORT_FILTER_INVALID`). It is streamed in keyset pages of 1,000 rows, starts with a UTF-8 BOM, and stops at `PARKIO_WAITLIST_EXPORT_MAX_ROWS` (default 50,000). `X-Parkio-Export-Row-Limit`, `X-Parkio-Export-Matching-Rows` and `X-Parkio-Export-Truncated` report the cap; the admin page shows a notice when the export was truncated. The matching rows are counted when the export starts, so a row confirmed while it streams can appear in the file without being counted, and a row withdrawn meanwhile can be counted but missing from the file. The admin page saves the file with its UTF-8 BOM, and its date fields take local time.
+- The confirmed CSV takes `lang` (`tr` or `tr-TR`: semicolon separators, as Excel expects under a Turkish locale; anything else or none: commas). It is filtered by confirmation date (`confirmedFrom` inclusive, `confirmedTo` exclusive; the old `createdFrom`/`createdTo` are refused with 400 `WAITLIST_EXPORT_FILTER_INVALID`). It is streamed in keyset pages of 1,000 rows, starts with a UTF-8 BOM, and stops at `PARKIO_WAITLIST_EXPORT_MAX_ROWS` (default 50,000). `X-Parkio-Export-Row-Limit`, `X-Parkio-Export-Matching-Rows` and `X-Parkio-Export-Truncated` report the cap; the admin page shows a notice when the export was truncated. The matching rows are counted when the export starts, so a row confirmed while it streams can appear in the file without being counted, and a row withdrawn meanwhile can be counted but missing from the file. The admin page saves the file with its UTF-8 BOM, and its date fields take local time.
 - Waitlist subscriptions are not application accounts; do not treat confirmed waitlist rows as `UserRegistered`.
 - Summary counts on `/admin/waitlist` are **global** (all statuses); table filters do not change those totals.

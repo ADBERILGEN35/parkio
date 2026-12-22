@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { apiClient } from '@/services/api';
 
 /**
@@ -7,11 +8,22 @@ import { apiClient } from '@/services/api';
  * with a readable `Date` has arrived the phone clock stands in; the server decides the outcome either
  * way.
  */
-let anchor: { serverMs: number; monotonicMs: number } | null = null;
+let anchor: { serverMs: number; monotonicMs: number; phoneMs: number } | null = null;
+
+/** Time the phone slept since the anchor, as far as its own clock tells; see {@link addSleptTime}. */
+let sleptMs = 0;
+
+/** `Date` has whole seconds; an answer further behind than this was made earlier (HTTP cache). */
+const OLD_DATE_MS = 2_000;
 
 function monotonicNow(): number {
   const perf = globalThis.performance;
   return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
+}
+
+/** The server's time counted only while the phone was awake: the real time is this or later. */
+function awakeServerMs(from: NonNullable<typeof anchor>): number {
+  return from.serverMs + (monotonicNow() - from.monotonicMs);
 }
 
 /** Takes the server's time from an answer's `Date` header (second resolution). */
@@ -19,17 +31,31 @@ export function recordServerDate(header: unknown): void {
   if (typeof header !== 'string') return;
   const serverMs = Date.parse(header);
   if (!Number.isFinite(serverMs)) return;
-  anchor = { serverMs, monotonicMs: monotonicNow() };
+  // An answer from the HTTP cache keeps the `Date` it was first sent with.
+  if (anchor && serverMs < awakeServerMs(anchor) - OLD_DATE_MS) return;
+  anchor = { serverMs, monotonicMs: monotonicNow(), phoneMs: Date.now() };
+  sleptMs = 0;
+}
+
+/**
+ * The monotonic timer stands still while the phone sleeps, so on return to the app the time slept is
+ * taken from the phone clock. That clock may have been changed instead; the next answer corrects it.
+ */
+export function addSleptTime(): void {
+  if (!anchor) return;
+  const awakeMs = monotonicNow() - anchor.monotonicMs;
+  sleptMs = Math.max(0, Date.now() - anchor.phoneMs - awakeMs);
 }
 
 /** The server's time now, or null before any answer carried it. */
 export function serverNowMs(): number | null {
-  return anchor ? anchor.serverMs + (monotonicNow() - anchor.monotonicMs) : null;
+  return anchor ? awakeServerMs(anchor) + sleptMs : null;
 }
 
 /** Forget the server's time (tests, sign-out is not needed: the time is not the user's). */
 export function resetServerClock(): void {
   anchor = null;
+  sleptMs = 0;
 }
 
 /**
@@ -71,6 +97,9 @@ export function installServerClock(client: ClientLike | undefined = apiClient as
   client.interceptors.response.use((response) => {
     recordServerDate(dateHeader(response));
     return response;
+  });
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') addSleptTime();
   });
 }
 

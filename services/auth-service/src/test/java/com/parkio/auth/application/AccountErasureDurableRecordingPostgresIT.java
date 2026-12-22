@@ -83,6 +83,10 @@ class AccountErasureDurableRecordingPostgresIT {
         registry.add("management.tracing.export.enabled", () -> "false");
         registry.add("parkio.privacy.account-erasure.enabled", () -> "true");
         registry.add("parkio.privacy.account-erasure.durable-recording-enabled", () -> "true");
+        // Durable recording needs the retry worker, whose scheduled run must not claim a request between the
+        // assertions of a test: it first comes one period after the start, here an hour.
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "true");
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms", () -> "3600000");
         registry.add("parkio.privacy.account-erasure.participants", () -> "user");
     }
 

@@ -74,10 +74,10 @@ are performed. The scheduler (`ContinuousCalibrationJob`) is gated by
 | **Decision** | `METRICS_ONLY` | WP-05.6 shadow analytics only | No verified outcome labels in v1 | Parity/drift via `DecisionCalibrationObservation`; not on continuous batch |
 | **Availability** | `METRICS_ONLY` | Not wired | N/A | Shadow metrics only; no labeled observations |
 | **Outcome** | `PARTIALLY_READY` | Label provider only | Self-validated outcome history | Supplies labels for Trust/Fraud; not a calibration consumer |
-| **Trust** | `CALIBRATION_READY` | `processTrustBatch` | Outcome history via `TrustOutcomeCalibrationReadPort` | MEDIUM_TERM horizon; band calibration supported |
+| **Trust** | `CALIBRATION_READY` | `processBatch(TRUST, …)` | Outcome history via `TrustOutcomeCalibrationReadPort` | MEDIUM_TERM horizon; band calibration supported |
 | **Reward** | `METRICS_ONLY` | Not wired | N/A | Shadow ledger only; reward intent not outcome-labeled |
 | **Exposure** | `METRICS_ONLY` | Not wired | N/A | Rank-movement shadow comparison; no classification labels |
-| **Fraud** | `CALIBRATION_READY` | `processFraudBatch` | Outcome history + operational dispositions | SHORT_TERM horizon; reviewed dispositions → `NOT_APPLICABLE` |
+| **Fraud** | `CALIBRATION_READY` | `processBatch(FRAUD, …)` | Outcome history + operational dispositions | SHORT_TERM horizon; reviewed dispositions → `NOT_APPLICABLE` |
 
 Classification legend:
 
@@ -172,7 +172,10 @@ Does not produce its own calibration reports in v1.
 
 - Pairs trust evaluations with outcome labels via `TrustOutcomeCalibrationPair`
 - Horizon: `MEDIUM_TERM`
-- Cohort key: engine + `trustPolicyVersion` + trust level band + label category + horizon
+- The prediction is the subject's trust level **before** the outcome (`previous_snapshot_json` of the ledger
+  row). The level after it already contains the outcome it is compared with.
+- The policy, schema and mapping versions are those of the ledger row, so `trust-policy-v2` rows have their own
+  cohorts
 - Predicted category derived from trust level band (`HIGH_CONFIDENCE`/`ESTABLISHED` → POSITIVE, etc.)
 - Band calibration metrics (`OBSERVED_POSITIVE_RATE_BY_BAND`) enabled
 
@@ -190,6 +193,7 @@ Search rank shadow comparison metrics. No classification labels; not on batch pi
 - Horizon: `SHORT_TERM`
 - Reviewed fraud dispositions excluded from classification (`NOT_APPLICABLE`)
 - Provisional NEUTRAL labels for non-reviewed rows
+- Schema, mapping and aggregation versions are those of the ledger row
 - Band calibration by `FraudRiskBand`
 
 ---
@@ -221,7 +225,8 @@ Key types in `com.parkio.parking.calibration`:
 | `CalibrationReadinessAssessment` | Advisory readiness outcome |
 | `CalibrationReadinessStatus` | INSUFFICIENT_DATA through READY_FOR_CONTROLLED_CANARY_REVIEW |
 | `CalibrationReadinessReason` | Blocking/pass reasons |
-| `CalibrationSnapshot` | Replay bundle (policy + report + observations) |
+| `CalibrationCohortTally` | The counts a report is made of, added up one observation at a time |
+| `CalibrationSnapshot` | Replay bundle (policy + report + tally of the observations read again) |
 | `CalibrationSnapshotSchemaVersion` | V1 |
 | `CalibrationMappingVersion` | V1 |
 | `CalibrationReplayComparison` | Original vs replayed report diff |
@@ -250,8 +255,14 @@ Each `CalibrationObservation` contains:
 - `labeledAt` — label availability timestamp
 - `createdAt` — observation append time
 
-Observations are immutable once appended. Updates are expressed as new rows with
-new deterministic ids (duplicate logical keys are rejected).
+Observations are immutable once appended. An evaluation is observed once, whatever the calibration version
+that observed it; a second append of the same logical key does nothing.
+
+An observation belongs to a ledger row. It is written while the owner fence of the row's subject and the
+ledger row itself are held, so neither an account erasure nor a retention run can leave a copy behind whose
+ledger row is gone (owner decision D-C1: an erasure finds the copies through the ledger rows). Only
+evaluations inside `parkio.lifecycle.calibration-retention.retention` are observed: an older copy would be
+deleted by the retention job and made again at the next tick.
 
 ---
 
@@ -263,13 +274,14 @@ All primary keys are derived via `UUID.nameUUIDFromBytes` in
 | Entity | Material string |
 |---|---|
 | Observation | `calibration-observation-v1\|{engine}\|{evaluationId}\|{sourceOutcomeId}` |
-| Report | `calibration-report-v1\|{engine}\|{policyVersion}\|{windowEnd}\|{watermark}\|{calibrationPolicyVersion}\|{cohortKey}` |
+| Report | `calibration-report-v2\|{cohortKey}\|{windowEnd}\|{calibrationPolicyVersion}` |
 | Readiness assessment | `calibration-readiness-v1\|{reportId}` |
 
 Properties:
 
 - Idempotent reprocessing produces identical UUIDs
-- Duplicate appends hit unique constraints and increment duplicate metrics
+- Duplicate appends insert nothing (`ON CONFLICT DO NOTHING`) and increment duplicate metrics; the transaction
+  they run in stays usable
 - No random UUID generation in the calibration path
 
 ---
@@ -293,21 +305,24 @@ ledger-to-outcome linkage.
 Cohort key format (canonical):
 
 ```text
-{engineType}|{policyVersion}|{predictionBand}|{labelCategory or *}|{horizon}
+{engineType}|{policyVersion}|{predictionBand or *}|{labelCategory or *}|{horizon}
 ```
 
 Example:
 
 ```text
-TRUST|trust-policy-v1|HIGH_CONFIDENCE|POSITIVE|MEDIUM_TERM
+TRUST|trust-policy-v1|*|*|MEDIUM_TERM
 ```
+
+The batch pipeline writes `*` for the band and for the label category. A cohort with one label category has only
+true or only false labels, so its precision is always 0 or 100 percent; a cohort with one band has no negative
+predictions, so its recall is always 100 percent.
 
 Cardinality controls:
 
 - Five bounded dimensions; no spot/user/id in cohort keys
-- Reports generated per distinct cohort in a batch window (not global cross-cohort)
-- Band calibration split by `predictionBand` within engine policy version
-- Wildcard `*` for label category when aggregating across categories
+- One report per cohort and day
+- The rate by band (`OBSERVED_POSITIVE_RATE_BY_BAND`) is one metric per band inside the report, in band order
 
 Micrometer tags never include cohort key values — engine type and bounded enums only.
 
@@ -353,6 +368,9 @@ Derived metrics:
 - **False positive rate** — FP / (FP + TN)
 
 Denominators below `minimumLabeledObservations` yield `INSUFFICIENT_DATA`.
+
+`REPLAY_MATCH_RATE` is the share of the report's figures that came out the same when the stored observations were
+read again. It is `NOT_APPLICABLE` until the replay has run.
 
 ---
 
@@ -532,7 +550,8 @@ ports already isolate read/write boundaries for later service extraction.
 | `CalibrationReportPort` | JPA adapter | Append reports |
 | `CalibrationReadinessPort` | JPA adapter | Append readiness assessments |
 
-Read queries exclude rows already linked via `(engine_type, source_evaluation_id, label_source_id)` unique constraint.
+Read queries exclude rows already linked via `(engine_type, source_evaluation_id, label_source_id)` unique constraint,
+rows set aside after failed runs (see Failure isolation) and rows older than the calibration retention.
 
 ---
 
@@ -540,20 +559,27 @@ Read queries exclude rows already linked via `(engine_type, source_evaluation_id
 
 **`ContinuousCalibrationApplicationService`**
 
-- `processTrustBatch(limit)` / `processFraudBatch(limit)`
-- Builds observations, appends, generates per-cohort reports + readiness + replay verify
+- `findCandidates(engine, limit)`, `observe(candidate)`: one ledger row to one observation
+- `findDueWindow(engine)`, `report(window)`: one cohort and day to one report, with its replay and readiness
 - Emits metrics via `ContinuousCalibrationObserverPort`
+
+A report covers the evaluations of one UTC day in one cohort, however many batches copied them. A day is due when
+it is over and the newest copy in it is at least 24 hours old, so rows copied late are still counted. Each run
+reports at most one due day per engine, oldest first. The observations are read in pages and only added up, so a
+report's memory does not grow with the day.
 
 **`ContinuousCalibrationRowProcessor`**
 
-- Wraps each batch in `PROPAGATION_REQUIRES_NEW` transaction
-- Configurable `parkio.lifecycle.calibration.max-attempts` (default 3)
+- `processBatch(engine, limit)`: each ledger row in its own `PROPAGATION_REQUIRES_NEW` transaction, then the due
+  report in another
+- After `parkio.lifecycle.calibration.max-attempts` (default 3) failed runs in a row a ledger row is set aside
+  for a day at a time
 
 **`ContinuousCalibrationJob`**
 
 - `@ConditionalOnProperty(name = "parkio.lifecycle.calibration.enabled", havingValue = "true", matchIfMissing = false)`
-- `@Scheduled(fixedDelayString = "${parkio.lifecycle.calibration.fixed-delay-ms:60000}")`
-- Processes trust then fraud batches per tick
+- `@Scheduled(fixedDelayString = "${parkio.lifecycle.calibration.fixed-delay-ms:300000}")`
+- Processes trust then fraud batches per tick; opens no transaction of its own
 - **Default disabled** — must explicitly enable for non-production experimentation
 
 ---
@@ -561,8 +587,9 @@ Read queries exclude rows already linked via `(engine_type, source_evaluation_id
 ## Persistence decision
 
 Flyway `V26__continuous_calibration.sql` introduces three append-only tables.
-No update or delete paths in application code. Payload JSON columns store full
-domain snapshots for audit and replay.
+The application never updates their rows. It deletes them in three places: the calibration retention job
+(180 days, dry run until the owner turns it off), and with their ledger rows an account erasure and the clean-up
+of erased users' rows. Payload JSON columns store full domain snapshots for audit and replay.
 
 Primary storage remains PostgreSQL in the parking-service database.
 
@@ -588,13 +615,19 @@ Primary storage remains PostgreSQL in the parking-service database.
 - Unique `assessment_id`
 - FK to `calibration_report.report_id`
 
+**`trust_calibration_attempts`, `fraud_calibration_attempts`** (`V56__calibration_attempts.sql`)
+
+- Failed runs per ledger row, keyed by `evaluation_id`
+- FK to the ledger row, `ON DELETE CASCADE`: the evaluation id is derived from the user's id
+- V56 also indexes both ledgers by `(evaluated_at, id)`, the order the finders read them in
+
 Migration IT verifies V25→V26 upgrade path and constraint presence.
 
 ---
 
 ## Append-only guarantees
 
-- Application ports expose `append` only (no update/delete methods)
+- Observation, report and readiness ports expose `append` only (no update/delete methods)
 - Unique constraints enforce idempotent inserts
 - Duplicate observations increment `observation.duplicate` metric; processing continues
 - Duplicate reports increment `report.duplicate` metric
@@ -607,9 +640,9 @@ Migration IT verifies V25→V26 upgrade path and constraint presence.
 Each report stores `sourceWatermark` — the latest `labeledAt` timestamp among
 cohort observations in the window. Used for:
 
-- Incremental read-port cursoring (future)
 - Audit trail of label freshness at report generation time
-- Deterministic report id material includes watermark
+
+The report id does not contain it: a cohort and day has one report, whatever was read into it.
 
 ---
 
@@ -631,9 +664,9 @@ Configuration properties:
 | Property | Default | Meaning |
 |---|---|---|
 | `parkio.lifecycle.calibration.enabled` | `false` | Master switch |
-| `parkio.lifecycle.calibration.batch-size` | `100` | Candidates per engine per tick |
-| `parkio.lifecycle.calibration.fixed-delay-ms` | `60000` | Delay between ticks |
-| `parkio.lifecycle.calibration.max-attempts` | `3` | Transaction retry budget |
+| `parkio.lifecycle.calibration.batch-size` | `50` | Candidates per engine per tick |
+| `parkio.lifecycle.calibration.fixed-delay-ms` | `300000` | Delay between ticks |
+| `parkio.lifecycle.calibration.max-attempts` | `3` | Failed runs in a row before a ledger row is set aside for a day |
 
 Scheduler failures increment `parkio.parking.calibration.scheduler.failed` without
 affecting source shadow engines.
@@ -642,9 +675,9 @@ affecting source shadow engines.
 
 ## Transactions/concurrency
 
-- Each batch runs in `REQUIRES_NEW` transaction via `ContinuousCalibrationRowProcessor`
-- Observation append and report generation share the batch transaction scope in the service method chain
-- Concurrent scheduler instances may race on same candidates — unique constraints resolve to duplicate metrics
+- Each ledger row and each report has its own `REQUIRES_NEW` transaction via `ContinuousCalibrationRowProcessor`
+- A row's transaction holds the owner fence of its subject and its ledger row (`FOR KEY SHARE`)
+- Concurrent scheduler instances may race on same candidates — the second append inserts nothing and counts as a duplicate
 - `FraudShadowPersistencePostgresIT` validates concurrent fraud ledger appends independently
 
 ---
@@ -655,15 +688,17 @@ affecting source shadow engines.
 
 - `replayReport(snapshot, replayedAt)` — regenerates report from snapshot
 - `replayAndCompare(snapshot, replayedAt)` — structural equality check
-- Mismatch increments `replay.mismatch` metric; failure aborts batch finalization
+- Mismatch increments `replay.mismatch` metric and shows in the report's `REPLAY_MATCH_RATE`; readiness then says
+  `REPLAY_MISMATCH`
 
 Snapshot includes:
 
 - `CalibrationSnapshotSchemaVersion.V1`
 - `CalibrationMappingVersion.V1`
-- Policy config, report, full observation list
+- Policy config, report, tally of the observations
 
-Replay verification runs on every successful report generation before readiness append.
+Replay verification runs on every report before the report is stored: the observations are read from the database
+a second time, added up again and compared figure by figure.
 
 ---
 
@@ -697,6 +732,7 @@ Bounded tags: `engine_type`, `failure_stage`, `report_status`, `readiness_status
 | `parkio.parking.calibration.observation.appended` | counter | Same (explicit append) |
 | `parkio.parking.calibration.observation.duplicate` | counter | Idempotent duplicate |
 | `parkio.parking.calibration.observation.failure` | counter | Append/build failure |
+| `parkio.parking.calibration.evaluation.set_aside` | counter | Ledger row set aside for a day after repeated failed runs |
 | `parkio.parking.calibration.report.generated` | counter | Report created |
 | `parkio.parking.calibration.report.duplicate` | counter | Idempotent report duplicate |
 | `parkio.parking.calibration.report.failure` | counter | Report generation failure |
@@ -749,8 +785,11 @@ Dashboard: `docker/grafana/provisioning/dashboards/parkio-continuous-calibration
 
 ## Failure isolation
 
-- Observation build/append failures increment failure metrics; other candidates in batch continue
-- Report failure returns `CalibrationProcessingResult.failed` for the batch
+- A ledger row that fails is rolled back alone and counted; the other candidates in the batch continue
+- After 3 failed runs in a row (`max-attempts`) it is set aside and tried once a day, so rows this build cannot
+  read (for example after an image rollback) do not hold the head of every batch
+- A report whose stored observations cannot be read is stored as `FAILED`, so the days after it are still
+  reported; one that met a database failure is tried again at the next tick
 - Scheduler try/catch prevents tick failure from crashing the service
 - Trust batch failure does not block fraud batch in same tick (separate processor calls)
 - Source shadow engines unaffected by calibration failures
@@ -785,7 +824,6 @@ Dashboard: `docker/grafana/provisioning/dashboards/parkio-continuous-calibration
 - `application/port/ContinuousCalibrationObserverPort`
 - `application/calibration/TrustOutcomeCalibrationPair`, `FraudLedgerCalibrationCandidate`
 - `application/calibration/CalibrationProcessingResult`, `CalibrationFailureStage`
-- `DuplicateCalibrationObservationException`, `DuplicateCalibrationReportException`
 
 **Infrastructure**
 

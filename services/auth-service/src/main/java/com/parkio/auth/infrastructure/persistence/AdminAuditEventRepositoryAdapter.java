@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.persistence;
 
+import com.parkio.auth.application.admin.AdminAuditDetails;
 import com.parkio.auth.application.admin.AdminAuditSearchQuery;
 import com.parkio.auth.application.admin.AdminAuditTargets;
 import com.parkio.auth.application.port.AdminAuditEventRepository;
@@ -77,6 +78,20 @@ public class AdminAuditEventRepositoryAdapter implements AdminAuditEventReposito
                 .stream()
                 .map(AdminAuditPersistenceMapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public void forgetModerationCases(UUID accountId) {
+        jpa.findOfAccountWithMetadata(
+                        accountId, TARGET_TYPE_AUTH_USER, "\"" + AdminAuditDetails.ORIGIN_MODERATION + "\"")
+                .forEach(row -> {
+                    AdminAuditDetails details = AdminAuditDetails.parse(row.getMetadataJson());
+                    if (details != null && AdminAuditDetails.ORIGIN_MODERATION.equals(details.origin())) {
+                        // The reason of such a row is the case's reason code.
+                        row.forgetReason(details.withoutCase().toJson());
+                        jpa.save(row);
+                    }
+                });
     }
 
     public static String authUserTargetType() {

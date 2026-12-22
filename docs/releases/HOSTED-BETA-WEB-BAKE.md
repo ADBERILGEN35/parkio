@@ -51,7 +51,8 @@ vX.Y.Z:<path>` equals each id in an evidence run's `source.web_inputs` (`fronten
 ## Required bake values (live)
 
 - `VITE_APP_ENV=hosted-beta`
-- `VITE_API_BASE_URL=https://api.parkio.dev/api/v1`
+- `VITE_API_BASE_URL=https://app.parkio.dev/api/v1` (the API on the web host, D-F4; see
+  `docs/operations/web-same-origin-api.md`)
 - `VITE_PUBLIC_EXPLORE_ENABLED=true`
 - `VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=true`
 - Server: `PARKIO_PUBLIC_EXPLORE_ENABLED=true` with `izum` source family
@@ -62,7 +63,8 @@ vX.Y.Z:<path>` equals each id in an evidence run's `source.web_inputs` (`fronten
 ## Recurrence guard
 
 `frontend/apps/web/scripts/verify-bundle-env.mjs` fails when a **hosted-beta**
-bundle targets `https://api.parkio.dev/api/v1` but bakes public Explore off.
+bundle targets the live API, on the web host (`https://app.parkio.dev/api/v1`) or on the API host
+(`https://api.parkio.dev/api/v1`), but bakes public Explore off.
 That is the P01F failure mode (API-base rebuild that omitted Explore). The same
 verifier also fails that live-API hosted-beta bundle when municipal discovery is
 off (omitting the flag defaults to false and silently drops `/map`).

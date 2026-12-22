@@ -119,6 +119,10 @@ Configuration:
 | `parkio.parking.session.notification-enabled` | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED` | `true` |
 | `parkio.parking.session.retention-enabled` | `PARKIO_PARKING_SESSION_RETENTION_ENABLED` | `false` |
 | `parkio.parking.session.retention-after` | `PARKIO_PARKING_SESSION_RETENTION_AFTER` | `P365D` |
+| `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` |
+| `parkio.parking.retention.ended-spots-dry-run` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN` | `true` |
+| `parkio.parking.retention.ended-spots` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS` | `P365D` |
+| `parkio.parking.retention.ended-spots-batch-size` (spots) | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE` | `500` |
 
 ### Stale parking-session lifecycle
 
@@ -136,6 +140,47 @@ Clients must read effective thresholds from authenticated
 `GET /api/v1/parking/sessions/lifecycle-config` (do not hardcode 24h/48h/72h).
 
 The test profile disables this scheduler unless a test explicitly enables it.
+
+### Ended spots
+
+`EndedSpotRetention` (with the other record clean-ups, hourly) deletes a spot a user shared
+`ended-spots` after it ended (`FILLED`, `EXPIRED`, `REJECTED`, `REVIEW_FAILED`), with its status
+history, verifications and view logs, and sends `ParkingSpotDeleted`, by which media-service deletes
+the photo. Each spot goes in its own transaction with its event. Imported parking records are not
+touched. A spot stays, and is tried again by a later run, while
+
+- a row of the decision audit, the outcomes, the outcome triggers or the pending rewards refers to
+  it (each has its own retention, all in dry run by default; a dead-lettered or unprocessed trigger
+  is kept for the operator, and its spot with it);
+- moderation-service needs it (`POST /internal/moderation/spot-holds`): a waiting case about it or
+  its photo, a decision that can still be appealed, an open appeal. No clear answer (an outage, an
+  older image) deletes nothing.
+
+It ships in **dry run**. Metrics: `parkio_parking_ended_spot_retention_dry_run_candidates` (rows a
+run would delete; unchanged by a run without an answer from moderation-service; a lower bound when
+more than 10,000 spots are due, the most one run looks at),
+`parkio_parking_ended_spot_retention_held` (spots moderation still needs) and
+`parkio_parking_ended_spot_retention_moderation_unanswered_total`.
+
+**Owner step**, in this order, since deleted rows and photos do not come back:
+
+1. moderation-service and media-service run images that have the endpoint and handle
+   `ParkingSpotDeleted`. An older media-service acknowledges the event and keeps the photo for good.
+2. The dry runs of `decision-audit-retention`, `outcome-history-retention` and
+   `outcome-trigger-retention` are off; until then the spots they refer to stay.
+3. The candidate count was read and `moderation_unanswered` does not grow.
+4. `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN=false`.
+
+**Rolling back afterwards.** With the dry run of `outcome-history-retention` off (step 2), a
+parking-service image from before that retention starts the trust of the reporters concerned over
+(`docs/architecture/wp-05-trust-engine-shadow.md`, section 25). Before rolling media-service back to
+an image that does not handle `ParkingSpotDeleted`, switch this dry run on again and wait until the
+outbox holds no unpublished `ParkingSpotDeleted` and the consumer group `parkio.media.spot` has no
+lag. Switching the dry run on again does not stop media-service finishing the photos of spots
+already deleted; `PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED=false` there does.
+
+A photo whose event is lost (such a rollback, a dead-lettered event nobody replays, a restore of
+media-service's database) stays: nothing looks for it again.
 
 ## Nearby search bounds
 

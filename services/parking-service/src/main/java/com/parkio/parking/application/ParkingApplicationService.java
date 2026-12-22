@@ -601,6 +601,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot saved = spots.save(spot);
         recordHistory(saved, ParkingSpotStatus.FILLED, REASON_CLAIM_UNDONE, now);
+        outcomeTriggers.withdrawClaim(saved.id(), latest.get().id(), now);
         outbox.append(ParkingSpotClaimUndoneEvent.of(saved.id(), saved.ownerUserId(), cancelled.getUserId(),
                 cancelled.getStartedAt(), now));
         log.info("Claim taken back spotId={} sessionId={} status={} expiresAt={}",
@@ -1037,11 +1038,15 @@ public class ParkingApplicationService {
      * Applies Decision Engine FULL_PUBLISH authority using the same aggregate
      * publication path as a legacy AI {@code PASSED} result (history, activation
      * outbox, REVIEW_FAILED-on-stale-age). Does not parse AI status strings.
+     *
+     * @param policyVersion the AI policy that judged the photo, recorded on the spot as the legacy path
+     *     does: the legacy policy reset rejects published spots that do not name the current one
      */
     public AiValidationApplyOutcome applyAuthoritativeFullPublish(
             UUID parkingSpotId,
             UUID moderationRequestId,
-            Instant occurredAt) {
+            Instant occurredAt,
+            String policyVersion) {
         long startedNanos = System.nanoTime();
         ParkingSpot spot = requireSpot(parkingSpotId);
         Instant now = clock.instant();
@@ -1056,6 +1061,7 @@ public class ParkingApplicationService {
         }
 
         spot.trackModerationRequest(moderationRequestId);
+        spot.recordLastAiPolicyVersion(policyVersion);
         boolean changed = spot.applyAiValidationPassed(now, moderationPolicy);
         if (!changed) {
             moderationMetrics.recordProcessingDuration(elapsedSince(startedNanos), "NO_CHANGE");

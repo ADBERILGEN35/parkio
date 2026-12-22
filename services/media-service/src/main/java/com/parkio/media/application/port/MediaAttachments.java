@@ -16,4 +16,10 @@ public interface MediaAttachments {
 
     /** The spot failed review at {@code releasedAt} and no longer holds the photo. False when seen before. */
     boolean release(UUID eventId, UUID mediaId, UUID spotId, Instant releasedAt);
+
+    /**
+     * The spot was deleted at {@code deletedAt}: unless another spot holds the photo, the clean-up takes it at
+     * its next run. False when seen before.
+     */
+    boolean spotDeleted(UUID eventId, UUID mediaId, UUID spotId, Instant deletedAt);
 }

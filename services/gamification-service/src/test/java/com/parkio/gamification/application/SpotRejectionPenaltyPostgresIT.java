@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,7 +36,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-/** The per-spot rejection penalty on PostgreSQL with the Flyway schema: row lock, milestone, erasure. */
+/** The per-spot rejection penalty on PostgreSQL with the Flyway schema: row lock, event order, erasure. */
 @Tag("integration")
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -64,36 +66,46 @@ class SpotRejectionPenaltyPostgresIT {
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM spot_rejection_penalties");
-        jdbc.update("DELETE FROM event_producer_milestones");
         jdbc.update("DELETE FROM point_transactions");
         jdbc.update("DELETE FROM trust_adjustments");
         jdbc.update("DELETE FROM trust_scores");
         jdbc.update("DELETE FROM user_level_progress");
     }
 
-    @Test
-    void theEarliestAppliedRejectionDecidesFromWhenDecisionsWaitForParking() {
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0.plusSeconds(100)));
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0));
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0.plusSeconds(200)));
-
-        assertThat(jdbc.queryForObject(
-                "SELECT first_occurred_at FROM event_producer_milestones WHERE milestone = ?",
-                java.sql.Timestamp.class, "ParkingSpotRejectionApplied").toInstant()).isEqualTo(T0);
-
+    /** On the real schema and outbox: whichever event comes first, both facts name the applied rejection. */
+    @ParameterizedTest(name = "applied rejection first: {0}")
+    @ValueSource(booleans = {true, false})
+    void thePenaltyNamesTheAppliedRejectionInEitherOrder(boolean appliedFirst) {
         UUID owner = UUID.randomUUID();
         UUID spot = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(decision(spot, owner, T0.plusSeconds(300)));
-        assertThat(penaltyRows(owner)).isZero();
+        jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 60)", owner);
+        ParkingSpotRejectedByModeratorEvent decision = decision(spot, owner, T0);
+        ParkingSpotRejectionAppliedEvent rejection = applied(spot, owner, "MODERATOR", T0.plusSeconds(1));
 
-        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", T0.plusSeconds(301)));
+        if (appliedFirst) {
+            service.handleParkingSpotRejectionApplied(rejection);
+            assertThat(penaltyRows(owner)).isZero();
+            service.handleParkingSpotRejectedByModerator(decision);
+        } else {
+            service.handleParkingSpotRejectedByModerator(decision);
+            assertThat(penaltyRows(owner)).isZero();
+            service.handleParkingSpotRejectionApplied(rejection);
+        }
+        jdbc.update("DELETE FROM inbox_events");
+        service.handleParkingSpotRejectionApplied(rejection);
+        service.handleParkingSpotRejectedByModerator(decision);
+
         assertThat(penaltyRows(owner)).isOne();
         assertThat(trust(owner)).isEqualTo(90);
+        assertThat(jdbc.queryForList("""
+                SELECT event_type || ' ' || (payload::jsonb ->> 'relatedEventId') FROM outbox_events
+                WHERE aggregate_id = ? AND event_type IN ('PointsDeducted', 'TrustScoreUpdated')
+                """, String.class, owner)).containsExactlyInAnyOrder(
+                        "PointsDeducted " + rejection.eventId(), "TrustScoreUpdated " + rejection.eventId());
     }
 
     @Test
     void decisionAndAppliedRejectionArrivingTogetherPenaliseExactlyOnce() throws Exception {
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         List<UUID> owners = new ArrayList<>();
         try {
@@ -130,7 +142,6 @@ class SpotRejectionPenaltyPostgresIT {
 
     @Test
     void erasureRemovesTheOwnersWaitingRejectionAndItIsNeverPenalised() {
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0));
         UUID owner = UUID.randomUUID();
         UUID spot = UUID.randomUUID();
         service.handleParkingSpotRejectedByModerator(decision(spot, owner, T0.plusSeconds(60)));
@@ -148,7 +159,6 @@ class SpotRejectionPenaltyPostgresIT {
 
     @Test
     void erasureRacingBothHandlersNeverDeadlocksAndLeavesNoRowOfTheOwner() throws Exception {
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", T0));
         ExecutorService pool = Executors.newFixedThreadPool(3);
         try {
             for (int i = 0; i < 20; i++) {

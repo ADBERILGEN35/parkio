@@ -51,7 +51,7 @@ Negative capacity → record rejected.
 
 ## Active / inactive
 
-`active=false` rows are excluded from the sync payload before counting so they are
+`active=false` rows, also when the feed sends the value as the text `"false"`, are excluded from the sync payload before counting so they are
 treated as absent for `AUTHORITATIVE_FULL_SET` soft-deactivation without inflating
 reject counts. Failed/empty/partial feeds never mass-deactivate.
 

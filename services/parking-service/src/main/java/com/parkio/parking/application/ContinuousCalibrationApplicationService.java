@@ -1,7 +1,7 @@
 package com.parkio.parking.application;
 
-import com.parkio.parking.application.calibration.CalibrationFailureStage;
-import com.parkio.parking.application.calibration.CalibrationProcessingResult;
+import com.parkio.parking.application.calibration.CalibrationCandidate;
+import com.parkio.parking.application.calibration.DueCalibrationWindow;
 import com.parkio.parking.application.calibration.FraudLedgerCalibrationCandidate;
 import com.parkio.parking.application.calibration.TrustOutcomeCalibrationPair;
 import com.parkio.parking.application.port.CalibrationObservationPort;
@@ -12,6 +12,7 @@ import com.parkio.parking.application.port.FraudLedgerCalibrationReadPort;
 import com.parkio.parking.application.port.TrustOutcomeCalibrationReadPort;
 import com.parkio.parking.calibration.CalibrationAttributionQuality;
 import com.parkio.parking.calibration.CalibrationCohortKey;
+import com.parkio.parking.calibration.CalibrationCohortTally;
 import com.parkio.parking.calibration.CalibrationEngineType;
 import com.parkio.parking.calibration.CalibrationLabel;
 import com.parkio.parking.calibration.CalibrationLabelCategory;
@@ -23,36 +24,43 @@ import com.parkio.parking.calibration.CalibrationObservation;
 import com.parkio.parking.calibration.CalibrationObservationHorizon;
 import com.parkio.parking.calibration.CalibrationPolicyConfig;
 import com.parkio.parking.calibration.CalibrationPrediction;
-import com.parkio.parking.calibration.CalibrationReadinessAssessor;
 import com.parkio.parking.calibration.CalibrationReadinessAssessment;
+import com.parkio.parking.calibration.CalibrationReadinessAssessor;
 import com.parkio.parking.calibration.CalibrationReplayComparison;
 import com.parkio.parking.calibration.CalibrationReplayer;
 import com.parkio.parking.calibration.CalibrationReport;
 import com.parkio.parking.calibration.CalibrationReportGenerator;
+import com.parkio.parking.calibration.CalibrationReportStatus;
 import com.parkio.parking.calibration.CalibrationSnapshot;
 import com.parkio.parking.calibration.CalibrationSnapshotSchemaVersion;
-import com.parkio.parking.calibration.CalibrationWindow;
-import com.parkio.parking.fraud.FraudAggregationVersion;
 import com.parkio.parking.fraud.FraudDisposition;
-import com.parkio.parking.fraud.FraudSnapshotSchemaVersion;
-import com.parkio.parking.application.fraud.ReporterFraudFeatureFactory;
-import com.parkio.parking.trust.TrustSnapshotSchemaVersion;
-import com.parkio.parking.trust.ValidatedTrustEvidenceFactory;
+import com.parkio.parking.fraud.FraudRiskBand;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashSet;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+/**
+ * Copies trust and fraud evaluations into calibration observations and reports on them. Each public call is
+ * one unit of work for {@link ContinuousCalibrationRowProcessor}, which puts it in a transaction.
+ *
+ * <p>A report covers one UTC day of one cohort, whatever batches its observations were copied in. A day is
+ * reported once, {@link #SETTLE_TIME} after its last observation was stored, so the copies that run behind
+ * are in it.
+ */
 @Service
 public class ContinuousCalibrationApplicationService {
 
+    static final Duration SETTLE_TIME = Duration.ofHours(24);
+
+    private static final Duration WINDOW_LENGTH = Duration.ofDays(1);
     private static final String TRUST_AGGREGATION_VERSION = "trust-aggregation-none-v1";
     private static final int FULL_COMPLETENESS_BASIS_POINTS = CalibrationPolicyConfig.BASIS_POINTS;
 
@@ -63,8 +71,13 @@ public class ContinuousCalibrationApplicationService {
     private final FraudLedgerCalibrationReadPort fraudCandidates;
     private final ContinuousCalibrationObserverPort observer;
     private final Clock clock;
+    private final Duration retention;
     private final CalibrationPolicyConfig policyConfig = CalibrationPolicyConfig.referenceV1();
 
+    /**
+     * @param retention how long the retention job keeps the calibration tables. Older evaluations are not
+     *                  copied: the copy would be deleted, and made again at the next run.
+     */
     public ContinuousCalibrationApplicationService(
             CalibrationObservationPort observationPort,
             CalibrationReportPort reportPort,
@@ -72,7 +85,8 @@ public class ContinuousCalibrationApplicationService {
             TrustOutcomeCalibrationReadPort trustPairs,
             FraudLedgerCalibrationReadPort fraudCandidates,
             ContinuousCalibrationObserverPort observer,
-            Clock clock) {
+            Clock clock,
+            @Value("${parkio.lifecycle.calibration-retention.retention:P180D}") Duration retention) {
         this.observationPort = Objects.requireNonNull(observationPort, "observationPort");
         this.reportPort = Objects.requireNonNull(reportPort, "reportPort");
         this.readinessPort = Objects.requireNonNull(readinessPort, "readinessPort");
@@ -80,252 +94,195 @@ public class ContinuousCalibrationApplicationService {
         this.fraudCandidates = Objects.requireNonNull(fraudCandidates, "fraudCandidates");
         this.observer = Objects.requireNonNull(observer, "observer");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.retention = Objects.requireNonNull(retention, "retention");
     }
 
-    public CalibrationProcessingResult processTrustBatch(int limit) {
-        return processBatch(CalibrationEngineType.TRUST, limit, trustPairs.findUnobservedTrustOutcomePairs(limit));
+    /** The oldest evaluations of the engine without an observation, up to {@code limit}. */
+    public List<? extends CalibrationCandidate> findCandidates(CalibrationEngineType engineType, int limit) {
+        Instant evaluatedFrom = clock.instant().minus(retention);
+        return switch (engineType) {
+            case TRUST -> trustPairs.findUnobservedTrustOutcomePairs(evaluatedFrom, limit);
+            case FRAUD -> fraudCandidates.findUnobservedFraudEvaluations(evaluatedFrom, limit);
+            default -> throw new IllegalArgumentException("No calibration source for " + engineType);
+        };
     }
 
-    public CalibrationProcessingResult processFraudBatch(int limit) {
-        return processBatch(
-                CalibrationEngineType.FRAUD,
-                limit,
-                fraudCandidates.findUnobservedFraudEvaluations(limit));
+    /** @return false when the evaluation already has its observation */
+    public boolean observe(CalibrationCandidate candidate) {
+        return observationPort.append(switch (candidate) {
+            case TrustOutcomeCalibrationPair pair -> buildTrustObservation(pair);
+            case FraudLedgerCalibrationCandidate fraud -> buildFraudObservation(fraud);
+        });
     }
 
-    private CalibrationProcessingResult processBatch(
-            CalibrationEngineType engineType, int limit, List<?> candidates) {
-        observer.recordSchedulerCandidates(engineType, candidates.size());
-        if (candidates.isEmpty()) {
-            CalibrationProcessingResult empty = CalibrationProcessingResult.appended(engineType, 0, 0, 0, 0);
-            observer.recordProcessingResult(empty);
-            return empty;
+    /** The oldest day of one of the engine's cohorts that is over, settled and without a report. */
+    public Optional<DueCalibrationWindow> findDueWindow(CalibrationEngineType engineType) {
+        Instant now = clock.instant();
+        // The first day that lies wholly inside the retention: an older one may have lost observations.
+        Instant firstDay = now.minus(retention).truncatedTo(ChronoUnit.DAYS).plus(WINDOW_LENGTH);
+        Instant lastDay = now.truncatedTo(ChronoUnit.DAYS).minus(WINDOW_LENGTH);
+        if (lastDay.isBefore(firstDay)) {
+            return Optional.empty();
         }
-
-        int appended = 0;
-        int duplicate = 0;
-        int failed = 0;
-        Instant windowStart = null;
-        Instant windowEnd = null;
-        Instant watermark = null;
-        Set<String> policyVersions = new LinkedHashSet<>();
-
-        for (Object candidate : candidates) {
-            observer.recordCandidateReceived(engineType);
-            try {
-                CalibrationObservation observation = candidate instanceof TrustOutcomeCalibrationPair trustPair
-                        ? buildTrustObservation(trustPair)
-                        : buildFraudObservation((FraudLedgerCalibrationCandidate) candidate);
-                policyVersions.add(observation.prediction().policyVersion());
-                windowStart = minInstant(windowStart, observation.predictedAt());
-                windowEnd = maxInstant(windowEnd, observation.predictedAt());
-                watermark = maxInstant(watermark, observation.labeledAt());
-                observationPort.append(observation);
-                appended++;
-                observer.recordObservationAppended(engineType);
-            } catch (DuplicateCalibrationObservationException ex) {
-                duplicate++;
-                observer.recordObservationDuplicate(engineType);
-            } catch (RuntimeException ex) {
-                failed++;
-                CalibrationFailureStage stage = classifyObservationFailure(ex);
-                observer.recordObservationFailure(engineType, stage);
-            }
-        }
-
-        CalibrationProcessingResult result;
-        if (windowStart == null || windowEnd == null) {
-            result = summarizeBatch(engineType, candidates.size(), appended, duplicate, failed, Optional.empty());
-        } else {
-            result = finalizeBatch(
-                    engineType,
-                    candidates.size(),
-                    appended,
-                    duplicate,
-                    failed,
-                    new CalibrationWindow(windowStart, windowEnd),
-                    watermark == null ? windowEnd : watermark,
-                    List.copyOf(policyVersions));
-        }
-        observer.recordProcessingResult(result);
-        observer.recordSchedulerCompleted(engineType, appended + duplicate);
-        return result;
+        return reportPort.findDueWindow(
+                engineType, policyConfig.policyVersion(), firstDay, lastDay, now.minus(SETTLE_TIME));
     }
 
-    private CalibrationProcessingResult finalizeBatch(
-            CalibrationEngineType engineType,
-            int candidateCount,
-            int appended,
-            int duplicate,
-            int failed,
-            CalibrationWindow window,
-            Instant watermark,
-            List<String> policyVersions) {
-        Optional<UUID> lastReportId = Optional.empty();
-        for (String policyVersion : policyVersions) {
-            try {
-                lastReportId = Optional.of(generateWindowArtifacts(engineType, policyVersion, window, watermark));
-            } catch (DuplicateCalibrationReportException ex) {
-                observer.recordReportDuplicate(engineType);
-            } catch (RuntimeException ex) {
-                CalibrationFailureStage stage = classifyReportFailure(ex);
-                observer.recordReportFailure(engineType, stage);
-                return CalibrationProcessingResult.failed(engineType, candidateCount, stage);
-            }
+    /**
+     * Stores the window's report, with the result of a replay from the stored observations, and its
+     * readiness assessment.
+     *
+     * @return empty when there is nothing to store: another run reported the window first, or its
+     *         observations are gone (an account erasure)
+     */
+    public Optional<UUID> report(DueCalibrationWindow due) {
+        long started = System.nanoTime();
+        CalibrationEngineType engineType = due.cohort().engineType();
+        CalibrationCohortTally tally = tally(due);
+        if (tally.observations() == 0) {
+            return Optional.empty();
         }
-
-        if (lastReportId.isPresent()) {
-            return CalibrationProcessingResult.reportGenerated(
-                    engineType, candidateCount, appended, duplicate, failed, lastReportId.get());
+        CalibrationReport generated = CalibrationReportGenerator.generate(
+                reportId(due),
+                engineType,
+                Optional.of(due.cohort().policyVersion()),
+                Optional.empty(),
+                policyConfig,
+                due.window(),
+                due.cohort(),
+                tally,
+                tally.sourceWatermark().orElseThrow(),
+                clock.instant());
+        CalibrationReplayComparison replay = replay(due, generated);
+        CalibrationReport report = CalibrationReportGenerator.withReplay(generated, replay);
+        if (!reportPort.append(report)) {
+            observer.recordReportDuplicate(engineType);
+            return Optional.empty();
         }
-        return summarizeBatch(engineType, candidateCount, appended, duplicate, failed, Optional.empty());
+        observer.recordReportGenerated(report, Duration.ofNanos(System.nanoTime() - started));
+        assess(report);
+        return Optional.of(report.reportId());
     }
 
-    private UUID generateWindowArtifacts(
-            CalibrationEngineType engineType,
-            String policyVersion,
-            CalibrationWindow window,
-            Instant watermark) {
-        List<CalibrationObservation> windowObservations =
-                observationPort.findByEngineAndWindow(engineType, window.start(), window.end()).stream()
-                        .filter(observation -> policyVersion.equals(observation.prediction().policyVersion()))
-                        .toList();
-        if (windowObservations.isEmpty()) {
-            throw new IllegalStateException("no observations in calibration window");
+    /**
+     * Stores a report without figures for a window whose observations cannot be turned into one, so the
+     * windows after it are reported.
+     */
+    public void reportFailed(DueCalibrationWindow due) {
+        Instant now = clock.instant();
+        CalibrationReport report = new CalibrationReport(
+                reportId(due),
+                due.cohort().engineType(),
+                Optional.of(due.cohort().policyVersion()),
+                Optional.empty(),
+                policyConfig.policyVersion(),
+                due.window(),
+                due.cohort(),
+                0,
+                0,
+                List.of(),
+                CalibrationReportStatus.FAILED,
+                due.window().end(),
+                now);
+        if (reportPort.append(report)) {
+            observer.recordReportGenerated(report, Duration.ZERO);
+            assess(report);
         }
-
-        Set<String> cohortKeys = new LinkedHashSet<>();
-        for (CalibrationObservation observation : windowObservations) {
-            cohortKeys.add(observation.cohortKey());
-        }
-
-        UUID lastReportId = null;
-        for (String cohortKeyValue : cohortKeys) {
-            CalibrationCohortKey cohortKey = cohortKeyFromCanonical(cohortKeyValue, engineType, policyVersion);
-            List<CalibrationObservation> cohortObservations = windowObservations.stream()
-                    .filter(observation -> observation.cohortKey().equals(cohortKeyValue))
-                    .toList();
-            UUID reportId = deterministicReportId(
-                    engineType, policyVersion, window.end(), watermark, policyConfig.policyVersion(), cohortKeyValue);
-            long started = System.nanoTime();
-            CalibrationReport report = CalibrationReportGenerator.generate(
-                    reportId,
-                    engineType,
-                    Optional.of(policyVersion),
-                    Optional.empty(),
-                    policyConfig,
-                    window,
-                    cohortKey,
-                    cohortObservations,
-                    watermark,
-                    clock.instant());
-            reportPort.append(report);
-            observer.recordReportGenerated(report, Duration.ofNanos(System.nanoTime() - started));
-
-            UUID assessmentId = deterministicAssessmentId(reportId);
-            CalibrationReadinessAssessment assessment = CalibrationReadinessAssessor.assess(
-                    assessmentId,
-                    report,
-                    policyConfig,
-                    shadowOperationalFlags(),
-                    clock.instant());
-            readinessPort.append(assessment);
-            observer.recordReadinessAssessed(assessment);
-
-            CalibrationSnapshot snapshot = new CalibrationSnapshot(
-                    CalibrationSnapshotSchemaVersion.V1,
-                    CalibrationMappingVersion.V1,
-                    policyConfig,
-                    report,
-                    cohortObservations);
-            verifyReplay(engineType, snapshot);
-            lastReportId = reportId;
-        }
-        return Objects.requireNonNull(lastReportId, "lastReportId");
     }
 
-    private void verifyReplay(CalibrationEngineType engineType, CalibrationSnapshot snapshot) {
+    private CalibrationCohortTally tally(DueCalibrationWindow due) {
+        CalibrationCohortTally tally = new CalibrationCohortTally();
+        observationPort.forEachInWindow(due.cohort(), due.window(), tally::add);
+        return tally;
+    }
+
+    /** Reads the stored observations a second time and builds the report again from them. */
+    private CalibrationReplayComparison replay(DueCalibrationWindow due, CalibrationReport report) {
+        CalibrationEngineType engineType = due.cohort().engineType();
         try {
-            CalibrationReplayComparison comparison =
-                    CalibrationReplayer.replayAndCompare(snapshot, clock.instant());
+            CalibrationReplayComparison comparison = CalibrationReplayer.replayAndCompare(
+                    new CalibrationSnapshot(
+                            CalibrationSnapshotSchemaVersion.V1,
+                            CalibrationMappingVersion.V1,
+                            policyConfig,
+                            report,
+                            tally(due)),
+                    clock.instant());
             if (comparison.identical()) {
                 observer.recordReplaySuccess(comparison);
             } else {
                 observer.recordReplayMismatch(comparison);
             }
+            return comparison;
         } catch (RuntimeException ex) {
             observer.recordReplayFailure(engineType);
             throw ex;
         }
     }
 
+    private void assess(CalibrationReport report) {
+        CalibrationReadinessAssessment assessment = CalibrationReadinessAssessor.assess(
+                deterministicId("calibration-readiness-v1|" + report.reportId()),
+                report,
+                policyConfig,
+                shadowOperationalFlags(),
+                clock.instant());
+        readinessPort.append(assessment);
+        observer.recordReadinessAssessed(assessment);
+    }
+
     private CalibrationObservation buildTrustObservation(TrustOutcomeCalibrationPair pair) {
+        String levelBefore = pair.trustLevelBefore().orElseThrow(() ->
+                new IllegalStateException("The trust snapshot before the outcome cannot be read"));
         CalibrationAttributionQuality attributionQuality = mapAttributionQuality(pair.attributionQuality());
-        CalibrationLabel label = trustLabel(pair, attributionQuality);
-        CalibrationCohortKey cohortKey = new CalibrationCohortKey(
-                CalibrationEngineType.TRUST,
-                pair.trustPolicyVersion(),
-                pair.trustLevelBand(),
-                Optional.of(label.labelCategory()),
-                CalibrationObservationHorizon.MEDIUM_TERM);
         CalibrationPrediction prediction = new CalibrationPrediction(
                 CalibrationEngineType.TRUST,
                 pair.trustPolicyVersion(),
-                TrustSnapshotSchemaVersion.V1.value(),
-                ValidatedTrustEvidenceFactory.ATTRIBUTION_MAPPING_VERSION,
+                pair.snapshotSchemaVersion(),
+                pair.attributionMappingVersion(),
                 TRUST_AGGREGATION_VERSION,
-                pair.trustLevelBand(),
-                trustPredictedCategory(pair.trustLevelBand()),
-                pair.trustEvaluationId());
-        UUID observationId = deterministicObservationId(
-                CalibrationEngineType.TRUST, pair.trustEvaluationId(), pair.sourceOutcomeId());
-        Instant createdAt = clock.instant();
-        return new CalibrationObservation(
-                observationId,
-                CalibrationEngineType.TRUST,
-                prediction,
-                label,
-                CalibrationObservationHorizon.MEDIUM_TERM,
-                cohortKey.canonicalKey(),
-                attributionQuality,
-                FULL_COMPLETENESS_BASIS_POINTS,
-                pair.evaluatedAt(),
-                pair.labeledAt(),
-                createdAt);
+                levelBefore,
+                trustPredictedCategory(levelBefore),
+                pair.evaluationId());
+        return observation(
+                pair, prediction, trustLabel(pair, attributionQuality), attributionQuality,
+                CalibrationObservationHorizon.MEDIUM_TERM);
     }
 
     private CalibrationObservation buildFraudObservation(FraudLedgerCalibrationCandidate candidate) {
-        CalibrationLabel label = fraudLabel(candidate);
-        CalibrationCohortKey cohortKey = new CalibrationCohortKey(
-                CalibrationEngineType.FRAUD,
-                candidate.fraudPolicyVersion(),
-                candidate.riskBand().name(),
-                Optional.of(label.labelCategory()),
-                CalibrationObservationHorizon.SHORT_TERM);
         CalibrationPrediction prediction = new CalibrationPrediction(
                 CalibrationEngineType.FRAUD,
                 candidate.fraudPolicyVersion(),
-                FraudSnapshotSchemaVersion.V1.value(),
-                ReporterFraudFeatureFactory.MAPPING_VERSION,
-                FraudAggregationVersion.V1,
-                candidate.riskBand().name(),
-                fraudPredictedCategory(candidate),
+                candidate.schemaVersion(),
+                candidate.mappingVersion(),
+                candidate.aggregationVersion(),
+                candidate.riskBand(),
+                fraudPredictedCategory(FraudRiskBand.valueOf(candidate.riskBand())),
                 candidate.evaluationId());
-        UUID observationId = deterministicObservationId(
-                CalibrationEngineType.FRAUD, candidate.evaluationId(), candidate.sourceOutcomeId());
-        Instant createdAt = clock.instant();
+        return observation(
+                candidate, prediction, fraudLabel(candidate), CalibrationAttributionQuality.DIRECT,
+                CalibrationObservationHorizon.SHORT_TERM);
+    }
+
+    private CalibrationObservation observation(
+            CalibrationCandidate candidate,
+            CalibrationPrediction prediction,
+            CalibrationLabel label,
+            CalibrationAttributionQuality attributionQuality,
+            CalibrationObservationHorizon horizon) {
         return new CalibrationObservation(
-                observationId,
-                CalibrationEngineType.FRAUD,
+                deterministicId("calibration-observation-v1|" + candidate.engineType().name()
+                        + '|' + candidate.evaluationId() + '|' + candidate.sourceOutcomeId()),
+                candidate.engineType(),
                 prediction,
                 label,
-                CalibrationObservationHorizon.SHORT_TERM,
-                cohortKey.canonicalKey(),
-                CalibrationAttributionQuality.DIRECT,
+                horizon,
+                CalibrationCohortKey.allBands(candidate.engineType(), prediction.policyVersion(), horizon).canonicalKey(),
+                attributionQuality,
                 FULL_COMPLETENESS_BASIS_POINTS,
                 candidate.evaluatedAt(),
-                candidate.evaluatedAt(),
-                createdAt);
+                label.labeledAt(),
+                clock.instant());
     }
 
     private static CalibrationLabel trustLabel(
@@ -346,7 +303,7 @@ public class ContinuousCalibrationApplicationService {
     }
 
     private static CalibrationLabel fraudLabel(FraudLedgerCalibrationCandidate candidate) {
-        if (isReviewedFraudDisposition(candidate.disposition())) {
+        if (isReviewedFraudDisposition(FraudDisposition.valueOf(candidate.disposition()))) {
             return new CalibrationLabel(
                     CalibrationLabelCategory.NOT_APPLICABLE,
                     CalibrationLabelSource.OPERATIONAL_METRIC,
@@ -412,8 +369,8 @@ public class ContinuousCalibrationApplicationService {
         };
     }
 
-    private static String fraudPredictedCategory(FraudLedgerCalibrationCandidate candidate) {
-        return switch (candidate.riskBand()) {
+    private static String fraudPredictedCategory(FraudRiskBand riskBand) {
+        return switch (riskBand) {
             case CRITICAL, HIGH -> "CRITICAL";
             case ELEVATED -> "ELEVATED";
             case LOW -> "LOW";
@@ -421,133 +378,17 @@ public class ContinuousCalibrationApplicationService {
         };
     }
 
-    private static CalibrationCohortKey cohortKeyFromCanonical(
-            String cohortKeyValue, CalibrationEngineType engineType, String policyVersion) {
-        String[] parts = cohortKeyValue.split("\\|", -1);
-        if (parts.length == 5) {
-            CalibrationObservationHorizon horizon = CalibrationObservationHorizon.valueOf(parts[4]);
-            Optional<CalibrationLabelCategory> labelCategory = "*".equals(parts[3])
-                    ? Optional.empty()
-                    : Optional.of(CalibrationLabelCategory.valueOf(parts[3]));
-            return new CalibrationCohortKey(
-                    CalibrationEngineType.valueOf(parts[0]),
-                    parts[1],
-                    parts[2],
-                    labelCategory,
-                    horizon);
-        }
-        return new CalibrationCohortKey(
-                engineType,
-                policyVersion,
-                "UNKNOWN",
-                Optional.empty(),
-                CalibrationObservationHorizon.AT_EVALUATION);
-    }
-
     private static CalibrationReadinessAssessor.OperationalFlags shadowOperationalFlags() {
         return new CalibrationReadinessAssessor.OperationalFlags(
                 false, false, false, false, false);
     }
 
-    private static CalibrationProcessingResult summarizeBatch(
-            CalibrationEngineType engineType,
-            int candidateCount,
-            int appended,
-            int duplicate,
-            int failed,
-            Optional<UUID> reportId) {
-        if (failed == candidateCount && candidateCount > 0) {
-            return CalibrationProcessingResult.failed(
-                    engineType, candidateCount, CalibrationFailureStage.OBSERVATION_APPEND);
-        }
-        if (duplicate == candidateCount && appended == 0) {
-            return CalibrationProcessingResult.duplicate(engineType, candidateCount, duplicate);
-        }
-        if (reportId.isPresent()) {
-            return CalibrationProcessingResult.reportGenerated(
-                    engineType, candidateCount, appended, duplicate, failed, reportId.get());
-        }
-        return CalibrationProcessingResult.appended(engineType, candidateCount, appended, duplicate, failed);
-    }
-
-    private static CalibrationFailureStage classifyObservationFailure(RuntimeException ex) {
-        if (ex instanceof UnsupportedOperationException) {
-            return CalibrationFailureStage.OBSERVABILITY;
-        }
-        if (ex instanceof IllegalArgumentException || ex instanceof IllegalStateException) {
-            return CalibrationFailureStage.OBSERVATION_BUILD;
-        }
-        return CalibrationFailureStage.OBSERVATION_APPEND;
-    }
-
-    private static CalibrationFailureStage classifyReportFailure(RuntimeException ex) {
-        if (ex instanceof DuplicateCalibrationReportException) {
-            return CalibrationFailureStage.REPORT_GENERATION;
-        }
-        if (ex instanceof UnsupportedOperationException) {
-            return CalibrationFailureStage.OBSERVABILITY;
-        }
-        if (ex.getMessage() != null && ex.getMessage().contains("replay")) {
-            return CalibrationFailureStage.REPLAY;
-        }
-        if (ex instanceof IllegalArgumentException || ex instanceof IllegalStateException) {
-            return CalibrationFailureStage.REPORT_GENERATION;
-        }
-        return CalibrationFailureStage.READINESS_ASSESSMENT;
-    }
-
-    private static UUID deterministicObservationId(
-            CalibrationEngineType engineType, UUID evaluationId, UUID sourceOutcomeId) {
-        String material = "calibration-observation-v1|"
-                + engineType.name()
-                + '|'
-                + evaluationId
-                + '|'
-                + sourceOutcomeId;
-        return deterministicId(material);
-    }
-
-    private static UUID deterministicReportId(
-            CalibrationEngineType engineType,
-            String policyVersion,
-            Instant windowEnd,
-            Instant watermark,
-            String calibrationPolicyVersion,
-            String cohortKey) {
-        String material = "calibration-report-v1|"
-                + engineType.name()
-                + '|'
-                + policyVersion
-                + '|'
-                + windowEnd
-                + '|'
-                + watermark
-                + '|'
-                + calibrationPolicyVersion
-                + '|'
-                + cohortKey;
-        return deterministicId(material);
-    }
-
-    private static UUID deterministicAssessmentId(UUID reportId) {
-        return deterministicId("calibration-readiness-v1|" + reportId);
+    private UUID reportId(DueCalibrationWindow due) {
+        return deterministicId("calibration-report-v2|" + due.cohort().canonicalKey()
+                + '|' + due.window().end() + '|' + policyConfig.policyVersion());
     }
 
     private static UUID deterministicId(String material) {
         return UUID.nameUUIDFromBytes(material.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static Instant minInstant(Instant current, Instant candidate) {
-        if (current == null) {
-            return candidate;
-        }
-        return current.isBefore(candidate) ? current : candidate;
-    }
-
-    private static Instant maxInstant(Instant current, Instant candidate) {
-        if (current == null) {
-            return candidate;
-        }
-        return current.isAfter(candidate) ? current : candidate;
     }
 }

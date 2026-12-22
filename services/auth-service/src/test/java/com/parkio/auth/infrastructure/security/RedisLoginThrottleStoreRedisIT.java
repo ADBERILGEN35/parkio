@@ -2,6 +2,7 @@ package com.parkio.auth.infrastructure.security;
 
 import static com.parkio.auth.infrastructure.security.RedisLoginThrottleStore.ADD_TO_SET;
 import static com.parkio.auth.infrastructure.security.RedisLoginThrottleStore.INCREMENT;
+import static com.parkio.auth.infrastructure.security.RedisLoginThrottleStore.INCREMENT_STEPPED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -102,6 +103,32 @@ class RedisLoginThrottleStoreRedisIT {
                 .isBetween(WINDOW.minusMinutes(1).toMillis(), WINDOW.toMillis());
     }
 
+    @Test
+    void aSteppedIncrementGivesTheCounterTheWindowOfItsNewValue() {
+        RedisLoginThrottleStore store = new RedisLoginThrottleStore(redis);
+        List<Duration> windows = List.of(Duration.ofHours(1), Duration.ofHours(2), WINDOW);
+
+        for (int value = 1; value <= 4; value++) {
+            assertThat(store.increment(COUNTER, windows)).isEqualTo(value);
+            Duration window = windows.get(Math.min(value, windows.size()) - 1);
+            assertThat(redis.getExpire(COUNTER, TimeUnit.MILLISECONDS)).as("window at %d", value)
+                    .isBetween(window.minusMinutes(1).toMillis(), window.toMillis());
+        }
+    }
+
+    /** Another client's shorter lifetime must not hide the pairs that still need the set. */
+    @Test
+    void anAddNeverShortensTheSetsLifetime() {
+        RedisLoginThrottleStore store = new RedisLoginThrottleStore(redis);
+        store.addToSet(SET, "client-a", WINDOW);
+
+        store.addToSet(SET, "client-b", Duration.ofHours(1));
+
+        assertThat(redis.getExpire(SET, TimeUnit.MILLISECONDS))
+                .isBetween(WINDOW.minusMinutes(1).toMillis(), WINDOW.toMillis());
+        assertThat(redis.opsForSet().members(SET)).containsExactlyInAnyOrder("client-a", "client-b");
+    }
+
     /** Every add restarts the set's lifetime, also for a member the set already holds. */
     @Test
     void everyAddRestartsTheSetsLifetime() {
@@ -126,6 +153,8 @@ class RedisLoginThrottleStoreRedisIT {
                 "1000000000000000000")) {
             assertThat(catchThrowable(() -> redis.execute(INCREMENT, List.of(COUNTER), malformed)))
                     .as("increment with lifetime '%s'", malformed).isInstanceOf(DataAccessException.class);
+            assertThat(catchThrowable(() -> redis.execute(INCREMENT_STEPPED, List.of(COUNTER), "1000", malformed)))
+                    .as("stepped increment with lifetime '%s'", malformed).isInstanceOf(DataAccessException.class);
             assertThat(catchThrowable(() -> redis.execute(ADD_TO_SET, List.of(SET), "client-a", malformed)))
                     .as("add with lifetime '%s'", malformed).isInstanceOf(DataAccessException.class);
         }

@@ -319,6 +319,28 @@ class LoginThrottleSimulationTest {
         assertThat(outcomes[1].guesses.size()).isLessThanOrEqualTo(45);
     }
 
+    /**
+     * The pair counter of a client that never reaches the first wait is forgotten after hours, not a day. An
+     * attacker that uses this, stopping one failure short and coming back when the counter has expired, still gets
+     * fewer guesses than one that sits the waits out (D2).
+     */
+    @Test
+    void d3_oneAddressThatWaitsForItsCounterToExpire() {
+        for (int burst = 1; burst < LoginThrottlePolicy.PAIR_FIRST_CAP; burst++) {
+            Sim sim = new Sim(true);
+            int guesses = 0;
+            while (sim.now().isBefore(START.plus(DAY))) {
+                for (int i = 0; i < burst; i++) {
+                    assertThat(sim.login(OWNER, "100.64.0.1", false)).isEqualTo(Result.FAILED);
+                    guesses++;
+                }
+                sim.now.set(sim.now().plus(LoginThrottlePolicy.pairWindow(burst)));
+            }
+            assertThat(guesses).as("bursts of %d", burst).isEqualTo(24);
+        }
+        row("D3", "same, stopping before the first wait until its counter expires: guesses in 24 h", "4", "24");
+    }
+
     @Test
     void e_ipv6RotationInsideOneSlash64() {
         Outcome[] outcomes = new Outcome[2];

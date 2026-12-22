@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
+import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -40,7 +41,14 @@ class GeocodingServiceTest {
     private GeocodingCache cache;
 
     private GeocodingService service() {
-        return new GeocodingService(provider, cache);
+        return new GeocodingService(provider, cache, new GeocodingProperties());
+    }
+
+    private GeocodingService service(String countryCodes, String language) {
+        GeocodingProperties properties = new GeocodingProperties();
+        properties.getProvider().setCountryCodes(countryCodes);
+        properties.getProvider().setLanguage(language);
+        return new GeocodingService(provider, cache, properties);
     }
 
     private static GeocodeResult sample() {
@@ -131,16 +139,29 @@ class GeocodingServiceTest {
         verify(provider, times(1)).search("Konak Pier", 5, null);
     }
 
+    @Test
+    void entriesOfAnotherCountryOrLanguageSettingAreNotServed() {
+        when(cache.get(anyString())).thenReturn(Optional.of(List.of()));
+
+        service("tr", "tr").search("Konak Pier", 5, null);
+        service("tr, gr", "tr").search("Konak Pier", 5, null);
+        service("tr,gr", "tr").search("Konak Pier", 5, null);
+        service("tr", "en").search("Konak Pier", 5, null);
+
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        verify(cache, times(4)).get(keys.capture());
+        assertThat(keys.getAllValues()).doesNotHaveDuplicates();
+    }
+
     // --- near point (#811): the provider prefers the area the user is looking at ---
 
     @Test
-    void cacheKeyWithoutNearPointIsUnchanged() {
+    void cacheKeyWithoutNearPointHoldsTheSettingsTheLimitAndTheQuery() {
         when(cache.get(anyString())).thenReturn(Optional.of(List.of()));
 
         service().search("  Konak   Pier ", 5, null);
 
-        // Entries cached before the near point existed stay valid.
-        verify(cache).get("geo:v2:5:konak pier");
+        verify(cache).get("geo:v3:tr:tr:5:konak pier");
     }
 
     @Test
@@ -150,9 +171,9 @@ class GeocodingServiceTest {
 
         service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-        verify(cache).get("geo:v2:near:38.4,27.1:5:konak pier");
+        verify(cache).get("geo:v3:tr:tr:near:38.4,27.1:5:konak pier");
         verify(provider).search("Konak Pier", 5, new GeocodeNear(38.4, 27.1));
-        verify(cache).put("geo:v2:near:38.4,27.1:5:konak pier", List.of(sample()));
+        verify(cache).put("geo:v3:tr:tr:near:38.4,27.1:5:konak pier", List.of(sample()));
     }
 
     @Test
@@ -182,7 +203,7 @@ class GeocodingServiceTest {
 
             service().search("Konak Pier", 5, new GeocodeNear(38.4189, 27.1287));
 
-            verify(cache).get("geo:v2:near:38.4,27.1:5:konak pier");
+            verify(cache).get("geo:v3:tr:tr:near:38.4,27.1:5:konak pier");
         } finally {
             Locale.setDefault(previous);
         }
@@ -195,6 +216,6 @@ class GeocodingServiceTest {
         service().search("Null Island", 5, new GeocodeNear(-0.04, -0.04));
         service().search("Null Island", 5, new GeocodeNear(0.04, 0.04));
 
-        verify(cache, times(2)).get("geo:v2:near:0.0,0.0:5:null island");
+        verify(cache, times(2)).get("geo:v3:tr:tr:near:0.0,0.0:5:null island");
     }
 }

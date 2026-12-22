@@ -2363,6 +2363,12 @@ class NotificationApplicationServiceTest {
                     .toList();
         }
 
+        /** Paging is the database's order and its comparison of ids: {@code NotificationPagingHttpTest} covers it. */
+        @Override
+        public List<Notification> findByUserIdBefore(UUID userId, NotificationCursor before, int limit) {
+            throw new UnsupportedOperationException();
+        }
+
         @Override
         public long countUnreadByUserId(UUID userId) {
             return byId.values().stream()

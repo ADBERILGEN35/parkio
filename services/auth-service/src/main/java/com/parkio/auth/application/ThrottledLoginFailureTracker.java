@@ -15,11 +15,12 @@ import org.springframework.stereotype.Component;
  * with the id of the secret that produced its digests:
  *
  * <pre>
- * auth:login:v3:{kid}:pair:{email}:{client}:failures   counter, PAIR_WINDOW
+ * auth:login:v3:{kid}:pair:{email}:{client}:failures   counter, pairWindow of its value
  * auth:login:v3:{kid}:pair:{email}:{client}:wait       marker, the pair delay
  * auth:login:v3:{kid}:account:{email}:failures         counter, ACCOUNT_WINDOW
  * auth:login:v3:{kid}:account:{email}:wait             marker, the account delay (unknown clients only)
- * auth:login:v3:{kid}:account:{email}:clients          plain set of client digests that failed, PAIR_WINDOW
+ * auth:login:v3:{kid}:account:{email}:clients          plain set of client digests that failed, at least as
+ *                                                      long as the pair counter of every one of them
  * auth:login:v3:{kid}:known:{email}:{client}           marker, KNOWN_CLIENT_TTL after the client's last
  *                                                      login, password change, completed reset or
  *                                                      token refresh
@@ -89,8 +90,8 @@ public class ThrottledLoginFailureTracker implements LoginFailureTracker {
     @Override
     public LoginFailureOutcome recordFailure(String normalizedEmail, String clientKey, Instant now) {
         Scope current = current(normalizedEmail, clientKey);
-        long pairFailures = store.increment(current.pairFailures(), LoginThrottlePolicy.PAIR_WINDOW);
-        store.addToSet(current.clients(), current.client, LoginThrottlePolicy.PAIR_WINDOW);
+        long pairFailures = store.increment(current.pairFailures(), LoginThrottlePolicy.PAIR_WINDOWS);
+        store.addToSet(current.clients(), current.client, LoginThrottlePolicy.pairWindow(pairFailures));
         long accountFailures = store.increment(current.accountFailures(), LoginThrottlePolicy.ACCOUNT_WINDOW);
 
         Duration pairDelay = LoginThrottlePolicy.pairDelay(pairFailures);

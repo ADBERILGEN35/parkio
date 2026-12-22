@@ -1,9 +1,13 @@
 import {
+  DISPLAY_NAME_MIN_LENGTH,
   MEDIA_MAX_FILE_SIZE_BYTES,
   buildCreateSpotFormSchema,
+  hasControlCharacter,
   isAllowedImageType,
+  isValidDisplayName,
   isWithinPasswordByteLimit,
   passwordRequirementState,
+  stripDisplayName,
   type ForgotPasswordFormValues,
   type LoginFormValues,
   type RegisterProfileFormValues,
@@ -80,21 +84,30 @@ export function createChangePasswordSchema(t: SchemaTranslate) {
     });
 }
 
+/** Why the server would refuse `value` as a new account's name (`isValidDisplayName`). */
+function displayNameRefusal(value: string, t: SchemaTranslate): string {
+  if (hasControlCharacter(value)) {
+    return t('validation:field.invalid', { label: t('auth:register.displayName') });
+  }
+  return stripDisplayName(value).length < DISPLAY_NAME_MIN_LENGTH
+    ? t('validation:displayName.min')
+    : t('validation:displayName.max');
+}
+
+/** Localized registration form: the rules of `registerProfileSchema` in @parkio/validation. */
 export function createRegisterProfileSchema(t: SchemaTranslate) {
   const passwordSchema = createPasswordSchema(t);
   return z
     .object({
       displayName: z
         .string()
-        .trim()
-        .min(2, t('validation:displayName.min'))
-        .max(50, t('validation:displayName.max')),
+        .superRefine((value, context) => {
+          if (!isValidDisplayName(value)) {
+            context.addIssue({ code: z.ZodIssueCode.custom, message: displayNameRefusal(value, t) });
+          }
+        })
+        .transform(stripDisplayName),
       email: createEmailSchema(t),
-      phoneNumber: z
-        .string()
-        .trim()
-        .max(32, t('validation:phoneNumber.max'))
-        .optional(),
       password: passwordSchema,
       confirmPassword: z.string().min(1, t('validation:password.confirm')),
       termsAccepted: z.boolean().refine((value) => value === true, {
