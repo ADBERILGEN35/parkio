@@ -12,7 +12,7 @@ import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
 import { loadStaffCatalogues } from '@/i18n/catalogueBackend';
-import { importAgain } from '@/lib/importAgain';
+import { importAgain, importNamed } from '@/lib/importAgain';
 import { AccountPreparingPage } from '@/pages/AccountPreparingPage';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
 import { PrivacyPage, TermsPage } from '@/pages/LegalPage';
@@ -39,6 +39,18 @@ interface RouteElementRegistration {
 
 function eager(component: ComponentType): RouteElementRegistration {
   return Object.freeze({ eagerComponent: component });
+}
+
+/**
+ * The loader of a page's module. A page is asked for early, when its link is focused or pressed, and
+ * again when it opens. After a failed early request the opening page would fail without a request of
+ * its own in Chromium, hence importNamed.
+ */
+function page<N extends string>(
+  load: () => Promise<Readonly<Record<N, ComponentType>>>,
+  name: N,
+): () => Promise<{ default: ComponentType }> {
+  return () => importNamed(load, name).then((component) => ({ default: component }));
 }
 
 /**
@@ -138,11 +150,7 @@ function staffPage(
   );
 }
 
-const adminShell = staffPage(() =>
-  import('@/pages/admin/AdminShell').then((module) => ({
-    default: module.AdminShell,
-  })),
-);
+const adminShell = staffPage(page(() => import('@/pages/admin/AdminShell'), 'AdminShell'));
 
 /** An administration page; the shell around it starts loading at the same time. */
 function adminPage(
@@ -189,117 +197,73 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE]: authPage('VerifyEmailPage'),
   [ROUTE_COMPONENT_KEYS.TERMS_PAGE]: eager(TermsPage),
   [ROUTE_COMPONENT_KEYS.PRIVACY_PAGE]: eager(PrivacyPage),
-  [ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE]: lazyComponent(() =>
-    import('@/pages/PublicExplorePage').then((module) => ({
-      default: module.PublicExplorePage,
-    })),
+  [ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE]: lazyComponent(
+    page(() => import('@/pages/PublicExplorePage'), 'PublicExplorePage'),
   ),
   [ROUTE_COMPONENT_KEYS.PROTECTED_BOUNDARY]: eager(RoutePolicyBoundary),
   [ROUTE_COMPONENT_KEYS.REDIRECT]: Object.freeze({}),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_PREPARING_PAGE]: eager(AccountPreparingPage),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_SUSPENDED_PAGE]: eager(AccountSuspendedPage),
   [ROUTE_COMPONENT_KEYS.APPLICATION_SHELL]: eager(AppShell),
-  [ROUTE_COMPONENT_KEYS.MAP_PAGE]: lazyComponent(() =>
-    import('@/pages/MapPage').then((module) => ({
-      default: module.MapPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.MAP_PAGE]: lazyComponent(page(() => import('@/pages/MapPage'), 'MapPage')),
+  [ROUTE_COMPONENT_KEYS.SPOT_DETAIL_PAGE]: lazyComponent(
+    page(() => import('@/pages/SpotDetailPage'), 'SpotDetailPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.SPOT_DETAIL_PAGE]: lazyComponent(() =>
-    import('@/pages/SpotDetailPage').then((module) => ({
-      default: module.SpotDetailPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.FACILITY_DETAIL_PAGE]: lazyComponent(
+    page(() => import('@/pages/MunicipalFacilityDetailPage'), 'MunicipalFacilityDetailPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.FACILITY_DETAIL_PAGE]: lazyComponent(() =>
-    import('@/pages/MunicipalFacilityDetailPage').then((module) => ({
-      default: module.MunicipalFacilityDetailPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE]: lazyComponent(
+    page(() => import('@/pages/MySpotsPage'), 'MySpotsPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE]: lazyComponent(() =>
-    import('@/pages/MySpotsPage').then((module) => ({
-      default: module.MySpotsPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.UPLOAD_PAGE]: lazyComponent(page(() => import('@/pages/UploadPage'), 'UploadPage')),
+  [ROUTE_COMPONENT_KEYS.PROFILE_PAGE]: lazyComponent(
+    page(() => import('@/pages/ProfilePage'), 'ProfilePage'),
   ),
-  [ROUTE_COMPONENT_KEYS.UPLOAD_PAGE]: lazyComponent(() =>
-    import('@/pages/UploadPage').then((module) => ({
-      default: module.UploadPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.REPORTS_PAGE]: lazyComponent(
+    page(() => import('@/pages/ReportsPage'), 'ReportsPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.PROFILE_PAGE]: lazyComponent(() =>
-    import('@/pages/ProfilePage').then((module) => ({
-      default: module.ProfilePage,
-    })),
+  [ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE]: lazyComponent(
+    page(() => import('@/pages/NotificationsPage'), 'NotificationsPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.REPORTS_PAGE]: lazyComponent(() =>
-    import('@/pages/ReportsPage').then((module) => ({
-      default: module.ReportsPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.GAMIFICATION_PAGE]: lazyComponent(
+    page(() => import('@/pages/GamificationPage'), 'GamificationPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE]: lazyComponent(() =>
-    import('@/pages/NotificationsPage').then((module) => ({
-      default: module.NotificationsPage,
-    })),
-  ),
-  [ROUTE_COMPONENT_KEYS.GAMIFICATION_PAGE]: lazyComponent(() =>
-    import('@/pages/GamificationPage').then((module) => ({
-      default: module.GamificationPage,
-    })),
-  ),
-  [ROUTE_COMPONENT_KEYS.LEADERBOARD_PAGE]: lazyComponent(() =>
-    import('@/pages/LeaderboardPage').then((module) => ({
-      default: module.LeaderboardPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.LEADERBOARD_PAGE]: lazyComponent(
+    page(() => import('@/pages/LeaderboardPage'), 'LeaderboardPage'),
   ),
   [ROUTE_COMPONENT_KEYS.PRIVILEGED_BOUNDARY]: eager(
     PrivilegedRouteGroupOutlet,
   ),
-  [ROUTE_COMPONENT_KEYS.MODERATION_PAGE]: staffPage(() =>
-    import('@/pages/ModerationPage').then((module) => ({
-      default: module.ModerationPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.MODERATION_PAGE]: staffPage(
+    page(() => import('@/pages/ModerationPage'), 'ModerationPage'),
   ),
   [ROUTE_COMPONENT_KEYS.ADMIN_BOUNDARY]: eager(
     AdministratorRouteGroupOutlet,
   ),
   [ROUTE_COMPONENT_KEYS.ADMIN_SHELL]: adminShell,
-  [ROUTE_COMPONENT_KEYS.ADMIN_DASHBOARD_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminDashboardPage').then((module) => ({
-      default: module.AdminDashboardPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_DASHBOARD_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminDashboardPage'), 'AdminDashboardPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_USERS_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminUsersPage').then((module) => ({
-      default: module.AdminUsersPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_USERS_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminUsersPage'), 'AdminUsersPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_USER_DETAIL_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminUserDetailPage').then((module) => ({
-      default: module.AdminUserDetailPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_USER_DETAIL_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminUserDetailPage'), 'AdminUserDetailPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_WAITLIST_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminWaitlistPage').then((module) => ({
-      default: module.AdminWaitlistPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_WAITLIST_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminWaitlistPage'), 'AdminWaitlistPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_SECURITY_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminSecurityPage').then((module) => ({
-      default: module.AdminSecurityPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_SECURITY_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminSecurityPage'), 'AdminSecurityPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ANALYTICS_PAGE]: adminPage(() =>
-    import('@/pages/AnalyticsPage').then((module) => ({
-      default: module.AnalyticsPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ANALYTICS_PAGE]: adminPage(
+    page(() => import('@/pages/AnalyticsPage'), 'AnalyticsPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_AUDIT_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminAuditPage').then((module) => ({
-      default: module.AdminAuditPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_AUDIT_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminAuditPage'), 'AdminAuditPage'),
   ),
-  [ROUTE_COMPONENT_KEYS.ADMIN_SYSTEM_PAGE]: adminPage(() =>
-    import('@/pages/admin/AdminSystemPage').then((module) => ({
-      default: module.AdminSystemPage,
-    })),
+  [ROUTE_COMPONENT_KEYS.ADMIN_SYSTEM_PAGE]: adminPage(
+    page(() => import('@/pages/admin/AdminSystemPage'), 'AdminSystemPage'),
   ),
   [ROUTE_COMPONENT_KEYS.NOT_FOUND_PAGE]: eager(NotFoundPage),
 });
