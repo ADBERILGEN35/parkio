@@ -26,8 +26,10 @@ moderation-service owns **moderation cases, user reports, appeals, violation rec
 and moderation decisions**. It makes the final call on flagged content (ai-context/02)
 but **never mutates** parking, user, gamification or media data directly
 (ai-context/03): every outcome is emitted as an event for the owning service to react
-to. `user_id` everywhere is the platform-wide authUserId. AI output (when it lands) is
-**advisory only** — moderators decide, the model does not.
+to. `user_id` everywhere is the platform-wide authUserId. The automatic photo check
+decides about a spot that still waits for it, in parking-service (publish, send to a
+person, or refuse a photo that clearly shows no parking place, owner decision D-B4);
+this service opens cases from its results and never decides from them.
 
 ## API
 

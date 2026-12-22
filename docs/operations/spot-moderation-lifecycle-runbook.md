@@ -411,9 +411,11 @@ in the session and report counts only.
 moderation-service. It records the decision and sends only `ModerationCaseResolved`, which
 gamification-service and notification-service, its only consumers, act on for a `USER` target. No
 spot event is sent, so the spot does not change, and the uploader loses no points or trust and is
-not notified. Decide the spot's case as usual. If the AI rejected the spot, neither decision changes
-it (`REJECTED` is terminal), and the case carries no owner id, so nobody is penalised or notified;
-a moderator who submitted the spot still cannot decide it (403 `OWN_SPOT_DECISION`).
+not notified. Decide the spot's case as usual. If the AI rejected the spot, do not decide its case: neither
+decision changes the spot (`REJECTED` is terminal), but a **Reject** would write a decision against the owner
+that they can appeal, about a refusal no person made (moderation-service records the owner it knows on the
+case, owner decision D-B2). No points or trust are taken, because that also needs parking-service's
+confirmation. The steps in "Cases of spots the automatic check refused" above close it without a decision.
 
 **Rollback.** From the release that ships the queue, moderation-service stores `AI_UNCERTAIN`
 cases, which an earlier moderation-service image cannot load (its case list fails). That

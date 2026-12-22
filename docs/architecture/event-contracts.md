@@ -329,8 +329,8 @@ configured so the contracts above hold and evolve safely:
 ## MediaUploadedEvent
 
 - **Producer:** `media-service`
-- **Expected consumers:** `ai-validation-service` (advisory image analysis);
-  `parking-service` / `analytics-service` (planned). None wired yet.
+- **Consumer:** `ai-validation-service` (`MediaEventsKafkaConsumer`: checks the photo and publishes
+  `AiValidationCompleted` without a spot id).
 - **Envelope:** `aggregateType=Media`, `aggregateId=mediaId`, `eventType=MediaUploaded`.
 
 ### Payload schema
@@ -345,6 +345,7 @@ configured so the contracts above hold and evolve safely:
 | `contentType` | string | yes | Normalized stored MIME type. Uploads are currently re-encoded to `image/jpeg`. |
 | `fileSize` | integer | yes | Normalized stored size in bytes (> 0). |
 | `checksum` | string | yes | SHA-256 hex of the normalized stored content (duplicate-detection key). |
+| `claimedRegionX`, `claimedRegionY`, `claimedRegionWidth`, `claimedRegionHeight` | number | no | The part of the photo the uploader marked, as fractions of the image (0 to 1); all four `null` when nothing was marked. |
 | `occurredAt` | timestamp (UTC) | yes | When the upload was validated/stored. |
 
 - **Version:** 1.
@@ -353,8 +354,8 @@ configured so the contracts above hold and evolve safely:
 ## MediaRejectedEvent
 
 - **Producer:** `media-service`
-- **Expected consumers:** `moderation-service` / `analytics-service` (abuse signals);
-  `notification-service` (inform uploader). Planned; none wired yet.
+- **Consumer:** `moderation-service` (`MediaEventsKafkaConsumer`): opens a case for `IMAGE_SAFETY` and
+  `PARKING_RELEVANCE`, which media-service does not send today, and ignores every other type.
 - **Envelope:** `aggregateType=Media`, `aggregateId=mediaId`, `eventType=MediaRejected`.
 
 ### Payload schema
@@ -364,7 +365,7 @@ configured so the contracts above hold and evolve safely:
 | `eventId` | UUID (string) | yes | Unique event id; dedup key. |
 | `mediaId` | UUID (string) | yes | Correlation id for the rejection. No media row is persisted on rejection, so this is a **generated** id, not a stored media id. |
 | `ownerUserId` | UUID (string) | yes | The user whose upload was rejected. |
-| `validationType` | string (enum) | yes | Which check failed: `FILE_SIZE`, `MIME_TYPE`, `DUPLICATE`, `IMAGE_SAFETY`, `PARKING_RELEVANCE`. |
+| `validationType` | string (enum) | yes | Which check failed: `FILE_SIZE`, `MIME_TYPE`, `DUPLICATE`, `MALWARE_SCAN`, `IMAGE_SAFETY`, `PARKING_RELEVANCE` (the last two are reserved: nothing sends them today). |
 | `reason` | string | yes | Short human-readable reason. |
 | `checksum` | string | no | SHA-256 of the content; present for duplicate rejections, otherwise `null`. |
 | `occurredAt` | timestamp (UTC) | yes | When the rejection occurred. |
@@ -380,8 +381,8 @@ configured so the contracts above hold and evolve safely:
 All parking **spot** events share: `aggregateType=ParkingSpot`, `aggregateId=parkingSpotId`,
 and every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status`,
 `occurredAt`. Action events also carry `actorUserId` (the user who triggered it).
-`status` is the spot's status **after** the event: one of `ACTIVE`, `VERIFIED`,
-`SUSPICIOUS`, `FILLED`, `EXPIRED`, `REJECTED`.
+`status` is the spot's status **after** the event: one of `PENDING_VALIDATION`, `PENDING_REVIEW`,
+`ACTIVE`, `VERIFIED`, `SUSPICIOUS`, `FILLED`, `EXPIRED`, `REJECTED`, `REVIEW_FAILED`.
 
 ParkingSession lifecycle events use a separate aggregate/topic — see
 `ParkingSessionStartedEvent` / `Completed` / `Cancelled` below.
@@ -405,7 +406,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `mediaId` | UUID (string) | yes | External reference to the spot's photo (media-service). |
 | `latitude` | number | yes | WGS84 latitude. |
 | `longitude` | number | yes | WGS84 longitude. |
-| `status` | string (enum) | yes | `ACTIVE` at creation. |
+| `status` | string (enum) | yes | `PENDING_VALIDATION` at creation: the spot waits for the photo check and is not visible to others. |
 | `occurredAt` | timestamp (UTC) | yes | Creation time. |
 
 - **Version:** 1. **Compatibility:** append-only.
@@ -1286,14 +1287,18 @@ moderation-service and parking-service.
 ## AiValidationCompletedEvent
 
 - **Producer:** `ai-validation-service`
-- **Expected consumers:** `moderation-service` (advisory signal to open/inform a case),
-  `parking-service` (attach AI advisory, move spot to `AI_REVIEWED`),
-  `analytics-service`. Planned; none wired yet.
+- **Consumers:** `parking-service` (`AiValidationEventsKafkaConsumer`: decides about a spot that still
+  waits, see "Semantics") and `moderation-service` (`AiValidationEventsKafkaConsumer`: opens a case, see
+  "Consumer behavior" below).
 - **Envelope:** `aggregateType=AiValidationResult`, `aggregateId=mediaId`,
   `eventType=AiValidationCompleted`.
-- **Semantics:** an **advisory** result only (ai-context/02). It never rejects a spot
-  or bans a user — moderation/humans decide. `status=FAILED` means the image is clearly
-  unusable or not parking-related, not a rejection.
+- **Semantics:** ai-validation-service changes nothing itself; parking-service applies its policy to the
+  result (owner decision D-B4). For a spot that still waits (`PENDING_VALIDATION`, `PENDING_REVIEW`)
+  `PASSED` publishes it, `WARNING` sends it to a person, and `FAILED` (or `NOT_A_PARKING_SPOT` among the
+  risk types) **rejects it for good**, without a person: `ParkingSpotRejectionApplied` with `source=AI`.
+  ai-validation-service answers `FAILED` only for a photo that clearly shows no parking scene or cannot be
+  used, at confidence 0.95 or more (`ai-vision-validation.md`). Such a refusal costs the owner no points
+  and no trust. A result never changes a published or ended spot, and never touches an account.
 
 ### Payload schema
 
@@ -1302,13 +1307,15 @@ moderation-service and parking-service.
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `mediaId` | UUID (string) | yes | The analysed media object (external media-service id); also the partition key. |
 | `parkingSpotId` | UUID (string) | no | The spot the media belongs to, if known (null for a standalone media upload). |
-| `status` | string (enum) | yes | Advisory outcome: `PASSED`, `WARNING`, `FAILED`. |
+| `status` | string (enum) | yes | Outcome: `PASSED`, `WARNING`, `FAILED`. |
 | `emptySpaceConfidence` | integer | yes | 0-100 confidence an empty space is present. |
 | `legalRiskScore` | integer | yes | 0-100 estimated legal/placement risk (higher = riskier). |
 | `imageQualityScore` | integer | yes | 0-100 image quality (higher = better). |
 | `aiConfidence` | integer | yes | 0-100 overall confidence in the analysis. |
 | `detectedRiskTypes` | string[] (enum) | yes | Distinct detected risk types (`AiRiskType` names); may be empty. |
 | `occurredAt` | timestamp (UTC) | yes | When the validation completed. |
+| `rejectionReasonCode` | string | no | Why the photo was refused, as a code (parking-service keeps it with the rejection and maps an unknown one to a general reason); `null` otherwise. |
+| `policyVersion` | string | no | The version of the decision policy that produced the result; `null` in results older than the field. |
 
 ```json
 {
@@ -1332,13 +1339,13 @@ moderation-service and parking-service.
 ### Consumer behavior — `moderation-service`
 
 moderation-service's local DTO mirrors this schema exactly (`status` as `String`,
-`detectedRiskTypes` as `List<String>`). The advisory result **never auto-rejects**
-(ai-context/02); moderation only opens a review case when the signal is *meaningful*:
+`detectedRiskTypes` as `List<String>`). moderation-service never decides from a result: the automatic
+refusal is parking-service's. It opens a case only when the signal is *meaningful*:
 
 | AI signal | Moderation outcome |
 |-----------|--------------------|
 | `status=PASSED` | **No case.** |
-| `status=WARNING` with **no** legal/placement risk (e.g. only `LOW_IMAGE_QUALITY`) | **No case** (advisory only). |
+| `status=WARNING` with **no** legal/placement risk (e.g. only `LOW_IMAGE_QUALITY`) | **No case.** |
 | `status=WARNING` with a legal-risk `detectedRiskTypes` value **or** high `legalRiskScore` (≥ 50) | Opens an `ILLEGAL_OR_RISKY` case — `LOW`, or `MEDIUM` for an explicit legal-risk flag / `legalRiskScore` ≥ 75. |
 | `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT`, for a spot | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case on the spot. When parking-service applies the refusal (a spot still waiting for its check), the case closes as `EXPIRED` (`ParkingSpotRejectionApplied`, `source=AI`); it stays for staff when the spot was published already, because then nothing else ends it. |
 | The same for a photo no spot uses | **No case:** there is nothing to decide, and a spot that takes the photo later gets a result of its own. |
