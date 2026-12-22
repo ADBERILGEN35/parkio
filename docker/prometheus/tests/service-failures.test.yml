@@ -87,3 +87,19 @@ tests:
       - expr: count_over_time(ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing"}[50m])
         eval_time: 50m
         exp_samples: []
+
+  - name: a redriven row is not growth of the dead letters
+    interval: 1m
+    input_series:
+      - series: 'parkio_outbox_deadlettered_count{service="parking-service"}'
+        values: "5x70 4x30"
+      - series: 'parkio_outbox_deadlettered_count{service="auth-service"}'
+        values: "1x70 4x30"
+      - series: 'parkio_slack_biz_dlt_rows{job="node-exporter"}'
+        values: "5x70 4x30"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"OutboxDeadletterGrowing|SlackBizDltGrowth"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'ALERTS{alertname="OutboxDeadletterGrowing",alertstate="firing",service="auth-service",severity="warning"}'
+            value: 1

@@ -573,7 +573,8 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayhighlatencyp95"
 
       - alert: OutboxDeadletterGrowing
-        expr: increase(parkio_outbox_deadlettered_count[1h]) > 0
+        # A gauge: increase() would take a fall (5 rows, one redriven) for a restart and report growth.
+        expr: delta(parkio_outbox_deadlettered_count[1h]) > 0
         for: 5m
         labels:
           severity: warning
@@ -1129,7 +1130,8 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#slackbizdeliveryunknown"
 
       - alert: SlackBizDltGrowth
-        expr: increase(parkio_slack_biz_dlt_rows[1h]) > 0
+        # A gauge, as in OutboxDeadletterGrowing.
+        expr: delta(parkio_slack_biz_dlt_rows[1h]) > 0
         for: 10m
         labels:
           severity: warning
