@@ -266,7 +266,7 @@ empty body (not the JSON error envelope the apps parse).
 
 ### DNS
 Point **three** records at the VPS public IP:
-- `PARKIO_WEB_DOMAIN` (e.g. `app.beta.example.com`) → SPA (`web` container via Caddy)
+- `PARKIO_WEB_DOMAIN` (e.g. `app.beta.example.com`) → SPA (`web` container via Caddy); `/api/*` → gateway
 - `PARKIO_DOMAIN` (e.g. `api.beta.example.com`) → gateway / API
 - `PARKIO_MEDIA_DOMAIN` (e.g. `media.beta.example.com`) → media (private MinIO via Caddy)
 
@@ -282,11 +282,14 @@ step 3, auth-service's refresh cookie keeps accepting parkio.dev. Rollback after
 rolling the gateway back to an image older than #904, put `https://parkio.dev` back into
 `PARKIO_CORS_ALLOWED_ORIGINS` and recreate gateway-service and auth-service; otherwise the
 marketing waitlist form stops working.
-Build-time `VITE_API_BASE_URL` must be `https://${PARKIO_DOMAIN}/api/v1`.
+Build-time `VITE_API_BASE_URL` must be `https://${PARKIO_DOMAIN}/api/v1` or
+`https://${PARKIO_WEB_DOMAIN}/api/v1`, the same API on the SPA's own origin
+(`docs/operations/web-same-origin-api.md`).
 
 ### Web SPA container
 The hosted-beta overlay adds a **`web`** service: nginx serving the Vite production build
-(`frontend/apps/web/Dockerfile`). Caddy reverse-proxies `PARKIO_WEB_DOMAIN` to `web:80`.
+(`frontend/apps/web/Dockerfile`). Caddy reverse-proxies `PARKIO_WEB_DOMAIN` to `web:80`,
+except `/api/*`, which goes to the gateway.
 Rebuild the `web` image whenever `VITE_*` build args change.
 
 ### First deploy
@@ -318,7 +321,8 @@ Static validation without starting containers:
 1. DNS resolves all three hostnames to the VPS.
 2. Firewall: only 22/80/443 inbound.
 3. `.env` complete — no `CHANGE_ME`, JWT key set, CORS = real SPA origin,
-   `VITE_API_BASE_URL` matches API domain, media public endpoint =
+   `VITE_API_BASE_URL` = `https://${PARKIO_DOMAIN}/api/v1` (or the same path on
+   `PARKIO_WEB_DOMAIN`), media public endpoint =
    `https://${PARKIO_MEDIA_DOMAIN}`, Resend + Expo + OpenAPI disabled vars set, and
    `PARKIO_ALERT_SLACK_WEBHOOK_URL` set.
 4. `docker compose ... ps` → all healthy; `docker logs parkio-caddy` shows certificates obtained.
