@@ -59,6 +59,32 @@ Participants: `user`, `parking`, `media`, `moderation`, `gamification`,
 Idempotency: repeat `DELETE` returns existing status; handlers tombstone-first;
 acks upsert by `(erasure_request_id, service_name)`.
 
+## Web app
+
+The address for an app store's "delete your account" link is `https://<app host>/delete-account`. Signed out, it leads
+through sign-in and back. It is useful only while the switch is on: with the switch off it leads to the profile, so give
+it to a store after `PARKIO_ACCOUNT_ERASURE_ENABLED=true`, not before.
+
+The profile page asks `GET /account/deletion-status` on a visit and shows "Delete account" as the last row of the account
+card only after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row
+and no message, and the next visit asks again. So one expected 403 per profile visit is normal while the switch is off,
+and no web release is needed to turn the feature on or off.
+
+`DeleteAccountPage.tsx` says what goes and what stays, then asks for the password. Its texts are
+`account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+
+| Answer | Page |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs out as "Sign out of all devices" does; `/deletion-requested` says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | how long to wait, as at a password change |
+| 5xx, no answer | says that it is not known whether the request arrived; it can be sent again |
+| 401, session gone | `/deletion-requested` says that it is not known, and that signing in tells |
+
+An answer that arrives after another account has signed in in the browser changes nothing. The request is sent without
+credentials, so that the cookie a 202 clears is not the next account's. That protection ends when the API is served from
+the app's own origin: the browser then takes the cookie from any answer.
+
 ## Policy matrix (summary)
 
 | Area | Policy |

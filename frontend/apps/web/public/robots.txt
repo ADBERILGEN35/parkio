@@ -6,6 +6,7 @@ Disallow: /forgot-password
 Disallow: /reset-password
 Disallow: /check-email
 Disallow: /verify-email
+Disallow: /deletion-requested
 Disallow: /map
 Disallow: /spots/
 Disallow: /facilities/

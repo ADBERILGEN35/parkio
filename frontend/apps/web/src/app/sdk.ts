@@ -1,4 +1,5 @@
 import {
+  type AccountApi,
   type AdminApi,
   type AnalyticsApi,
   type ApiClientOptions,
@@ -16,6 +17,7 @@ import {
   type PublicGeocodingApi,
   type UsersApi,
   type WaitlistApi,
+  createAccountApi,
   createApiClient,
   createAuthApi,
   createGamificationApi,
@@ -95,6 +97,7 @@ export const ON_DEMAND_METHODS = {
 /** Domain-only SDK surface exposed to Web features. The raw transport stays private here. */
 export interface ParkioSdk {
   readonly authApi: AuthApi;
+  readonly accountApi: AccountApi;
   /** The reset-link check, sent without the app's session. */
   readonly passwordResetApi: PasswordResetApi;
   /** The suspended account's appeal calls: a short session of their own, never the app's. */
@@ -121,6 +124,7 @@ export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
 
   return Object.freeze({
     authApi: createAuthApi(transport),
+    accountApi: createAccountApi(transport),
     passwordResetApi: createPasswordResetApi(transport),
     // The clients that load on first use (ON_DEMAND_METHODS) share a chunk of their own, which
     // passes on their four creators alone. A load that fails is reported, and when the file is gone

@@ -145,6 +145,16 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   [ROUTE_COMPONENT_KEYS.REDIRECT]: Object.freeze({}),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_PREPARING_PAGE]: eager(AccountPreparingPage),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_SUSPENDED_PAGE]: eager(AccountSuspendedPage),
+  [ROUTE_COMPONENT_KEYS.DELETE_ACCOUNT_PAGE]: lazyComponent(() =>
+    import('@/pages/DeleteAccountPage').then((module) => ({
+      default: module.DeleteAccountPage,
+    })),
+  ),
+  [ROUTE_COMPONENT_KEYS.DELETION_REQUESTED_PAGE]: lazyComponent(() =>
+    import('@/pages/DeleteAccountPage').then((module) => ({
+      default: module.DeletionRequestedPage,
+    })),
+  ),
   [ROUTE_COMPONENT_KEYS.APPLICATION_SHELL]: eager(AppShell),
   [ROUTE_COMPONENT_KEYS.MAP_PAGE]: lazyComponent(() =>
     import('@/pages/MapPage').then((module) => ({
