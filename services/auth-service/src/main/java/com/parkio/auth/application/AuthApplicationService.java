@@ -1345,10 +1345,9 @@ public class AuthApplicationService {
     }
 
     /**
-     * Idempotent handler for moderation's {@code UserRestored}: marks the auth account
-     * {@code ACTIVE} again so future logins succeed. Refresh tokens revoked during the
-     * suspension stay revoked — restoration never resurrects old sessions. Same
-     * ordering/idempotency semantics as {@link #handleUserSuspended}.
+     * Idempotent handler for moderation's {@code UserRestored}: lifts the account's suspension ({@link
+     * AuthUser#restore}). Refresh tokens revoked during the suspension stay revoked — restoration never
+     * resurrects old sessions. Same ordering/idempotency semantics as {@link #handleUserSuspended}.
      */
     public void handleUserRestored(UserRestoredEvent event) {
         if (!claimEvent(event.eventId(), UserRestoredEvent.TYPE)) {

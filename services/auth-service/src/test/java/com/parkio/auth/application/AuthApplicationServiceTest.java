@@ -2871,6 +2871,25 @@ class AuthApplicationServiceTest {
     }
 
     @Test
+    void aRestoredAccountThatNeverVerifiedWaitsForItsVerificationAgain() {
+        service.register(new RegisterCommand("pending-restored@example.com", VALID_PASSWORD));
+        UUID userId = authUsers.findByEmail("pending-restored@example.com").orElseThrow().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status())
+                .isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        // "Forgot password" is a way out again: its link proves the address (D-D3).
+        service.forgotPassword(new ForgotPasswordCommand("pending-restored@example.com"));
+        String link = passwordResetEmailSender.tokenFor("pending-restored@example.com");
+        assertThat(link).isNotNull();
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+        assertThat(service.login(new LoginCommand("pending-restored@example.com", NEW_PASSWORD, CLIENT))
+                .accessToken()).isNotBlank();
+    }
+
+    @Test
     void staleRestoreDoesNotOverrideNewerSuspension() {
         AuthResult session = registerVerifiedAndLogin("user@example.com");
         UUID userId = session.user().id();
