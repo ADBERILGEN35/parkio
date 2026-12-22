@@ -112,7 +112,7 @@
       "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "custom": { "fillOpacity": 10 } }, "overrides": [] },
       "targets": [
-        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(http_server_requests_seconds_count{service=\"gateway-service\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{service=\"gateway-service\"}[5m])), 1)", "legendFormat": "5xx ratio" }
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "sum(rate(http_server_requests_seconds_count{service=\"gateway-service\",status=~\"5..\"}[5m])) / (sum(rate(http_server_requests_seconds_count{service=\"gateway-service\"}[5m])) > 0)", "legendFormat": "5xx ratio" }
       ]
     },
     {

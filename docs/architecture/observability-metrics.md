@@ -260,7 +260,7 @@ Bounded enum tags only — never spot IDs or user IDs. See
 | `parkio_parking_outcome_validation_window_total` | counter | `policy_version`, `open` | Evaluations while window open |
 | `parkio_parking_outcome_expired_without_evidence_total` | counter | `policy_version` | Expired with no post-publish evidence |
 | `parkio_parking_outcome_evaluation_failure_total` | counter | `policy_version`, `failure_stage` | Triggers that could not be processed |
-| `parkio_parking_outcome_processing_duration_seconds_*` | timer | see the class | Duration of the processing of one trigger |
+| `parkio_parking_outcome_processing_duration_seconds_*` | timer | `policy_version` | Duration of the processing of one trigger |
 
 Hot-path orchestration is not wired in WP-05.10; metrics activate when an observer records evaluations.
 
@@ -567,10 +567,10 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `HostHighCpuUsageCritical` | critical | CPU used % > 95 | host CPU averaged >95% for 10m |
 | `HostHighCpuUsage` | warning | CPU used % > 85 | host CPU averaged >85% for 10m |
 | `HighJvmMemoryUsage` | warning | heap used/max > 0.9 | heap >90% for 10m |
-| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5 | >50% uploads rejected over 15m |
+| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5, at least 6 attempts | >50% uploads rejected over 15m |
 | `AuthLoginFailuresHigh` | warning | `rate(login_failures_total) > 0.2/s` | ~>12 failed logins/min for 10m |
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
-| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
+| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5, at least 6 attempts | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
 | `AiVisionCircuitBreakerOpen` | critical | `resilience4j_circuitbreaker_state{name=~"geminiVision\|claudeVision",state="closed"} == 0` and provider errors in 15m | the vision provider breaker stays open or half-open for 10m while calls fail: every photo goes to review ([ai-vision-validation.md](./ai-vision-validation.md#observability)) |
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |

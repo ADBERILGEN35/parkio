@@ -452,18 +452,21 @@ groups:
       - alert: MediaUploadFailuresHigh
         # >50% of upload attempts rejected over 15m -> client/integration breakage (some
         # rejects are normal validation, a sustained majority is not).
+        # A real share with a floor of 6 attempts: this service sees a few uploads an hour, so a divisor
+        # of at least one a second would keep the alert quiet for ever.
         expr: |
-          sum(rate(parkio_media_rejected_count_total[15m]))
-            / clamp_min(
-                sum(rate(parkio_media_rejected_count_total[15m]))
-                + sum(rate(parkio_media_upload_count_total[15m])), 1)
+          sum(increase(parkio_media_rejected_count_total[15m]))
+            / (sum(increase(parkio_media_rejected_count_total[15m]))
+                + sum(increase(parkio_media_upload_count_total[15m])))
             > 0.5
+          and sum(increase(parkio_media_rejected_count_total[15m]))
+                + sum(increase(parkio_media_upload_count_total[15m])) >= 6
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "Most media uploads are being rejected"
-          description: "Over 50% of media upload attempts were rejected in the last 15m. Check validation rules, client behaviour, and media-service logs."
+          description: "Over 50% of at least 6 media upload attempts were rejected in the last 15m. A few people with files of a wrong type are enough at low traffic; check validation rules, client behaviour, and media-service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/observability-metrics.md#runbook--mediauploadfailureshigh"
 
       - alert: AuthLoginFailuresHigh
@@ -490,19 +493,21 @@ groups:
           description: "The edge rate limiter is rejecting >60 req/min over 10m. Investigate abuse, a noisy client, or limits that are too tight (PARKIO_RL_* envs)."
 
       - alert: NotificationDeliveryFailuresHigh
-        # >50% of delivery attempts fail over 15m -> provider/credential/integration issue.
+        # >50% of delivery attempts fail over 15m -> provider/credential/integration issue. Floor of 6
+        # attempts, as in MediaUploadFailuresHigh.
         expr: |
-          sum(rate(parkio_notification_delivery_worker_failure_count_total[15m]))
-            / clamp_min(
-                sum(rate(parkio_notification_delivery_worker_failure_count_total[15m]))
-                + sum(rate(parkio_notification_delivery_worker_success_count_total[15m])), 1)
+          sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+            / (sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+                + sum(increase(parkio_notification_delivery_worker_success_count_total[15m])))
             > 0.5
+          and sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+                + sum(increase(parkio_notification_delivery_worker_success_count_total[15m])) >= 6
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "Notification delivery failure rate is high"
-          description: "Over 50% of notification delivery attempts failed in the last 15m. Check the delivery provider/credentials and notification-service logs."
+          description: "Over 50% of at least 6 notification delivery attempts failed in the last 15m. Check the delivery provider/credentials and notification-service logs."
 
       - alert: KafkaConsumerLagHigh
         # Beta-sized early warning. The sustained critical alert above handles longer outages.

@@ -20,3 +20,39 @@ tests:
       - expr: ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing"}
         eval_time: 60m
         exp_samples: []
+
+  - name: most of a few uploads and deliveries fail
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+0.5x40"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+0.1x40"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0+0.5x40"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0+0x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh",alertstate="firing"}
+        eval_time: 35m
+        exp_samples:
+          - labels: 'ALERTS{alertname="MediaUploadFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="NotificationDeliveryFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: a single failure or a small share does not fire
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+10x60"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+90x60"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0x10 1x50"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0x60"
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh"}[60m])
+        eval_time: 60m
+        exp_samples: []
