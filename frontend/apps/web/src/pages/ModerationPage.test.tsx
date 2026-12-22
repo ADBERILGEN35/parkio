@@ -2344,8 +2344,33 @@ describe('ModerationPage case and appeal lists', () => {
     expect(screen.getByRole('button', { name: 'Older' })).toHaveFocus();
     await user.click(retry);
 
-    expect(await screen.findByRole('button', { name: /Spam/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Spam/ })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the keyboard in another field that was used while older cases loaded', async () => {
+    useModerationHandlers();
+    let arrive = () => {};
+    const underway = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') !== '1') return HttpResponse.json(rowsOf(openCase, 0, 50));
+        await underway;
+        return HttpResponse.json(rowsOf(spamCase, 50, 1));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+    const appealFilter = screen.getByLabelText('Filter appeals by status');
+    await user.click(appealFilter);
+    arrive();
+
+    expect(await screen.findByRole('button', { name: /Spam/ })).toBeInTheDocument();
+    expect(appealFilter).toHaveFocus();
   });
 
   it('leaves the keyboard on the filter when another list is chosen while older cases load', async () => {
