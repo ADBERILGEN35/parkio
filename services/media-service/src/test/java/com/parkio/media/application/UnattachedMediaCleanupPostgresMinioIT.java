@@ -298,6 +298,35 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(jdbc.queryForObject("SELECT unattached_expired_at FROM media_files WHERE id = ?", Instant.class,
                 id)).isNull();
         assertThat(versions(photo.objectKey)).isNotEmpty();
+
+        // It goes with that spot, a year later: withdrawn since the event, so after the grace.
+        reset(usage);
+        when(usage.inUse(any())).thenReturn(Set.of());
+        UUID spot = UUID.randomUUID();
+        attachments.attach(UUID.randomUUID(), id, spot, Instant.now().minus(Duration.ofDays(366)));
+        attachments.spotDeleted(UUID.randomUUID(), id, spot, Instant.now().minus(Duration.ofDays(2)));
+        assertThat(cleanup().run(true).removed()).isZero();
+        pastTheGrace();
+        assertThat(cleanup().run(true).removed()).isEqualTo(1);
+        assertThat(rowCount(id)).isZero();
+        assertThat(versions(photo.objectKey)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE owner_user_id = ? AND status = 'READY'",
+                Integer.class, owner)).isEqualTo(1);
+    }
+
+    /** Its files went when the owner deleted it; the row is the record of that and stays. */
+    @Test
+    void aPhotoTheOwnerDeletedAfterAFailedReviewIsNotTouchedWhenThatSpotIsDeleted() {
+        UUID owner = UUID.randomUUID();
+        Photo photo = oldPhoto(owner, Duration.ofDays(4));
+        media.delete(photo.id, owner);
+
+        attachments.spotDeleted(UUID.randomUUID(), photo.id, UUID.randomUUID(), Instant.now());
+        cleanup().run(true);
+        pastTheGrace();
+
+        assertThat(cleanup().run(true).removed()).isZero();
+        assertThat(rowCount(photo.id)).isEqualTo(1);
     }
 
     @Test

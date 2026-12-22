@@ -402,7 +402,7 @@ counts and logs and deletes nothing. Gauges:
 restored nor removed, until the job runs with dry run off again (or the owner's account is
 erased). A photo whose owner stored the same file again while it was withdrawn and that a spot
 turns out to use stays deleted with its files (counter
-`parkio_media_unattached_cleanup_restore_conflicts_total`).
+`parkio_media_unattached_cleanup_restore_conflicts_total`) until that spot is deleted.
 
 | Setting (`parkio.media.unattached-cleanup.*`) | Env | Default |
 |---|---|---|

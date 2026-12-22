@@ -33,9 +33,14 @@ public class MediaAttachmentAdapter implements MediaAttachments {
             UPDATE media_files SET attached_spot_id = NULL, released_at = ?
             WHERE id = ? AND attached_spot_id = ?
             """;
-    // A photo stored before attachments were recorded, or freed by a failed review, has no spot here.
+    // A photo stored before attachments were recorded, or freed by a failed review, has no spot here. A deleted
+    // photo the spot held is one the clean-up withdrew and then kept for it (the owner had stored the file again,
+    // and owners cannot delete an attached photo): it counts as withdrawn again, from now on.
     private static final String SPOT_DELETED = """
-            UPDATE media_files SET attached_spot_id = NULL, released_at = ?, spot_deleted_at = ?
+            UPDATE media_files
+            SET unattached_expired_at = CASE WHEN status = 'DELETED' AND attached_spot_id IS NOT NULL
+                                             THEN COALESCE(unattached_expired_at, ?) ELSE unattached_expired_at END,
+                attached_spot_id = NULL, released_at = ?, spot_deleted_at = ?
             WHERE id = ? AND (attached_spot_id = ? OR attached_spot_id IS NULL)
             """;
 
@@ -79,7 +84,7 @@ public class MediaAttachmentAdapter implements MediaAttachments {
             if (!firstDelivery(eventId, SPOT_DELETED_TYPE)) {
                 return false;
             }
-            jdbc.update(SPOT_DELETED, at, at, mediaId, spotId);
+            jdbc.update(SPOT_DELETED, Timestamp.from(clock.instant()), at, at, mediaId, spotId);
             return true;
         }));
     }
