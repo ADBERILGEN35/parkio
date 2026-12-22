@@ -323,9 +323,7 @@ class GamificationApplicationServiceTest {
     @Test
     void trustEventsCarryTheTrustScoreVersionOfTheirChange() {
         UUID owner = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 100 -> 90
+        rejectedByModerator(UUID.randomUUID(), owner); // 100 -> 90
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), NOW)); // +1 -> 91
 
@@ -387,9 +385,7 @@ class GamificationApplicationServiceTest {
     @Test
     void trustRecoversAfterLoss() {
         UUID owner = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 100 -> 90
+        rejectedByModerator(UUID.randomUUID(), owner); // 100 -> 90
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), NOW)); // +1 -> 91
 
@@ -444,9 +440,7 @@ class GamificationApplicationServiceTest {
         }
         outbox.events.clear();
 
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 120 - 25 = 95, below the level-2 threshold
+        rejectedByModerator(UUID.randomUUID(), owner); // 120 - 25 = 95, below the level-2 threshold
 
         assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(1);
         // Projections (user-service profile) follow the level down; consumers tell the direction apart.
@@ -465,9 +459,7 @@ class GamificationApplicationServiceTest {
         service.handleParkingSpotActivated(new ParkingSpotActivatedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, NOW)); // +5
 
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // rule says 25, only 5 left
+        rejectedByModerator(UUID.randomUUID(), owner); // rule says 25, only 5 left
 
         assertThat(progress.byUser.get(owner).totalPoints()).isZero();
         PointTransaction deduction = transactions.all.get(1);
