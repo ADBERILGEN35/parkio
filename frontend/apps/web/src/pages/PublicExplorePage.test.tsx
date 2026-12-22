@@ -34,6 +34,8 @@ const mapRenders = vi.hoisted(
       topOverlayRef?: { current: HTMLElement | null };
       recenterRequest?: number;
       frameRevision?: string;
+      framePoints?: Array<{ lat: number; lng: number }>;
+      frameEnabled?: boolean;
       showFloatingControls?: boolean;
       tileNoticeTarget?: HTMLElement | null;
       municipalFreshnessClock?: { nowMs: number; receivedAtMs: number };
@@ -70,7 +72,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     center: { lat: number; lng: number };
     zoom?: number;
     recenterRequest?: number;
-    discoveryFrame?: { revision: string };
+    discoveryFrame?: { revision: string; points: Array<{ lat: number; lng: number }>; enabled: boolean };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
     onLocate?: () => void;
@@ -92,6 +94,8 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       topOverlayRef,
       recenterRequest,
       frameRevision: discoveryFrame?.revision,
+      framePoints: discoveryFrame?.points,
+      frameEnabled: discoveryFrame?.enabled,
       showFloatingControls,
       tileNoticeTarget,
       municipalFreshnessClock,
@@ -1381,6 +1385,58 @@ describe('PublicExplorePage', () => {
       } finally {
         await withLocale('en');
       }
+    });
+  });
+
+  describe('when a refresh brings other car parks (WM-16)', () => {
+    const at = (item: typeof facility) => ({ lat: item.latitude, lng: item.longitude });
+
+    async function openAndRefresh(before: unknown[], after: unknown[], beforeRefresh?: () => Promise<void>) {
+      let facilities = before;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse({ facilities }))),
+      );
+      mapRenders.length = 0;
+      const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await waitFor(() => expect(screen.queryByTestId('public-explore-loading')).not.toBeInTheDocument());
+      await beforeRefresh?.();
+      const first = mapRenders.at(-1)!;
+      facilities = after;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: ['public-explore'] });
+      });
+      await waitFor(() => expect(mapRenders.at(-1)!.municipalFacilities).toHaveLength(after.length));
+      return { first, last: mapRenders.at(-1)! };
+    }
+
+    it('gives the phone its map buttons back when the selected car park is gone, and leaves the camera', async () => {
+      const { first, last } = await openAndRefresh([facility], [farFacility], async () => {
+        await userEvent.click(await screen.findByTestId('municipal-facility-marker'));
+        expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
+        expect(mapRenders.at(-1)!.showFloatingControls).toBe(false);
+      });
+
+      expect(screen.queryByTestId('selected-municipal-facility-preview')).not.toBeInTheDocument();
+      expect(last.showFloatingControls).toBe(true);
+      expect(first).toMatchObject({ frameEnabled: true, framePoints: [at(facility)] });
+      expect(last).toMatchObject({ frameEnabled: true, framePoints: [at(facility)], frameRevision: first.frameRevision });
+    });
+
+    it('does not frame the first car park that only a refresh brings', async () => {
+      const { first, last } = await openAndRefresh([], [facility]);
+
+      expect(first.frameEnabled).toBe(false);
+      expect(last.frameEnabled).toBe(false);
+    });
+
+    it('frames the first answer of the next search', async () => {
+      const { last } = await openAndRefresh([facility], [facility, farFacility]);
+      await userEvent.click(screen.getByTestId('user-drags-map'));
+      await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+
+      await waitFor(() => expect(mapRenders.at(-1)!.framePoints).toEqual([at(facility), at(farFacility)]));
+      expect(mapRenders.at(-1)!.frameEnabled).toBe(true);
+      expect(mapRenders.at(-1)!.frameRevision).not.toBe(last.frameRevision);
     });
   });
 

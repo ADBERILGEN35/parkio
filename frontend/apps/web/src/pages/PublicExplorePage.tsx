@@ -216,6 +216,9 @@ export function PublicExplorePage() {
   const communitySpotCountInScope = query.data?.communitySpotCountInScope ?? null;
   const selected =
     municipalFacilities.find((facility) => facility.id === selectedId) ?? null;
+  // A refresh no longer holds the selected car park: its card is gone, and so is the selection, which
+  // keeps the map's buttons away on a phone.
+  if (selectedId !== null && selected === null && query.data !== undefined) setSelectedId(null);
   const selectedDistanceMeters =
     selected && userLocation
       ? haversineMeters(userLocation, {
@@ -236,26 +239,22 @@ export function PublicExplorePage() {
     [selectedDestination],
   );
 
-  const discoveryFramePoints = useMemo(
-    () =>
-      municipalFacilities.map((facility) => ({
-        lat: facility.latitude,
-        lng: facility.longitude,
-      })),
-    [municipalFacilities],
-  );
-
-  const discoveryFrameRevision = useMemo(
-    () =>
-      `${recenterRequest}:${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}:${municipalFacilities
-        .map((facility) => facility.id)
-        .join(',')}`,
-    [recenterRequest, discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
-  );
+  // The map frames the first answer to each search. A refresh may bring other car parks, but it must
+  // not move the camera away from what the visitor is looking at.
+  const searchRevision = `${recenterRequest}:${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}`;
+  const [frame, setFrame] = useState<{ revision: string; points: LatLng[] }>({ revision: '', points: [] });
+  const searchFramed = frame.revision === searchRevision;
+  if (!searchFramed && query.data !== undefined) {
+    setFrame({
+      revision: searchRevision,
+      points: municipalFacilities.map((facility) => ({ lat: facility.latitude, lng: facility.longitude })),
+    });
+  }
 
   const { area: searchableArea, onViewSettled } = useAreaSearchOffer(
     discoveryOrigin,
-    discoveryFrameRevision,
+    // The page moves the map twice: to the searched place, then to the frame of its answer.
+    `${searchRevision}:${searchFramed}`,
     PUBLIC_EXPLORE_RADIUS_METERS,
   );
   const handleViewCenterChange = useCallback(
@@ -720,9 +719,9 @@ export function PublicExplorePage() {
                 destinationMarker={destinationMarker}
                 discoveryFrame={{
                   anchor: discoveryOrigin,
-                  points: discoveryFramePoints,
-                  revision: discoveryFrameRevision,
-                  enabled: discoverySettled && discoveryFramePoints.length > 0,
+                  points: frame.points,
+                  revision: frame.revision,
+                  enabled: searchFramed && frame.points.length > 0,
                 }}
                 onPickCenter={() => undefined}
                 selectedId={null}
