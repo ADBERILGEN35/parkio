@@ -1,0 +1,43 @@
+import { useMutation, type QueryKey } from '@tanstack/react-query';
+import { useAuthStore, useAuthStoreApi } from '@/auth/store';
+
+/** The account signed in at this render, and whether it still is when something arrives later. */
+export function useSignedInAccount() {
+  const authStore = useAuthStoreApi();
+  const accountId = useAuthStore((state) => state.user?.id);
+  return { accountId, isStillSignedIn: () => authStore.getState().user?.id === accountId };
+}
+
+/** Names an account's saves of `data` in the mutation cache, where they outlive the control that sent them. */
+export const accountMutationKey = (data: QueryKey, accountId: string | undefined) => [...data, accountId];
+
+/**
+ * `useMutation` for data that belongs to the signed-in account. A request can outlive a sign-out, and
+ * another account can be signed in by the time it goes out or is answered: it is then not sent, and
+ * neither `onSuccess` nor `onError` puts its answer among that account's data or announces it there.
+ * `mutateAsync` settles all the same.
+ */
+export function useAccountMutation<TData, TVariables = void>(
+  data: QueryKey,
+  options: {
+    mutationFn: (variables: TVariables) => Promise<TData>;
+    onSuccess?: (answer: TData) => unknown;
+    onError?: () => void;
+    scope?: { id: string };
+  },
+) {
+  const { accountId, isStillSignedIn } = useSignedInAccount();
+  const { mutationFn, onSuccess, onError, scope } = options;
+  return useMutation({
+    // Names the account, or a card that stays open would hand its running save the next account's id.
+    mutationKey: accountMutationKey(data, accountId),
+    scope,
+    mutationFn: async (variables: TVariables) => {
+      if (!isStillSignedIn()) throw new Error('The account of this request is no longer signed in.');
+      return mutationFn(variables);
+    },
+    onSuccess: (answer) => (isStillSignedIn() ? onSuccess?.(answer) : undefined),
+    // Without one of its own, the query client's default stays in place.
+    ...(onError && { onError: () => (isStillSignedIn() ? onError() : undefined) }),
+  });
+}

@@ -450,91 +450,160 @@ describe('ProfilePage', () => {
   });
 
   describe('a save answered after another account has signed in', () => {
-    /** Holds back the first save's answer, and has another account sign in before it arrives. */
-    function useLateAnswer(answer: (body: Partial<UserPreference>) => Response) {
-      useProfileHandlers();
-      const saved: unknown[] = [];
+    interface LateSave {
+      section: string;
+      /** Another section to go to, by its tab. */
+      leaveTo: string;
+      send: { method: 'patch' | 'put' | 'post'; path: string };
+      /** What the server answers with, and where the page keeps and reads it. */
+      stored: object;
+      key: readonly unknown[];
+      read: string;
+      nextAccounts: object;
+      press: (user: ReturnType<typeof userEvent.setup>) => Promise<void>;
+    }
+
+    const preferencesSave = {
+      send: { method: 'patch', path: '/users/me/preferences' },
+      stored: preferences,
+      key: meKeys.preferences(),
+      read: '/users/me/preferences',
+      nextAccounts: { ...preferences, preferredRadiusMeters: 2500 },
+    } as const;
+    const smartReturnSave = {
+      section: 'smart-return',
+      leaveTo: 'Vehicle',
+      stored: enabledSmartReturn,
+      key: meKeys.smartReturn(),
+      read: '/users/me/smart-return',
+      nextAccounts: { ...enabledSmartReturn, homeLabel: 'Bornova' },
+    } as const;
+    const smartReturnSettings = { method: 'put', path: '/users/me/smart-return/settings' } as const;
+    const pressButtons =
+      (...names: string[]) =>
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        for (const name of names) await user.click(await screen.findByRole('button', { name }));
+      };
+
+    const saves = {
+      language: {
+        ...preferencesSave,
+        section: 'profile',
+        leaveTo: 'Bildirimler',
+        press: async (user) => user.click(await screen.findByRole('radio', { name: 'Türkçe' })),
+      },
+      notifications: {
+        ...preferencesSave,
+        section: 'notifications',
+        leaveTo: 'Smart Return',
+        press: async (user) => {
+          await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
+          await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+        },
+      },
+      profile: {
+        section: 'profile',
+        leaveTo: 'Vehicle',
+        send: { method: 'patch', path: '/users/me' },
+        stored: { ...profile, phoneNumber: '+905550000001' },
+        key: meKeys.profile(),
+        read: '/users/me',
+        nextAccounts: { ...profile, displayName: 'Next Driver' },
+        press: async (user) => {
+          await user.type(await screen.findByLabelText('Phone number'), '+905550000001');
+          await user.click(screen.getByRole('button', { name: 'Save profile' }));
+        },
+      },
+      vehicle: {
+        section: 'vehicle',
+        leaveTo: 'Smart Return',
+        send: { method: 'put', path: '/users/me/vehicle' },
+        stored: { vehicleType: null, plate: '34ABC123' },
+        key: meKeys.vehicle(),
+        read: '/users/me/vehicle',
+        nextAccounts: { vehicleType: 'SUV', plate: '35XYZ9' },
+        press: async (user) => {
+          await user.type(await screen.findByLabelText(/Plate/), '34ABC123');
+          await user.click(screen.getByRole('button', { name: 'Save vehicle' }));
+        },
+      },
+      'Smart Return day': {
+        ...smartReturnSave,
+        send: { method: 'post', path: '/users/me/smart-return/today/not-by-car' },
+        press: pressButtons('Not by car'),
+      },
+      'Smart Return settings': {
+        ...smartReturnSave,
+        send: smartReturnSettings,
+        press: pressButtons('Smart Return settings', 'Turn off Smart Return'),
+      },
+      'home deletion': {
+        ...smartReturnSave,
+        send: smartReturnSettings,
+        stored: smartReturn,
+        press: pressButtons('Smart Return settings', 'Delete saved home area', 'Delete'),
+      },
+    } satisfies Record<string, LateSave>;
+
+    beforeEach(() => useProfileHandlers(emptyVehicle, enabledSmartReturn));
+
+    /** Presses save, has another account sign in before the answer, and lets the answer arrive. */
+    async function answerLate({ send, ...save }: LateSave, leave: boolean, answer: () => Response) {
+      const sent = vi.fn();
       let release!: () => void;
       const released = new Promise<void>((resolve) => {
         release = resolve;
       });
       server.use(
-        http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
-          const body = (await request.json()) as Partial<UserPreference>;
-          saved.push(body);
+        http[send.method](`${API_BASE}${send.path}`, async () => {
+          sent();
           await released;
-          return answer(body);
+          return answer();
         }),
       );
-      return {
-        saved,
-        async answerToTheNextAccount() {
-          // A reload that is answered would hide a wrong write by replacing it.
-          server.use(http.get(`${API_BASE}/users/me/preferences`, () => delay('infinite')));
-          act(() => {
-            runtime.authStore.getState().clearSession();
-            runtime.authStore.getState().setSession('other-access-token', {
-              id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
-              email: 'other@parkio.dev',
-              status: 'ACTIVE',
-              roles: ['USER'],
-            });
-            void clearUserSessionQueries(runtime.queryClient);
-            runtime.queryClient.setQueryData(meKeys.preferences(), nextAccounts);
-          });
-          release();
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        },
-      };
-    }
-    const nextAccounts: UserPreference = { ...preferences, preferredRadiusMeters: 2500 };
-    const stored = (body: Partial<UserPreference>) => HttpResponse.json({ ...preferences, ...body });
-
-    beforeEach(() => {
+      renderProfile({ smartReturnEnabled: true, initialEntries: [`/profile?section=${save.section}`] });
+      const user = userEvent.setup();
       vi.mocked(showSuccess).mockClear();
       vi.mocked(showError).mockClear();
-    });
+      await save.press(user);
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+      if (leave) await user.click(screen.getByRole('tab', { name: save.leaveTo }));
 
-    async function saveLanguage(leave: boolean) {
-      renderProfile();
-      const user = userEvent.setup();
-      await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
-      if (leave) await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
-      return user;
+      // A reload that is answered would hide a wrong write by replacing it.
+      server.use(http.get(`${API_BASE}${save.read}`, () => delay('infinite')));
+      act(() => {
+        runtime.authStore.getState().clearSession();
+        runtime.authStore.getState().setSession('other-access-token', {
+          id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+          email: 'other@parkio.dev',
+          status: 'ACTIVE',
+          roles: ['USER'],
+        });
+        void clearUserSessionQueries(runtime.queryClient);
+        runtime.queryClient.setQueryData(save.key, save.nextAccounts);
+      });
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    async function saveNotifications(leave: boolean) {
-      renderProfile({ initialEntries: ['/profile?section=notifications'] });
-      const user = userEvent.setup();
-      await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
-      await user.click(screen.getByRole('button', { name: 'Save preferences' }));
-      if (leave) await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
-      return user;
-    }
 
-    it.each([
-      ['language', 'left', saveLanguage, true],
-      ['notification', 'left', saveNotifications, true],
-      ['notification', 'still open', saveNotifications, false],
-    ])('is kept out of its cache: %s card, %s', async (_card, _state, save, leave) => {
-      const late = useLateAnswer(stored);
-      await save(leave);
-      await waitFor(() => expect(late.saved).toHaveLength(1));
+    const names = Object.keys(saves) as (keyof typeof saves)[];
+    const cases = names.flatMap((name) => [
+      { name, state: 'left', leave: true },
+      { name, state: 'still open', leave: false },
+    ]);
 
-      await late.answerToTheNextAccount();
+    it.each(cases)('is kept out of its cache and not reported: $name, card $state', async ({ name, leave }) => {
+      await answerLate(saves[name], leave, () => HttpResponse.json(saves[name].stored));
 
-      expect(runtime.queryClient.getQueryData(meKeys.preferences())).toEqual(nextAccounts);
+      expect(runtime.queryClient.getQueryData(saves[name].key)).toEqual(saves[name].nextAccounts);
       expect(showSuccess).not.toHaveBeenCalled();
+      expect(showError).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['language', saveLanguage],
-      ['notification', saveNotifications],
-    ])('is not reported to it when it was refused: %s card', async (_card, save) => {
-      const late = useLateAnswer(() => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Failed.'), { status: 500 }));
-      await save(true);
-      await waitFor(() => expect(late.saved).toHaveLength(1));
-
-      await late.answerToTheNextAccount();
+    it.each(cases)('is not reported when it was refused: $name, card $state', async ({ name, leave }) => {
+      await answerLate(saves[name], leave, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Failed.'), { status: 500 }),
+      );
 
       expect(showError).not.toHaveBeenCalled();
     });

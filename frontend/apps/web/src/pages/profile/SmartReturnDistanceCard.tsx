@@ -6,10 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { accountMutationKey } from '@/data/hooks/useAccountMutation';
 import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { ChipRadioGroup } from './ChipRadioGroup';
-import { savePreferencesKey, useSavePreferences } from './useSavePreferences';
+import { preferenceKey, useSavePreferences } from './useSavePreferences';
 
 /** How long a choice rests before it is saved, so the arrow keys can walk past distances. */
 const SETTLE_MS = 600;
@@ -41,7 +42,7 @@ function useDistanceBeingSaved(accountId: string | undefined): number | undefine
     // In the queue that also brings the saved preferences to the page, so they arrive together.
     useCallback((onChange) => saves.subscribe(notifyManager.batchCalls(() => onChange())), [saves]),
     () => {
-      const mutationKey = savePreferencesKey('preferredRadiusMeters', accountId);
+      const mutationKey = accountMutationKey(preferenceKey('preferredRadiusMeters'), accountId);
       const last = saves.findAll({ mutationKey, status: 'pending' }).at(-1);
       return (last?.state.variables as UpdatePreferenceRequest | undefined)?.preferredRadiusMeters ?? undefined;
     },
