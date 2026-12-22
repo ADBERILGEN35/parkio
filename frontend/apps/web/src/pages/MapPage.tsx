@@ -80,7 +80,6 @@ import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
-import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
@@ -591,8 +590,8 @@ export function MapPage({
   }, []);
 
   const activeSessionQuery = useActiveParkingSessionQuery({ enabled: isAuthenticated });
-  const lifecycleConfigQuery = useParkingSessionLifecycleConfigQuery({ enabled: isAuthenticated });
-  const confirmAfterMs = lifecycleConfigQuery.data?.confirmAfterMs;
+  // For the parking card: asked for together with the record, so its question is there from the start.
+  useParkingSessionLifecycleConfigQuery({ enabled: isAuthenticated });
   const activeSession =
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE'
       ? activeSessionQuery.data
@@ -602,16 +601,13 @@ export function MapPage({
     if (!isUsableParkedCoordinate(activeSession.latitude, activeSession.longitude)) return null;
     return { latitude: activeSession.latitude, longitude: activeSession.longitude };
   }, [activeSession]);
-  const activeSessionNeedsConfirmation = Boolean(
-    activeSession &&
-      confirmAfterMs != null &&
-      needsActiveConfirmation(activeSession, confirmAfterMs),
-  );
 
-  /** Shared map-focus path: card CTA, marker click, and floating recenter. */
+  /**
+   * Shared map-focus path: card CTA, marker click, and floating recenter. The question whether the car
+   * is still there does not stand between the driver and the car.
+   */
   const focusParkedCar = useCallback(() => {
-    if (!parkedCarCoords || !activeSession) return;
-    if (confirmAfterMs == null || needsActiveConfirmation(activeSession, confirmAfterMs)) return;
+    if (!parkedCarCoords) return;
     mapMovedSinceDefaultSearchRef.current = true;
     parkedFocusTokenRef.current += 1;
     setParkedCarSelected(true);
@@ -620,7 +616,7 @@ export function MapPage({
       longitude: parkedCarCoords.longitude,
       token: parkedFocusTokenRef.current,
     });
-  }, [activeSession, confirmAfterMs, parkedCarCoords]);
+  }, [parkedCarCoords]);
 
   // Drop parked-car emphasis when the ACTIVE session disappears (complete/logout).
   useEffect(() => {
@@ -2473,14 +2469,10 @@ export function MapPage({
             }}
             parkedCarFocusRequest={parkedCarFocusRequest}
             resultFocusRequest={resultFocusRequest}
-            onFocusParkedCar={
-              activeSessionNeedsConfirmation
-                ? undefined
-                : () => {
-                    setSelectionOrigin('control');
-                    focusParkedCar();
-                  }
-            }
+            onFocusParkedCar={() => {
+              setSelectionOrigin('control');
+              focusParkedCar();
+            }}
             ariaLabel={t('mapRegionAria')}
             ariaDescription={
               municipalDiscoveryEnabled ? t('mapRegionHelpMunicipal') : t('mapRegionHelp')

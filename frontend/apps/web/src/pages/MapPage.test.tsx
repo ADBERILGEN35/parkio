@@ -77,9 +77,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleRecovered,
     recenterRequest = 0,
     resultFocusRequest,
+    parkedCarFocusRequest,
     centerInUncovered,
     tileNoticeTarget,
   }: {
+    parkedCarFocusRequest?: { latitude: number; longitude: number } | null;
     centerInUncovered?: boolean;
     tileNoticeTarget?: HTMLElement | null;
     onStyleUnavailable?: () => void;
@@ -196,6 +198,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
             data-lng={parkedCar.longitude}
             data-selected={parkedCarSelected ? 'true' : 'false'}
           />
+          <span data-testid="stub-parked-car-focus">
+            {parkedCarFocusRequest ? `${parkedCarFocusRequest.latitude},${parkedCarFocusRequest.longitude}` : ''}
+          </span>
           <button type="button" onClick={() => onSelectParkedCar?.()}>
             stub-select-parked-car
           </button>
@@ -1453,6 +1458,24 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'false');
     await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
     expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+  });
+
+  it('takes the driver to the car while the question after 24 hours is open', async () => {
+    const parkedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () =>
+        HttpResponse.json({ ...activeParkingSession, startedAt: parkedAt, lastConfirmedAt: parkedAt }),
+      ),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    expect(await screen.findByTestId('active-parking-stale-confirm')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
+
+    expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('stub-parked-car-focus')).toHaveTextContent('38.42,27.14');
+    expect(screen.getByTestId('active-parking-stale-confirm')).toBeInTheDocument();
   });
 
   it('does not open Spot Detail from the parked-car marker', async () => {
