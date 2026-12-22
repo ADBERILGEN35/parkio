@@ -843,6 +843,9 @@ export function MapPage({
   const phoneCardsHeight = useElementHeight(phoneCardScroller);
   const { width: overlayWidth } = phoneTopEdge;
   const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + COLLAPSED_PEEK;
+  /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
+  const overlayMaxHeight =
+    mapHeight === null ? undefined : { maxHeight: `calc(${mapHeight - 16}px - ${offlineRoom})` };
   const nextInsets = useMemo((): MapViewInsets => {
     if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
     if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
@@ -2037,8 +2040,12 @@ export function MapPage({
           // The offline banner's room (OfflineBanner): the row starts below it, never under it.
           style={{ paddingTop: offlineRoom }}
         >
-          {/* Only the parts take the pointer: beside the "Search this area" pill the map does. */}
-          <div className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto">
+          {/* Only the parts take the pointer: beside the "Search this area" pill the map does. No higher
+              than the page: on a short screen the search options below scroll. */}
+          <div
+            className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto"
+            style={overlayMaxHeight}
+          >
             <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
               {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
                 <AssistantEntryControl
@@ -2104,141 +2111,150 @@ export function MapPage({
               </div>
             ) : null}
 
-          {centerLabel ? (
-            <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
-              <Icon name="location_on" className="text-[14px] leading-none text-primary" />
-              <span className="truncate">{centerLine('near')}</span>
-            </p>
-          ) : null}
-
-          {searchAreaControl}
-
-          {showSmartReturnReadyBanner ? (
-            <div className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
-              <Icon name="home_pin" className="text-[14px] leading-none" />
-              <span className="flex-1 truncate">{t('smartReturnReady')}</span>
-              <button
-                type="button"
-                aria-label={t('dismissSmartReturn')}
-                onClick={() => setSmartReturnBannerOpen(false)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <Icon name="close" className="text-[14px] leading-none" />
-              </button>
-            </div>
-          ) : null}
-
-          {showSmartReturnSetupNotice ? (
-            <div className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
-              <p className="m-0">{t('smartReturnSetup')}</p>
-              <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
-                {t('smartReturnOpen')}
-              </Link>
-            </div>
-          ) : null}
-
-          {geoStatus !== 'idle' && geoError ? (
-            <div className="mx-auto mt-xs max-w-[430px]">
-              <ErrorMessage message={geoError} />
-            </div>
-          ) : null}
-
-          <div ref={setTileNoticeTarget} className="mx-auto mt-xs max-w-[430px] empty:hidden" />
-
-          {mapUnavailable ? (
-            <div
-              role="alert"
-              data-testid="map-page-map-unavailable"
-              className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
-            >
-              <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
-                {t('mapUnavailableTitle')}
+            {centerLabel ? (
+              <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
+                <Icon name="location_on" className="text-[14px] leading-none text-primary" />
+                <span className="truncate">{centerLine('near')}</span>
               </p>
-              <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
-                {t('mapUnavailableBody')}
-              </p>
-            </div>
-          ) : null}
+            ) : null}
 
-          {communityRefreshFailed || municipalRefreshFailed ? (
+            {/* With the map beside the sheet they lie over the map, not over the sheet. */}
             <div
-              className="mx-auto mt-xs w-full max-w-[430px]"
-              data-testid="map-refresh-failed-overlay"
+              className={cn(
+                '!pointer-events-none [&>*]:pointer-events-auto',
+                sheetBesideMap ? 'absolute left-full top-0 flex w-[calc(100vw-100%)] flex-col gap-xs px-sm' : 'contents',
+              )}
+              style={sheetBesideMap ? { ...overlayMaxHeight, paddingTop: offlineRoom } : undefined}
             >
-              <RefreshFailedNotice
-                testId="map-refresh-failed"
-                className="bg-surface/90 shadow-soft backdrop-blur-xl"
-                message={t(
-                  communityRefreshFailed ? 'discovery.refreshFailed' : 'municipal.refreshFailed',
-                )}
-                retryLabel={t('discovery.refreshRetry')}
-                onRetry={retryFailedRefreshes}
-              />
-            </div>
-          ) : null}
+              {searchAreaControl}
 
-          {advancedOpen ? (
-            <div className="mx-auto mt-xs max-w-[430px] animate-fade-in-up rounded-2xl glass-panel p-md shadow-deep">
-              <div className="mb-sm flex items-start justify-between gap-sm">
-                <div>
-                  <h2 className="m-0 text-title-lg text-on-surface">{t('advanced')}</h2>
-                  <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-                    {t('subtitle')}
+              {showSmartReturnReadyBanner ? (
+                <div className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
+                  <Icon name="home_pin" className="text-[14px] leading-none" />
+                  <span className="flex-1 truncate">{t('smartReturnReady')}</span>
+                  <button
+                    type="button"
+                    aria-label={t('dismissSmartReturn')}
+                    onClick={() => setSmartReturnBannerOpen(false)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Icon name="close" className="text-[14px] leading-none" />
+                  </button>
+                </div>
+              ) : null}
+
+              {showSmartReturnSetupNotice ? (
+                <div className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
+                  <p className="m-0">{t('smartReturnSetup')}</p>
+                  <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
+                    {t('smartReturnOpen')}
+                  </Link>
+                </div>
+              ) : null}
+
+              {geoStatus !== 'idle' && geoError ? (
+                <div className="mx-auto mt-xs max-w-[430px]">
+                  <ErrorMessage message={geoError} />
+                </div>
+              ) : null}
+
+              <div ref={setTileNoticeTarget} className="mx-auto mt-xs max-w-[430px] empty:hidden" />
+
+              {mapUnavailable ? (
+                <div
+                  role="alert"
+                  data-testid="map-page-map-unavailable"
+                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
+                >
+                  <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
+                    {t('mapUnavailableTitle')}
+                  </p>
+                  <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
+                    {t('mapUnavailableBody')}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  aria-label={t('actions.close', { ns: 'common' })}
-                  onClick={() => setAdvancedOpen(false)}
-                  className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              ) : null}
+
+              {communityRefreshFailed || municipalRefreshFailed ? (
+                <div
+                  className="mx-auto mt-xs w-full max-w-[430px]"
+                  data-testid="map-refresh-failed-overlay"
                 >
-                  <Icon name="close" className="text-[18px] leading-none" />
-                </button>
-              </div>
-              <details open>
-                <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
-                  <span className="inline-flex items-center gap-xs">
-                    <Icon name="travel_explore" className="text-[16px] leading-none" />
-                    {t('advanced')}
-                  </span>
-                </summary>
-                <div className="mt-sm">{advancedForm}</div>
-              </details>
-              {discoveryChrome.ctaMode === 'open_results' ? (
-                <button
-                  type="button"
-                  data-testid="map-sheet-show-results"
-                  onClick={() => {
-                    setSheetState('half');
-                    setAdvancedOpen(false);
-                  }}
-                  className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-surface-container px-md py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <Icon name="filter_alt" className="text-[16px] leading-none" />
-                  {formatDiscoveryChromeCtaLabel(t, discoveryChrome)}
-                </button>
-              ) : (
-                <p
-                  className="mt-sm flex items-center gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface-variant"
-                  data-testid="map-sheet-results-hint"
-                >
-                  <Icon
-                    name={discoveryChrome.ctaMode === 'both_hidden' ? 'layers' : 'search'}
-                    className="text-[16px] leading-none text-primary"
+                  <RefreshFailedNotice
+                    testId="map-refresh-failed"
+                    className="bg-surface/90 shadow-soft backdrop-blur-xl"
+                    message={t(
+                      communityRefreshFailed ? 'discovery.refreshFailed' : 'municipal.refreshFailed',
+                    )}
+                    retryLabel={t('discovery.refreshRetry')}
+                    onRetry={retryFailedRefreshes}
                   />
-                  {discoveryChrome.ctaMode === 'both_hidden'
-                    ? t('sheet.bothHiddenHint')
-                    : discoveryChrome.ctaMode === 'idle'
-                      ? t('sheet.searchPlaceHint')
-                      : discoveryChrome.ctaMode === 'error'
-                        ? t('sheet.summaryError')
-                        : municipalDiscoveryEnabled
-                          ? t('sheet.noVisibleResultsYet')
-                          : t('sheet.noMatchYet')}
-                </p>
-              )}
+                </div>
+              ) : null}
+
+              {advancedOpen ? (
+                <div className="mx-auto mt-xs max-w-[430px] animate-fade-in-up overflow-y-auto rounded-2xl glass-panel p-md shadow-deep">
+                  <div className="mb-sm flex items-start justify-between gap-sm">
+                    <div>
+                      <h2 className="m-0 text-title-lg text-on-surface">{t('advanced')}</h2>
+                      <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+                        {t('subtitle')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={t('actions.close', { ns: 'common' })}
+                      onClick={() => setAdvancedOpen(false)}
+                      className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Icon name="close" className="text-[18px] leading-none" />
+                    </button>
+                  </div>
+                  <details open>
+                    <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
+                      <span className="inline-flex items-center gap-xs">
+                        <Icon name="travel_explore" className="text-[16px] leading-none" />
+                        {t('advanced')}
+                      </span>
+                    </summary>
+                    <div className="mt-sm">{advancedForm}</div>
+                  </details>
+                  {discoveryChrome.ctaMode === 'open_results' ? (
+                    <button
+                      type="button"
+                      data-testid="map-sheet-show-results"
+                      onClick={() => {
+                        setSheetState('half');
+                        setAdvancedOpen(false);
+                      }}
+                      className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-surface-container px-md py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Icon name="filter_alt" className="text-[16px] leading-none" />
+                      {formatDiscoveryChromeCtaLabel(t, discoveryChrome)}
+                    </button>
+                  ) : (
+                    <p
+                      className="mt-sm flex items-center gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface-variant"
+                      data-testid="map-sheet-results-hint"
+                    >
+                      <Icon
+                        name={discoveryChrome.ctaMode === 'both_hidden' ? 'layers' : 'search'}
+                        className="text-[16px] leading-none text-primary"
+                      />
+                      {discoveryChrome.ctaMode === 'both_hidden'
+                        ? t('sheet.bothHiddenHint')
+                        : discoveryChrome.ctaMode === 'idle'
+                          ? t('sheet.searchPlaceHint')
+                          : discoveryChrome.ctaMode === 'error'
+                            ? t('sheet.summaryError')
+                            : municipalDiscoveryEnabled
+                              ? t('sheet.noVisibleResultsYet')
+                              : t('sheet.noMatchYet')}
+                    </p>
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
           </div>
         </div>
       )}

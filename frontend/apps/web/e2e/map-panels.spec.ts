@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockSignedInSession } from './fixtures/session';
+
+/**
+ * /map keeps its search row, its results and its map apart on every size: on a phone the results are a
+ * sheet below the map, on a phone held sideways (or a page zoomed to 200 % on a laptop) a sheet beside
+ * it, on a tablet held upright a narrower sheet, and from 1024 px on a sidebar. The place searched and
+ * the map's controls stay in the part of the map that is free, for the keyboard too.
+ *
+ * The sizes are set here, so every viewport project runs all of them.
+ */
+
+const CENTER = { lat: 41.01, lng: 28.97 };
+const spots = Array.from({ length: 6 }, (_, index) => {
+  const serial = String(index + 1).padStart(12, '0');
+  return {
+    id: `0b8f6c3a-0000-4000-8000-${serial}`,
+    mediaId: `0b8f6c3a-0000-4000-9000-${serial}`,
+    // The first lies at the place searched, the last well below the view.
+    latitude: CENTER.lat - index * 0.0012,
+    longitude: CENTER.lng,
+    addressText: `${index + 1} Harbour Road`,
+    description: null,
+    manualLocationEdited: false,
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'LEGAL',
+    violationReasons: [],
+    status: 'ACTIVE',
+    expiresAt: '2999-01-01T00:00:00Z',
+    createdAt: '2026-06-13T10:00:00Z',
+    updatedAt: '2026-06-13T10:00:00Z',
+  };
+});
+
+async function openMap(page: Page, size: { width: number; height: number }) {
+  await page.setViewportSize(size);
+  await page.addInitScript(() => {
+    localStorage.setItem('parkio.locale', 'en');
+    const shifts: number[] = [];
+    (window as Window & { __shifts?: number[] }).__shifts = shifts;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) shifts.push((entry as PerformanceEntry & { value: number }).value);
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
+    route.abort(),
+  );
+  const json = (data: unknown) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(data),
+  });
+  await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
+  await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/notifications/me', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
+  await mockSignedInSession(page);
+  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+  await expect(page.getByRole('link', { name: '1 Harbour Road', exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(marker(page, 1)).toBeVisible();
+}
+
+const marker = (page: Page, number: number) =>
+  page.getByRole('button', { name: new RegExp(`^Community parking spot near ${number} Harbour Road,`) });
+
+/** What lies over the middle of the element instead of it: '' for nothing. */
+async function coveredBy(page: Page, selector: string) {
+  return page.locator(selector).first().evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!hit) return 'outside the view';
+    return element.contains(hit) ? '' : (hit.closest('[aria-label], [data-testid]') ?? hit).outerHTML.slice(0, 120);
+  });
+}
+
+const FIRST_MARKER = '[aria-label^="Community parking spot near 1 Harbour Road,"]';
+const SIZES = [
+  { name: 'a phone', width: 360, height: 740, sheet: true },
+  { name: 'a phone held sideways', width: 740, height: 360, sheet: true },
+  { name: 'a laptop at 200 % zoom', width: 720, height: 450, sheet: true },
+  { name: 'a tablet held upright', width: 768, height: 1024, sheet: true },
+  { name: 'a small laptop', width: 1024, height: 768, sheet: false },
+];
+
+test.describe('/map panels', () => {
+  for (const { name, width, height, sheet } of SIZES) {
+    test(`leave the place searched and the map controls free on ${name}`, async ({ page }) => {
+      await openMap(page, { width, height });
+      await expect(page.getByRole('button', { name: /Search results, half/ })).toHaveCount(sheet ? 1 : 0);
+
+      await expect.poll(() => coveredBy(page, FIRST_MARKER), { message: 'the place searched' }).toBe('');
+      for (const control of ['Zoom in', 'Zoom out', 'Use my location']) {
+        const button = page.getByTestId('map-floating-controls').getByRole('button', { name: control });
+        await button.click({ trial: true, timeout: 5_000 });
+      }
+
+      // The search row or panel and the results lie side by side or one above the other.
+      const search = await page.getByRole('combobox', { name: 'Search location' }).boundingBox();
+      const results = await page.getByRole('region', { name: 'Search results', exact: true }).boundingBox();
+      if (!search || !results) throw new Error('no search field or no results');
+      const apart = search.y + search.height <= results.y || search.x + search.width <= results.x;
+      expect(apart, 'the search field and the results are apart').toBe(true);
+    });
+  }
+
+  for (const { width, height } of [SIZES[0], SIZES[1]]) {
+    test(`do not move the page while it loads at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height });
+      // The tile notice takes room at the top last of all.
+      await expect(page.getByTestId('map-tile-degraded-notice')).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(400);
+
+      const shifts = await page.evaluate(() => (window as Window & { __shifts?: number[] }).__shifts ?? []);
+      expect(shifts.reduce((sum, value) => sum + value, 0)).toBeLessThan(0.02);
+    });
+  }
+
+  for (const { width, height } of [SIZES[1], { width: 320, height: 480 }]) {
+    test(`keep every search option within reach at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height });
+      await page.getByRole('button', { name: 'Filters and search options' }).click();
+
+      const submit = page.getByRole('button', { name: 'Search nearby' });
+      await submit.scrollIntoViewIfNeeded();
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await submit.click({ trial: true, timeout: 5_000 });
+    });
+  }
+
+  test('take the keyboard through search and results to a marker, its card and back', async ({ page }) => {
+    await openMap(page, { width: 360, height: 740 });
+    await page.getByRole('combobox', { name: 'Search location' }).focus();
+
+    // Everything Tab reaches before the first marker.
+    const reached: string[] = [];
+    for (let press = 0; press < 60; press += 1) {
+      await page.keyboard.press('Tab');
+      const name = await page.evaluate(() => {
+        const element = document.activeElement;
+        return element?.getAttribute('aria-label') ?? element?.textContent?.trim() ?? '';
+      });
+      if (name.startsWith('Community parking spot near')) break;
+      reached.push(name);
+    }
+    expect(reached).toContain('6 Harbour Road');
+    expect(await page.evaluate(() => document.activeElement?.closest('.maplibregl-marker') !== null)).toBe(true);
+
+    // This one starts below the view: the map brings it out from under the sheet.
+    await marker(page, 6).focus();
+    await expect
+      .poll(() => coveredBy(page, '[aria-label^="Community parking spot near 6 Harbour Road,"]'))
+      .toBe('');
+
+    await page.keyboard.press('Enter');
+    const card = page.getByRole('group', { name: /6 Harbour Road/ });
+    await expect(card).toBeFocused();
+    await expect.poll(() => coveredBy(page, '[aria-label^="Community parking spot near 6 Harbour Road,"]')).toBe('');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(marker(page, 6)).toBeFocused();
+  });
+
+  test('give every small control in the results 24 px of height', async ({ page }) => {
+    await openMap(page, { width: 360, height: 740 });
+    const small = await page
+      .getByRole('region', { name: 'Search results', exact: true })
+      .locator('button, select')
+      .evaluateAll((controls) =>
+        controls
+          .map((control) => `${control.textContent?.trim().slice(0, 30)} ${control.getBoundingClientRect().height}`)
+          .filter((line) => Number(line.split(' ').pop()) < 24),
+      );
+    expect(small).toEqual([]);
+  });
+});
