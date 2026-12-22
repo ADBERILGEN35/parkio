@@ -149,6 +149,14 @@ PARKING_FEED_DEFAULTS = {
     "PARKIO_MUNICIPAL_KAYSERI_MAX_RESPONSE_TIME": "30s",
 }
 PARKING_ALLOWED |= set(PARKING_FEED_DEFAULTS)
+# #523: İZUM waits 45s for the first byte, because most requests ran into the former 27s in slow hours, with
+# one retry instead of two. The check below pins the three keys to exactly these defaults.
+PARKING_IZUM_TIMING_DEFAULTS = {
+    "PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT": "45s",
+    "PARKIO_MUNICIPAL_IZUM_MAX_RETRIES": "1",
+    "PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME": "50s",
+}
+PARKING_ALLOWED |= set(PARKING_IZUM_TIMING_DEFAULTS)
 # #523: the optional CONNECT proxy of the İSPARK source. The check below pins both keys to exactly these
 # defaults; an empty host means a direct connection, so no deploy turns the proxy on by default.
 PARKING_ISPARK_PROXY_DEFAULTS = {
@@ -645,6 +653,10 @@ feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.g
 check("parking municipal feed bounds 16MB/30s and Konya/Kayseri read timeout 20s by example/default",
       not feed_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(feed_drift.items())) or f"{len(PARKING_FEED_DEFAULTS)} keys")
+izum_drift = {k: penv.get(k) for k, v in PARKING_IZUM_TIMING_DEFAULTS.items() if penv.get(k) != v}
+check("parking İZUM read timeout 45s, one retry, whole response 50s by example/default",
+      not izum_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(izum_drift.items())) or f"{len(PARKING_IZUM_TIMING_DEFAULTS)} keys")
 proxy_drift = sorted(k for k, v in PARKING_ISPARK_PROXY_DEFAULTS.items() if penv.get(k) != v)
 uenv = dis["services"].get("user-service", {}).get("environment", {})
 check("ranking favourite factor off with user-service favourites off by example/default",

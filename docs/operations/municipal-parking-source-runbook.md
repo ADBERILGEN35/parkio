@@ -18,10 +18,10 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.operating-mode` | `PARKIO_MUNICIPAL_IZUM_OPERATING_MODE` | SCHEDULED |
 | `parkio.municipal.izum.fixed-delay-ms` | `PARKIO_MUNICIPAL_IZUM_FIXED_DELAY_MS` | 120000 |
 | `parkio.municipal.izum.connect-timeout` | `PARKIO_MUNICIPAL_IZUM_CONNECT_TIMEOUT` | 2s |
-| `parkio.municipal.izum.read-timeout` | `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT` | 27s |
-| `parkio.municipal.izum.max-retries` | `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES` | 2 |
+| `parkio.municipal.izum.read-timeout` | `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT` | 45s |
+| `parkio.municipal.izum.max-retries` | `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES` | 1 |
 | `parkio.municipal.izum.max-response-size` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE` | 16MB |
-| `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 30s |
+| `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 50s |
 | `parkio.municipal.izum.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER` | 4h |
 | `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
 | `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
@@ -106,9 +106,28 @@ marks the run `FAILED` after `sync.stale-running-threshold` (20m). A restart end
 the starting process ends every run left RUNNING by the previous one, whatever its age; set the source's `scheduler-enabled=false` first if the feed keeps
 doing it.
 
-İZUM `read-timeout` has been 27s since #523. On 2026-11-23 the feed sent its first byte 11.6-24.9 s
-after the request, so the old 5s timed out on every attempt. The read timeout is also the wait for
-the first byte. Together with the 2s connect timeout it ends inside the 30s `max-response-time`.
+İZUM `read-timeout` is 45s, with one retry. The read timeout is also the wait for the first byte. On
+2026-11-23 the feed sent it 11.6-24.9 s after the request, so the old 5s timed out on every attempt
+and #523 raised it to 27s. In slow hours that is not enough either. Estimated from the durations of
+the 24 runs between 09:03 and 10:16 UTC on 2026-12-12: 54 of 63 requests ran into the 27s, and five
+of the nine answers came in about the last second before it, which points to a slow feed and not to
+one that is down. 15 of those 24 runs failed, and 12 of the 13 that ended between 10:19 and 11:02. A
+request that is given up and sent again starts the wait anew, so a longer wait can help more than
+another attempt: if attempts are independent, two of 45s are about even with three of 27s when 4 of
+those 54 requests would have been answered between 27 and 45 s, and better from 5. A run in which
+nothing answers takes about as long as before (94 s instead of 87 s), so failures are noticed and
+alerted at the same pace, and the feed gets fewer requests.
+
+How long the slow answers really take is not known, because every one was cut off. Check it after the
+release in `municipal_source_sync_runs`. The failed runs per day say little on their own: they were
+between 4 and 131 a day from 2026-12-05 to 2026-12-11. Look at the slow hours, that is at the runs
+longer than about 47 s (a first attempt that timed out), and at how many of them succeed, and at runs
+of about 28 to 47 s, whose answer the old limit would have cut off. To go back without a new image, set in
+the env file
+`PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT=27s`, `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME=30s` and
+`PARKIO_MUNICIPAL_IZUM_MAX_RETRIES=2`, all three together, and recreate parking-service.
+
+Connect plus read timeout (47s) ends inside the 50s `max-response-time`.
 Startup refuses İZUM settings where `connect-timeout + read-timeout` reaches `max-response-time`
 (#615): a first byte that came in time could not be used, and the run would fail on the time bound
 without a retry, classified `unknown`. Startup also refuses a `connect-timeout` or `read-timeout`
@@ -131,7 +150,7 @@ former defaults (5s + 30s against 30s), so their `read-timeout` default is 20s s
 plus read timeout is then 25s, which leaves 5s of the 30s `max-response-time` for the body after a
 late first byte. The 5s connect timeout is unchanged
 ([municipal-open-data-egress.md](municipal-open-data-egress.md) records why Kayseri's must not be
-raised), and `max-response-time` stays at the 30s that every feed uses. No slow first byte is on
+raised), and `max-response-time` stays at the 30s that every feed but İZUM uses. No slow first byte is on
 record for either feed: the 2026-08-13 egress diagnosis got Kayseri's GeoJSON with HTTP 200 in about
 35 ms from a Turkish residential client, and no response time is recorded for Konya. Both are daily
 inventory feeds and both are off by default.
@@ -152,14 +171,14 @@ takes the overlay's default. It refuses every value that would stop parking-serv
 
 A `$` in a value is refused too, because the preflight does not expand it.
 
-How long one İZUM run can take with the defaults (three attempts: `max-retries` 2, with 0.1s and
-0.2s backoff; DNS and TLS handshake time come on top):
+How long one İZUM run can take with the defaults (two attempts: `max-retries` 1, with 0.1s backoff;
+DNS and TLS handshake time come on top):
 
 | The feed | Each attempt ends | The run takes |
 |----------|-------------------|---------------|
-| never sends a first byte | at the read timeout, at most 2s + 27s = 29s after the request | about 3 × 29s + 0.3s ≈ 87s |
-| sends the headers and part of the body, then stalls | at the read timeout of the stalled read, up to 30s + 27s = 57s after the request | up to 3 × 57s + 0.3s ≈ 171s |
-| keeps dripping the body past `max-response-time` | on the time bound (not retried), when the read that is waiting at 30s gets its next byte: 30s to 30s + 27s = 57s after the request | 30-57s, one attempt |
+| never sends a first byte | at the read timeout, at most 2s + 45s = 47s after the request | about 2 × 47s + 0.1s ≈ 94s |
+| sends the headers and part of the body, then stalls | at the read timeout of the stalled read, up to 50s + 45s = 95s after the request | up to 2 × 95s + 0.1s ≈ 190s |
+| keeps dripping the body past `max-response-time` | on the time bound (not retried), when the read that is waiting at 50s gets its next byte: 50s to 50s + 45s = 95s after the request | 50-95s, one attempt |
 | drips its status line or headers | not bounded (see header drip above) | not bounded |
 
 Runs of one source never overlap: the 120s fixed delay counts from the end of the previous run, and
@@ -171,7 +190,7 @@ delays only that source's next run. It does not delay the other feeds, or the jo
 thread: `ParkingOutboxRelay`, which publishes parking spot and session events and erasure
 acknowledgements every second, the spot-expiry and moderation-timeout jobs, the stale-run watchdog
 and the outbox and inbox retention jobs. Before #615 all of them shared one thread, so a stalled İZUM run held event
-publishing back by about 87s, or 171s for a stall mid-body. The occupancy retention job (default off)
+publishing back by about 87s, or 171s for a stall mid-body, with the bounds of that time. The occupancy retention job (default off)
 runs on a `municipal-retention-` thread of its own, so a long cleanup holds up neither of them. Each of
 its batches deletes the oldest replaced snapshots of one source through the `(source_id, fetched_at)`
 index, looks up the newest snapshot of each row's facility and source in the
@@ -226,7 +245,7 @@ egress policy. Before setting `PARKIO_MUNICIPAL_KONYA_ENABLED` or
    run must end with `http=200`, and the slowest `first_byte` must stay clearly inside 5s connect +
    20s read. Record the values in municipal-open-data-egress.md.
 3. If the slowest first byte comes close to 20s, raise `PARKIO_MUNICIPAL_KONYA_READ_TIMEOUT` above it
-   together with `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME`, as #523 set İZUM's 27s just above its
+   together with `PARKIO_MUNICIPAL_KONYA_MAX_RESPONSE_TIME`, as #523 first set İZUM's to 27s, just above its
    slowest first byte (24.9s). Then run `scripts/preflight-hosted-beta.sh` on the env file: it refuses
    a pair that would stop parking-service at startup.
 4. Then enable the feed and the scheduler, and check that the first sync completes.
@@ -338,8 +357,8 @@ cases, and the "İSPARK known access windows" entry below.
 
 **A manual sync can return 504 and still succeed (#615).** The endpoint runs the whole fetch and
 ingest on the request thread, and the gateway gives every `/api/v1/parking/**` request 30s
-(`PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT`). The İZUM feed's first byte alone can take 25s, and a
-run of timed-out attempts takes about 87s (see the table above). The gateway then answers 504 while
+(`PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT`). The İZUM feed's first byte alone can take longer, and a
+run of timed-out attempts takes about 94s (see the table above). The gateway then answers 504 while
 parking-service finishes the run and records it. Judge a manual sync by its run record
 (`municipal_source_sync_runs`: `status`, `completed_at`, `error_category`), not by the HTTP status.
 Do not resend after a 504: while the first run is still `RUNNING`, a second request returns

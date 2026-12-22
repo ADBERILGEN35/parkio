@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.RejectedMunicipalRecord;
 import com.parkio.parking.externalsource.provider.ParkingDataProviderId;
 import com.parkio.parking.externalsource.provider.ProviderCapability;
 import com.parkio.parking.externalsource.provider.ReconciliationMode;
@@ -13,6 +14,7 @@ import com.parkio.parking.infrastructure.client.AnparkParkingClient;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -186,6 +188,58 @@ class AnparkMunicipalParkingAdapterTest {
         assertThat(filtered).hasSize(2);
         assertThat(filtered.get(0).path("id").asText()).isEqualTo("1");
         assertThat(filtered.get(1).path("id").asText()).isEqualTo("3");
+    }
+
+    /**
+     * The rejected-record list keeps the car parks it names. An inactive record with a value that cannot be read
+     * must not get on it: the feed says the car park is closed.
+     */
+    @Test
+    void aRecordMarkedInactiveAsTextIsDroppedEvenWhenAnotherValueCannotBeRead() throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"id":"1","name":"Open","lat":39.92,"lng":32.85,"capacity":10,"active":"true"},
+                  {"id":"2","name":"Closed","lat":39.92,"lng":32.85,"capacity":10,"active":"false"},
+                  {"id":"3","name":"Closed","lat":39.92,"lng":32.85,"capacity":"many","active":" False "},
+                  {"id":"4","name":"Closed","lat":39.92,"lng":32.85,"capacity":"many","active":false}
+                ]
+                """);
+
+        JsonNode fetched = adapter.excludeInactive(payload);
+
+        assertThat(fetched).hasSize(1);
+        assertThat(adapter.rejectedRecords(fetched)).isEmpty();
+        assertThat(adapter.normalizeFacilities(fetched, Instant.parse("2026-12-22T10:00:00Z")))
+                .extracting(f -> f.externalId()).containsExactly("1");
+    }
+
+    /** Such a feed is passed on whole, so its records must be told apart when they are read. */
+    @Test
+    void aFullyInactiveFeedRejectsNoRecordThatCannotBeRead() throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [
+                  {"id":"1","name":"Closed","lat":39.92,"lng":32.85,"capacity":10,"active":false},
+                  {"id":"2","name":"Closed","lat":39.92,"lng":32.85,"capacity":"many","active":"false"}
+                ]
+                """);
+
+        JsonNode fetched = adapter.excludeInactive(payload);
+
+        assertThat(fetched).hasSize(2);
+        assertThat(adapter.rejectedRecords(fetched)).isEmpty();
+        assertThat(adapter.normalizeFacilities(fetched, Instant.parse("2026-12-22T10:00:00Z"))).isEmpty();
+    }
+
+    @Test
+    void anActiveValueThatCannotBeReadKeepsTheCarPark() throws Exception {
+        JsonNode payload = mapper.readTree("""
+                [{"id":"1","name":"Unclear","lat":39.92,"lng":32.85,"capacity":10,"active":"n/a"}]
+                """);
+
+        JsonNode fetched = adapter.excludeInactive(payload);
+
+        assertThat(adapter.rejectedRecords(fetched))
+                .containsExactly(new RejectedMunicipalRecord("1", List.of("record_unreadable")));
     }
 
     private double rejected(String reason) {

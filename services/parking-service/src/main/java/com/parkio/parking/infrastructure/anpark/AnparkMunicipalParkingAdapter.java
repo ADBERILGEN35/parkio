@@ -28,8 +28,10 @@ import org.springframework.stereotype.Component;
  * Ankara / ANPARK inventory-only municipal adapter (PROVIDER-ANKARA-01).
  *
  * <p>Upstream has no trustworthy live occupancy. {@link #normalizeOccupancy} always returns empty.
- * Explicit {@code active=false} rows are excluded from the authoritative sync set so missing-set
- * reconciliation soft-deactivates them without counting them as validation rejects. The records a run
+ * Explicit {@code active=false} rows, also when the value is sent as text, are excluded from the
+ * authoritative sync set so missing-set reconciliation soft-deactivates them without counting them as
+ * validation rejects, also when another value of the row cannot be read. A feed in which every row is
+ * inactive and one of them cannot be read is incomplete instead, and changes nothing. The records a run
  * rejects are named once per run, from {@link #normalizeOccupancy} ({@link MunicipalRejectedRecordObserver}).
  */
 @Component
@@ -111,12 +113,15 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
                 .toList();
     }
 
-    /** The valid active records, the first one of each id, and why the others were rejected. */
+    /**
+     * The valid active records, the first one of each id, and why the others were rejected. An inactive record
+     * is neither: {@link #fetch} already dropped them, except from a feed in which every record is inactive.
+     */
     private Accepted accept(JsonNode payload) {
         List<AnparkParkingRecordDto> records = new ArrayList<>();
         List<Rejection> rejections = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
-        for (FeedRecords.Element<AnparkParkingRecordDto> element : elements(payload)) {
+        for (FeedRecords.Element<AnparkParkingRecordDto> element : elements(withoutInactive(payload))) {
             AnparkParkingRecordDto record = element.record();
             if (element.unreadable() && element.unreadableId() != null) {
                 // The record still names its car park: it is rejected under that id, so the car park stays.
@@ -129,9 +134,6 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
                 rejections.add(new Rejection(null, element.unreadable()
                         ? List.of(FeedRecords.RECORD_UNREADABLE) : validator.validate(record).errors()));
                 continue;
-            }
-            if (Boolean.FALSE.equals(record.active())) {
-                continue; // defense in depth; fetch() already excludes inactive. Not a rejection.
             }
             String externalId = record.id().trim();
             if (!seenIds.add(externalId)) {
@@ -182,23 +184,42 @@ public class AnparkMunicipalParkingAdapter implements MunicipalParkingSourceAdap
         if (payload == null || !payload.isArray()) {
             return payload;
         }
-        ArrayNode filtered = objectMapper.createArrayNode();
-        int originalSize = payload.size();
-        for (JsonNode node : payload) {
-            if (node != null && node.isObject()) {
-                JsonNode active = node.get("active");
-                if (active != null && active.isBoolean() && !active.booleanValue()) {
-                    continue;
-                }
-            }
-            filtered.add(node);
-        }
+        JsonNode filtered = withoutInactive(payload);
         // If filtering would remove the entire feed, preserve the original so that reconciliation
         // can still distinguish "all valid but all inactive" from literal empty/unusable feeds.
-        if (originalSize > 0 && filtered.isEmpty()) {
+        if (!payload.isEmpty() && filtered.isEmpty()) {
             return payload;
         }
         return filtered;
+    }
+
+    private JsonNode withoutInactive(JsonNode payload) {
+        if (payload == null || !payload.isArray()) {
+            return payload;
+        }
+        ArrayNode filtered = objectMapper.createArrayNode();
+        for (JsonNode node : payload) {
+            if (!isInactive(node)) {
+                filtered.add(node);
+            }
+        }
+        return filtered;
+    }
+
+    /**
+     * Whether the feed marks this record inactive. {@code active} is bound on its own, so it means the same
+     * as in a readable record ({@code "false"} as text included) also when another value of the record cannot
+     * be read. Such a record would otherwise be rejected under its id, which keeps the car park.
+     */
+    private boolean isInactive(JsonNode node) {
+        JsonNode active = node != null && node.isObject() ? node.get("active") : null;
+        if (active == null) {
+            return false;
+        }
+        ArrayNode activeOnly = objectMapper.createArrayNode();
+        activeOnly.addObject().set("active", active);
+        AnparkParkingRecordDto record = records(activeOnly).getFirst();
+        return record != null && Boolean.FALSE.equals(record.active());
     }
 
     private List<AnparkParkingRecordDto> records(JsonNode payload) {

@@ -45,11 +45,11 @@ class IzumTimingBoundsValidationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "parkio.municipal.izum.read-timeout=40s",
-            "parkio.municipal.izum.read-timeout=28s",
-            "parkio.municipal.izum.connect-timeout=3s",
-            "parkio.municipal.izum.max-response-time=29s",
-            "parkio.municipal.izum.max-response-time=20s"
+            "parkio.municipal.izum.read-timeout=60s",
+            "parkio.municipal.izum.read-timeout=48s",
+            "parkio.municipal.izum.connect-timeout=5s",
+            "parkio.municipal.izum.max-response-time=47s",
+            "parkio.municipal.izum.max-response-time=30s"
     })
     void startupRefusesConnectPlusReadTimeoutThatReachesMaxResponseTime(String setting) {
         runner.withPropertyValues(setting).run(context -> {
@@ -93,8 +93,8 @@ class IzumTimingBoundsValidationTest {
     @Test
     void raisingMaxResponseTimeTogetherWithTheReadTimeoutStarts() {
         runner.withPropertyValues(
-                        "parkio.municipal.izum.read-timeout=40s",
-                        "parkio.municipal.izum.max-response-time=45s")
+                        "parkio.municipal.izum.read-timeout=60s",
+                        "parkio.municipal.izum.max-response-time=65s")
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
@@ -103,11 +103,11 @@ class IzumTimingBoundsValidationTest {
         runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
                         new SystemEnvironmentPropertySource(
                                 StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                                Map.of("PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT", "40s"))))
+                                Map.of("PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT", "60s"))))
                 .run(context -> {
                     FieldError error = fieldError(context.getStartupFailure());
                     assertThat(error.getDefaultMessage()).startsWith(
-                            "IZUM connect-timeout (2s) + read-timeout (40s) must be less than max-response-time (30s)");
+                            "IZUM connect-timeout (2s) + read-timeout (60s) must be less than max-response-time (50s)");
                     assertThat(String.valueOf(Origin.from(error)))
                             .contains("PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT");
                 });
