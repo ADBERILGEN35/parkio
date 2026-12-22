@@ -52,22 +52,22 @@ Reuses **only** `VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED` / `frontendConfig.feature
 | Flag | Behaviour |
 |------|-----------|
 | `false` (production default) | Disabled empty state; no facilities API; no map / open-in-maps |
-| `true` | Detail loads once; map mounts when coordinates are valid |
+| `true` | Detail loads and is refreshed every 30 seconds; map mounts when coordinates are valid |
 
 No new flag.
 
 ## Request boundary
 
-**Allowed Parkio API:** single `GET /parking/facilities/{id}` (existing query).
+**Allowed Parkio API:** `GET /parking/facilities/{id}` (existing query, every 30 seconds while the page is open in front).
 
 Map tile requests from the existing style provider are expected and are **not** Parkio API calls.
 
-Forbidden from this page/map: nearby, spots list, mutations, geocoding, polling, duplicate facility fetches.
+Forbidden from this page/map: nearby, spots list, mutations, geocoding, duplicate facility fetches.
 
 ## Map failure degradation
 
 - Facility summary/text remains visible
-- Bounded localized `mapUnavailable` message
+- The shared map box says that the map could not load and offers a retry
 - Open-in-maps may stay enabled for valid coordinates
 - No infinite retries / request loops
 - No global app ErrorBoundary takeover for the optional map section
@@ -87,7 +87,7 @@ Forbidden from this page/map: nearby, spots list, mutations, geocoding, polling,
 EN/TR under `map.municipal.detail.*`:
 
 - `locationTitle`, `openInMaps`, `openInMapsA11y`, `openInMapsExternal`
-- `locationUnavailable`, `mapUnavailable`, `mapAria`
+- `locationUnavailable`, `mapAria`
 
 ## Rollback
 
