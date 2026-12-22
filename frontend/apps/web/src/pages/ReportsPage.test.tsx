@@ -3,7 +3,8 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { focusPageContent } from '@/components/routeFocus';
 import { reportsKeys } from '@/data/keys';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -357,6 +358,42 @@ describe('ReportsPage', () => {
     expect(screen.getByRole('textbox', { name: /reconsidered/ })).toHaveValue('It was my spot.');
   });
 
+  it.each([
+    ['chosen in the list', '/reports'],
+    ['opened from a notification', `/reports?caseId=${DECISION_CASE_ID}`],
+  ])('brings the appeal of a decision %s into view and to the keyboard, and its result too', async (_name, address) => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    const user = userEvent.setup();
+    useReportsHandlers([report], [appealedDecision, appealableDecision]);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: [address] });
+
+    const appeal = await screen.findByRole('button', { name: 'Appeal this decision' });
+    if (address === '/reports') {
+      expect(scrolled).toEqual([]);
+      await user.click(appeal);
+    }
+    const card = screen.getByRole('region', { name: 'Appeal a moderation decision' });
+    await waitFor(() => expect(card).toHaveFocus());
+    expect(scrolled).toEqual([card]);
+
+    // Pressed again after scrolling back up.
+    await user.click(appeal);
+    expect(card).toHaveFocus();
+    expect(scrolled).toEqual([card, card]);
+
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
+    expect(await screen.findByText(/Appeal submitted/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit appeal' })).not.toBeInTheDocument();
+    expect(card).toHaveFocus();
+  });
+
   it('opens no form for the decision of a notification that cannot be appealed', async () => {
     useReportsHandlers([], [appealedDecision, appealableDecision]);
     renderWithProviders(<ReportsPage />, {
@@ -366,6 +403,20 @@ describe('ReportsPage', () => {
 
     expect(await screen.findByRole('button', { name: 'Appeal this decision' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit appeal' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the appeal a notification led to', `/reports?caseId=${DECISION_CASE_ID}`, 'region', 'Appeal a moderation decision'],
+    ['the heading otherwise', '/reports', 'heading', 'My reports'],
+  ])('gives the focus of a page change to %s', async (_name, address, role, name) => {
+    useReportsHandlers([], [appealableDecision]);
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: [address] });
+    await screen.findByRole('button', { name: 'Appeal this decision' });
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    focusPageContent();
+
+    expect(screen.getByRole(role, { name })).toHaveFocus();
   });
 
   it('shows the error of the decisions list instead of an empty state', async () => {

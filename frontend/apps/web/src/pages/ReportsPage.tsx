@@ -1,13 +1,14 @@
 import { isReportCaseClosed, type ModerationAppeal, type ModerationReport } from '@parkio/types';
 import { Card, EmptyState, Icon, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { focusTarget } from '@/components/routeFocus';
 import { reportsKeys } from '@/data/keys';
 import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { AppealForm } from '@/features/appeals/AppealForm';
@@ -29,6 +30,17 @@ export function ReportsPage() {
   }
   const selectedCaseId = picked?.caseId ?? null;
   const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
+  const appealRef = useRef<HTMLDivElement>(null);
+  const appealHeadingId = useId();
+
+  // The appeal stands beside the lists on a wide screen and below them on a phone: bring it into view
+  // and move the focus there when a decision is picked, also the same one again, and when it is sent.
+  useEffect(() => {
+    const appeal = appealRef.current;
+    if (!picked || !appeal) return;
+    appeal.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    focusTarget(appeal);
+  }, [picked]);
 
   return (
     <PageShell title={t('reports.title')}>
@@ -44,8 +56,16 @@ export function ReportsPage() {
           />
           <MyReportsCard />
         </div>
-        <div className="lg:col-span-1">
+        <div
+          ref={appealRef}
+          role="region"
+          aria-labelledby={appealHeadingId}
+          // Opened from a notification, this is what the page is about.
+          data-route-focus={selectedCaseId && selectedCaseId === requestedCaseId ? '' : undefined}
+          className="scroll-mt-[calc(var(--parkio-desktop-nav-height)+1rem)] lg:col-span-1"
+        >
           <AppealCard
+            headingId={appealHeadingId}
             caseId={selectedCaseId}
             submittedAppeal={submittedAppeal}
             onSubmitted={(appeal) => {
@@ -189,10 +209,12 @@ function ReportItem({ report }: { report: ModerationReport }) {
  * decision picked in "Decisions about you", with its case filled in.
  */
 function AppealCard({
+  headingId,
   caseId,
   submittedAppeal,
   onSubmitted,
 }: {
+  headingId: string;
   caseId: string | null;
   submittedAppeal: ModerationAppeal | null;
   onSubmitted: (appeal: ModerationAppeal) => void;
@@ -207,6 +229,7 @@ function AppealCard({
   return (
     <SettingsSectionCard
       title={t('reports.appealTitle')}
+      headingId={headingId}
       icon="balance"
       description={t('reports.appealDescription')}
     >
