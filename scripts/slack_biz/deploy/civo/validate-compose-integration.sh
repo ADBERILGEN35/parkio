@@ -230,6 +230,13 @@ MODERATION_DEFAULTS = {
     "PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED": "true",
 }
 MODERATION_ALLOWED = set(MODERATION_DEFAULTS)
+# D-C4: before the ended-spot retention deletes any spot, parking-service asks moderation-service which ones a
+# case or an appeal still needs, and deletes nothing without an answer. Only parking-service may gain the key;
+# the check below pins it to exactly this default, the moderation-service of the production Compose network.
+PARKING_MODERATION_DEFAULTS = {
+    "PARKIO_MODERATION_SERVICE_URI": "http://moderation-service:8087",
+}
+PARKING_ALLOWED |= set(PARKING_MODERATION_DEFAULTS)
 # D-E1/D-E2: media-service asks parking-service which photos a spot uses before the owner's delete and the
 # unattached-photo clean-up delete anything. Only media-service may gain the key; the check below pins it
 # to exactly this default, the parking-service of the production Compose network.
@@ -419,6 +426,8 @@ YAML_PINNED = {
         "PARKIO_OUTCOME_HISTORY_RETENTION", "PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE",
         "PARKIO_CALIBRATION_RETENTION_ENABLED", "PARKIO_CALIBRATION_RETENTION_DRY_RUN",
         "PARKIO_CALIBRATION_RETENTION", "PARKIO_CALIBRATION_RETENTION_BATCH_SIZE",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
@@ -718,6 +727,10 @@ check("moderation-service reaches parking-service at http://parking-service:8083
       "reversals on by example/default",
       not moderation_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(moderation_drift.items())) or f"{len(MODERATION_DEFAULTS)} keys")
+spot_holds_drift = {k: penv.get(k) for k, v in PARKING_MODERATION_DEFAULTS.items() if penv.get(k) != v}
+check("parking-service reaches moderation-service at http://moderation-service:8087 by example/default",
+      not spot_holds_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(spot_holds_drift.items())) or f"{len(PARKING_MODERATION_DEFAULTS)} keys")
 mdenv = dis["services"].get("media-service", {}).get("environment", {})
 media_drift = {k: mdenv.get(k) for k, v in MEDIA_DEFAULTS.items() if mdenv.get(k) != v}
 check("media-service reaches parking-service at http://parking-service:8083 by example/default",

@@ -10,7 +10,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** {@link UnattachedMediaStore} on {@code media_files} (V22 columns and partial indexes). */
+/** {@link UnattachedMediaStore} on {@code media_files} (V22 and V23 columns and partial indexes). */
 @Component
 public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
 
@@ -28,13 +28,25 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
             SET status = 'DELETED', deleted_at = ?, updated_at = ?, unattached_expired_at = ?, version = version + 1
             WHERE id = ? AND
             """ + CANDIDATE_FILTER;
+    private static final String OF_DELETED_SPOT_FILTER =
+            "status = 'READY' AND attached_spot_id IS NULL AND spot_deleted_at IS NOT NULL";
+    private static final String OF_DELETED_SPOTS = "SELECT id, owner_user_id, spot_deleted_at FROM media_files WHERE "
+            + OF_DELETED_SPOT_FILTER + " AND (spot_deleted_at, id) > (?, ?) ORDER BY spot_deleted_at, id LIMIT ?";
+    private static final String WITHDRAW_OF_DELETED_SPOT = """
+            UPDATE media_files
+            SET status = 'DELETED', deleted_at = ?, updated_at = ?, unattached_expired_at = ?, version = version + 1
+            WHERE id = ? AND
+            """ + OF_DELETED_SPOT_FILTER;
+    private static final String KEEP_AFTER_DELETED_SPOT =
+            "UPDATE media_files SET spot_deleted_at = NULL WHERE id = ? AND status = 'READY'";
     private static final String WITHDRAWN_COLUMNS = "SELECT id, owner_user_id, object_key, small_object_key,"
             + " unattached_expired_at, unattached_removal_started_at FROM media_files ";
     private static final String WITHDRAWN_FIRST = WITHDRAWN_COLUMNS
             + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
-            + " ORDER BY unattached_expired_at, id LIMIT ?";
+            + " AND (spot_deleted_at IS NOT NULL OR NOT ?) ORDER BY unattached_expired_at, id LIMIT ?";
     private static final String WITHDRAWN_AFTER = WITHDRAWN_COLUMNS
             + "WHERE unattached_expired_at IS NOT NULL AND status = 'DELETED' AND unattached_expired_at < ?"
+            + " AND (spot_deleted_at IS NOT NULL OR NOT ?)"
             + " AND (unattached_expired_at > ? OR (unattached_expired_at = ? AND id > ?))"
             + " ORDER BY unattached_expired_at, id LIMIT ?";
     private static final String MARK_REMOVAL_STARTED = """
@@ -43,7 +55,8 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
             """;
     private static final String RESTORE = """
             UPDATE media_files
-            SET status = 'READY', deleted_at = NULL, updated_at = ?, unattached_expired_at = NULL, version = version + 1
+            SET status = 'READY', deleted_at = NULL, updated_at = ?, unattached_expired_at = NULL,
+                spot_deleted_at = NULL, version = version + 1
             WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL
               AND unattached_removal_started_at IS NULL
             """;
@@ -81,14 +94,36 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
     }
 
     @Override
-    public List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit) {
+    public List<OfDeletedSpot> ofDeletedSpots(OfDeletedSpot after, int limit) {
+        Timestamp at = after == null ? new Timestamp(0) : Timestamp.from(after.spotDeletedAt());
+        UUID id = after == null ? new UUID(0, 0) : after.mediaId();
+        return jdbc.query(OF_DELETED_SPOTS, (rs, row) -> new OfDeletedSpot(rs.getObject("id", UUID.class),
+                rs.getObject("owner_user_id", UUID.class), rs.getTimestamp("spot_deleted_at").toInstant()),
+                at, id, limit);
+    }
+
+    @Override
+    public boolean withdrawOfDeletedSpot(UUID mediaId, Instant now) {
+        Timestamp at = Timestamp.from(now);
+        return jdbc.update(WITHDRAW_OF_DELETED_SPOT, at, at, at, mediaId) == 1;
+    }
+
+    @Override
+    public void keepAfterDeletedSpot(UUID mediaId) {
+        jdbc.update(KEEP_AFTER_DELETED_SPOT, mediaId);
+    }
+
+    @Override
+    public List<Withdrawn> withdrawn(Instant withdrawnBefore, boolean ofDeletedSpotsOnly, Withdrawn after,
+                                     int limit) {
         Timestamp before = Timestamp.from(withdrawnBefore);
         if (after == null) {
-            return jdbc.query(WITHDRAWN_FIRST, UnattachedMediaStoreAdapter::withdrawn, before, limit);
+            return jdbc.query(WITHDRAWN_FIRST, UnattachedMediaStoreAdapter::withdrawn, before, ofDeletedSpotsOnly,
+                    limit);
         }
         Timestamp at = Timestamp.from(after.withdrawnAt());
-        return jdbc.query(WITHDRAWN_AFTER, UnattachedMediaStoreAdapter::withdrawn, before, at, at, after.mediaId(),
-                limit);
+        return jdbc.query(WITHDRAWN_AFTER, UnattachedMediaStoreAdapter::withdrawn, before, ofDeletedSpotsOnly, at,
+                at, after.mediaId(), limit);
     }
 
     @Override

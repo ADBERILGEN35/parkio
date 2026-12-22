@@ -54,9 +54,23 @@ class ParkingSpotEventsKafkaConsumerTest {
     }
 
     @Test
+    void aDeletedSpotHandsItsPhotoToTheCleanUp() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID media = UUID.randomUUID();
+        AtomicBoolean acked = new AtomicBoolean();
+
+        consumer.onMessage(record(eventId, "ParkingSpotDeleted", spot, media), null, () -> acked.set(true));
+
+        verify(attachments).spotDeleted(eventId, media, spot, AT);
+        assertThat(acked).isTrue();
+    }
+
+    @Test
     void otherEventsAndEventsWithoutAPhotoAreAcknowledgedAndIgnored() throws Exception {
         AtomicBoolean acked = new AtomicBoolean();
 
+        consumer.onMessage(record(UUID.randomUUID(), "ParkingSpotDeleted", UUID.randomUUID(), null), null, () -> { });
         consumer.onMessage(record(UUID.randomUUID(), "ParkingSpotExpired", UUID.randomUUID(), UUID.randomUUID()),
                 null, () -> { });
         consumer.onMessage(record(UUID.randomUUID(), "ParkingSpotReviewFailed", UUID.randomUUID(), null),

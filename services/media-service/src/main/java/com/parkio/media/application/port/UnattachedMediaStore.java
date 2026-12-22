@@ -14,6 +14,10 @@ public interface UnattachedMediaStore {
     record Candidate(UUID mediaId, UUID ownerUserId, Instant createdAt) {
     }
 
+    /** A ready photo whose spot parking-service deleted, and that no other spot is known to use. */
+    record OfDeletedSpot(UUID mediaId, UUID ownerUserId, Instant spotDeletedAt) {
+    }
+
     /**
      * A withdrawn photo whose objects and row are still to be removed. {@code removalStarted}: the
      * clean-up began deleting its objects, so the row is only ever removed from then on.
@@ -34,11 +38,22 @@ public interface UnattachedMediaStore {
      */
     boolean withdraw(UUID mediaId, Instant cutoff, Instant now);
 
+    /** Up to {@code limit} photos of deleted spots, longest deleted first, after {@code after} (null: from the start). */
+    List<OfDeletedSpot> ofDeletedSpots(OfDeletedSpot after, int limit);
+
+    /** {@link #withdraw} for a photo of a deleted spot, whatever its age. False when it no longer is one. */
+    boolean withdrawOfDeletedSpot(UUID mediaId, Instant now);
+
+    /** Another spot uses the photo of a deleted spot: it is no longer handed to the clean-up for that. */
+    void keepAfterDeletedSpot(UUID mediaId);
+
     /**
      * Up to {@code limit} photos withdrawn before {@code withdrawnBefore}, oldest withdrawal first, after
      * {@code after} (null: from the start).
+     *
+     * @param ofDeletedSpotsOnly leave out the photos withdrawn because they never became a spot
      */
-    List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit);
+    List<Withdrawn> withdrawn(Instant withdrawnBefore, boolean ofDeletedSpotsOnly, Withdrawn after, int limit);
 
     /**
      * Records that the objects of a withdrawn photo are about to be deleted. Inside the caller's
