@@ -353,13 +353,18 @@
       "success": "Parking location saved.",
       "alreadyActive": "You already have an active parking session.",
       "geoUnsupported": "Location is not supported in this browser.",
-      "geoDenied": "Location permission is required to park here.",
       "geoTimeout": "Location request timed out. Try again.",
       "geoUnavailable": "Couldn't get your location. Try again.",
       "invalidCoordinates": "Couldn't use that location. Try again.",
       "unauthorized": "Sign in again to start a parking session.",
       "serverError": "Couldn't start your parking session. Try again.",
-      "networkError": "Network error. Check your connection and try again."
+      "networkError": "Network error. Check your connection and try again.",
+      "pinTitle": "Where is your car?",
+      "pinDenied": "Location is blocked for Parkio. To turn it on, open the site settings in your browser's address bar, allow Location and press “I parked” again.",
+      "pinInaccurate": "Your location is only accurate to about {{accuracy}}, so your car could show in the wrong place. Mark the right spot, or save this location as it is.",
+      "pinHint": "You can search for your car's place, or mark it on the map.",
+      "pinSet": "Your car's place is marked.",
+      "pinSave": "Save this place"
     }
   },
   "parkedCar": {

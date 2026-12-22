@@ -200,11 +200,11 @@
     "shareFirst": "İlk park yerinizi paylaşın",
     "seeReason": "Gerekçeyi gör",
     "expiredNote": "Haritada yayınlandı; yayını sona erdi.",
-    "pendingValidationNote": "Fotoğrafınız kontrol ediliyor. Genellikle 1 dakikadan kısa sürer; onaylanınca yeriniz haritada görünür.",
+    "pendingValidationNote": "Fotoğrafınız kontrol ediliyor; onaylanınca yeriniz haritada görünür.",
     "pendingReviewNote": "Moderatör incelemesi bekleniyor; onaylanınca yeriniz haritada görünür.",
     "activeNote": "Haritada yayında; diğer sürücüler görüyor.",
     "verifiedNote": "Haritada yayında; başka bir sürücü müsait olduğunu doğruladı.",
-    "suspiciousNote": "Bir sürücü bu yer için sorun bildirdi. Yer haritada uyarıyla gösterilir; başka bir sürücü de bildirirse haritadan kalkar.",
+    "suspiciousNote": "Bu yer için olumsuz bildirim var. Tek bildirimde haritada uyarıyla kalır, ikincisinde haritadan kalkar.",
     "filledNote": "Bu yer artık dolu; haritada gösterilmiyor."
   },
   "reports": {

@@ -353,13 +353,18 @@
       "success": "Park konumu kaydedildi.",
       "alreadyActive": "Zaten aktif bir park oturumunuz var.",
       "geoUnsupported": "Bu tarayıcıda konum desteklenmiyor.",
-      "geoDenied": "Park etmek için konum izni gerekli.",
       "geoTimeout": "Konum isteği zaman aşımına uğradı. Tekrar deneyin.",
       "geoUnavailable": "Konumunuz alınamadı. Tekrar deneyin.",
       "invalidCoordinates": "Bu konum kullanılamadı. Tekrar deneyin.",
       "unauthorized": "Park oturumu başlatmak için tekrar giriş yapın.",
       "serverError": "Park oturumu başlatılamadı. Tekrar deneyin.",
-      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin."
+      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin.",
+      "pinTitle": "Arabanız nerede?",
+      "pinDenied": "Parkio’nun konum izni kapalı. Açmak için tarayıcınızın adres çubuğundaki site ayarlarından konuma izin verin ve “Park ettim”e yeniden basın.",
+      "pinInaccurate": "Konumunuz ancak yaklaşık {{accuracy}} hata payıyla bulundu; arabanız haritada yanlış yerde görünebilir. Doğru noktayı işaretleyin ya da bu konumu olduğu gibi kaydedin.",
+      "pinHint": "Arabanızın yerini aratabilir ya da haritada işaretleyebilirsiniz.",
+      "pinSet": "Arabanızın yeri işaretlendi.",
+      "pinSave": "Bu yeri kaydet"
     }
   },
   "parkedCar": {

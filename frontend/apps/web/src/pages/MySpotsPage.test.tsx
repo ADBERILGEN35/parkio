@@ -1,7 +1,7 @@
 import type { Spot } from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
@@ -164,6 +164,31 @@ describe('MySpotsPage', () => {
     expect(getSpotStatusVisual('EXPIRED').className).toBe(getSpotStatusVisual('FILLED').className);
     expect(getSpotStatusVisual('EXPIRED').className).not.toMatch(/error/);
     expect(getSpotStatusVisual('REJECTED').className).toMatch(/error/);
+  });
+
+  it.each([
+    ['PENDING_VALIDATION', 'Your photo is being checked', null, null],
+    ['PENDING_REVIEW', 'Waiting for a moderator', null, null],
+    ['ACTIVE', 'On the map; other drivers can see it.', 'Show 12 Curb Lane on map', `/map?lat=41.01&lng=28.97&spot=${spot.id}`],
+    ['VERIFIED', 'another driver confirmed', 'Show 12 Curb Lane on map', `/map?lat=41.01&lng=28.97&spot=${spot.id}`],
+    ['SUSPICIOUS', 'after two it leaves the map', null, null],
+    ['FILLED', 'taken', null, null],
+    ['REVIEW_FAILED', 'not reviewed in time', 'Share a spot', '/upload'],
+  ] as const)('says what a %s spot means and what to do next (E2E-WC-14)', async (status, note, action, href) => {
+    const dated = status === 'ACTIVE' || status === 'VERIFIED' || status === 'SUSPICIOUS' || status === 'FILLED';
+    useMySpotsHandlers([{ ...spot, status, expiresAt: dated ? spot.expiresAt : null }]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const item = await screen.findByRole('listitem');
+    expect(item).toHaveTextContent(note);
+    expect(item).not.toHaveTextContent(/— ·|ends —/);
+    const links = within(item).getAllByRole('link');
+    expect(links[0]).toHaveAccessibleName('12 Curb Lane');
+    if (action) {
+      expect(within(item).getByRole('link', { name: action })).toHaveAttribute('href', href);
+    } else {
+      expect(links).toHaveLength(1);
+    }
   });
 
   it('lists each shared spot as a list item', async () => {

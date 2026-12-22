@@ -1,4 +1,4 @@
-import type { Spot } from '@parkio/types';
+import type { ParkingStatus, Spot } from '@parkio/types';
 import {
   Card,
   EmptyState,
@@ -61,28 +61,56 @@ function MySpotItem({ spot }: { spot: Spot }) {
   );
 }
 
+/** What each status means for the driver who shared the spot. A rejection has its reason instead. */
+const STATUS_NOTES: Record<Exclude<ParkingStatus, 'REJECTED'>, string> = {
+  PENDING_VALIDATION: 'mySpots.pendingValidationNote',
+  PENDING_REVIEW: 'mySpots.pendingReviewNote',
+  ACTIVE: 'mySpots.activeNote',
+  VERIFIED: 'mySpots.verifiedNote',
+  SUSPICIOUS: 'mySpots.suspiciousNote',
+  FILLED: 'mySpots.filledNote',
+  EXPIRED: 'mySpots.expiredNote',
+  REVIEW_FAILED: 'spotDetail.reviewFailedBody',
+};
+
 /**
- * What became of a spot, in one line. Why it was not published, by the spot page's rules: a code
- * with a catalogue sentence gets it, any other code the neutral sentence, and without the decision
- * in the list a link to the spot page that shows it. An expired spot was published, which its
- * badge does not tell.
+ * What became of a spot, in one line, and what the driver can do next. Why it was not published, by
+ * the spot page's rules: a code with a catalogue sentence gets it, any other code the neutral
+ * sentence, and without the decision in the list a link to the spot page that shows it.
  */
 function OutcomeNote({ spot }: { spot: Spot }) {
-  const { t } = useTranslation('parking');
+  const { t } = useTranslation(['parking', 'map']);
   const code = spot.rejection?.code;
-  const text =
-    spot.status === 'REVIEW_FAILED'
-      ? t('spotDetail.reviewFailedBody')
-      : spot.status === 'EXPIRED'
-        ? t('mySpots.expiredNote')
-        : spot.status !== 'REJECTED' || !spot.rejection
-          ? null
-          : t(isKnownRejectionCode(code) ? `rejection.codes.${code}` : 'rejection.codes.UNKNOWN');
-  if (text) return <p className="m-0 mt-xs text-body-md text-on-surface-variant">{text}</p>;
-  if (spot.status !== 'REJECTED') return null;
+  const note =
+    spot.status !== 'REJECTED'
+      ? STATUS_NOTES[spot.status]
+      : spot.rejection
+        ? `rejection.codes.${isKnownRejectionCode(code) ? code : 'UNKNOWN'}`
+        : null;
+  const action =
+    note === null
+      ? { to: `/spots/${spot.id}`, label: t('mySpots.seeReason') }
+      : spot.status === 'ACTIVE' || spot.status === 'VERIFIED'
+        ? {
+            to: `/map?lat=${spot.latitude}&lng=${spot.longitude}&spot=${spot.id}`,
+            label: t('map:preview.showOnMap'),
+            name: t('map:preview.showOnMapAria', { address: spot.addressText ?? `${spot.latitude}, ${spot.longitude}` }),
+          }
+        : spot.status === 'REVIEW_FAILED'
+          ? { to: '/upload', label: t('mySpots.createCta') }
+          : null;
   return (
-    <Link to={`/spots/${spot.id}`} className="mt-xs inline-block text-label-md font-semibold text-primary">
-      {t('mySpots.seeReason')}
-    </Link>
+    <>
+      {note ? <p className="m-0 mt-xs text-body-md text-on-surface-variant">{t(note)}</p> : null}
+      {action ? (
+        <Link
+          to={action.to}
+          aria-label={action.name}
+          className="mt-xs inline-block text-label-md font-semibold text-primary"
+        >
+          {action.label}
+        </Link>
+      ) : null}
+    </>
   );
 }

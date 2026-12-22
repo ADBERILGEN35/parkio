@@ -5,6 +5,7 @@ import { http, HttpResponse, delay } from 'msw';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import type { MapPickerProps } from '@/components/map/MapPicker';
 import { parkingKeys } from '@/data/keys';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -15,6 +16,21 @@ import {
   withLocale,
 } from '@/test/utils';
 import { ParkHereStartControl } from './ParkHereStartControl';
+
+/** The map itself needs WebGL; pressing it is pressing this button. */
+vi.mock('@/components/map/lazyMaps', () => ({
+  LazyMapPicker: ({ latitude, longitude, onPick, fallbackCenter }: MapPickerProps) => (
+    <button
+      type="button"
+      data-testid="picker"
+      data-pin={latitude === null ? 'none' : `${latitude},${longitude}`}
+      data-center={fallbackCenter ? `${fallbackCenter.lat},${fallbackCenter.lng}` : 'default'}
+      onClick={() => onPick(38.5, 27.2)}
+    >
+      map
+    </button>
+  ),
+}));
 
 let runtime: WebAppRuntime;
 
@@ -152,7 +168,124 @@ describe('ParkHereStartControl', () => {
     });
   });
 
-  it('toasts permission denied and does not call start', async () => {
+  it('explains a refused location and lets the driver mark the car on the map instead (D-P18)', async () => {
+    const bodies: unknown[] = [];
+    stubGeolocation({
+      getCurrentPosition: (_s, error) => error?.({ code: 1, PERMISSION_DENIED: 1, TIMEOUT: 3 } as GeolocationPositionError),
+    });
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(createdSession, { status: 201 });
+      }),
+    );
+    renderWithBaseProviders(<ParkHereStartControl />, { runtime, initialEntries: ['/map?lat=38.43&lng=27.15'] });
+    const user = userEvent.setup();
+    const cta = screen.getByTestId('park-here-cta');
+    await user.click(cta);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
+    expect(dialog).toHaveAccessibleDescription(/allow Location/);
+    const picker = within(dialog).getByTestId('picker');
+    // The map opens where the driver was looking, and nothing is marked for them.
+    expect(picker).toHaveAttribute('data-center', '38.43,27.15');
+    expect(picker).toHaveAttribute('data-pin', 'none');
+    const save = within(dialog).getByRole('button', { name: 'Save this place' });
+    expect(save).toBeDisabled();
+    // A place can also be searched for, so the keyboard is enough.
+    expect(within(dialog).getByRole('combobox')).toBeInTheDocument();
+
+    await user.click(picker);
+    expect(within(dialog).getByRole('status')).toHaveTextContent("Your car's place is marked.");
+    await user.click(save);
+
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
+    expect(bodies).toEqual([{ latitude: 38.5, longitude: 27.2 }]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes the refused-location dialog on Escape, without saving, and gives the focus back', async () => {
+    stubGeolocation({
+      getCurrentPosition: (_s, error) => error?.({ code: 1, PERMISSION_DENIED: 1, TIMEOUT: 3 } as GeolocationPositionError),
+    });
+    renderControl();
+    const user = userEvent.setup();
+    const cta = screen.getByTestId('park-here-cta');
+    await user.click(cta);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cta).toHaveFocus();
+  });
+
+  it('asks before it saves a location found only roughly, and saves it as it is when told so (WMAP-24)', async () => {
+    const bodies: unknown[] = [];
+    stubGeolocation({
+      getCurrentPosition: (success) =>
+        success({ coords: { latitude: 38.42, longitude: 27.14, accuracy: 1800 } } as GeolocationPosition),
+    });
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(createdSession, { status: 201 });
+      }),
+    );
+    renderControl();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('park-here-cta'));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
+    expect(dialog).toHaveAccessibleDescription(/accurate to about 1\.8 km/);
+    expect(bodies).toEqual([]);
+    expect(within(dialog).getByTestId('picker')).toHaveAttribute('data-pin', '38.42,27.14');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save this place' }));
+    await waitFor(() => expect(bodies).toEqual([{ latitude: 38.42, longitude: 27.14 }]));
+  });
+
+  it('saves a location found within 100 m at once', async () => {
+    stubGeolocation({
+      getCurrentPosition: (success) =>
+        success({ coords: { latitude: 38.42, longitude: 27.14, accuracy: 100 } } as GeolocationPosition),
+    });
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, () => HttpResponse.json(createdSession, { status: 201 })),
+    );
+    renderControl();
+    await userEvent.setup().click(screen.getByTestId('park-here-cta'));
+
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the marked place when saving fails, so that it can be saved again', async () => {
+    let attempts = 0;
+    stubGeolocation(undefined);
+    server.use(
+      http.post(`${API_BASE}/parking/sessions`, () => {
+        attempts += 1;
+        return attempts === 1
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 })
+          : HttpResponse.json(createdSession, { status: 201 });
+      }),
+    );
+    renderControl();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('park-here-cta'));
+    const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
+    await user.click(within(dialog).getByTestId('picker'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save this place' }));
+
+    await waitFor(() => expect(toast.showError).toHaveBeenCalledWith("Couldn't start your parking session. Try again."));
+    expect(within(dialog).getByTestId('picker')).toHaveAttribute('data-pin', '38.5,27.2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save this place' }));
+    await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
+  });
+
+  it('does not call start when the permission is denied', async () => {
     let startCalls = 0;
     stubGeolocation({
       getCurrentPosition: (_s, error) => {
@@ -176,15 +309,11 @@ describe('ParkHereStartControl', () => {
     const user = userEvent.setup();
     await user.click(screen.getByTestId('park-here-cta'));
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(
-        'Location permission is required to park here.',
-      );
-    });
+    expect(await screen.findByText(/Location is blocked for Parkio/)).toBeInTheDocument();
     expect(startCalls).toBe(0);
   });
 
-  it('toasts unsupported browser and does not call start', async () => {
+  it('says that the browser has no location and does not call start', async () => {
     let startCalls = 0;
     stubGeolocation(undefined);
     server.use(
@@ -198,11 +327,7 @@ describe('ParkHereStartControl', () => {
     const user = userEvent.setup();
     await user.click(screen.getByTestId('park-here-cta'));
 
-    await waitFor(() => {
-      expect(toast.showError).toHaveBeenCalledWith(
-        'Location is not supported in this browser.',
-      );
-    });
+    expect(await screen.findByText(/Location is not supported in this browser\./)).toBeInTheDocument();
     expect(startCalls).toBe(0);
   });
 

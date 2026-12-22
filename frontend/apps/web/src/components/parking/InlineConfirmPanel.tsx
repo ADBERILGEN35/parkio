@@ -58,6 +58,8 @@ export function InlineConfirmPanel({
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
+      // Something inside closed itself first, such as a list of suggestions.
+      if (event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
       if (!dismissDisabled) onDismiss();
@@ -70,7 +72,8 @@ export function InlineConfirmPanel({
     if (focusable.length === 0) return;
     const first = focusable[0]!;
     const last = focusable[focusable.length - 1]!;
-    if (event.shiftKey && document.activeElement === first) {
+    // Before the first one: on it, or on a title that only took the initial focus.
+    if (event.shiftKey && [...focusable].indexOf(document.activeElement as HTMLElement) <= 0) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

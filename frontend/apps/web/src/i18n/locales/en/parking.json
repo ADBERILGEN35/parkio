@@ -200,11 +200,11 @@
     "shareFirst": "Share your first spot",
     "seeReason": "See the reason",
     "expiredNote": "Shown on the map; its listing has ended.",
-    "pendingValidationNote": "Your photo is being checked. This usually takes under a minute; your spot appears on the map once approved.",
-    "pendingReviewNote": "Waiting for a moderator's review; your spot appears on the map once approved.",
-    "activeNote": "Live on the map; other drivers can see it.",
-    "verifiedNote": "Live on the map; another driver confirmed that it is available.",
-    "suspiciousNote": "A driver reported a problem with this spot. It is shown on the map with a warning, and leaves the map once another driver reports it too.",
+    "pendingValidationNote": "Your photo is being checked; your spot appears on the map once it is approved.",
+    "pendingReviewNote": "Waiting for a moderator; your spot appears on the map once it is approved.",
+    "activeNote": "On the map; other drivers can see it.",
+    "verifiedNote": "On the map; another driver confirmed that it is available.",
+    "suspiciousNote": "Drivers reported a problem with this spot. After one report it stays on the map with a warning; after two it leaves the map.",
     "filledNote": "This spot is taken now; it is no longer on the map."
   },
   "reports": {
