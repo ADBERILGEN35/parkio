@@ -1,6 +1,8 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next';
+import { apiErrorMessages } from '@parkio/types';
 import { claimChunkReload, failedFileState, isChunkLoadError } from '@/lib/chunkReload';
-import { importAgain } from '@/lib/importAgain';
+import { importAgain, importUnlessStuck } from '@/lib/importAgain';
+import ENGLISH_FILE from './catalogues/en?address';
 import { STAFF_NAMESPACES } from './config';
 
 type Catalogues = Readonly<Record<string, ResourceKey>>;
@@ -12,6 +14,12 @@ type StaffCatalogues = Readonly<Record<string, Catalogues>>;
  * goes on in Turkish.
  */
 export const CATALOGUE_TIMEOUT_MS = 6_000;
+/**
+ * How long the first request for English may go unanswered before a second one is sent: late enough
+ * that a slow connection rarely downloads the file twice, early enough that the second can still
+ * arrive within the time-out.
+ */
+export const ENGLISH_PATIENCE_MS = 4_000;
 
 export class CatalogueTimeoutError extends Error {
   constructor() {
@@ -25,13 +33,18 @@ const isStaffNamespace = (namespace: string) =>
 
 let english: Promise<Catalogues> | undefined;
 let staff: Promise<StaffCatalogues> | undefined;
+let englishPatienceMs = ENGLISH_PATIENCE_MS;
 
-// A failure is forgotten, so the next attempt asks for the file again; after a time-out it waits for
-// the request that is still under way. English can be chosen again on the same page, hence
-// importAgain; a staff page that failed is loaded anew with the page.
+// A failure or a time-out is forgotten, so the next attempt asks for the file again: under a new
+// address (importAgain), as the browser would not send a request for the old one. After a time-out
+// the next attempt sends it at once; the file of the request still under way counts too.
 function loadEnglish(): Promise<Catalogues> {
-  english ??= importAgain(() => import('./catalogues/en')).then(
-    (module) => module.catalogues,
+  english ??= importUnlessStuck(() => import('./catalogues/en'), ENGLISH_FILE, englishPatienceMs).then(
+    ({ catalogues }) => ({
+      ...catalogues,
+      // `errors:code.<CODE>` is the shared error catalogue (#674).
+      errors: { ...catalogues.errors, code: apiErrorMessages('en') },
+    }),
     (error: unknown) => {
       english = undefined;
       throw error;
@@ -41,7 +54,7 @@ function loadEnglish(): Promise<Catalogues> {
 }
 
 function loadStaff(): Promise<StaffCatalogues> {
-  staff ??= import('./catalogues/staff').then(
+  staff ??= importAgain(() => import('./catalogues/staff')).then(
     (module) => module.catalogues,
     (error: unknown) => {
       staff = undefined;
@@ -98,6 +111,7 @@ export async function fetchEnglishCatalogues(
   try {
     const catalogues = await withTimeout(loadEnglish(), timeoutMs, () => {
       english = undefined;
+      englishPatienceMs = 0;
     });
     return { status: 'loaded', catalogues };
   } catch (error: unknown) {
