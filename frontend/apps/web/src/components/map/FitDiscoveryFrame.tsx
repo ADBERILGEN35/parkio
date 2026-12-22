@@ -44,10 +44,18 @@ export function FitDiscoveryFrame({
 }: FitDiscoveryFrameProps) {
   const { current: map } = useMap();
   const appliedRevisionRef = useRef<string | null>(null);
+  const openedAtRef = useRef(anchor);
 
   useEffect(() => {
     if (!map || !enabled || points.length === 0) return;
     if (appliedRevisionRef.current === revision) return;
+
+    // The first frame of a map that opened on this anchor is where the map starts, not a move: an
+    // animation there would download the tiles of every zoom level on its way.
+    const opening =
+      appliedRevisionRef.current === null &&
+      openedAtRef.current.lat === anchor.lat &&
+      openedAtRef.current.lng === anchor.lng;
 
     const apply = () => {
       if (appliedRevisionRef.current === revision) return;
@@ -65,9 +73,14 @@ export function FitDiscoveryFrame({
       map.fitBounds(bounds, {
         padding: { ...FIT_PADDING, top: Math.max(FIT_PADDING.top, topInset + TOP_OVERLAY_CLEARANCE) },
         maxZoom: MAX_FIT_ZOOM,
-        duration: 700,
+        duration: opening ? 0 : 700,
       });
     };
+
+    if (opening) {
+      apply();
+      return;
+    }
 
     // Let an in-flight Recenter easeTo settle briefly, then frame facilities. This does not wait for the
     // style: camera moves do not need it, and isStyleLoaded() can be false after the map's only 'load'
