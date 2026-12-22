@@ -418,6 +418,7 @@ Bounded tags only: `engine_type`, `failure_stage`, `report_status`, `readiness_s
 | `parkio_parking_calibration_observation_appended_total` | counter | `engine_type` | Explicit observation append |
 | `parkio_parking_calibration_observation_duplicate_total` | counter | `engine_type` | Idempotent duplicate observation |
 | `parkio_parking_calibration_observation_failure_total` | counter | `engine_type`, `failure_stage` | Observation build/append failure |
+| `parkio_parking_calibration_evaluation_set_aside_total` | counter | `engine_type` | Ledger row set aside for a day after repeated failed runs |
 | `parkio_parking_calibration_report_generated_total` | counter | `engine_type`, `report_status` | Calibration report generated |
 | `parkio_parking_calibration_report_duplicate_total` | counter | `engine_type` | Idempotent duplicate report |
 | `parkio_parking_calibration_report_failure_total` | counter | `engine_type`, `failure_stage` | Report generation failure |

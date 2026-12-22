@@ -37,7 +37,8 @@ import org.springframework.stereotype.Component;
  *       an acknowledgement time ages from its creation. Their recovery audit rows stay.</li>
  *   <li>{@code decision-audit-retention}: decision audit rows by evaluation time.</li>
  *   <li>{@code calibration-retention}: readiness assessments, then the calibration reports no
- *       remaining assessment refers to, then calibration observations, by the time each was stored.</li>
+ *       remaining assessment refers to, then calibration observations, by the time each was stored, then
+ *       the failed runs on evaluations the calibration job no longer reads.</li>
  * </ul>
  */
 @Component
@@ -84,7 +85,10 @@ public class ParkingRecordRetentionJob {
                       AND NOT EXISTS (SELECT 1 FROM calibration_readiness_assessment a
                                       WHERE a.calibration_report_id = calibration_report.report_id)
                     """, "created_at"),
-            new Target("calibration_observation", "created_at < ?", "created_at"));
+            new Target("calibration_observation", "created_at < ?", "created_at"),
+            // The job tries a set-aside evaluation once a day while it is inside its period.
+            new Target("trust_calibration_attempts", "evaluation_id", "updated_at < ?", "updated_at"),
+            new Target("fraud_calibration_attempts", "evaluation_id", "updated_at < ?", "updated_at"));
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -102,8 +106,11 @@ public class ParkingRecordRetentionJob {
         }
     }
 
-    /** A table, the rows of it the job may delete (one {@code ?}: the cutoff), and their age order. */
-    record Target(String table, String predicate, String order) {
+    /** A table, its key, the rows of it the job may delete (one {@code ?}: the cutoff), and their age order. */
+    record Target(String table, String key, String predicate, String order) {
+        Target(String table, String predicate, String order) {
+            this(table, "id", predicate, order);
+        }
     }
 
     private record Job(String name, Settings settings, List<Target> targets, AtomicLong candidates,
@@ -212,8 +219,11 @@ public class ParkingRecordRetentionJob {
         job.candidates().set(0);
         long deleted = 0;
         for (Target target : job.targets()) {
-            deleted += jdbc.update("DELETE FROM " + target.table() + " WHERE id IN (SELECT id FROM " + target.table()
-                    + " WHERE " + target.predicate() + " ORDER BY " + target.order() + " LIMIT ?)",
+            // A row another transaction holds is left for the next run. Waiting for it while holding the rows
+            // before it could end in a deadlock with an account erasure, which takes its rows in its own order.
+            deleted += jdbc.update("DELETE FROM " + target.table() + " WHERE " + target.key() + " IN (SELECT "
+                    + target.key() + " FROM " + target.table() + " WHERE " + target.predicate()
+                    + " ORDER BY " + target.order() + " LIMIT ? FOR UPDATE SKIP LOCKED)",
                     cutoff, settings.batchSize());
         }
         job.deleted().addAndGet(deleted);

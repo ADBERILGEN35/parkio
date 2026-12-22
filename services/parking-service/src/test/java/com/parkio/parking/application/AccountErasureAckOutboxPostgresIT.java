@@ -502,7 +502,8 @@ class AccountErasureAckOutboxPostgresIT {
 
     /**
      * Writes one outcome of the user's spot through the trust, reward and fraud shadow writers, as
-     * their jobs do, plus the calibration copies of the trust and fraud evaluations.
+     * their jobs do, plus the calibration copies of the trust and fraud evaluations and the calibration
+     * job's failed runs on them.
      */
     private OutcomeHistoryRecord writeShadowRows(UUID user) {
         UUID spot = UUID.randomUUID();
@@ -521,6 +522,8 @@ class AccountErasureAckOutboxPostgresIT {
                 "SELECT evaluation_id FROM fraud_evaluation_ledger WHERE subject_id = ?", UUID.class, user);
         insertCalibrationObservation("TRUST", trustEvaluation, outcome.recordId());
         insertCalibrationObservation("FRAUD", fraudEvaluation, outcome.recordId());
+        insertCalibrationAttempt("trust_calibration_attempts", trustEvaluation);
+        insertCalibrationAttempt("fraud_calibration_attempts", fraudEvaluation);
         return outcome;
     }
 
@@ -550,6 +553,11 @@ class AccountErasureAckOutboxPostgresIT {
 
     private List<UUID> ids(String sql, UUID user, int placeholders) {
         return jdbc.queryForList(sql, UUID.class, java.util.Collections.nCopies(placeholders, user).toArray());
+    }
+
+    private void insertCalibrationAttempt(String table, UUID evaluationId) {
+        jdbc.update("INSERT INTO " + table + " (evaluation_id, attempts, next_attempt_at, last_failure, updated_at) "
+                + "VALUES (?, 1, now(), 'OBSERVATION_BUILD', now())", evaluationId);
     }
 
     private void insertCalibrationObservation(String engineType, UUID evaluationId, UUID outcomeId) {

@@ -45,9 +45,9 @@ class ParkingRecordRetentionJobTest {
 
         job.cleanup();
 
-        assertThat(jdbc.statements).hasSize(7);
+        assertThat(jdbc.statements).hasSize(9);
         assertThat(jdbc.statements.get(0)).contains("outcome_evaluation_triggers");
-        assertThat(jdbc.statements.subList(1, 7)).allMatch(sql -> sql.startsWith("DELETE FROM "));
+        assertThat(jdbc.statements.subList(1, 9)).allMatch(sql -> sql.startsWith("DELETE FROM "));
         assertThat(jdbc.statements.get(6)).contains("calibration_observation");
     }
 
