@@ -51,8 +51,8 @@ It pushes to two packages of its own, `parkio/minio-server` and `parkio/minio-cl
 4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
 
 - **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
-- **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is not private, set it to private in the package's settings.
-- **After any failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set, or the job is skipped.
+- **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is public, stop and do not re-run: GitHub cannot make a public package private again. The owner decides: delete the package, or accept that it is public (it holds only public software), which needs a change of this check.
+- **After any other failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set, or the job is skipped.
 
 ### Without the workflow
 
@@ -82,17 +82,17 @@ bash scripts/ci/minio-upgrade-drill.sh
 
 ## 2. Move the pins
 
-Replace both images everywhere except in the records and the drill. The first line of `sed` moves the names, the second the digests that stand alone:
+Replace both images everywhere except in the records and the drill. The block reads the present pins from the compose file, so it also works for the next version. The first line of `sed` moves whole references, the second the digests that stand alone:
 
 ```bash
 NEW_SERVER=<server digest, without sha256:>
 NEW_MC=<client digest, without sha256:>
-OLD_SERVER=efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c
-OLD_MC=456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf
+pinned() { sed -n "s#.*{$1:-ghcr.io/adberilgen35/\(parkio/[a-z-]*@sha256:[0-9a-f]\{64\}\)}.*#\1#p" docker/docker-compose.yml | head -n 1; }
+OLD_SERVER="$(pinned MINIO_IMAGE)"; OLD_MC="$(pinned MINIO_MC_IMAGE)"; echo "$OLD_SERVER $OLD_MC"   # two references
 CHECK=scripts/ci/assert-minio-image-pins.sh
-git grep -lE "$OLD_SERVER|$OLD_MC" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":!$CHECK" |
-  xargs sed -i -e "s#parkio/minio@sha256:$OLD_SERVER#parkio/minio-server@sha256:$NEW_SERVER#g; s#parkio/mc@sha256:$OLD_MC#parkio/minio-client@sha256:$NEW_MC#g" \
-    -e "s/$OLD_SERVER/$NEW_SERVER/g; s/$OLD_MC/$NEW_MC/g"
+git grep -lE "${OLD_SERVER#*:}|${OLD_MC#*:}" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":!$CHECK" |
+  xargs sed -i -e "s#$OLD_SERVER#parkio/minio-server@sha256:$NEW_SERVER#g; s#$OLD_MC#parkio/minio-client@sha256:$NEW_MC#g" \
+    -e "s/${OLD_SERVER#*:}/$NEW_SERVER/g; s/${OLD_MC#*:}/$NEW_MC/g"
 sed -i -e "s/^NEW_SERVER_DIGEST=.*/NEW_SERVER_DIGEST='$NEW_SERVER'/" -e "s/^NEW_MC_DIGEST=.*/NEW_MC_DIGEST='$NEW_MC'/" "$CHECK"
 ./scripts/ci/assert-minio-image-pins.sh
 ```

@@ -140,10 +140,14 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.docker.pushed, [])
 
     def test_a_package_that_does_not_exist_yet_is_created_by_the_push(self):
-        for answer in (f"ERROR: {TAGS['minio-client']}: not found", "ERROR: unexpected status from HEAD request: 403 Forbidden"):
-            with self.subTest(answer):
-                self.docker.failure = answer
-                self.assertIsNone(publication.published_digest(TAGS["minio-client"], MC))
+        read = lambda: publication.published_digest(TAGS["minio-client"], MC)
+        self.docker.failure = f"ERROR: {TAGS['minio-client']}: not found"
+        self.assertIsNone(read())
+        self.docker.failure = "ERROR: unexpected status from HEAD request: 403 Forbidden"
+        self.assert_refused(read, "could not read")  # the package exists: 401 without a login
+        self.anonymous.return_value = 403
+        self.assertIsNone(read())
+        self.anonymous.assert_called_with("minio-client")
 
     def test_the_publish_command_checks_the_request_again(self):
         publication.export(self.saved, ENV)
@@ -172,15 +176,27 @@ class Publication(unittest.TestCase):
 
     def test_a_package_that_others_can_read_is_an_error(self):
         publication.export(self.saved, ENV)
-        for self.anonymous.return_value in (200, 503):
-            self.assert_refused(self.publish, "not shown to be private")
+        for self.anonymous.return_value, words in ((200, "minio-server is public"), (503, "not shown to be private")):
+            self.assert_refused(self.publish, words)
         self.anonymous.side_effect = lambda name: 200 if name == "minio-client" else 401
-        self.assert_refused(self.publish, "parkio/minio-client is not shown")
+        self.assert_refused(self.publish, "parkio/minio-client is public")
 
     def test_another_store_or_platform_is_refused(self):
         for name, value in (("driver", "overlayfs"), ("platform", "linux/arm64")):
             with self.subTest(name), mock.patch.object(self.docker, name, value):
                 self.assert_refused(lambda: publication.export(self.saved, ENV), "overlay2|arm64")
+
+
+class AnonymousAnswer(unittest.TestCase):
+    def test_it_is_the_status_and_a_lost_connection_is_refused(self):
+        error = publication.urllib.error
+        for failure in (error.HTTPError("https://ghcr.io/token", 401, "", None, None), error.URLError("lost"), TimeoutError()):
+            with self.subTest(failure), mock.patch.object(publication.urllib.request, "urlopen", side_effect=failure) as asked:
+                if isinstance(failure, error.HTTPError):
+                    self.assertEqual(publication.anonymous_answer("minio-server"), 401)
+                    self.assertIn("scope=repository:adberilgen35/parkio/minio-server:pull", asked.call_args.args[0])
+                else:
+                    self.assertRaisesRegex(publication.Refused, "could not ask", publication.anonymous_answer, "minio-server")
 
 
 class Workflow(unittest.TestCase):
@@ -213,6 +229,13 @@ class Workflow(unittest.TestCase):
             self.assertNotIn("if", self.jobs["drill"]["steps"][names.index(name)], name)
             self.assertLess(names.index(name), names.index("Save the images for the publish job"))
 
+    def test_a_request_is_checked_before_anything_is_built_even_without_a_tag(self):
+        steps = self.jobs["drill"]["steps"]
+        names = [step["name"] for step in steps]
+        self.assertEqual(steps[names.index("Check the request to publish")]["if"],
+                         "inputs.publish_tag != '' || inputs.confirm != ''")
+        self.assertLess(names.index("Check the request to publish"), names.index("Build the images"))
+
     def test_the_ci_gate_allows_the_job_to_be_skipped_on_a_pull_request(self):
         policy = json.loads((ROOT / ".github/ci-gate-policy.json").read_text(encoding="utf-8"))
         self.assertIn(("minio-upgrade-drill.yml", self.jobs["publish"]["name"]),
@@ -230,13 +253,7 @@ class Workflow(unittest.TestCase):
 class PinStep(unittest.TestCase):
     """The commands of runbook section 2, run on a copy of the files that name the images."""
 
-    SERVER, CLIENT = "7" * 64, "8" * 64
-
     def setUp(self):
-        check = (ROOT / "scripts/ci/assert-minio-image-pins.sh").read_text(encoding="utf-8")
-        self.september = re.findall(r"^EXPECTED_(?:SERVER|MC)='(.*)'$", check, re.M)
-        if self.september[0] not in (ROOT / "docker/docker-compose.yml").read_text(encoding="utf-8"):
-            self.skipTest("the pins have been moved")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tree = Path(folder.name)
@@ -246,38 +263,63 @@ class PinStep(unittest.TestCase):
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             (self.tree / name).write_bytes((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
         self.bash("git init -q . && git -c core.autocrlf=false add -A")
+        self.compose = self.tree / "docker/docker-compose.yml"
+        self.guard = self.tree / "scripts/ci/assert-minio-image-pins.sh"
+
+    def bash(self, script: str) -> str:
+        done = subprocess.run([shutil.which("bash"), "-euo", "pipefail", "-c", script], cwd=self.tree,
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def move(self, server: str, client: str) -> None:
         runbook = (ROOT / "docs/operations/minio-upgrade-runbook.md").read_text(encoding="utf-8")
         section = runbook.split("## 2. Move the pins")[1].split("## 3.")[0]
         block = re.search(r"```bash\n(.*?)```", section, re.S).group(1)
-        self.commands = block.replace("<server digest, without sha256:>", self.SERVER).replace(
-            "<client digest, without sha256:>", self.CLIENT)
-        self.assertNotIn("<", self.commands)
+        block = block.replace("<server digest, without sha256:>", server).replace("<client digest, without sha256:>", client)
+        self.assertNotIn("<", block)
+        self.bash(block.replace("./scripts/ci/assert", "bash scripts/ci/assert"))  # ends with the check
+        text = self.compose.read_text(encoding="utf-8")
+        self.assertIn(f"parkio/minio-server@sha256:{server}", text)
+        self.assertIn(f"parkio/minio-client@sha256:{client}", text)
 
-    def bash(self, script: str) -> subprocess.CompletedProcess:
-        return subprocess.run([shutil.which("bash"), "-euo", "pipefail", "-c", script], cwd=self.tree,
-                              capture_output=True, text=True)
+    def files_with(self, pattern: str) -> set[str]:
+        return set(self.bash(f"git grep -lE '{pattern}' -- . ':!agent-tools' || true").split())
 
-    def check(self) -> int:
-        return self.bash("bash scripts/ci/assert-minio-image-pins.sh").returncode
+    def test_it_moves_every_pin_and_works_again_for_the_next_version(self):
+        self.bash("bash scripts/ci/assert-minio-image-pins.sh")
+        present = "|".join(re.findall(r"parkio/(?:minio|mc)[a-z-]*@sha256:([0-9a-f]{64})", self.compose.read_text(encoding="utf-8")))
+        self.move("7" * 64, "8" * 64)
+        # Only the records, the drill and the check itself may still name the images from before.
+        self.assertLessEqual(self.files_with(present), {
+            "docs/operations/minio-ghcr-amd64.md", "scripts/ci/assert-minio-image-pins.sh", "scripts/ci/minio-upgrade-drill.sh"})
+        self.move("5" * 64, "6" * 64)
+        self.assertEqual(self.files_with("7{64}|8{64}"), set())
 
-    def test_it_moves_every_pin_and_the_check_accepts_only_a_whole_pair(self):
-        self.assertEqual(self.check(), 0)
-        moved = self.bash(self.commands.replace("./scripts/ci/assert", "bash scripts/ci/assert"))
-        self.assertEqual(moved.returncode, 0, moved.stderr)
-        compose = self.tree / "docker/docker-compose.yml"
-        text = compose.read_text(encoding="utf-8")
-        for pin in (f"parkio/minio-server@sha256:{self.SERVER}", f"parkio/minio-client@sha256:{self.CLIENT}"):
-            self.assertIn(pin, text)
-        # What still names the September images: the records, the drill, and the check itself.
-        digests = "|".join(pin.split("sha256:")[1] for pin in self.september)
-        left = self.bash(f"git grep -lE '{digests}' -- . ':!agent-tools'").stdout.split()
-        self.assertEqual(sorted(left), [
-            "docs/operations/minio-ghcr-amd64.md", "docs/operations/minio-upgrade-runbook.md",
-            "scripts/ci/assert-minio-image-pins.sh", "scripts/ci/minio-upgrade-drill.sh"])
-        for wrong in (text.replace(self.SERVER, "9" * 64), text.replace("parkio/minio-client@", "parkio/mc@"),
-                      text + f"# {self.september[0]}\n"):
-            compose.write_text(wrong, encoding="utf-8")
-            self.assertEqual(self.check(), 1)
+    def test_the_check_accepts_only_a_whole_pair(self):
+        self.move("7" * 64, "8" * 64)
+        guard, compose = (path.read_text(encoding="utf-8") for path in (self.guard, self.compose))
+        september = re.search(r"^EXPECTED_SERVER='(.*)'$", guard, re.M).group(1)
+        for path, text in ((self.compose, compose.replace("7" * 64, "9" * 64)),
+                           (self.compose, compose.replace("parkio/minio-client@", "parkio/mc@")),
+                           (self.compose, compose + f"# {september}\n"),
+                           (self.guard, guard.replace("8" * 64, "")), (self.guard, guard.replace("7" * 64, ""))):
+            self.compose.write_text(compose, encoding="utf-8", newline="\n")
+            self.guard.write_text(guard, encoding="utf-8", newline="\n")
+            path.write_text(text, encoding="utf-8", newline="\n")
+            with self.assertRaises(AssertionError):
+                self.bash("bash scripts/ci/assert-minio-image-pins.sh")
+
+    def test_the_drill_finds_the_pins_of_the_tests_before_and_after_the_move(self):
+        steps = yaml.safe_load((ROOT / ".github/workflows/minio-upgrade-drill.yml").read_text(encoding="utf-8"))["jobs"]["drill"]["steps"]
+        script = next(step["run"] for step in steps if step["name"].startswith("MinIO integration tests")).split("chmod")[0]
+        pins = r"parkio/minio(-server)?@sha256:[0-9a-f]{64}"
+        for moved in (False, True):
+            if moved:
+                self.bash("git checkout-index -fa")
+                self.move("7" * 64, "8" * 64)
+            self.bash("MINIO_NEW_IMAGE=parkio-minio:candidate\n" + script)
+            self.assertEqual({name for name in self.files_with(pins) if name.startswith("services/")}, set())
 
 
 if __name__ == "__main__":

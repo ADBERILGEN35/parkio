@@ -95,9 +95,11 @@ def published_digest(reference: str, image_id: str) -> str | None:
     """The digest of `reference` in the registry if it is this image, None if there is no such tag."""
     done = run("docker", "buildx", "imagetools", "inspect", reference, "--raw")
     if done.returncode != 0:
-        # GHCR may answer 403 for a package that does not exist yet. A login that may push may also read, so
-        # behind a 403 there is no tag that this job could overwrite.
-        if done.stderr.strip().endswith((f"{reference}: not found", "403 Forbidden")):
+        problem = done.stderr.strip()
+        # GHCR may answer 403 for a package that does not exist yet. Without a login it answers 403 only for such
+        # a package (401 for a private one), so a passing 403 on an existing tag is not taken for a missing one.
+        if problem.endswith(f"{reference}: not found") or (
+                problem.endswith("403 Forbidden") and anonymous_answer(reference.split("/")[-1].split(":")[0]) == 403):
             return None
         raise Refused(f"could not read {reference}: {done.stderr.strip()}")
     manifest = json.loads(done.stdout)
@@ -114,6 +116,8 @@ def anonymous_answer(name: str) -> int:
             return reply.status
     except urllib.error.HTTPError as error:
         return error.code
+    except OSError as error:
+        raise Refused(f"could not ask GHCR whether parkio/{name} is private: {error}") from error
 
 
 def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
@@ -143,9 +147,11 @@ def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
                                   "pin": f"{REGISTRY}/{name}@{digests[name]}"}
         print(f"{name}: {record['images'][name]['pin']}")
         answer = anonymous_answer(name)
+        if answer == 200:
+            raise Refused(f"parkio/{name} is public, and GitHub cannot make it private again; do not re-run this job, "
+                          "see section 1 of docs/operations/minio-upgrade-runbook.md")
         if answer not in (401, 403):
-            raise Refused(f"parkio/{name} is not shown to be private (GHCR answers {answer} without a login); "
-                          "make it private in the package's settings, then re-run this job")
+            raise Refused(f"parkio/{name} is not shown to be private (GHCR answers {answer} without a login); re-run this job")
     target.mkdir(parents=True)
     (target / "minio-images.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     lines = [f"# MinIO images `{env['PUBLISH_TAG']}`, {PLATFORM}, built from `{env['GITHUB_SHA']}`", "",
