@@ -31,6 +31,15 @@ omitted when null.
 - Never stores userId, coordinates, facility/spot/session IDs, titles, or labels.
 - Snapshots keep ordinal lists + allowlisted feature buckets only.
 
+## Traffic class
+
+Each snapshot stores what kind of traffic caused it: `UNKNOWN`, `ORGANIC` or `CONTROLLED_QA`. The operator states
+it; nothing is inferred.
+
+- `traffic-class` is the class of this installation's traffic. The default `UNKNOWN` never counts as organic.
+- `controlled-qa-user-ids` lists the test accounts. Their evaluations are `CONTROLLED_QA` whatever the
+  installation's class is. The ids are compared when the evaluation is minted and are not stored.
+
 ## Outcomes
 
 Authenticated `POST /api/v1/parking/recommendations/evaluation-outcomes` records
@@ -60,9 +69,12 @@ parkio.spa.ranking.evaluation:
   cleanup-enabled: true
   cleanup-fixed-delay-ms: 900000
   cleanup-batch-size: 500
+  traffic-class: UNKNOWN       # ORGANIC once real drivers use the installation
+  controlled-qa-user-ids:      # comma-separated user ids
 ```
 
-Env passthrough (hosted beta): `PARKIO_SPA_RANKING_EVALUATION_ENABLED` (and related
+Env passthrough (hosted beta): `PARKIO_SPA_RANKING_EVALUATION_ENABLED`,
+`PARKIO_SPA_RANKING_EVALUATION_TRAFFIC_CLASS`, `PARKIO_SPA_RANKING_EVALUATION_CONTROLLED_QA_USER_IDS` (and related
 retention/cleanup keys if wired in Compose).
 
 ## Rollback

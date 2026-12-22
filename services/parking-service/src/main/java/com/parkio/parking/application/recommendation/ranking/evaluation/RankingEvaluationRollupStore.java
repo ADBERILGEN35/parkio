@@ -20,7 +20,4 @@ public interface RankingEvaluationRollupStore {
     List<RankingEvaluationRollupRecord> listRollupsBetween(Instant fromInclusive, Instant toExclusive);
 
     int deleteRollupsOlderThan(Instant cutoffHourExclusive, int batchSize);
-
-    /** Deletes expired raw evaluations only when created_at is before completedThrough. */
-    int deleteExpiredRawBeforeWatermark(Instant expiresBefore, Instant createdBefore, int batchSize);
 }
