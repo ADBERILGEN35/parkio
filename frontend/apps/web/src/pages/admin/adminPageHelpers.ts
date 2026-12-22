@@ -7,6 +7,13 @@ export function auditActionLabel(t: Translate, action: string): string {
   return translated === key ? action : translated;
 }
 
+/** A role in the app language; a role this build does not know stays as stored. */
+export function auditRoleLabel(t: Translate, role: string): string {
+  const key = `roles.${role}`;
+  const translated = t(key);
+  return translated === key ? role : translated;
+}
+
 /** The audited resource kind in the app language; an unknown kind stays as stored. */
 export function auditTargetLabel(t: Translate, type: string): string {
   const key = `audit.targets.${type}`;

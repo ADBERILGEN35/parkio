@@ -51,7 +51,7 @@
     "accounts": "Hesaplar",
     "platformActivity": "Platform etkinliği (analitik)",
     "analyticsUnavailable": "Platform analitiği kullanılamıyor. Yukarıdaki hesap KPI’ları auth-service verisini yansıtmaya devam eder.",
-    "verificationCountsNote": "Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir.",
+    "verificationCountsNote": "Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir. Doğrulama oranı, doğrulanmış hesapların bu iki sayının toplamına oranıdır.",
     "metrics": {
       "totalUsers": "Toplam kullanıcı",
       "verified": "Doğrulanmış",
@@ -112,12 +112,13 @@
     "resendVerification": {
       "confirmationTitle": "Doğrulamayı yeniden gönder",
       "confirmationDescription": "Hesap beklemedeyse yeni bir doğrulama e-postası gönderilir.",
+      "tooSoon": "Bu hesaba az önce bir doğrulama e-postası gönderildi ya da çok fazla istek yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
       "confirmLabel": "Yeniden gönder",
       "button": "Doğrulamayı yeniden gönder"
     },
     "revokeSession": {
       "confirmationTitle": "Oturumu iptal et",
-      "confirmationDescription": "Bu işlem tek bir yenileme jetonu oturumunu iptal eder.",
+      "confirmationDescription": "Bu cihazdaki oturum hemen sonlanır. Hesabın diğer cihazlarında oturum açık kalır.",
       "confirmLabel": "İptal et",
       "button": "İptal et"
     },
@@ -204,6 +205,15 @@
     },
     "targets": {
       "AuthUser": "hesap"
+    },
+    "details": {
+      "role": "Rol: {{role}}",
+      "revokedCount": "Sonlandırılan oturum: {{count}}",
+      "session": "Oturum: {{id}}",
+      "moderation": "Moderasyon vakasında karar verildi",
+      "moderationReason": "Moderasyon vakasında karar verildi (vakanın açılma nedeni: {{reason}})",
+      "case": "Vaka: {{id}}",
+      "errorCode": "Hata kodu: {{code}}"
     }
   },
   "waitlist": {

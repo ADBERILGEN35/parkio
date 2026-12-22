@@ -1,5 +1,5 @@
 import type { AdminAuditResult } from '@parkio/types';
-import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
+import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge, cn } from '@parkio/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
-import { auditActionLabel, auditResultLabel, auditTargetLabel } from './adminPageHelpers';
+import { AuditEventDetails } from './AuditEventDetails';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
@@ -16,15 +17,22 @@ const CORRELATION_SEARCH_DEBOUNCE_MS = 300;
 function roleList(t: (key: string) => string, roles: string): string {
   return roles
     .split(',')
-    .map((role) => {
-      const key = `roles.${role.trim()}`;
-      const translated = t(key);
-      return translated === key ? role.trim() : translated;
-    })
+    .map((role) => auditRoleLabel(t, role.trim()))
     .join(', ');
 }
 
-const USER_LINK_CLASS = 'font-mono text-primary no-underline hover:underline';
+/** An account in an audit row: by its address when the server names one, otherwise by its id. */
+function AccountLink({ id, email }: { id: string; email: string | null | undefined }) {
+  return (
+    <Link
+      to={`/admin/users/${id}`}
+      title={id}
+      className={cn('text-primary no-underline hover:underline', !email && 'font-mono')}
+    >
+      {email ?? id}
+    </Link>
+  );
+}
 
 export function AdminAuditPage() {
   const { adminApi } = useParkioSdk();
@@ -168,9 +176,7 @@ export function AdminAuditPage() {
                     </div>
                     <div className="mt-xs text-on-surface-variant">
                       {formatInstant(event.occurredAt)} · {t('audit.actorLabel')}{' '}
-                      <Link to={`/admin/users/${event.actorUserId}`} className={USER_LINK_CLASS}>
-                        {event.actorUserId}
-                      </Link>{' '}
+                      <AccountLink id={event.actorUserId} email={event.actorEmail} />{' '}
                       ({roleList(t, event.actorRoles)})
                     </div>
                     <div className="text-on-surface-variant">
@@ -179,9 +185,7 @@ export function AdminAuditPage() {
                         <>
                           {' '}
                           {event.targetResourceType === 'AuthUser' ? (
-                            <Link to={`/admin/users/${event.targetResourceId}`} className={USER_LINK_CLASS}>
-                              {event.targetResourceId}
-                            </Link>
+                            <AccountLink id={event.targetResourceId} email={event.targetEmail} />
                           ) : (
                             <span className="font-mono">{event.targetResourceId}</span>
                           )}
@@ -189,6 +193,7 @@ export function AdminAuditPage() {
                       ) : null}
                       {event.reason ? ` · ${event.reason}` : ''}
                     </div>
+                    <AuditEventDetails event={event} />
                   </li>
                 ))}
             </ul>
