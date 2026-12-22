@@ -182,6 +182,7 @@ class Record(unittest.TestCase):
         nested = f"{TIMING}$Nested"
         near = f"{TIMING}Two"  # another class, however alike its name is
         for part, right, wrong in (
+                (shards.TIMING_TASK, ([TIMING, *OTHERS], [TIMING, nested, *OTHERS]), ([], [TIMING], [*OTHERS], [near, *OTHERS])),
                 (shards.TIMING_ALONE, ([TIMING], [TIMING, nested]), ([], [*OTHERS], [TIMING, *OTHERS], [TIMING, near])),
                 (shards.TIMING_LEFT_OUT, ([*OTHERS], [*OTHERS, near]), ([], [TIMING], [TIMING, *OTHERS], [nested, *OTHERS]))):
             for classes in right:
@@ -190,9 +191,8 @@ class Record(unittest.TestCase):
             for classes in wrong:
                 with self.subTest(part=part, classes=classes):
                     self.assertEqual(len(shards.timing_problems([part], classes)), 1)
-        # A shard without either part has nothing to prove here, and the full run keeps the class with the others.
+        # The other shards have nothing to prove here.
         self.assertEqual(shards.timing_problems(shards.select("rest", PARTS), []), [])
-        self.assertEqual(shards.timing_problems(FULL, [TIMING, *OTHERS]), [])
 
 
 class Verify(unittest.TestCase):
@@ -327,9 +327,13 @@ class CommandLine(unittest.TestCase):
                                            "--record", str(directory))[0], 0)
                 self.assertEqual((directory / "tasks.txt").read_text(encoding="utf-8").splitlines(), lines)
 
-    def test_record_fails_when_a_shard_ran_the_other_part_of_the_split_task(self):
-        for shard, classes in (("auth-timing", [TIMING, *OTHERS]), ("auth-timing", []), ("auth-media-ai", [TIMING, *OTHERS]),
-                               ("auth-media-ai", [TIMING]), ("auth-media-ai", [])):
+    def test_record_fails_when_the_results_are_not_those_the_shard_had_to_run(self):
+        message = {"auth-timing": f"this shard runs {TIMING} alone",
+                   "auth-media-ai": f"this shard runs {shards.TIMING_TASK} without {TIMING}",
+                   "all": f"this shard runs all of {shards.TIMING_TASK}, {TIMING} included"}
+        for shard, classes in (("auth-timing", [TIMING, *OTHERS]), ("auth-timing", []),
+                               ("auth-media-ai", [TIMING, *OTHERS]), ("auth-media-ai", [TIMING]), ("auth-media-ai", []),
+                               ("all", OTHERS), ("all", [TIMING]), ("all", [])):
             with self.subTest(shard=shard, classes=classes):
                 name = f"{shard}-{len(classes)}"
                 directory = self.work / "wrong" / name
@@ -341,8 +345,7 @@ class CommandLine(unittest.TestCase):
                 code, out = self.main("record", "--gradle-log", str(log), "--record", str(directory),
                                       "--root", str(self.checkout(name, classes)))
                 self.assertEqual(code, 1)
-                self.assertIn(f"this shard runs {TIMING} alone" if shard == "auth-timing"
-                              else f"this shard runs {shards.TIMING_TASK} without {TIMING}", out)
+                self.assertIn(message[shard], out)
                 self.assertNotIn("ran", json.loads((directory / "plan.json").read_text(encoding="utf-8")))
 
     def test_the_pull_request_shards_pass_verify(self):
@@ -471,7 +474,7 @@ class Wiring(unittest.TestCase):
         self.assertRegex(source, r"(?m)^class AccountExistenceTimingPostgresIT \{$")
 
     def test_only_the_shards_leave_a_class_out(self):
-        # The nightly run, a release, the restore harness and a local run set no property and run every class.
+        # Set anywhere else, the property would quietly take a class out of the nightly run, a release or a local run.
         name = shards.TIMING_LEFT_OUT.split("-P")[1].split("=")[0]
         self.assertEqual(name, "parkio.integrationTest.withoutClass")
         build = (AUTH / "build.gradle.kts").read_text(encoding="utf-8")

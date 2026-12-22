@@ -10,10 +10,11 @@ The full set is what `./gradlew integrationTest` schedules, read from its dry ru
 The named shards list their tasks. The `rest` shard takes every other task, so a new module lands
 in it without a change here.
 
-One class has a shard to itself: AccountExistenceTimingPostgresIT, which takes about as long as the
-other integration tests of auth-service together. The shards share out *parts*: a part is a whole
-task, or, for that module, the class alone or the task without the class. `record` reads the results
-such a part left and fails the shard when it ran the wrong tests; `verify` fails unless both ran.
+One class has a shard to itself: AccountExistenceTimingPostgresIT takes about 13 minutes, the other
+integration tests of auth-service about 3 together. The shards share out *parts*: a part is a whole
+task, or, for that module, the class alone or the task without the class. `record` reads which of
+that module's classes left results and fails the job unless they are the ones it had to run (in the
+one full run: this class and others); `verify` fails unless both parts ran.
 
   integration_shards.py plan --event EVENT --ref REF
       Prints `shards=<JSON list>` for $GITHUB_OUTPUT: the matrix of this run.
@@ -40,16 +41,17 @@ from pathlib import Path
 TASK = "integrationTest"
 FULL = "all"
 REST = "rest"
-# The class with a shard to itself. It times 5,500 registrations and 1,100 sign-ins, about 12,100 real password
-# hashes; the medians it compares need every one of them. Each part of its module's task is written as the Gradle
-# arguments that run it, and both name the class from here. services/auth-service/build.gradle.kts reads the
-# property. No other run sets it, so every other run of the task runs every class.
+# The class with a shard to itself. It sends 5,500 registrations and 1,100 sign-ins, about 12,100 real password
+# hashes, and compares medians that may differ by less than 5 ms; fewer samples are no way to make it shorter. Each
+# part of its module's task is written as the Gradle arguments that run it, and both name the class from here.
+# services/auth-service/build.gradle.kts reads the property. Nothing but these shards may set it.
 TIMING_TASK = f":services:auth-service:{TASK}"
 TIMING_CLASS = "com.parkio.auth.presentation.AccountExistenceTimingPostgresIT"
 TIMING_ALONE = f"{TIMING_TASK} --tests {TIMING_CLASS}"
 TIMING_LEFT_OUT = f"{TIMING_TASK} -Pparkio.integrationTest.withoutClass={TIMING_CLASS}"
 NAMED: dict[str, tuple[str, ...]] = {
-    # Parking is the longest module (about 5.5 min in run 47525221072); user (1.1 min) evens it out.
+    # Minutes in run 51134912322: parking 10 and user 1; auth-service 3 without the timing class, media 2 and
+    # ai-validation 1; the timing class 13.
     "parking-user": (":services:parking-service:integrationTest", ":services:user-service:integrationTest"),
     "auth-media-ai": (TIMING_LEFT_OUT, ":services:media-service:integrationTest",
                       ":services:ai-validation-service:integrationTest"),
@@ -150,13 +152,14 @@ def timing_problems(selected: list[str], classes: list[str]) -> list[str]:
     """A Gradle log names the task only, not which part of it ran. The results name the classes."""
     timing = [name for name in classes if name.split("$")[0] == TIMING_CLASS]
     others = len(classes) - len(timing)
+    left = f"the task left results of {len(timing)} such class(es) and {others} other(s)"
     problems = []
+    if TIMING_TASK in selected and not (timing and others):
+        problems.append(f"this shard runs all of {TIMING_TASK}, {TIMING_CLASS} included, but {left}")
     if TIMING_ALONE in selected and (not timing or others):
-        problems.append(f"this shard runs {TIMING_CLASS} alone, but {TIMING_TASK} left results of "
-                        f"{'it and ' if timing else ''}{others} other class(es)")
+        problems.append(f"this shard runs {TIMING_CLASS} alone, but {left}")
     if TIMING_LEFT_OUT in selected and (timing or not others):
-        problems.append(f"this shard runs {TIMING_TASK} without {TIMING_CLASS}, but the task left results of "
-                        f"{'that class and ' if timing else ''}{others} other class(es)")
+        problems.append(f"this shard runs {TIMING_TASK} without {TIMING_CLASS}, but {left}")
     return problems
 
 

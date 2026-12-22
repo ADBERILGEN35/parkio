@@ -115,7 +115,7 @@ tasks.named<Test>("integrationTest") {
     }
     // On pull requests AccountExistenceTimingPostgresIT runs on a CI runner of its own, and the shard with the
     // rest of this module leaves it out with this property (scripts/ci/integration_shards.py, which fails unless
-    // both ran). Every other run leaves the property unset and runs every class.
+    // both ran). Nothing else sets the property.
     providers.gradleProperty("parkio.integrationTest.withoutClass").orNull?.let { filter.excludeTestsMatching(it) }
 }
 

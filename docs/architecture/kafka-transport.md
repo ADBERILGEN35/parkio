@@ -414,7 +414,7 @@ are tagged `integration`, so they are opt-in:
   On pull requests the tasks run in four parallel shards, each still with one
   worker (`scripts/ci/integration_shards.py`); a new module joins the `rest` shard
   by itself, and *Backend integration summary* fails unless the shards together
-  executed every `integrationTest` task exactly once. One shard runs a single
+  ran every integration test exactly once. One shard runs a single
   class, auth-service's long `AccountExistenceTimingPostgresIT`, and another runs
   that module without it. The nightly run on `api` runs them all in one job.
 
