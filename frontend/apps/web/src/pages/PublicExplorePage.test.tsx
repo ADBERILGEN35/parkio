@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
@@ -34,6 +34,10 @@ const mapRenders = vi.hoisted(
       recenterRequest?: number;
       frameRevision?: string;
       showFloatingControls?: boolean;
+      tileNoticeTarget?: HTMLElement | null;
+      municipalFreshnessClock?: { nowMs: number; receivedAtMs: number };
+      center: { lat: number; lng: number };
+      zoom?: number;
     }>,
 );
 
@@ -52,8 +56,18 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     recenterRequest,
     discoveryFrame,
     showFloatingControls,
+    onStyleRecovered,
+    tileNoticeTarget,
+    municipalFreshnessClock,
+    center,
+    zoom,
   }: {
     showFloatingControls?: boolean;
+    onStyleRecovered?: () => void;
+    tileNoticeTarget?: HTMLElement | null;
+    municipalFreshnessClock?: { nowMs: number; receivedAtMs: number };
+    center: { lat: number; lng: number };
+    zoom?: number;
     recenterRequest?: number;
     discoveryFrame?: { revision: string };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
@@ -65,7 +79,11 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleUnavailable?: () => void;
     fanOutMunicipalMarkers?: boolean;
     topOverlayRef?: { current: HTMLElement | null };
-    onViewCenterChange?: (center: { lat: number; lng: number }) => void;
+    onViewCenterChange?: (
+      center: { lat: number; lng: number },
+      viewWidthMeters?: number,
+      byUser?: boolean,
+    ) => void;
   }) => {
     mapRenders.push({
       municipalFacilities,
@@ -74,12 +92,42 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       recenterRequest,
       frameRevision: discoveryFrame?.revision,
       showFloatingControls,
+      tileNoticeTarget,
+      municipalFreshnessClock,
+      center,
+      zoom,
     });
     return (
     <div aria-label="Parkio public parking map" data-testid="public-explore-map">
       {/* Stands in for MapLibre reporting a style that never loaded (CL-F20). */}
       <button type="button" data-testid="fail-map-style" onClick={() => onStyleUnavailable?.()}>
         Fail style
+      </button>
+      {/* Stands in for the style that loads after the map's own "load again" button. */}
+      <button type="button" data-testid="recover-map-style" onClick={() => onStyleRecovered?.()}>
+        Recover style
+      </button>
+      {/* Settled views of a map about 4 km wide: moved by the page, a nudge and a drag by the user. */}
+      <button
+        type="button"
+        data-testid="page-moves-map"
+        onClick={() => onViewCenterChange?.({ lat: 38.4437, lng: 27.1628 }, 4_000, false)}
+      >
+        Page moves the map
+      </button>
+      <button
+        type="button"
+        data-testid="user-nudges-map"
+        onClick={() => onViewCenterChange?.({ lat: 38.4447, lng: 27.1638 }, 4_000, true)}
+      >
+        User nudges the map
+      </button>
+      <button
+        type="button"
+        data-testid="user-drags-map"
+        onClick={() => onViewCenterChange?.({ lat: 38.4600004, lng: 27.2200004 }, 4_000, true)}
+      >
+        User drags the map
       </button>
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button
@@ -1014,6 +1062,48 @@ describe('PublicExplorePage', () => {
       expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
     });
 
+    it('takes the map back when its style loads after all (WMAP-11)', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('fail-map-style'));
+      expect(screen.getByRole('alert')).toHaveTextContent("The map couldn't load.");
+      // The map's "load again" button goes among the page's own top controls, which would cover it.
+      const target = mapRenders.at(-1)!.tileNoticeTarget;
+      expect(target).toBeInstanceOf(HTMLElement);
+      expect(mapRenders.at(-1)!.topOverlayRef?.current).toContainElement(target!);
+
+      await user.click(screen.getByTestId('recover-map-style'));
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('public-explore-list-fallback')).not.toBeInTheDocument();
+      expect(screen.getByTestId('municipal-facility-marker')).toHaveTextContent(facility.displayName);
+    });
+
+    it('gives the results the focus that went with the "load again" button, and takes no other', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      const search = screen.getByRole('combobox', { name: 'Search destination' });
+
+      await user.click(screen.getByTestId('fail-map-style'));
+      search.focus();
+      fireEvent.click(screen.getByTestId('recover-map-style'));
+      expect(search).toHaveFocus();
+
+      await user.click(screen.getByTestId('fail-map-style'));
+      // The button left the page with the focus when it was pressed.
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.click(screen.getByTestId('recover-map-style'));
+      expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus();
+    });
+
     it('shows the failure copy in Turkish', async () => {
       await withLocale('tr');
       try {
@@ -1029,6 +1119,188 @@ describe('PublicExplorePage', () => {
       } finally {
         await withLocale('en');
       }
+    });
+  });
+
+  describe('while the car parks load (E2E-WB-34)', () => {
+    it('says so until the first answer arrives', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse());
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+      const loading = await screen.findByTestId('public-explore-loading');
+      expect(loading).toHaveTextContent('Loading parking facilities…');
+      expect(loading).toHaveAttribute('role', 'status');
+      expect(screen.queryByTestId('public-explore-empty')).not.toBeInTheDocument();
+
+      act(() => answer());
+
+      expect(await screen.findByTestId('public-explore-discovery-summary')).toBeInTheDocument();
+      expect(screen.queryByTestId('public-explore-loading')).not.toBeInTheDocument();
+    });
+
+    it('leaves a failed search to its alert, also while the retry runs', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
+      expect(screen.queryByTestId('public-explore-loading')).not.toBeInTheDocument();
+
+      const retry = within(alert).getByRole('button', { name: 'Try again' });
+      await user.click(retry);
+
+      expect(retry).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByTestId('public-explore-loading')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('search this area (E2E-WB-33)', () => {
+    async function renderExplore() {
+      const listCalls: Record<string, string>[] = [];
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) => {
+          const params = Object.fromEntries(new URL(request.url).searchParams.entries());
+          listCalls.push(params);
+          return HttpResponse.json(
+            discoveryResponse(params.lat === '38.46' ? { facilities: [farFacility] } : {}),
+          );
+        }),
+        http.get(`${API_BASE}/public/geocoding/search`, () =>
+          HttpResponse.json({
+            results: [
+              {
+                id: 'dest-1',
+                displayName: 'Alsancak Garı, İzmir',
+                primary: 'Alsancak Garı',
+                secondary: 'Alsancak, İzmir',
+                lat: 38.4437,
+                lng: 27.1628,
+              },
+            ],
+          }),
+        ),
+      );
+      mapRenders.length = 0;
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-discovery-summary');
+      return { user, listCalls };
+    }
+
+    it('offers the area the user moved to and searches it only when asked', async () => {
+      const { user, listCalls } = await renderExplore();
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+      const zoom = mapRenders.at(-1)!.zoom;
+
+      await user.click(screen.getByTestId('user-drags-map'));
+
+      const button = screen.getByRole('button', { name: 'Search this area' });
+      expect(listCalls).toHaveLength(1);
+
+      await user.click(button);
+
+      expect(await screen.findByRole('button', { name: farFacility.displayName })).toBeInTheDocument();
+      expect(listCalls).toHaveLength(2);
+      expect(listCalls[1]).toEqual({ lat: '38.46', lng: '27.22', radiusMeters: '5000', limit: '6' });
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+      // The map stays where the user put it, at the zoom they chose.
+      expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.46, lng: 27.22 }, zoom });
+    });
+
+    it('offers nothing for the moves the page makes, nor for a nudge after them', async () => {
+      const { user, listCalls } = await renderExplore();
+
+      // Framing the car parks can settle well away from the searched centre.
+      await user.click(screen.getByTestId('page-moves-map'));
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('user-nudges-map'));
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+      expect(listCalls).toHaveLength(1);
+
+      await user.click(screen.getByTestId('user-drags-map'));
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
+      // Back where the page had put the map: nothing new to search.
+      await user.click(screen.getByTestId('user-nudges-map'));
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+    });
+
+    it('moves the keyboard to the results of the area', async () => {
+      const { user } = await renderExplore();
+      await user.click(screen.getByTestId('user-drags-map'));
+
+      screen.getByRole('button', { name: 'Search this area' }).focus();
+      await user.keyboard('{Enter}');
+
+      await screen.findByRole('button', { name: farFacility.displayName });
+      await waitFor(() => expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus());
+    });
+
+    it('drops the searched place: the results are for the area now', async () => {
+      const { user } = await renderExplore();
+      const input = screen.getByRole('combobox', { name: 'Search destination' });
+      await user.type(input, 'Alsancak');
+      await screen.findByRole('option', { name: /Alsancak Garı/i });
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(await screen.findByTestId('destination-marker')).toBeInTheDocument();
+      await screen.findByTestId('public-explore-discovery-summary');
+
+      await user.click(screen.getByTestId('user-drags-map'));
+      await user.click(screen.getByRole('button', { name: 'Search this area' }));
+
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('');
+    });
+
+    it('is not offered on a map that never loaded', async () => {
+      const { user } = await renderExplore();
+      await user.click(screen.getByTestId('user-drags-map'));
+      await user.click(screen.getByTestId('fail-map-style'));
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the age of an answer from the browser cache (WMAP-21)', () => {
+    async function previewOf(discovery: Record<string, unknown>, observedSecondsAgo: number) {
+      const body = discoveryResponse(discovery);
+      const observedAt = new Date(Date.now() - observedSecondsAgo * 1_000).toISOString();
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json({
+            ...body,
+            facilities: body.facilities.map((item) => ({ ...item, dataUpdatedAt: observedAt })),
+          }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await userEvent.click(await screen.findByRole('button', { name: facility.displayName }));
+      return screen.findByTestId('municipal-occupancy-status');
+    }
+
+    it('counts from when the server built it, not from when the cache handed it over', async () => {
+      // Live and 240 s old when the server answered; the browser cache kept the answer for 100 s.
+      const status = await previewOf(
+        { generatedAt: new Date(Date.now() - 100_000).toISOString() },
+        340,
+      );
+      expect(status).toHaveTextContent('Live occupancy (aging)');
+    });
+
+    it('counts from its arrival when the server does not say', async () => {
+      const status = await previewOf({}, 340);
+      expect(status).toHaveTextContent('Live occupancy');
+      expect(status).not.toHaveTextContent('aging');
     });
   });
 

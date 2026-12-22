@@ -1,5 +1,21 @@
 import type { MunicipalFacility, PublicExploreFacility } from '@parkio/types';
 
+/** How long the browser may keep the answer: `max-age=30, stale-while-revalidate=120`. */
+const ANSWER_CACHE_MS = 150_000;
+
+/**
+ * The device time an Explore answer dates from. The browser's cache can hand over an answer built up
+ * to {@link ANSWER_CACHE_MS} before `readAtMs`, so its figures are aged from the server's
+ * `generatedAt` when that is earlier. A larger difference is a wrong device clock, not a longer
+ * cache: it counts for no more than the cache can explain. Never later than `readAtMs`, so the
+ * figures never look fresher than they are.
+ */
+export function publicExploreAnswerTime(readAtMs: number, generatedAt: string | null | undefined): number {
+  const generatedMs = generatedAt ? Date.parse(generatedAt) : Number.NaN;
+  if (!(readAtMs > 0) || !Number.isFinite(generatedMs)) return readAtMs;
+  return Math.min(readAtMs, Math.max(generatedMs, readAtMs - ANSWER_CACHE_MS));
+}
+
 /**
  * Maps the anonymous public-explore DTO onto the canonical municipal facility
  * shape so product map/preview components can be reused without a parallel UI.

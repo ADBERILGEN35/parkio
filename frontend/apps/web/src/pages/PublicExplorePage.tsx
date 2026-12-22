@@ -1,5 +1,5 @@
 import type { MunicipalFacility } from '@parkio/types';
-import { Icon, MapSearchSkeleton } from '@parkio/ui';
+import { cn, Icon, MapSearchSkeleton } from '@parkio/ui';
 import { haversineMeters, isValidLatLng } from '@parkio/geo';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -22,8 +22,12 @@ import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosit
 import { frontendConfig } from '@/config/env';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
-import { toMunicipalFacilityFromPublicExplore } from '@/lib/publicExploreFacilityAdapter';
+import {
+  publicExploreAnswerTime,
+  toMunicipalFacilityFromPublicExplore,
+} from '@/lib/publicExploreFacilityAdapter';
 import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
+import { useAreaSearchOffer } from '@/lib/useAreaSearchOffer';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
@@ -47,6 +51,11 @@ const DESTINATION_ZOOM = DEFAULT_PICKER_ZOOM;
 /** The markers of a map whose style never loaded: none (stable, so the map's memoised layers do not churn). */
 const NO_MAP_FACILITIES: MunicipalFacility[] = [];
 
+/** The focused button left the page, and the user has not gone on to anything else. */
+function focusIsLost(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
 interface SelectedDestination {
   id: string;
   label: string;
@@ -66,6 +75,9 @@ interface SelectedDestination {
  * {@link selectedDestination} is the searched place and must never become userLocation.
  *
  * Locate rule: pressing locate clears selectedDestination and rediscovers around user.
+ *
+ * Area rule: moving the map requests nothing. It offers "search this area", and only that button
+ * moves the search, with the same limits, to the middle of the map; it clears selectedDestination too.
  *
  * Marker semantics (preserved): municipal = green parking pin; community blue P only
  * when authenticated (public payload is aggregate-only — no anonymous precise pins).
@@ -104,8 +116,10 @@ export function PublicExplorePage() {
   /** Remount search when locate clears destination so the field resets. */
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [locating, setLocating] = useState(false);
-  /** CL-F20: the map style never loaded, so the facilities are listed instead. */
+  /** CL-F20: the map style has not loaded, so the facilities are listed instead. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
+  /** Where the map shows its own notices and its "load again" button: below the search, not under it. */
+  const [mapNoticeTarget, setMapNoticeTarget] = useState<HTMLElement | null>(null);
   const listHeadingId = useId();
   const mapUnavailableTitleId = useId();
   /**
@@ -118,12 +132,16 @@ export function PublicExplorePage() {
     at: number;
   } | null>(null);
   /**
-   * CL-F20: incremented when a Retry the user pressed succeeds; the results then take the focus. A
-   * failed Retry requests nothing, so a later, unrelated load cannot move the focus (review R2-N2).
+   * CL-F20: incremented when a Retry the user pressed succeeds, or the map loads after all; the
+   * results then take the focus. A failed Retry requests nothing, so a later, unrelated load cannot
+   * move the focus (review R2-N2).
    */
   const [resultsFocusRequest, setResultsFocusRequest] = useState(0);
+  /** "Search this area" was pressed: the button goes, and the results it brings take the focus. */
+  const areaSearchPendingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const emptyStatusRef = useRef<HTMLParagraphElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const listFallbackRef = useRef<HTMLElement>(null);
   /** The search and discovery stack over the top of the map: framing and fanned markers stay below it. */
   const topOverlayRef = useRef<HTMLDivElement>(null);
@@ -161,10 +179,8 @@ export function PublicExplorePage() {
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
 
-  const freshnessClock = useMemo(
-    () => ({ nowMs, receivedAtMs: query.dataUpdatedAt }),
-    [nowMs, query.dataUpdatedAt],
-  );
+  const answerTime = publicExploreAnswerTime(query.dataUpdatedAt, query.data?.generatedAt);
+  const freshnessClock = useMemo(() => ({ nowMs, receivedAtMs: answerTime }), [nowMs, answerTime]);
 
   /** Only facilities with usable coordinates may count or render as green pins. */
   const municipalFacilities = useMemo(
@@ -216,6 +232,15 @@ export function PublicExplorePage() {
     [recenterRequest, discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
   );
 
+  const { area: searchableArea, onViewSettled } = useAreaSearchOffer(discoveryOrigin, discoveryFrameRevision);
+  const handleViewCenterChange = useCallback(
+    (view: LatLng, viewWidthMeters: number, byUser: boolean) => {
+      onViewCenterChange(view);
+      onViewSettled(view, viewWidthMeters, byUser);
+    },
+    [onViewCenterChange, onViewSettled],
+  );
+
   const flagOff = !frontendConfig.features.publicExplore;
   const hardUnavailable = flagOff;
   const showMap = frontendConfig.features.publicExplore;
@@ -253,6 +278,13 @@ export function PublicExplorePage() {
     (listFallbackRef.current ?? summaryRef.current ?? emptyStatusRef.current)?.focus();
   }, [resultsFocusRequest]);
 
+  useEffect(() => {
+    if (!areaSearchPendingRef.current || !discoverySettled) return;
+    areaSearchPendingRef.current = false;
+    if (!focusIsLost()) return;
+    (summaryRef.current ?? emptyStatusRef.current ?? retryRef.current)?.focus();
+  }, [discoverySettled, discoveryOrigin]);
+
   const openContributeGate = useCallback(() => {
     if (requireAuth('/upload', 'contribute')) {
       navigate('/upload');
@@ -287,6 +319,21 @@ export function PublicExplorePage() {
     setMapZoom(DESTINATION_ZOOM);
     setSelectedId(null);
   }, []);
+
+  const searchThisArea = () => {
+    if (!searchableArea) return;
+    const next: LatLng = {
+      lat: Number(searchableArea.lat.toFixed(6)),
+      lng: Number(searchableArea.lng.toFixed(6)),
+    };
+    areaSearchPendingRef.current = true;
+    // The results are for the area on the map now, not for the place searched before.
+    setSelectedDestination(null);
+    setSearchResetKey((key) => key + 1);
+    setMapCenter(next);
+    setDiscoveryOrigin(next);
+    setSelectedId(null);
+  };
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -414,6 +461,7 @@ export function PublicExplorePage() {
                   </p>
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard focus. */}
                   <button
+                    ref={retryRef}
                     type="button"
                     data-testid="public-explore-retry"
                     onClick={retryQuery}
@@ -432,6 +480,14 @@ export function PublicExplorePage() {
               <p role="status" data-testid="public-explore-retry-status" className="sr-only">
                 {retryStatus}
               </p>
+
+              <div
+                ref={setMapNoticeTarget}
+                className={cn(
+                  'pointer-events-auto w-full empty:hidden md:w-[400px]',
+                  searchInteractionActive && 'hidden',
+                )}
+              />
 
               {/* Discovery chrome — suppressed while autocomplete is actively open. */}
               {!searchInteractionActive ? (
@@ -489,6 +545,30 @@ export function PublicExplorePage() {
                     </button>
                   ) : null}
                 </div>
+              ) : null}
+              {query.isLoading && !queryFailed ? (
+                <p
+                  role="status"
+                  data-testid="public-explore-loading"
+                  className="pointer-events-none m-0 inline-flex max-w-full items-center gap-1.5 self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md font-medium text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm"
+                >
+                  <Icon
+                    name="progress_activity"
+                    className="shrink-0 text-[18px] leading-none text-secondary motion-safe:animate-spin"
+                  />
+                  {t('explore:loading')}
+                </p>
+              ) : null}
+              {searchableArea && !mapUnavailable ? (
+                <button
+                  type="button"
+                  data-testid="public-explore-search-area"
+                  onClick={searchThisArea}
+                  className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+                >
+                  <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+                  {t('map:searchThisArea')}
+                </button>
               ) : null}
               {locationFeedback ? (
                 <p
@@ -586,7 +666,7 @@ export function PublicExplorePage() {
                 zoom={mapZoom}
                 recenterRequest={recenterRequest}
                 spots={[]}
-                // When the style never loaded (CL-F20) the list fallback replaces the map; markers left on the
+                // While the style has not loaded (CL-F20) the list fallback replaces the map; markers left on the
                 // dead map would still take keyboard focus behind that list (WCAG 2.4.11, Asana 1219147334320125).
                 municipalFacilities={mapUnavailable ? NO_MAP_FACILITIES : municipalFacilities}
                 municipalFreshnessClock={freshnessClock}
@@ -611,9 +691,14 @@ export function PublicExplorePage() {
                 ariaLabel={t('explore:mapAria')}
                 ariaDescription={t('explore:mapDescription')}
                 onStyleUnavailable={() => setMapUnavailable(true)}
+                onStyleRecovered={() => {
+                  setMapUnavailable(false);
+                  if (focusIsLost()) setResultsFocusRequest((count) => count + 1);
+                }}
+                tileNoticeTarget={mapNoticeTarget}
                 fanOutMunicipalMarkers
                 topOverlayRef={topOverlayRef}
-                onViewCenterChange={onViewCenterChange}
+                onViewCenterChange={handleViewCenterChange}
               />
             </Suspense>
 
