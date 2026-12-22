@@ -57,7 +57,7 @@ export function CenterInUncovered({
   /** The move under way is this component's own: it may be replaced at once. */
   const adjustingRef = useRef(false);
   const settleRef = useRef(() => {});
-  /** The fingers and mouse buttons down on the map, and whether the user has dragged since it last settled. */
+  /** The fingers and mouse buttons down on the map, and whether the user has dragged it since the last change. */
   const handRef = useRef({ pressed: new Set<number>(), dragged: false });
   const latitude = keepInView?.latitude ?? null;
   const longitude = keepInView?.longitude ?? null;
@@ -89,6 +89,8 @@ export function CenterInUncovered({
       handRef.current.dragged = true;
     };
     const onPress = (event: PointerEvent) => {
+      // The first finger: one whose release never arrived is gone.
+      if (event.isPrimary) pressed.clear();
       if (event.button === 0) pressed.add(event.pointerId);
     };
     const onRelease = (event: PointerEvent) => {
@@ -106,9 +108,13 @@ export function CenterInUncovered({
       window.removeEventListener('pointerup', onRelease, true);
       window.removeEventListener('pointercancel', onRelease, true);
       cancelAnimationFrame(frame);
-      pressed.clear();
     };
   }, [flight, map]);
+
+  // A place chosen or a panel moved after the drag, also while the map still glides, is a new question.
+  useEffect(() => {
+    if (!handRef.current.pressed.size) handRef.current.dragged = false;
+  }, [insets.bottom, insets.left, insets.right, latitude, longitude]);
 
   useEffect(() => {
     if (!map) return;
@@ -124,8 +130,6 @@ export function CenterInUncovered({
       const place = center && center.join();
       const picked = place !== applied.kept;
       applied.kept = place;
-      const { dragged } = handRef.current;
-      handRef.current.dragged = false;
       if (!panelMoved && !picked) return;
       const from = uncovered(map, padding);
       const to = uncovered(map, insets);
@@ -133,8 +137,8 @@ export function CenterInUncovered({
       const { clientWidth, clientHeight } = map.getContainer();
       const covered =
         at !== null &&
-        // The user has dragged the map since it set off for the place: the view is theirs.
-        (picked || !dragged) &&
+        // The user has dragged the map since: the view is theirs.
+        !handRef.current.dragged &&
         // Wholly outside the map the user has left it behind: it is not fetched back.
         at.x > -HALF_MARKER && at.x < clientWidth + HALF_MARKER &&
         at.y > -HALF_MARKER && at.y < clientHeight + HALF_MARKER &&

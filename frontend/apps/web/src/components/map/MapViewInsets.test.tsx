@@ -93,13 +93,13 @@ const rest = () => {
 };
 
 // jsdom has no PointerEvent: a mouse event of that name with an id of its own.
-const pointer = (type: string, button = 0) =>
-  Object.assign(new MouseEvent(type, { bubbles: true, button }), { pointerId: 1 });
-const press = () => {
-  map.state.canvas.dispatchEvent(pointer('pointerdown'));
+const pointer = (type: string, { button = 0, pointerId = 1, isPrimary = true } = {}) =>
+  Object.assign(new MouseEvent(type, { bubbles: true, button }), { pointerId, isPrimary });
+const press = (finger = {}) => {
+  map.state.canvas.dispatchEvent(pointer('pointerdown', finger));
   map.endMove();
 };
-const release = () => window.dispatchEvent(pointer('pointerup'));
+const release = (finger = {}) => window.dispatchEvent(pointer('pointerup', finger));
 
 describe('CenterInUncovered', () => {
   const flight = { current: { restart: null } as MapFlight };
@@ -258,15 +258,51 @@ describe('CenterInUncovered', () => {
     await nextFrame();
     expect(map.easeTo).not.toHaveBeenCalled();
     release();
+    // Not at once: the map has yet to hear of the release itself.
+    expect(map.easeTo).not.toHaveBeenCalled();
     await nextFrame();
 
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
+  });
+
+  it.each<[string, () => void, (() => void) | null]>([
+    ['when the browser takes the touch over', () => window.dispatchEvent(pointer('pointercancel')), null],
+    [
+      'when the second of two fingers is lifted',
+      () => {
+        press({ pointerId: 2, isPrimary: false });
+        release();
+      },
+      () => release({ pointerId: 2 }),
+    ],
+    [
+      'at the next touch when a release never arrived',
+      () => press({ pointerId: 3 }),
+      () => release({ pointerId: 3 }),
+    ],
+  ])('follows the sheet %s', async (_, first, last) => {
+    const { rerender } = render(<Moves insets={HALF_SHEET} />);
+    await rest();
+    press();
+    rerender(<Moves insets={LOW_SHEET} />);
+    map.easeTo.mockClear();
+
+    first();
+    await nextFrame();
+    if (last) {
+      expect(map.easeTo).not.toHaveBeenCalled();
+      last();
+      await nextFrame();
+    }
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenCalledWith({ padding: LOW_SHEET, duration: 280 });
   });
 
   it('does not wait for a right button, whose release a menu can swallow', async () => {
     const { rerender } = render(<Moves insets={HALF_SHEET} />);
     await rest();
-    map.state.canvas.dispatchEvent(pointer('pointerdown', 2));
+    map.state.canvas.dispatchEvent(pointer('pointerdown', { button: 2 }));
     map.easeTo.mockClear();
 
     rerender(<Moves insets={LOW_SHEET} />);
@@ -412,6 +448,46 @@ describe('CenterInUncovered with a place selected already', () => {
     rerender(<Page insets={HALF_SHEET} place={COVERED} />);
 
     expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it('brings it in when a panel covers it while the map still glides after a drag', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={COVERED} />);
+    await rest();
+    press();
+    map.drag();
+    release();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it('only makes room when a panel covers it while the user holds the map', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={COVERED} />);
+    await rest();
+    press();
+    map.drag();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    release();
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it("leaves it to a user who drags the map during the page's own move, in which it was chosen", async () => {
+    const { rerender } = render(<Page insets={HALF_SHEET} place={null} />);
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    map.drag();
+    await rest();
+
+    expect(map.easeTo).not.toHaveBeenCalled();
   });
 
   it.each([
