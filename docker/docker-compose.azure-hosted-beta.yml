@@ -79,6 +79,11 @@ services:
       # default as application.yml, 0 disables the alert.
       PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER: ${PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER:-4h}
       PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER: ${PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER:-4h}
+      # İZUM car parks known to be missing from the city's feed: externalId:lastSeen:acknowledged, comma
+      # separated. Each entry ends by itself, when the car park returns or 45 days after the acknowledgement;
+      # the municipal runbook says how to add or renew one. NEDAP-TR-IZM-024 is "24 Kordon 4 (Batı)" (#523).
+      # An empty value gives this default again; "none" clears the list.
+      PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES: ${PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES:-NEDAP-TR-IZM-024:2026-11-10:2026-12-22}
       # Geocoding provider behind the gateway's search proxy (ADR-014); same default as application.yml.
       PARKIO_GEOCODING_BASE_URL: ${PARKIO_GEOCODING_BASE_URL:-https://nominatim.openstreetmap.org}
       # The provider's usage policy wants a contact in the User-Agent and at most one request a second;
