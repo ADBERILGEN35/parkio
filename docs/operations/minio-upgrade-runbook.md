@@ -4,7 +4,7 @@
 
 | Step | Where | Interruption |
 |---|---|---|
-| [1. Publish the images](#1-publish-the-images) | a machine with Docker and a GHCR login | none |
+| [1. Publish the images](#1-publish-the-images) | GitHub Actions, with the owner's approval | none |
 | [2. Move the pins](#2-move-the-pins) | pull request into `api` | none |
 | [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads |
 | [4. Going back](#4-going-back) | production host | about the same again |
@@ -32,7 +32,21 @@ Trivy 0.64.1, unique CRITICAL / HIGH:
 
 ## 1. Publish the images
 
-Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
+The [`MinIO upgrade drill`](../../.github/workflows/minio-upgrade-drill.yml) workflow publishes the images it has just built, scanned and drilled. Nobody needs a GHCR login.
+
+**Once, by the owner:** the workflow has only been given read access to the two packages. Open the settings of [`parkio/minio`](https://github.com/users/ADBERILGEN35/packages/container/parkio%2Fminio/settings) and of [`parkio/mc`](https://github.com/users/ADBERILGEN35/packages/container/parkio%2Fmc/settings). Under **Manage Actions access**, set the role of the repository `parkio` from **Read** to **Write**. Keep both packages private.
+
+1. Take the full commit id of `api` and set the repository variable `PARKIO_MINIO_PUBLISH_APPROVED_SHA` to it (Settings → Secrets and variables → Actions → Variables).
+2. Actions → `MinIO upgrade drill` → Run workflow on `api`, with `publish_tag` = `2026-12-21` and `confirm` = `PUBLISH MINIO <first 12 characters of the commit id>`. If one of them does not fit, or `api` has moved on, the run stops before it builds.
+3. When the drill is green, the job `Publish the drilled MinIO images` waits for the owner. Approve the environment `candidate-publication`. Clear the variable when the job is done.
+4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
+
+- **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
+- **If the push is refused** (`permission_denied`), the role above is missing. Correct it and use "Re-run failed jobs" within 7 days: that publishes the same images. It also completes a run that pushed only one of the two.
+
+### Without the workflow
+
+Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
 
 ```bash
 TAG=2026-12-21

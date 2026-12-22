@@ -94,7 +94,7 @@ def published_digest(reference: str, image_id: str) -> str | None:
             return None
         raise Refused(f"could not read {reference}: {done.stderr.strip()}")
     manifest = json.loads(done.stdout)
-    if "manifests" in manifest or (manifest.get("config") or {}).get("digest") != image_id:
+    if (manifest.get("config") or {}).get("digest") != image_id:  # an index has no config
         raise Refused(f"{reference} already names another image; it is not overwritten, choose another tag")
     return output("docker", "buildx", "imagetools", "inspect", reference, "--format", "{{.Manifest.Digest}}")
 

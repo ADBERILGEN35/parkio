@@ -36,7 +36,8 @@ class Docker:
         self.images = {"parkio-minio:candidate": SERVER, "parkio-mc:candidate": MC}
         self.registry, self.pushed = {}, []
         self.driver, self.platform, self.failure = "overlay2", "linux/amd64", None
-        self.arrives_as = lambda image_id: image_id
+        self.loads_as = self.arrives_as = lambda image_id: image_id
+        self.reported = digest_of
 
     def __call__(self, *args):
         ok = lambda text="": subprocess.CompletedProcess(args, 0, text, "")
@@ -50,7 +51,7 @@ class Docker:
                 return ok()
             case ("docker", "load", "-i", path):
                 name, image_id = Path(path).read_text(encoding="utf-8").split()
-                self.images[name] = image_id
+                self.images[name] = self.loads_as(image_id)
                 return ok()
             case ("docker", "tag", source, target):
                 self.images[target] = self.images[source]
@@ -58,7 +59,7 @@ class Docker:
             case ("docker", "push", tag):
                 self.pushed.append(tag)
                 self.registry[tag] = self.arrives_as(self.images[tag])
-                return ok(f"2026-12-21: digest: {digest_of(self.images[tag])} size: 1\n")
+                return ok(f"2026-12-21: digest: {self.reported(self.images[tag])} size: 1\n")
             case ("docker", "buildx", "imagetools", "inspect", tag, *how):
                 if self.failure:
                     return subprocess.CompletedProcess(args, 1, "", self.failure)
@@ -139,8 +140,16 @@ class Publication(unittest.TestCase):
         (self.saved / "minio.tar").write_text(f"parkio-minio:candidate {OTHER}", encoding="utf-8")
         self.assert_refused(self.publish, "not the file")
 
-    def test_a_different_image_in_the_registry_after_the_push_is_an_error(self):
+        self.docker.loads_as = lambda image_id: OTHER
+        publication.export(self.saved.with_name("other"), ENV)
+        self.saved = self.saved.with_name("other")
+        self.assert_refused(self.publish, "the loaded image is not")
+
+    def test_a_different_image_or_digest_in_the_registry_after_the_push_is_an_error(self):
         publication.export(self.saved, ENV)
+        self.docker.reported = lambda image_id: digest_of(OTHER)
+        self.assert_refused(self.publish, "not what was pushed")
+        self.docker.registry.clear()
         self.docker.arrives_as = lambda image_id: OTHER
         self.assert_refused(self.publish, "names another image")
 
