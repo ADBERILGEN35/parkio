@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { fileAddressPlugin } from './vite-plugins/fileAddress';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), fileAddressPlugin()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

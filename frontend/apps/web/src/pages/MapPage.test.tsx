@@ -20,6 +20,9 @@ import {
   withLocale,
 } from '@/test/utils';
 import { MapPage } from './MapPage';
+// Files the page loads on demand. Loaded with the tests, they are there when a test waits a second for them.
+import '@/components/parking/parkingOnDemand';
+import '@/features/smart-parking-assistant/MapAssistant';
 
 let runtime: WebAppRuntime;
 const TEST_NOW = new Date('2026-07-25T22:00:00.000Z');
