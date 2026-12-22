@@ -66,7 +66,12 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
-import { DECISION_NOTE_MAX_LENGTH, accountText, caseActionsFor } from './ModerationPage.actions';
+import {
+  DECISION_NOTE_MAX_LENGTH,
+  ERASED_USER_SENTINEL,
+  accountText,
+  caseActionsFor,
+} from './ModerationPage.actions';
 import { StaffListEnd } from './ModerationPage.listEnd';
 import { useStaffPages } from './ModerationPage.paging';
 import {
@@ -889,9 +894,13 @@ function CaseListItem({
         </div>
         <span className="text-label-sm text-on-surface-variant">
           {moderationLabel(t, 'targetType', moderationCase.targetType)} ·{' '}
-          <span className="font-mono" title={moderationCase.targetId}>
-            {moderationCase.targetId.slice(0, 8)}…
-          </span>{' '}
+          {moderationCase.targetId === ERASED_USER_SENTINEL ? (
+            t('people.erased')
+          ) : (
+            <span className="font-mono" title={moderationCase.targetId}>
+              {moderationCase.targetId.slice(0, 8)}…
+            </span>
+          )}{' '}
           · {t('cases.reportCount', { count: moderationCase.reportCount })} ·{' '}
           {moderationCase.assignedModeratorId ? t('cases.assigned') : t('cases.unassigned')}
         </span>
@@ -1033,7 +1042,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
   const moderationCase = query.data;
   // Only the actions moderation-service accepts from this caller (#678) for this kind of case.
-  const actions = caseActionsFor(roles, moderationCase.targetType);
+  const actions = caseActionsFor(roles, moderationCase.targetType, moderationCase.targetId);
   const terminal = isClosedModerationStatus(moderationCase.status);
   const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
@@ -1069,11 +1078,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
   const spotEndReason = spotEndReasonLabel(t, moderationCase.spotEndReason);
+  // An open case refuses an action with the same code as a closed one, for example an account
+  // action once the account is erased: "already closed" only where the case read afterwards is.
+  const mapCaseError = (error: ParkioApiError, needs?: 'staff' | 'admin') =>
+    error.code === 'INVALID_CASE_STATE' && !terminal ? null : mapModerationError(t, error, needs);
   const assignError = assignMutation.isError ? (
-    <FriendlyApiErrorMessage
-      error={assignMutation.error}
-      mapper={(error) => mapModerationError(t, error)}
-    />
+    <FriendlyApiErrorMessage error={assignMutation.error} mapper={(error) => mapCaseError(error)} />
   ) : null;
 
   return (
@@ -1115,6 +1125,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 >
                   {moderationCase.targetId}
                 </Link>
+              ) : moderationCase.targetId === ERASED_USER_SENTINEL ? (
+                t('people.erased')
               ) : (
                 <span className="break-all font-mono">{moderationCase.targetId}</span>
               )
@@ -1333,8 +1345,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           <FriendlyApiErrorMessage
             error={resolveMutation.error}
             mapper={(error) =>
-              mapModerationError(
-                t,
+              mapCaseError(
                 error,
                 resolveMutation.variables &&
                   ADMIN_MODERATION_ACTIONS.includes(resolveMutation.variables.action)

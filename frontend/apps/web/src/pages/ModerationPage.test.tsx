@@ -2691,3 +2691,53 @@ describe('ModerationPage queue decision on a review that is over (RVP-4)', () =>
     showError.mockRestore();
   });
 });
+
+describe('ModerationPage case about an erased account (RVP-10)', () => {
+  it('names the account as deleted and offers only the dismissal', async () => {
+    useModerationHandlers();
+    const erased: ModerationCase = { ...userCase, targetId: '00000000-0000-4000-8000-000000000001' };
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([erased])),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(erased)),
+    );
+    const { container } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['ADMIN'],
+      initialEntries: ['/moderation'],
+    });
+
+    const row = await screen.findByRole('button', { name: /Abuse or harassment/ });
+    expect(row).toHaveTextContent('User · deleted account ·');
+    await userEvent.setup().click(row);
+
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    const action = await within(detail).findByLabelText(/Resolve with action/);
+    expect(within(detail).getByText('deleted account')).toBeInTheDocument();
+    expect(within(action).getAllByRole('option')).toHaveLength(2);
+    expect(within(action).getByRole('option', { name: 'Approve' })).toBeInTheDocument();
+    // The stand-in id says nothing to anybody, not in a tooltip either.
+    expect(container.innerHTML).not.toContain('00000000-0000-4000-8000-000000000001');
+    expect(row).not.toHaveTextContent('00000000');
+  });
+
+  it('does not call a case closed that is still open after the refusal', async () => {
+    useUserCaseHandlers();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'The account was erased.'), { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'SUSPEND_USER');
+    await user.click(screen.getByRole('button', { name: 'Resolve case' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend user' }));
+
+    expect(
+      await screen.findByText('This case does not allow this action in its current state.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('This case is already closed.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
+  });
+});
