@@ -5,8 +5,9 @@
 # docs/security/DEPENDENCY-UPDATE-AND-VULNERABILITY-STRATEGY.md): GitHub reads this file from the
 # default branch (master) only, so every entry sets `target-branch: "api"`. Update PRs open against
 # api, the release line, and are built from api's manifests. Minor and patch updates are grouped
-# per ecosystem so each weekly cycle opens few PRs, and major updates stay separate. Dependabot
-# security updates stay disabled while master is not the release line (owner decision O7).
+# per ecosystem so each weekly cycle opens few PRs, and major updates stay separate, except for
+# Docker's actions. Dependabot security updates stay disabled while master is not the release line
+# (owner decision O7).
 #
 # Not covered, by owner decision O8:
 # - Compose image pins under docker/ stay with the release process, which changes digests only in
@@ -21,13 +22,20 @@
 # migration work, so their major bumps are ignored below. Other packages follow
 # a version that something else sets (the Spring Boot BOM, the Expo SDK, a
 # generated file), so a Dependabot PR for them cannot pass or changes nothing;
-# those are ignored completely. Everything else is still raised normally, and
-# Security CI (Trivy) reports vulnerable versions whatever this file ignores.
+# those are ignored completely. Everything else is still raised normally.
 # Removing an `ignore` entry is the explicit signal that the corresponding
 # migration has been scheduled.
+# Security CI (Trivy) does not read this file. It reports high and critical findings that have a fix,
+# in shipped packages and images, not in development packages. An entry whose major holds the only fix
+# of an advisory names it (checked on 2026-12-22), except for the Expo SDK: glob 13 of SDK 56 has
+# GHSA-qxr8-q827-836c (moderate), and SDK 57 accepts the fixed 14.0.6.
 # The majors added by owner decision O4 (V3) are migration projects, not weekly
 # updates: Java base images beyond 21 LTS, Gradle 9, kafka-clients 4 and Babel 8 on
 # the Expo toolchain.
+# A major that was tried and does not work gets an entry when its PR is closed. Closing a PR
+# stops only that version; the next one opens the same PR again (#867, then #1023). The entry also
+# brings back the minors and patches of the line in use: Dependabot leaves a package out of the minor
+# and patch group as long as a newer major is not ignored.
 version: 2
 
 updates:
@@ -70,8 +78,12 @@ updates:
       # source (api's docs/operations/n02-gcs-provider-acceptance-plan.md, section 3).
       - dependency-name: "com.google.cloud:google-cloud-storage"
 
+  # "/" covers `.github/workflows` only. The composite action builds the candidate images, so its
+  # folder is listed too: #865 changed the workflows and left it on the older version.
   - package-ecosystem: github-actions
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/candidate-image-build"
     target-branch: "api"
     schedule:
       interval: weekly
@@ -79,8 +91,26 @@ updates:
     labels:
       - dependencies
     groups:
+      # Docker's actions move together, majors included, in both files that build the images. No pull
+      # request check runs `docker/build-push-action`; a candidate image run does. The other group
+      # excludes them, because Dependabot ranks a group without `patterns` above `docker/*`.
+      docker-actions:
+        patterns: ["docker/*"]
       github-actions-minor-and-patch:
+        exclude-patterns: ["docker/*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # setup-node 7: the Node runtime contract test pins `actions/setup-node@v4` in the production
+      # deploy workflow (#883).
+      - dependency-name: "actions/setup-node"
+        update-types: ["version-update:semver-major"]
+      # cosign-installer 4 passed the provenance checks (#881), but it installs cosign 3 by default.
+      # `release.yml` signs with that default, and no pull request runs the step. Pin `cosign-release`
+      # there first, as the other workflows do.
+      - dependency-name: "sigstore/cosign-installer"
+        update-types: ["version-update:semver-major"]
+      # pnpm/action-setup has no entry: 6 worked wherever a pull request runs it and only waited for a
+      # release (#880).
 
   - package-ecosystem: npm
     directory: "/frontend"
@@ -135,8 +165,64 @@ updates:
       # TypeScript 7: the installed typescript-eslint cannot load it (#277).
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # @vitejs/plugin-react 6 does not work with Vite 6 (#275).
+      # Vite 8: Vitest 3 and @vitejs/plugin-react 4 do not accept it, @vitejs/plugin-react 6 does not
+      # work with Vite 6 (#275), and the web build stops in our own `vite-plugins/mapWorker.ts`. They
+      # move together.
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      # Vitest 5 fails the type check of the web tests (#884), and jest-dom 8 needs Vitest 5 (#885).
+      # Vitest 3 has GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8 (moderate) and brings tinypool 1
+      # (GHSA-85c8-ppgw-ccpr and GHSA-5gmw-xhrv-c9v3, critical). Vitest 4.1.12 has none of them and
+      # accepts Vite 6; it has not been tried.
+      # msw 3 fails the type check and the web tests.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@testing-library/jest-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "msw"
+        update-types: ["version-update:semver-major"]
+      # jsdom 31: 122 web unit tests fail (#1068). jsdom 26 brings parse5 7, which has
+      # GHSA-wp8c-jm64-5g84 (high), fixed in 8.1.1. jsdom 27.0.1 and later accept that version; 27 to 30
+      # have not been tried.
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-major"]
+      # zod 4 (#1067) and @hookform/resolvers 7 each fail the type check. The schemas and the forms
+      # move together. GitHub lists GHSA-mrhx-c7xc-m3w5 (high, fixed in 4.6.6) for zod 3, but its CVE
+      # was rejected on 2026-10-28 as expected behaviour, so Security CI does not report it.
+      - dependency-name: "zod"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@hookform/resolvers"
+        update-types: ["version-update:semver-major"]
+      # i18next 27 fails the type check in 35 web files, with react-i18next 18 as well as without.
+      # i18next 24 is shipped and has GHSA-6jcc-5g8w-32mx (moderate), fixed in 26.3.4.
+      - dependency-name: "i18next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-i18next"
+        update-types: ["version-update:semver-major"]
+      # Tailwind 4 has its own PostCSS plugin and another configuration; the web build stops.
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
+      # ESLint 10 cannot load the React rules of Expo's lint configuration (#869). @eslint/js goes
+      # with ESLint (#1066).
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      # eslint-plugin-react-hooks 7 reports 38 errors in the web app (#868).
+      - dependency-name: "eslint-plugin-react-hooks"
+        update-types: ["version-update:semver-major"]
+      # jest-expo 56 is built for Jest 29 (#882). React Native Testing Library 14 makes `render`
+      # asynchronous, so the mobile tests change first (#870).
+      - dependency-name: "jest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/jest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@testing-library/react-native"
+        update-types: ["version-update:semver-major"]
+      # The Node types follow the Node version in `.node-version`, 22 (#1065).
+      - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
   # One docker entry covers every runtime Dockerfile: the ten services, docker/ and the web
@@ -175,6 +261,10 @@ updates:
       # Java base images stay on the 21 LTS line (#32–#41 proposed the non-LTS 24-jre, V3).
       # The rule needs the `21-jdk`/`21-jre` tags that the Dockerfiles carry next to the digest.
       - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      # The web image is built with Node 22, as `.node-version` says. Its support ends on 2027-04-30.
+      # The Node 26 image has no corepack, so the build stops (#860).
+      - dependency-name: "node"
         update-types: ["version-update:semver-major"]
       # The web runtime stays on nginx's stable line (even minor, 1.30 today). 1.31 is the
       # mainline line; #879 proposed it. When mainline 1.33 appears, ignore that line here
