@@ -36,6 +36,7 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
     private final OutcomeHistoryRecordReader historyReader;
     private final TrustShadowObserverPort observer;
     private final TrustShadowAttemptsPort attempts;
+    private final OutcomeHistoryPeriod period;
     private final TrustShadowPolicy policy;
 
     public ValidatedOutcomeForTrustReadRepositoryAdapter(
@@ -43,19 +44,21 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
             OutcomeHistoryRecordReader historyReader,
             TrustShadowObserverPort observer,
             TrustShadowAttemptsPort attempts,
-            TrustShadowPolicy policy) {
+            TrustShadowPolicy policy,
+            OutcomeHistoryPeriod period) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
         this.attempts = attempts;
         this.policy = policy;
+        this.period = period;
     }
 
     @Override
     public List<ValidatedOutcomeForTrust> claimPendingReporterOutcomes(int limit) {
         List<ValidatedOutcomeForTrust> batch = new ArrayList<>();
         for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(
-                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, limit)) {
+                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, period.start(), limit)) {
             try {
                 batch.add(new ValidatedOutcomeForTrust(
                         historyReader.read(row.getId())

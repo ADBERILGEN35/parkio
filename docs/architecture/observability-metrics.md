@@ -347,12 +347,12 @@ candidate ids, exact coordinates, exact scores, or exact ranks.
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
 | `parkio_parking_exposure_request_received_total` | counter | none | Nearby searches observed by exposure shadow hook |
-| `parkio_parking_exposure_request_sampled_total` | counter | none | Deterministic sample selected for evaluation |
+| `parkio_parking_exposure_request_sampled_total` | counter | none | Request drawn for evaluation (`sample-percent` of the requests) |
 | `parkio_parking_exposure_request_skipped_total` | counter | `skip_reason` | Disabled or not sampled (not a failure) |
 | `parkio_parking_exposure_candidate_evaluated_total` | counter | bounded evaluation tags | Per-candidate shadow evaluation |
 | `parkio_parking_exposure_evaluation_success_total` | counter | `policy_version`, `search_type`, `same_top1`, `movement_band`, `candidate_count_band` | Completed shadow comparison for a sampled request |
 | `parkio_parking_exposure_evaluation_failure_total` | counter | `failure_stage` | Shadow evaluation failure (search still succeeds) |
-| `parkio_parking_exposure_time_budget_exceeded_total` | counter | none | Time budget exceeded before finishing all candidates |
+| `parkio_parking_exposure_time_budget_exceeded_total` | counter | none | Time budget exceeded before the evaluation or its replay finished |
 | `parkio_parking_exposure_evaluation_duration_seconds_*` | timer | none | Request-path shadow evaluation duration |
 | `parkio_parking_exposure_replay_success_total` | counter | none | Snapshot replay matched stored evaluation |
 | `parkio_parking_exposure_replay_mismatch_total` | counter | none | Snapshot replay mismatch detected |
@@ -418,6 +418,7 @@ Bounded tags only: `engine_type`, `failure_stage`, `report_status`, `readiness_s
 | `parkio_parking_calibration_observation_appended_total` | counter | `engine_type` | Explicit observation append |
 | `parkio_parking_calibration_observation_duplicate_total` | counter | `engine_type` | Idempotent duplicate observation |
 | `parkio_parking_calibration_observation_failure_total` | counter | `engine_type`, `failure_stage` | Observation build/append failure |
+| `parkio_parking_calibration_evaluation_set_aside_total` | counter | `engine_type` | Ledger row set aside for a day after repeated failed runs |
 | `parkio_parking_calibration_report_generated_total` | counter | `engine_type`, `report_status` | Calibration report generated |
 | `parkio_parking_calibration_report_duplicate_total` | counter | `engine_type` | Idempotent duplicate report |
 | `parkio_parking_calibration_report_failure_total` | counter | `engine_type`, `failure_stage` | Report generation failure |

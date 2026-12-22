@@ -9,7 +9,7 @@ WP-05.13 introduces a standalone, deterministic, explainable, replayable and sha
 In scope:
 - pure exposure domain (`ExposureEngine`, `ExposurePolicyConfig`, `ExposureShadowOrdering`)
 - canonical mapping from already-returned search candidates (`SearchExposureEvidenceFactory`)
-- request-path shadow orchestration (`ExposureShadowOrchestrator`) with deterministic sampling and time budget
+- request-path shadow orchestration (`ExposureShadowOrchestrator`) with per-request sampling and time budget
 - snapshot/replay verification (`ExposureSnapshot`, `ExposureReplayer`)
 - bounded Micrometer metrics, Prometheus recording rules, Grafana dashboard
 
@@ -110,8 +110,8 @@ Strategy A (implemented): after `ParkingApplicationService.searchNearby` builds 
 
 Configuration (`parkio.parking.exposure-shadow`):
 - `enabled` default false
-- `sample-percent` default 10 (deterministic hash of bounded query context)
-- `time-budget-millis` default 25
+- `sample-percent` default 10, drawn per request, so every area is sampled at the same rate
+- `time-budget-millis` default 25, checked before each candidate, before the comparison and before the replay; without budget left the comparison is not made, or the replay is dropped and the recorded comparison stays
 
 ## 14. Persistence decision
 

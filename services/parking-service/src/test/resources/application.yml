@@ -71,6 +71,10 @@ parkio:
       enabled: false
     calibration-retention:
       enabled: false
+    outcome-history-retention:
+      enabled: false
+      # The shadow jobs claim only outcomes inside this period; tests use fixed dates that get older.
+      retention: P36500D
   auth:
     client:
       base-url: http://localhost:0

@@ -281,8 +281,10 @@ any authority consumer (WP-05.15+).
 
 Ledger stores subject UUID and outcome record FK. At account erasure the user's
 fraud ledger rows and their calibration copies are deleted (owner decision D-C1);
-outcomes of spots whose owner was erased are never claimed again. Legal/product
-retention period not invented here.
+outcomes of spots whose owner was erased are never claimed again. The rows go
+with the spot's outcomes after 365 days (`outcome-history-retention`, dry run by
+default); the claim takes only outcomes inside that period, which cannot be set
+shorter than the seven-day window an evaluation reads.
 
 ## 45. PostgreSQL verification
 

@@ -328,6 +328,40 @@ class Task08ParkingLifecyclePostgisIT {
         }
     }
 
+    /**
+     * A claim can be taken back for five minutes. Its trigger used to be evaluated within a minute, and the
+     * spot stayed confirmed in the shadow evidence by a claim nobody made. Now it waits for the undo window,
+     * and an undo withdraws it.
+     */
+    @Test
+    void aClaimIsEvaluatedOnlyOnceItCanNoLongerBeTakenBack() throws Exception {
+        UUID undoneSpot = createdSpotId(UUID.randomUUID());
+        UUID keptSpot = createdSpotId(UUID.randomUUID());
+        jdbc.update("DELETE FROM outcome_evaluation_triggers");
+        UUID regretful = UUID.randomUUID();
+        claim(regretful, undoneSpot, UUID.randomUUID().toString()).andExpect(status().isOk());
+        claim(UUID.randomUUID(), keptSpot, UUID.randomUUID().toString()).andExpect(status().isOk());
+        Runnable tick = triggerJobTick();
+
+        tick.run();
+        assertThat(count("outcome_history")).isZero();
+
+        parking.cancelParkingSession(regretful, jdbc.queryForObject(
+                "SELECT id FROM parking_sessions WHERE user_id = ?", UUID.class, regretful));
+        assertThat(jdbc.queryForObject("SELECT status FROM parking_spots WHERE id = ?", String.class, undoneSpot))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT processed FROM outcome_evaluation_triggers WHERE parking_spot_id = ?",
+                Boolean.class, undoneSpot)).isTrue();
+        // Past the window and the minute a late cancel may take to commit.
+        jdbc.update("UPDATE outcome_evaluation_triggers SET created_at = created_at - INTERVAL '6 minutes'");
+        tick.run();
+
+        assertThat(jdbc.queryForList("SELECT parking_spot_id FROM outcome_history", UUID.class))
+                .containsExactly(keptSpot);
+        assertThat(jdbc.queryForObject("SELECT primary_reason FROM outcome_history", String.class))
+                .isEqualTo("COMMUNITY_CLAIM_CONFIRMED");
+    }
+
     private boolean processed(UUID evaluationId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT processed FROM outcome_evaluation_triggers WHERE evaluation_id = ?",

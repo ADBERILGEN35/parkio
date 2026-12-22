@@ -201,7 +201,7 @@ Ordering is canonical by durable outcome evaluation time and id:
 
 Projection updates use optimistic locking in `TrustSnapshotEntity.version`, surfaced as `TrustShadowProjectionConflictException`.
 
-An update locks the subject's snapshot row (`TrustSnapshotWritePort.lock`) before it reads anything (PKDB-07, PKTRUST-08). When the locked snapshot is of the running policy version, ends at the subject's latest ledger row of that version, and the new evidence comes after that row (the normal case, as the claim hands outcomes out in evaluation order), the update starts from the locked snapshot and does not read the subject's ledger; under v2 it reads only the rows of the evidence's spot. Otherwise (no snapshot yet, a snapshot of the other version, or out-of-order evidence) it reads the subject's rows of the running version once and folds them in canonical order around the new evidence (`TrustLedgerFold`). Two first updates of a subject without a snapshot row have nothing to lock: the second insert fails with `SNAPSHOT_CONFLICT` and the outcome runs again.
+An update locks the subject's snapshot row (`TrustSnapshotWritePort.lock`) before it reads anything (PKDB-07, PKTRUST-08). When the locked snapshot is of the running policy version, no ledger row of that version is later than it, and the new evidence comes after it (the normal case, as the claim hands outcomes out in evaluation order), the update starts from the locked snapshot and does not read the subject's ledger; under v2 it reads only the rows of the evidence's spot. Otherwise (no snapshot yet, a snapshot of the other version, or out-of-order evidence) it reads the subject's rows of the running version once and folds them in canonical order around the new evidence (`TrustLedgerFold`). Two first updates of a subject without a snapshot row have nothing to lock: the second insert fails with `SNAPSHOT_CONFLICT` and the outcome runs again.
 
 ## 22. Trigger/delivery model
 
@@ -226,7 +226,7 @@ Trust processing is isolated from parking lifecycle writes:
 ## 24. Replay and rebuild
 
 Single-entry replay is supported by `TrustReplayer.replay(TrustLedgerEntry)`.
-Projection rebuild is supported by replaying subject ledger rows in canonical order using `TrustLedgerPort.findBySubject(...)`.
+Projection rebuild is supported by replaying subject ledger rows in canonical order using `TrustLedgerPort.findBySubject(...)`, starting from the first row's previous snapshot: the outcome retention may have deleted rows before it (section 30). What rows deleted from between or after the ones that are left had added is not in the ledger any more; only the current snapshot has it.
 
 ## 25. Policy and schema versioning
 
@@ -237,14 +237,21 @@ Separated version dimensions:
 
 Unknown policy and schema versions fail explicitly.
 
-The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
+The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome of the retention period (365 days, section 30) again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
 
-Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`). The candidate `b8491e82` sets such an outcome aside after five failed runs (V46); the live image `e4bfef6a` has no attempts table and claims it again at every run, so those outcomes take part of every batch, and all of it once a batch of them fails. Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows and the snapshots (they are derived and rebuilt by the next update):
+Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`). The candidate `b8491e82` sets such an outcome aside after five failed runs (V46); the live image `e4bfef6a` has no attempts table and claims it again at every run, so those outcomes take part of every batch, and all of it once a batch of them fails. Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows, the snapshots (they are derived and rebuilt by the next update) and the failed runs:
 
 ```sql
 DELETE FROM trust_ledger WHERE trust_policy_version = 'trust-policy-v2';
 DELETE FROM trust_snapshot;
+DELETE FROM trust_shadow_outcome_attempts;
 ```
+
+The last statement also belongs to a switch back to v1 on the same image. The failed runs are counted per outcome, not per version: an outcome set aside under v2 that has a v1 row is not claimed under v1, so nothing would clear its count and the set-aside gauge would not fall. An outcome that still fails is counted again from its next run.
+
+Once `outcome-history-retention` has deleted rows, the snapshots cannot be rebuilt from the ledger alone: `DELETE FROM trust_snapshot` then also drops the trust the deleted rows earned. For a reporter with a ledger row left, the first one carries what was deleted before it, and only that.
+
+An image built before `outcome-history-retention` does not know that rows can be missing: once rows have been deleted, it starts a reporter without ledger rows from the initial snapshot at the next outcome, and a reporter with rows left at the next out-of-order one, and stores the result over the kept snapshot. The trust of the deleted period is then lost. Turn the dry run of `outcome-history-retention` off only when no rollback past this release is planned any more.
 
 A rollback past this release also writes rows under the erased-user id again (D-C1): the older image ledgers the outcomes of erased owners' spots under it and moves later erasures' rows there. Nothing to run for them: after the roll forward the shadow jobs delete them at their next runs (section 30).
 
@@ -301,6 +308,13 @@ Duplicates are intentionally separate from failures.
 ## 30. Retention/account-deletion review
 
 Current design keeps trust rows as internal historical audit keyed by internal UUIDs without foreign keys to user-service tables. At account erasure the user's trust ledger rows, trust snapshot and their calibration copies are deleted, not moved to the erased-user id (owner decision D-C1, PKTRUST-12), and outcomes of spots whose owner was erased are never claimed again (PKTRUST-11). Migration `V50__delete_shadow_rows_of_erased_users.sql` deletes the rows earlier erasures had moved to the erased-user id. An image before this release, run after V50 (a rollback), writes such rows again: its erasure moves a later erasure's rows there and its claim ledgers the erased owners' outcomes under that id. V50 does not run again, so each run of the trust, fraud or reward shadow job starts with the same deletes, up to 500 rows per table with their calibration copies (`ErasedUserShadowRowsAdapter`). The same run deletes the attempts rows (`*_shadow_outcome_attempts`) of outcomes on the erased-user id's spots: no claim hands those outcomes out any more, so a set-aside one would otherwise stay counted by the set-aside gauges for ever. After a roll forward there is nothing to do; erasure is not retention, so there is no dry run.
+
+A user's trust history is kept for 365 days: `outcome-history-retention` deletes the ledger rows with the outcomes they came from, a whole spot at a time, in dry run until the owner turns that off (`wp-05-outcome-operationalization.md`, section 25). The snapshot stays, so a reporter keeps the trust the deleted rows earned:
+
+- evidence later than the snapshot adds to it, whether or not the ledger still has a row;
+- out-of-order evidence folds the rows that are left, starting from what the deleted ones had added up to. The masses and the count of a snapshot are sums over the reporter's spots, so that is the locked snapshot less the fold of the rows that are left, wherever in the history the deleted spots lie;
+- after a switch of the policy version the locked snapshot is of the other version. The fold then starts from the snapshot stored with the first row that is left (`previous_snapshot_json`), which knows the deleted rows before that row only;
+- under `trust-policy-v2`, evidence for a spot whose rows are already deleted (a moderator's rejection more than a year after the spot ended) is added next to what the spot had contributed, not in its place: the rows that say what that was are gone.
 
 ## 31. Backward-compatibility proof
 

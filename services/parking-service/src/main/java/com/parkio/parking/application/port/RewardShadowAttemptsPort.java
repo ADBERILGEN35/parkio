@@ -12,6 +12,9 @@ public interface RewardShadowAttemptsPort {
      */
     void recordFailure(UUID outcomeRecordId, RewardShadowFailureStage stage);
 
-    /** The outcome went through: in the caller's transaction, the one that wrote its ledger row. */
-    void clear(UUID outcomeRecordId);
+    /**
+     * The spot has its ledger row: in the caller's transaction, the one that wrote it. A spot is rewarded
+     * once, so no claim hands out another outcome of it and nothing else would ever clear their counts.
+     */
+    void clearSpot(UUID parkingSpotId);
 }

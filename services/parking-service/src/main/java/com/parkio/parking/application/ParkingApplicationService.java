@@ -601,6 +601,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot saved = spots.save(spot);
         recordHistory(saved, ParkingSpotStatus.FILLED, REASON_CLAIM_UNDONE, now);
+        outcomeTriggers.withdrawClaim(saved.id(), latest.get().id(), now);
         outbox.append(ParkingSpotClaimUndoneEvent.of(saved.id(), saved.ownerUserId(), cancelled.getUserId(),
                 cancelled.getStartedAt(), now));
         log.info("Claim taken back spotId={} sessionId={} status={} expiresAt={}",

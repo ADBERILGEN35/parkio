@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +38,7 @@ public class ExposureShadowApplicationService {
     private final ExposureReplayer replayer = new ExposureReplayer();
     /** The configured visibility rule, so the evidence says what users were actually shown. */
     private final boolean singleReportHides;
+    private final LongSupplier nanoTime;
 
     public ExposureShadowApplicationService(ExposureShadowObserverPort observer, Clock clock) {
         this(observer, clock, SpotRuleSettings.DEFAULTS);
@@ -44,9 +46,15 @@ public class ExposureShadowApplicationService {
 
     @Autowired
     public ExposureShadowApplicationService(ExposureShadowObserverPort observer, Clock clock, SpotRuleSettings rules) {
+        this(observer, clock, rules, System::nanoTime);
+    }
+
+    ExposureShadowApplicationService(
+            ExposureShadowObserverPort observer, Clock clock, SpotRuleSettings rules, LongSupplier nanoTime) {
         this.observer = Objects.requireNonNull(observer, "observer");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.singleReportHides = Objects.requireNonNull(rules, "rules").singleReportHides();
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
     }
 
     public ExposureShadowProcessingResult evaluateNearbySearch(
@@ -58,7 +66,7 @@ public class ExposureShadowApplicationService {
             boolean authenticated,
             long timeBudgetMillis) {
         observer.recordRequestReceived();
-        long started = System.nanoTime();
+        long started = nanoTime.getAsLong();
         try {
             Instant evaluatedAt = clock.instant();
             ExposureQueryContext queryContext = SearchExposureEvidenceFactory.queryContext(
@@ -81,6 +89,13 @@ public class ExposureShadowApplicationService {
                 observer.recordCandidateEvaluated(evaluation);
             }
 
+            // The loop checks before each candidate, so the last one can use the budget up, and the
+            // comparison and the replay below cost about as much as the loop itself.
+            if (budgetExceeded(started, timeBudgetMillis)) {
+                observer.recordTimeBudgetExceeded();
+                return ExposureShadowProcessingResult.failed(ExposureShadowFailureStage.TIME_BUDGET_EXCEEDED);
+            }
+
             List<ExposureCandidateId> legacyOrder = legacyResults.stream()
                     .map(spot -> new ExposureCandidateId(spot.id()))
                     .toList();
@@ -92,8 +107,14 @@ public class ExposureShadowApplicationService {
                     evaluations,
                     evaluatedAt);
 
-            Duration duration = Duration.ofNanos(System.nanoTime() - started);
+            Duration duration = Duration.ofNanos(nanoTime.getAsLong() - started);
             observer.recordEvaluationSuccess(comparison, duration);
+
+            // The comparison is recorded and stays a success; only its self-check is dropped.
+            if (budgetExceeded(started, timeBudgetMillis)) {
+                observer.recordTimeBudgetExceeded();
+                return ExposureShadowProcessingResult.success();
+            }
 
             ExposureSnapshot snapshot = new ExposureSnapshot(
                     ExposurePolicyConfig.POLICY_VERSION,
@@ -121,8 +142,8 @@ public class ExposureShadowApplicationService {
         }
     }
 
-    private static boolean budgetExceeded(long startedNanos, long timeBudgetMillis) {
-        long elapsedMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
+    private boolean budgetExceeded(long startedNanos, long timeBudgetMillis) {
+        long elapsedMillis = (nanoTime.getAsLong() - startedNanos) / 1_000_000L;
         return elapsedMillis > timeBudgetMillis;
     }
 
