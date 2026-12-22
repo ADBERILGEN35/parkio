@@ -671,8 +671,8 @@ All on parking-service `/actuator/prometheus`.
 
 | Metric | Meaning | Alert |
 |---|---|---|
-| `parkio_parking_expired_before_approved_count_total` | live invariant violations | **any non-zero → page** |
-| `parkio_parking_expired_before_approved` | stored rows expired without publication | **any non-zero → page** |
+| `parkio_parking_expired_before_approved_count_total` | live invariant violations | `ParkioSpotExpiredBeforeApproval`: any rise within an hour pages |
+| `parkio_parking_expired_before_approved` | stored rows expired without publication | none: rows from before V16 can keep it above 0. A rise belongs to the counter above |
 | `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
 | `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: such a spot still waits in the [spot review queue](#human-review-the-spot-review-queue) and can be decided until `max-publishable-age` |
 | `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |

@@ -832,6 +832,18 @@ groups:
           description: "The moderation timeout job in parking-service moved at least one spot to REVIEW_FAILED with reason STALE_BEFORE_PUBLICATION in the last hour: it got no review and no AI verdict before max-publishable-age (30m from submission by default), so it was never published. The owner sees that the review could not be completed. Find the spots in the parking-service log (reason=STALE_BEFORE_PUBLICATION) and check why their review stalled."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewexpired"
 
+      - alert: ParkioSpotExpiredBeforeApproval
+        # A spot's ten minutes start with its approval. One that ended without ever having been published
+        # is the fault of July 2026 again. The counter, not the gauge parkio_parking_expired_before_approved:
+        # rows from before V16 can keep that one above 0 for ever.
+        expr: increase(parkio_parking_expired_before_approved_count_total{service="parking-service"}[1h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A spot expired before it was ever published"
+          description: "parking-service ended at least one spot in the last hour that had never been approved. Its life ran while it waited for a decision, so drivers never saw it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/spot-moderation-lifecycle-runbook.md#metrics"
+
   # Trust shadow job (parking-service). An outcome whose runs keep failing is set aside for a day at a time
   # after five failed runs in a row, so it cannot fill every batch. The gauge reads the attempts table at most
   # once a minute; it is 0 when nothing is set aside.
