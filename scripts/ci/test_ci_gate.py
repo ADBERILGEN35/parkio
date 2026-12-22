@@ -424,6 +424,13 @@ class Policy(unittest.TestCase):
         self.assertIn("Note: policy allowed_skips: no workflow gone.yml", out)
         self.assertIn("Note: policy ignore_workflows: no workflow old.yml", out)
 
+    def test_every_entry_in_transition_is_named_in_the_log(self):
+        entry = {"workflow": "next.yml", "job": "x", "reason": "r", "transition": "comes with the next pull request"}
+        for section in ("allowed_skips", "evidence"):
+            code, out = self.run_main({section: [entry]})
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"Note: policy {section}: next.yml / x is in transition: comes with the next pull request", out)
+
     def test_every_repository_workflow_filter_uses_supported_syntax(self):
         for name, workflow in ci_gate.load_workflows().items():
             trigger = ci_gate.pull_request_trigger(workflow) or {}
@@ -492,6 +499,14 @@ class BaseBranchDecides(unittest.TestCase):
                 self.assertEqual([self.taken(name) for name in self.FILES], ["base", "base"])
                 self.assertEqual(self.taken(".github/workflows/w.yml"), "own")
                 self.assertEqual(output, "own=true\n")
+
+    def test_the_job_limit_leaves_room_for_both_versions(self):
+        job = yaml.safe_load((ci_gate.WORKFLOWS / "ci-gate.yml").read_text(encoding="utf-8"))["jobs"]["gate"]
+        waits = [int(step["run"].split("--timeout-minutes ")[1].split()[0]) for step in self.steps
+                 if "--timeout-minutes" in step.get("run", "")]
+        self.assertEqual(waits, [80, 5])
+        logs = len(waits) * ci_gate.LOG_RETRY_SECONDS / 60
+        self.assertGreaterEqual(job["timeout-minutes"], sum(waits) + logs + 5)  # 5 for the steps before
 
     def test_another_pull_request_runs_no_version_of_its_own_and_lists_only_its_files(self):
         result, output = self.take(self.pull_request({"a.txt": "2"}))
@@ -697,8 +712,8 @@ class RestoreDrillSourceGuards(unittest.TestCase):
                 line = self.evidence_log({suite: tests[suite]})
                 (rule,) = [rule for rule in rules if ci_gate.evidence_count(line, rule["pattern"])]
                 self.assertEqual(ci_gate.evidence_count(line, rule["pattern"]), tests[suite])
-                if rule.get("transition"):  # the next pull request removes tests
-                    self.assertLess(rule["min"], tests[suite])
+                if rule.get("transition"):  # the next pull request removes tests or renames the job
+                    self.assertLessEqual(rule["min"], tests[suite])
                 else:
                     self.assertEqual(rule["min"], tests[suite])
 

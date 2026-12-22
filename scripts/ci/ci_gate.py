@@ -368,6 +368,10 @@ def main(argv: list[str]) -> int:
         return 1
     for problem in stale["allowed_skips"] + stale["ignore_workflows"]:
         print(f"Note: {problem}")
+    for section in ("allowed_skips", "evidence"):  # a field that was forgotten here switches the check above off
+        for entry in policy.get(section, []):
+            if entry.get("transition"):
+                print(f"Note: policy {section}: {entry['workflow']} / {entry['job']} is in transition: {entry['transition']}")
     if args.changed_file_list:
         changed = [line for line in Path(args.changed_file_list).read_text(encoding="utf-8").splitlines() if line]
     else:

@@ -13,9 +13,13 @@ WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "secu
 GATE = "Fail summary if a required gate failed"
 
 
-def gate_script():
+def gate_step():
     steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["summary"]["steps"]
-    return next(step["run"] for step in steps if step.get("name") == GATE)
+    return next(step for step in steps if step.get("name") == GATE)
+
+
+def gate_script():
+    return gate_step()["run"]
 
 
 def run_gate(**results):
@@ -58,6 +62,8 @@ class SummaryGateTest(unittest.TestCase):
                     self.assertNotEqual(run_gate(CODEQL_ENABLED=enabled, **results), 0)
 
     def test_codeql_may_be_skipped_only_while_it_is_switched_off(self):
+        # The same variable decides in the codeql job. Without it here, every skip would pass.
+        self.assertEqual(gate_step()["env"]["CODEQL_ENABLED"], "${{ vars.CODEQL_ENABLED }}")
         self.assertEqual(run_gate(CODEQL_ENABLED="false", CODEQL_RESULT="skipped"), 0)
         self.assertEqual(run_gate(CODEQL_ENABLED="true", CODEQL_RESULT="success"), 0)
         for result in ("skipped", "failure", "cancelled", ""):

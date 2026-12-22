@@ -30,18 +30,27 @@ so a pull request cannot relax its own gate through them.
 - *A new name for a job or workflow with evidence.* First merge a second `evidence` entry for the new
   name, with a `transition` reason in both entries. Then rename, and remove the old entry and the field.
   An entry in transition still counts for a job that exists.
+- *Removing a job that has evidence.* First give its entry a `transition` reason. Then remove both.
 - *A new evidence line.* First print both lines and move the policy to the new one. Then remove the old
   line.
 - *A lower minimum*, because a suite loses tests. First merge the lower minimum with a `transition`
   reason, so that the unit tests accept a minimum below the suite's count. Then remove the tests and the
   field.
 
-A higher minimum, or a new check without a skip, needs one pull request.
+A higher minimum, or a new check without a skip, needs one pull request. The gate's log names every entry
+in transition, because the field switches the stale check off for it: remove it with the second step.
 
-**What a pull request can still change.** `ci-gate.yml` itself, and the workflows and scripts that
-print the evidence, are the pull request's own, as in every `pull_request` workflow. The gate's unit
-tests also run in the same job before the base version is taken. Such a change is visible in the diff,
-and the reviewer must look for it. If a broken gate ever reaches `api`, no pull request can pass until an
+**What a pull request can still change.** Every workflow file and script is the pull request's own, as
+in every `pull_request` workflow. Only the gate script and the policy are not. `api` asks for no
+approving review, so whoever merges must look in the diff for:
+
+- a change to `ci-gate.yml`; the gate's unit tests also run in its job before the base version is taken;
+- a workflow or job that is removed; only one with an `evidence` entry is missed by the gate;
+- a narrower `pull_request` trigger or path filter: the workflow is then no longer required;
+- `continue-on-error: true` on a job: it is then reported, not judged;
+- a step or script that prints test evidence, or that runs fewer tests above the minimum.
+
+If a broken gate ever reaches `api`, no pull request can pass until an
 administrator lets the repair through.
 
 ## How it decides
@@ -79,8 +88,8 @@ or job that no longer exists fails the gate as stale, unless it has a `transitio
   `CODEQL_ENABLED` is off.
 - `evidence`: a log pattern whose numbers are summed, and a minimum. Today:
   - Image build dependency cache tests: unittest's `Ran N tests`, at least 31 (#638, #653). The
-    suite requires its minimum to be its own test count, so a change that adds or drops a test also
-    changes the minimum, in the same pull request.
+    suite requires its minimum to be its own test count, so a change that adds a test raises the
+    minimum in the same pull request. Dropping one takes two ([above](#the-base-branch-decides)).
   - Backend unit tests: `Unit test evidence: N tests`, printed by `scripts/ci/junit_summary.py`
     after `./gradlew build`. N is the number of tests that ran. Skipped tests are printed beside it
     and not counted, so the gate fails a job that skipped all its tests.
