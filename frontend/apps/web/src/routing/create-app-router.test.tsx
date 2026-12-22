@@ -46,8 +46,9 @@ import {
 import { RoutePolicyBoundary } from './RoutePolicyBoundary';
 import { RuntimeRouteRoot } from './RuntimeRouteRoot';
 
-// Reads the address and the session, which these tests do not provide.
+// These read the address and the session, which these tests do not provide.
 vi.mock('@/pages/auth/AuthPageRestoring', () => ({ AuthPageRestoring: () => null }));
+vi.mock('@/auth/usePublicAuthState', () => ({ usePublicAuthState: () => 'signed-out' }));
 vi.mock('@/pages/authPages', () => ({
   LoginPage: () => <span data-testid="lazy-route-marker">login-page</span>,
   RegisterPage: () => <span data-testid="lazy-route-marker">register-page</span>,

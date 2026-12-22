@@ -63,18 +63,39 @@ class Boundary extends Component<{ children: ReactNode; onError: (error: Error) 
   }
 }
 
-/** Whether each sign-in page renders in its first commit, without its loading state. */
-function shownAtOnce(): string[] {
-  return AUTH_PAGES.filter(([key]) => {
+/** An app whose session is still being restored, or is known to be none. */
+async function appRuntime(restoring: boolean) {
+  const { AppRuntimeProvider } = await import('@/app/AppRuntimeProvider');
+  const { createTestAppRuntime } = await import('@/test/utils');
+  const runtime = createTestAppRuntime();
+  runtime.authStore.setState(
+    restoring
+      ? { bootstrapPending: true, restorePending: false, isAuthenticated: false }
+      : { bootstrapPending: false, restorePending: false, lifecycle: 'anonymous' },
+  );
+  return {
+    runtime,
+    inRuntime: (page: ReactNode) => <AppRuntimeProvider runtime={runtime}>{page}</AppRuntimeProvider>,
+  };
+}
+
+/** The sign-in pages that render in their first commit, without their loading state. */
+async function shownAtOnce(): Promise<string[]> {
+  const { runtime, inRuntime } = await appRuntime(false);
+  const shown = AUTH_PAGES.filter(([key]) => {
     const view = render(
-      <Suspense fallback={<p>Loading</p>}>
-        {createElement(elements.ROUTE_ELEMENT_REGISTRY[key].lazyComponent!)}
-      </Suspense>,
+      inRuntime(
+        <Suspense fallback={<p>Loading</p>}>
+          {createElement(elements.ROUTE_ELEMENT_REGISTRY[key].lazyComponent!)}
+        </Suspense>,
+      ),
     );
-    const shown = view.container.querySelector('h1') !== null;
+    const heading = view.container.querySelector('h1');
     view.unmount();
-    return shown;
-  }).map(([, name]) => name);
+    return heading !== null;
+  });
+  runtime.dispose();
+  return shown.map(([, name]) => name);
 }
 
 /** Whether `promise` is still pending after everything that could run has run. */
@@ -93,7 +114,7 @@ describe('the sign-in pages as one file on demand', () => {
     });
 
     expect(file.requests).toBe(1);
-    expect(shownAtOnce()).toEqual(AUTH_PAGES.map(([, name]) => name));
+    expect(await shownAtOnce()).toEqual(AUTH_PAGES.map(([, name]) => name));
   });
 
   it('loads instead of a protected page for a visitor without a session, and not with public Explore', async () => {
@@ -113,7 +134,7 @@ describe('the sign-in pages as one file on demand', () => {
 
     file.fails = false;
     await router.preloadAuthPages();
-    expect(shownAtOnce()).toContain('LoginPage');
+    expect(await shownAtOnce()).toContain('LoginPage');
   });
 
   it('shows a page as soon as the file is there, without a suspended loading state that React would hold on to', async () => {
@@ -160,11 +181,46 @@ describe('the sign-in pages as one file on demand', () => {
 
   it('arrives by itself, once the first page has had the connection for a while', async () => {
     vi.useFakeTimers();
-    router.loadAuthPagesLater();
+    void router.loadAuthPagesLater();
     await vi.advanceTimersByTimeAsync(router.AUTH_PAGES_DELAY_MS - 1);
     expect(file.requests).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(file.requests).toBe(1);
+  });
+
+  it.each([
+    ['maplibre-I2uJBO0M.js', 1],
+    ['maplibre-_a-b_c.js', 1],
+    // Files that arrive before the library itself, or have only a part of its name.
+    ['maplibre-shared-CiQoak8_.js', 0],
+    ['maplibre-gl-worker-DGkZWcdy.js', 0],
+    ['useMapLibreLocale-XolOfqCy.js', 0],
+  ])('arrives right after the map library of the first page: %s', async (name, requests) => {
+    vi.useFakeTimers();
+    let report: (entries: { name: string }[]) => void = () => undefined;
+    const observed: unknown[] = [];
+    vi.stubGlobal(
+      'PerformanceObserver',
+      class {
+        constructor(callback: (list: { getEntries: () => { name: string }[] }) => void) {
+          report = (entries) => callback({ getEntries: () => entries });
+        }
+        observe(options: unknown) {
+          observed.push(options);
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      void router.loadAuthPagesLater();
+      // The library may have arrived before anyone asks.
+      expect(observed).toEqual([{ type: 'resource', buffered: true }]);
+      report([{ name: 'https://app.test/assets/index.css' }, { name: `https://app.test/assets/${name}` }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(file.requests).toBe(requests);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -198,6 +254,17 @@ describe('what the first render waits for', () => {
     await ready;
   });
 
+  it('does not wait for a file that gets no answer', async () => {
+    file.holds = true;
+    vi.useFakeTimers();
+    let ready = false;
+    void router.firstPageLoaded('/verify-email').then(() => (ready = true));
+    await vi.advanceTimersByTimeAsync(router.FIRST_PAGE_WAIT_MS - 1);
+    expect(ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ready).toBe(true);
+  });
+
   it('goes on when the file cannot be loaded, so that the page can say so', async () => {
     file.fails = true;
     await expect(router.firstPageLoaded('/verify-email')).resolves.toBeUndefined();
@@ -205,6 +272,33 @@ describe('what the first render waits for', () => {
 });
 
 describe('the loading state of the sign-in pages', () => {
+  it.each([
+    [ROUTE_COMPONENT_KEYS.LOGIN_PAGE, true],
+    [ROUTE_COMPONENT_KEYS.REGISTER_PAGE, true],
+    // The page of an e-mail link does not wait for the session.
+    [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE, false],
+  ])('is one element until the file is there and the session is known: %s', async (key, waitsForSession) => {
+    const { runtime, inRuntime } = await appRuntime(true);
+    file.holds = true;
+    render(
+      inRuntime(
+        <MemoryRouter>{createElement(elements.ROUTE_ELEMENT_REGISTRY[key].lazyComponent!)}</MemoryRouter>,
+      ),
+    );
+    const heading = screen.getByRole('heading');
+    await vi.waitFor(() => expect(file.requests).toBe(1));
+
+    await act(async () => file.answer());
+    const [, name] = AUTH_PAGES.find(([page]) => page === key)!;
+    if (waitsForSession) {
+      expect(screen.getByRole('heading')).toBe(heading);
+      act(() => runtime.authStore.setState({ bootstrapPending: false, lifecycle: 'anonymous' }));
+    }
+
+    expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    runtime.dispose();
+  });
+
   it('already speaks the language of the link', async () => {
     const { useLocaleStore } = await import('@/i18n/localeStore');
     const { AppRuntimeProvider } = await import('@/app/AppRuntimeProvider');

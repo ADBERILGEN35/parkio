@@ -6,7 +6,7 @@ import { isMapSharedModule, isMapWorkerModule, mapWorkerPlugin } from './vite-pl
 import { productionBuildsPlugin } from './vite-plugins/productionBuilds';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
-import { staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
+import { authPagesFilePlugin, staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
 
 const errorReportingProvider = process.env.VITE_FRONTEND_ERROR_REPORTING ?? 'disabled';
 const sourcemap = errorReportingProvider === 'disabled' ? false : 'hidden';
@@ -20,6 +20,7 @@ export default defineConfig({
     mapWorkerPlugin(),
     serviceWorkerVersionPlugin(),
     staffOnDemandPlugin(),
+    authPagesFilePlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
   ],
   resolve: {

@@ -36,7 +36,7 @@ async function bootstrap() {
       <App runtime={runtime} />
     </StrictMode>,
   );
-  loadAuthPagesLater();
+  void loadAuthPagesLater();
 }
 
 // Nothing is on screen yet, and the app's error screen is one of the files that may be missing.

@@ -8,6 +8,7 @@ import {
   type ReactElement,
 } from 'react';
 import { Outlet } from 'react-router-dom';
+import { usePublicAuthState } from '@/auth/usePublicAuthState';
 import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
 import { loadStaffCatalogues } from '@/i18n/catalogueBackend';
@@ -45,11 +46,14 @@ function eager(component: ComponentType): RouteElementRegistration {
  * start-up files or on the visitor's intent) renders at once: no fallback is committed, so React
  * does not hold the page back for its fallback throttle and the page's queries start in the same
  * commit. Otherwise it is an ordinary React.lazy page, or, with `waiting`, one that shows that
- * element itself until the module is there: React's throttle then never holds it back.
+ * element itself until the module is there: React's throttle then never holds it back. `useWaiting`
+ * is for a page that begins with the same waiting state: the element stays until that is over too, so
+ * that it is not replaced by its copy, which would move the focus and be read out again.
  */
 export function lazyComponent(
   loader: () => Promise<{ default: ComponentType }>,
   waiting?: ReactElement,
+  useWaiting: () => boolean = () => false,
 ): RouteElementRegistration {
   let loaded: ComponentType | undefined;
   let pending: Promise<ComponentType> | undefined;
@@ -72,6 +76,8 @@ export function lazyComponent(
   function WaitingRoute() {
     const [page, setPage] = useState<{ component?: ComponentType; error?: unknown }>({ component: loaded });
     const arrived = page.component !== undefined;
+    const [atOnce] = useState(arrived);
+    const pageWaits = useWaiting();
     useEffect(() => {
       if (arrived) return undefined;
       let mounted = true;
@@ -84,7 +90,7 @@ export function lazyComponent(
       };
     }, [arrived]);
     if ('error' in page) throw page.error;
-    return page.component ? createElement(page.component) : waiting;
+    return page.component && (atOnce || !pageWaits) ? createElement(page.component) : waiting;
   }
   return Object.freeze({
     lazyComponent: waiting ? WaitingRoute : LazyRoute,
@@ -112,13 +118,16 @@ function loadAuthPages(): Promise<AuthPages> {
 
 const authPageWaiting = <AuthPageRestoring />;
 
-/** The waiting state is the one the sign-in page itself shows while the session is restored. */
-function authPage(name: keyof AuthPages): RouteElementRegistration {
+function authPage(name: keyof AuthPages, useWaiting?: () => boolean): RouteElementRegistration {
   return lazyComponent(
     () => loadAuthPages().then((pages) => ({ default: pages[name] })),
     authPageWaiting,
+    useWaiting,
   );
 }
+
+/** Login and registration show the same waiting state while the session is restored (D-D6). */
+const useRestoring = () => usePublicAuthState() === 'restoring';
 
 /** A staff page: its module and the staff catalogues arrive before it renders. */
 function staffPage(
@@ -172,8 +181,8 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   Record<RouteComponentKey, RouteElementRegistration>
 > = Object.freeze({
   [ROUTE_COMPONENT_KEYS.ROUTE_ACCESSIBILITY]: eager(RuntimeRouteRoot),
-  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: authPage('LoginPage'),
-  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: authPage('RegisterPage'),
+  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: authPage('LoginPage', useRestoring),
+  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: authPage('RegisterPage', useRestoring),
   [ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE]: authPage('ForgotPasswordPage'),
   [ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE]: authPage('ResetPasswordPage'),
   [ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE]: authPage('CheckEmailPage'),

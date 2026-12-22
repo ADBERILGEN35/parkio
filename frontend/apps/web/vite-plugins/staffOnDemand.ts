@@ -1,5 +1,8 @@
-import type { Plugin } from 'vite';
+import type { Plugin, Rollup } from 'vite';
 import { STAFF_ONLY, modulePath } from './bootAssets';
+
+type OutputBundle = Rollup.OutputBundle;
+type OutputChunk = Rollup.OutputChunk;
 
 /**
  * The staff-only modules: the staff pages, their helpers, dialogs and shell, the staff catalogue
@@ -37,6 +40,29 @@ export function isStaffOnly(id: string): boolean {
  */
 export function isAuthPagesFile(id: string): boolean {
   return /\/src\/pages\/authPages\.ts$/.test(modulePath(id));
+}
+
+/** What a retry of the sign-in file needs of the build, or null when the file has it. */
+export function authPagesFileProblem(bundle: OutputBundle): string | null {
+  const chunks = Object.values(bundle).filter((item): item is OutputChunk => item.type === 'chunk');
+  const file = chunks.find((chunk) => chunk.moduleIds.some(isAuthPagesFile));
+  if (!file) return 'no file holds src/pages/authPages.ts';
+  const importer = chunks.find((chunk) => chunk.imports.includes(file.fileName));
+  if (importer) return `${importer.fileName} imports the sign-in pages (${file.fileName}) statically`;
+  if (!file.exports.includes('LoginPage')) return `${file.fileName} does not export its pages under their names`;
+  return null;
+}
+
+/** Stops a build whose sign-in file could not be loaded again after a failure. */
+export function authPagesFilePlugin(): Plugin {
+  return {
+    name: 'parkio-auth-pages-file',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const problem = authPagesFileProblem(bundle);
+      if (problem) this.error(problem);
+    },
+  };
 }
 
 export function staffOnDemandPlugin(): Plugin {

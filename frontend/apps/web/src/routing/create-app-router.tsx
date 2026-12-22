@@ -140,29 +140,53 @@ export async function preloadAuthPages(): Promise<void> {
   await Promise.all(AUTH_PAGE_KEYS.map((key) => ROUTE_ELEMENT_REGISTRY[key].preload?.()));
 }
 
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export const FIRST_PAGE_WAIT_MS = 2_000;
+
 /**
  * What the first render waits for: a sign-in page that shows its content at once would otherwise
  * show a loading state first. That is one that restores no session (the e-mail links open those), and
  * in a browser known to hold none also the other two and every protected address, which leads to the
  * sign-in page; the app root leads to Explore. While a session is restored the visitor sees the
- * loading state anyway, and the restore starts with the render, so nothing waits then.
+ * loading state anyway, and the restore starts with the render, so nothing waits then. A file that
+ * gets no answer is not waited for longer than `FIRST_PAGE_WAIT_MS`: the loading state shows then.
  */
 export async function firstPageLoaded(pathname: string): Promise<void> {
   const entry = findRouteManifestEntryByPath(pathname);
   if (!entry || entry.id === ROUTE_IDS.AUTHENTICATED_ENTRY) return;
   const atOnce = entry.bootstrap === 'public-immediate' || readSessionHint() === 'none';
-  if (atOnce && (entry.fallback === 'auth' || entry.access === 'protected')) await preloadAuthPages();
+  if (atOnce && (entry.fallback === 'auth' || entry.access === 'protected')) {
+    await Promise.race([preloadAuthPages(), delay(FIRST_PAGE_WAIT_MS)]);
+  }
 }
 
-/** Late enough for the map of the first page to have the connection to itself. */
+/** The map library's own file, by the name that vite.config.ts gives it. */
+const MAP_LIBRARY = /\/assets\/maplibre-(?!shared-|gl-worker-)[\w-]+\.js$/;
+
+/** Resolves once this page has received the map library; never where the browser cannot tell. */
+function mapLibraryArrived(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof PerformanceObserver === 'undefined') return;
+    const observer = new PerformanceObserver((list) => {
+      if (!list.getEntries().some((entry) => MAP_LIBRARY.test(entry.name))) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe({ type: 'resource', buffered: true });
+  });
+}
+
+/** For a first page without a map, and for a map that is slow to arrive. */
 export const AUTH_PAGES_DELAY_MS = 5_000;
 
 /**
- * Loads the sign-in pages once the first page is on screen, for a visitor who signs in later and for
- * a session that ends while there is no connection.
+ * Loads the sign-in pages once the first page is on screen and its map has had the connection to
+ * itself: for a visitor who signs in later, and for a session that ends while there is no connection.
  */
-export function loadAuthPagesLater(): void {
-  setTimeout(() => void preloadAuthPages(), AUTH_PAGES_DELAY_MS);
+export async function loadAuthPagesLater(): Promise<void> {
+  await Promise.race([mapLibraryArrived(), delay(AUTH_PAGES_DELAY_MS)]);
+  await preloadAuthPages();
 }
 
 /**
