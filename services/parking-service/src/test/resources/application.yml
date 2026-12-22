@@ -91,8 +91,7 @@ parkio:
     client:
       # No user-service in tests: fail-open favourite lookup uses unroutable port.
       base-url: http://localhost:0
-      connect-timeout: 1s
-      read-timeout: 1s
+      lookup-budget: 300ms
   spa:
     recommendations:
       enabled: false

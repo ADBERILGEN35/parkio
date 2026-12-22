@@ -147,25 +147,6 @@ public class RankingEvaluationRollupJdbcRepository implements RankingEvaluationR
                 Math.max(1, batchSize));
     }
 
-    @Override
-    public int deleteExpiredRawBeforeWatermark(
-            Instant expiresBefore, Instant createdBefore, int batchSize) {
-        return jdbc.update(
-                """
-                DELETE FROM ranking_evaluations
-                 WHERE evaluation_id IN (
-                    SELECT evaluation_id FROM ranking_evaluations
-                     WHERE expires_at < ?
-                       AND created_at < ?
-                     ORDER BY expires_at ASC
-                     LIMIT ?
-                 )
-                """,
-                Timestamp.from(expiresBefore),
-                Timestamp.from(createdBefore),
-                Math.max(1, batchSize));
-    }
-
     private void insertRow(RankingEvaluationRollupRecord row) {
         jdbc.update(
                 """

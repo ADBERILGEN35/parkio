@@ -6,10 +6,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -79,7 +81,7 @@ public class RankingEvaluationRollupService {
                     .minus(Duration.ofMinutes(config.rollupGraceMinutes()));
             Instant cursor;
             if (completedThrough.equals(Instant.EPOCH)) {
-                Instant bootstrap = findBootstrapSliceStart(now, latestAllowedSliceEnd, config);
+                Instant bootstrap = findBootstrapSliceStart(latestAllowedSliceEnd);
                 if (bootstrap == null) {
                     metrics.recordSuccess();
                     return 0;
@@ -126,92 +128,86 @@ public class RankingEvaluationRollupService {
         }
     }
 
+    /**
+     * Counts one closed hour: the evaluations created in it, and the outcomes that arrived in it. An
+     * outcome may belong to an evaluation of an earlier hour (a parking session ends long after the
+     * recommendation it started from), so it is counted where it arrived. The hour of its evaluation
+     * is usually closed by then and is not opened again.
+     */
     public SliceResult processSlice(Instant sliceStart, Instant sliceEnd, Instant now) {
         List<RankingEvaluationSnapshot> snapshots =
                 evaluationStore.listSnapshotsCreatedBetween(sliceStart, sliceEnd);
-        List<UUID> ids = snapshots.stream().map(RankingEvaluationSnapshot::evaluationId).toList();
         List<RankingEvaluationOutcomeRecord> outcomes =
-                evaluationStore.listOutcomesForEvaluations(ids);
-        Map<UUID, List<RankingEvaluationOutcomeRecord>> byEval = new HashMap<>();
+                evaluationStore.listOutcomesOccurredBetween(sliceStart, sliceEnd);
+
+        Map<UUID, EvaluationCell> evaluations = new HashMap<>();
+        for (RankingEvaluationSnapshot snapshot : snapshots) {
+            evaluations.put(snapshot.evaluationId(), evaluationCell(snapshot));
+        }
+        Set<UUID> earlier = new LinkedHashSet<>();
         for (RankingEvaluationOutcomeRecord outcome : outcomes) {
-            byEval.computeIfAbsent(outcome.evaluationId(), ignored -> new ArrayList<>()).add(outcome);
+            if (!evaluations.containsKey(outcome.evaluationId())) {
+                earlier.add(outcome.evaluationId());
+            }
+        }
+        if (!earlier.isEmpty()) {
+            for (RankingEvaluationSnapshot snapshot : evaluationStore.listSnapshots(earlier)) {
+                evaluations.put(snapshot.evaluationId(), evaluationCell(snapshot));
+            }
         }
 
         Map<RankingEvaluationRollupKey, RankingEvaluationRollupAccumulator> cells =
                 RankingEvaluationRollupAccumulator.newMap();
 
         for (RankingEvaluationSnapshot snapshot : snapshots) {
-            RankingEvaluationRollupFeatureSummary features =
-                    RankingEvaluationRollupFeatureSummary.parse(
-                            objectMapper, snapshot.featuresJson(), snapshot.candidateCount());
-            String candidateBucket =
-                    RankingEvaluationService.candidateCountBucket(snapshot.candidateCount());
-            String shadowVersion = snapshot.shadowRankerVersion() == null
-                            || snapshot.shadowRankerVersion().isBlank()
-                    ? RankingEvaluationRollupConstants.SHADOW_VERSION_NONE
-                    : snapshot.shadowRankerVersion();
-
             // Evaluation scaffold under outcome NONE so evaluation counts accumulate even without outcomes.
-            RankingEvaluationRollupKey scaffoldKey = new RankingEvaluationRollupKey(
-                    sliceStart,
-                    RankingEvaluationPlatform.UNKNOWN.name(),
-                    snapshot.inventoryComposition(),
-                    RankingEvaluationRollupConstants.OUTCOME_NONE,
-                    RankingEvaluationRollupConstants.EVIDENCE_UNKNOWN,
-                    snapshot.rankingVersion(),
-                    shadowVersion,
-                    snapshot.featureSchemaVersion(),
-                    RankingEvaluationRollupConstants.EVALUATION_SCHEMA_VERSION,
-                    candidateBucket,
-                    features.freshnessMix,
-                    features.zeroAvailabilityPresent,
-                    features.highCapacityPresent,
-                    snapshot.inventoryPartial());
-            RankingEvaluationRollupAccumulator.get(cells, scaffoldKey).addEvaluationScaffold();
+            RankingEvaluationRollupAccumulator.get(
+                            cells,
+                            evaluations.get(snapshot.evaluationId())
+                                    .key(
+                                            sliceStart,
+                                            RankingEvaluationPlatform.UNKNOWN.name(),
+                                            RankingEvaluationRollupConstants.OUTCOME_NONE))
+                    .addEvaluationScaffold();
+        }
 
-            List<RankingEvaluationOutcomeRecord> evalOutcomes =
-                    byEval.getOrDefault(snapshot.evaluationId(), List.of());
-            for (RankingEvaluationOutcomeRecord outcome : evalOutcomes) {
-                int detRank = outcome.candidateOrdinal();
-                Integer shadowRank =
-                        RankingEvaluationOfflineEvaluator.shadowRankOf(snapshot, outcome.candidateOrdinal());
-                boolean zeroSelected = features.zeroAt(outcome.candidateOrdinal());
-                boolean staleSelected = features.staleAt(outcome.candidateOrdinal());
-                boolean zeroShadowTop1 = false;
-                boolean staleShadowPromoted = false;
-                if (snapshot.shadowOrderByOrdinal() != null
-                        && !snapshot.shadowOrderByOrdinal().isEmpty()) {
-                    int shadowTop1Ordinal = snapshot.shadowOrderByOrdinal().getFirst();
-                    zeroShadowTop1 = features.zeroAt(shadowTop1Ordinal);
-                    // promoted: stale ranked above a live alternative relative to deterministic
-                    staleShadowPromoted = isStaleShadowPromoted(snapshot, features);
-                }
-                RankingEvaluationRollupKey key = new RankingEvaluationRollupKey(
-                        sliceStart,
-                        outcome.platform().name(),
-                        snapshot.inventoryComposition(),
-                        outcome.outcomeType().name(),
-                        RankingEvaluationRollupConstants.EVIDENCE_UNKNOWN,
-                        snapshot.rankingVersion(),
-                        shadowVersion,
-                        snapshot.featureSchemaVersion(),
-                        RankingEvaluationRollupConstants.EVALUATION_SCHEMA_VERSION,
-                        candidateBucket,
-                        features.freshnessMix,
-                        features.zeroAvailabilityPresent,
-                        features.highCapacityPresent,
-                        snapshot.inventoryPartial());
-                RankingEvaluationRollupAccumulator.get(cells, key)
-                        .addOutcome(
-                                detRank,
-                                shadowRank,
-                                zeroSelected,
-                                zeroShadowTop1,
-                                features.freshnessMix.equals("MIXED")
-                                        || features.freshnessMix.equals("STALE_STATIC"),
-                                staleSelected,
-                                staleShadowPromoted);
+        int counted = 0;
+        for (RankingEvaluationOutcomeRecord outcome : outcomes) {
+            EvaluationCell evaluation = evaluations.get(outcome.evaluationId());
+            if (evaluation == null) {
+                // Deleted between the two reads. The cleanup keeps a row until its last outcome is
+                // counted, so this only happens while rollups are being switched on or off.
+                continue;
             }
+            RankingEvaluationSnapshot snapshot = evaluation.snapshot();
+            RankingEvaluationRollupFeatureSummary features = evaluation.features();
+            int detRank = outcome.candidateOrdinal();
+            Integer shadowRank =
+                    RankingEvaluationOfflineEvaluator.shadowRankOf(snapshot, outcome.candidateOrdinal());
+            boolean zeroSelected = features.zeroAt(outcome.candidateOrdinal());
+            boolean staleSelected = features.staleAt(outcome.candidateOrdinal());
+            boolean zeroShadowTop1 = false;
+            boolean staleShadowPromoted = false;
+            if (snapshot.shadowOrderByOrdinal() != null
+                    && !snapshot.shadowOrderByOrdinal().isEmpty()) {
+                int shadowTop1Ordinal = snapshot.shadowOrderByOrdinal().getFirst();
+                zeroShadowTop1 = features.zeroAt(shadowTop1Ordinal);
+                // promoted: stale ranked above a live alternative relative to deterministic
+                staleShadowPromoted = isStaleShadowPromoted(snapshot, features);
+            }
+            RankingEvaluationRollupAccumulator.get(
+                            cells,
+                            evaluation.key(sliceStart, outcome.platform().name(), outcome.outcomeType().name()))
+                    .addOutcome(
+                            detRank,
+                            shadowRank,
+                            zeroSelected,
+                            zeroShadowTop1,
+                            features.freshnessMix.equals("MIXED")
+                                    || features.freshnessMix.equals("STALE_STATIC"),
+                            staleSelected,
+                            staleShadowPromoted);
+            counted++;
         }
 
         List<RankingEvaluationRollupRecord> rows = new ArrayList<>(cells.size());
@@ -225,17 +221,54 @@ public class RankingEvaluationRollupService {
                 sliceEnd,
                 rows,
                 snapshots.size(),
-                outcomes.size(),
+                counted,
                 now == null ? clock.instant() : now);
-        metrics.recordProcessed(snapshots.size(), outcomes.size(), rows.size());
+        metrics.recordProcessed(snapshots.size(), counted, rows.size());
         log.info(
                 "ranking_evaluation_rollup_slice status=ok evaluations={} outcomes={} rows={}",
                 snapshots.size(),
-                outcomes.size(),
+                counted,
                 rows.size());
-        return new SliceResult(sliceStart, sliceEnd, snapshots.size(), outcomes.size(), rows.size());
+        return new SliceResult(sliceStart, sliceEnd, snapshots.size(), counted, rows.size());
     }
 
+    /** An evaluation with the dimensions every rollup row of it shares. */
+    private record EvaluationCell(
+            RankingEvaluationSnapshot snapshot, RankingEvaluationRollupFeatureSummary features) {
+
+        RankingEvaluationRollupKey key(Instant sliceStart, String platform, String outcomeType) {
+            return new RankingEvaluationRollupKey(
+                    sliceStart,
+                    platform,
+                    snapshot.inventoryComposition(),
+                    outcomeType,
+                    snapshot.trafficClass().name(),
+                    snapshot.rankingVersion(),
+                    snapshot.shadowRankerVersion() == null || snapshot.shadowRankerVersion().isBlank()
+                            ? RankingEvaluationRollupConstants.SHADOW_VERSION_NONE
+                            : snapshot.shadowRankerVersion(),
+                    snapshot.featureSchemaVersion(),
+                    RankingEvaluationRollupConstants.EVALUATION_SCHEMA_VERSION,
+                    RankingEvaluationService.candidateCountBucket(snapshot.candidateCount()),
+                    features.freshnessMix,
+                    features.zeroAvailabilityPresent,
+                    features.highCapacityPresent,
+                    snapshot.inventoryPartial());
+        }
+    }
+
+    private EvaluationCell evaluationCell(RankingEvaluationSnapshot snapshot) {
+        return new EvaluationCell(
+                snapshot,
+                RankingEvaluationRollupFeatureSummary.parse(
+                        objectMapper, snapshot.featuresJson(), snapshot.candidateCount()));
+    }
+
+    /**
+     * Deletes expired raw evaluations whose outcomes are all counted. An outcome is accepted until its
+     * evaluation expires and is counted in the hour it arrived, so the hours up to the expiry must be
+     * completed first: deleting a row at its expiry would also delete its last outcomes, uncounted.
+     */
     public int cleanupExpiredRawRespectingWatermark() {
         RankingEvaluationProperties.EvaluationConfiguration config = properties.snapshot();
         if (!config.cleanupEnabled()) {
@@ -247,8 +280,8 @@ public class RankingEvaluationRollupService {
             if (config.rollupEnabled()) {
                 Instant completedThrough =
                         rollupStore.findCompletedThrough().orElse(Instant.EPOCH);
-                deleted = rollupStore.deleteExpiredRawBeforeWatermark(
-                        now, completedThrough, config.cleanupBatchSize());
+                deleted = evaluationStore.deleteExpiredBefore(
+                        completedThrough.isBefore(now) ? completedThrough : now, config.cleanupBatchSize());
             } else {
                 deleted = evaluationStore.deleteExpiredBefore(now, config.cleanupBatchSize());
             }
@@ -279,23 +312,17 @@ public class RankingEvaluationRollupService {
         }
     }
 
-    private Instant findBootstrapSliceStart(
-            Instant now,
-            Instant latestClosedEnd,
-            RankingEvaluationProperties.EvaluationConfiguration config) {
-        Instant lookbackStart = now.minus(Duration.ofHours(config.retentionHours() + 2L));
-        List<RankingEvaluationSnapshot> recent =
-                evaluationStore.listSnapshotsCreatedBetween(lookbackStart, now);
-        if (recent.isEmpty()) {
+    /**
+     * The hour of the oldest stored evaluation, or null when no closed hour holds one. No lower bound:
+     * at the bootstrap no hour has been completed yet, so every stored row is still uncounted, also one
+     * older than the retention. Starting after it would delete it uncounted.
+     */
+    private Instant findBootstrapSliceStart(Instant latestClosedEnd) {
+        Optional<Instant> oldest = evaluationStore.findOldestCreatedAt();
+        if (oldest.isEmpty()) {
             return null;
         }
-        Instant oldest = recent.getFirst().createdAt();
-        for (RankingEvaluationSnapshot snapshot : recent) {
-            if (snapshot.createdAt().isBefore(oldest)) {
-                oldest = snapshot.createdAt();
-            }
-        }
-        Instant start = RankingEvaluationRollupAccumulator.truncateToUtcHour(oldest);
+        Instant start = RankingEvaluationRollupAccumulator.truncateToUtcHour(oldest.get());
         if (start.plus(Duration.ofHours(1)).isAfter(latestClosedEnd)) {
             return null;
         }
