@@ -297,8 +297,8 @@ describe('canonical route inventory', () => {
       ['/my-spots', 'titles.mySpots'],
       ['/upload', 'titles.upload'],
       ['/profile', 'titles.profile'],
-      ['/delete-account', 'titles.deleteAccount'],
-      ['/deletion-requested', 'titles.deleteAccount'],
+      ['/delete-account', 'titles.account'],
+      ['/deletion-requested', 'titles.account'],
       ['/reports', 'titles.reports'],
       ['/notifications', 'titles.notifications'],
       ['/gamification', 'titles.gamification'],
@@ -748,7 +748,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "a9205c73",
+        "fingerprint": "aa0eef49",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",

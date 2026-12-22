@@ -487,7 +487,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     shell: 'none',
     redirect: null,
     redirectEligible: false,
-    documentTitleKey: 'titles.deleteAccount',
+    documentTitleKey: 'titles.account',
     navigation: null,
   }),
   eagerBase({
@@ -688,7 +688,8 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     id: ROUTE_IDS.DELETE_ACCOUNT,
     parentId: ROUTE_IDS.APPLICATION_SHELL,
     kind: 'path',
-    // App stores may link to this address: keep it.
+    // App stores may link to this address: keep it. The title does not speak of deletion, which
+    // the server may not offer.
     path: '/delete-account',
     componentKey: ROUTE_COMPONENT_KEYS.DELETE_ACCOUNT_PAGE,
     access: 'protected',
@@ -698,7 +699,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     shell: 'application',
     redirect: null,
     redirectEligible: true,
-    documentTitleKey: 'titles.deleteAccount',
+    documentTitleKey: 'titles.account',
     navigation: null,
   }),
   lazyBase({

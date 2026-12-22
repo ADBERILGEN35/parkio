@@ -6,14 +6,15 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
-import { useAuthStore } from '@/auth/store';
+import type { AuthState, AuthStore } from '@/auth/auth-store';
+import { useAuthStore, useAuthStoreApi } from '@/auth/store';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { RouteFallback } from '@/components/RouteFallback';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useAccountDeletionStatusQuery } from '@/data/hooks/useAccountDeletionStatusQuery';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
-import { tellSignedOutEverywhere } from '@/lib/shareDraft';
+import { signOutPressed, tellSignedOutEverywhere } from '@/lib/shareDraft';
 import { showError } from '@/lib/toast';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
@@ -36,7 +37,7 @@ interface DeletionOutcome {
  * profile, which has no entry for it either.
  */
 export function DeleteAccountPage() {
-  const { t } = useTranslation('errors');
+  const { t } = useTranslation(['errors', 'settings']);
   const texts = useDeletionTexts();
   const user = useAuthStore((state) => state.user);
   const status = useAccountDeletionStatusQuery();
@@ -45,24 +46,49 @@ export function DeleteAccountPage() {
   if (status.isPending) return <RouteFallback />;
   if (status.data === null) return <Navigate to={getRoutePath(ROUTE_IDS.PROFILE)} replace />;
 
+  let title = texts.title;
   let content: ReactNode;
   if (status.data?.status === 'NONE') {
     content = <DeletionForm texts={texts} email={user?.email ?? ''} />;
   } else if (status.data) {
     content = <p className="m-0 text-body-md text-on-surface">{t('errors:code.ACCOUNT_ERASURE_IN_PROGRESS')}</p>;
   } else {
+    title = t('settings:account.title');
     content = <RetryableErrorAlert error={status.error} onRetry={status.refetch} retrying={status.isFetching} />;
   }
 
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-md py-lg text-on-background md:px-xl">
       <header className="mb-lg min-w-0">
-        <h1 className="m-0 break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">{texts.title}</h1>
+        <h1 className="m-0 break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">{title}</h1>
         <p className="m-0 mt-xs break-all text-body-md text-on-surface-variant">{user?.email}</p>
       </header>
       <Surface className="p-lg">{content}</Surface>
     </div>
   );
+}
+
+/** Whether the server has ended the session of `account`, and not a press of "Sign out", in whichever tab. */
+const endedByServer = ({ user, sessionEndedElsewhere }: AuthState, account: string | undefined) =>
+  !user && sessionEndedElsewhere && !signOutPressed(account);
+
+/** The app's session is one whose deletion request got no answer: the deletion may have started. */
+const mayHaveStarted = new WeakSet<AuthStore>();
+
+/**
+ * Remembers a request without an answer, on whichever page the visitor is. A deletion ends the sessions
+ * of the account, and any request of the app can be the first to find that: `onEnd` is then called. A
+ * session that is renewed shows that no deletion had started, so it is forgotten.
+ */
+function rememberUnanswered(authStore: AuthStore, account: string | undefined, onEnd: () => void) {
+  if (mayHaveStarted.has(authStore)) return;
+  mayHaveStarted.add(authStore);
+  const stop = authStore.subscribe((session, before) => {
+    if (session.accessToken === before.accessToken) return;
+    stop();
+    mayHaveStarted.delete(authStore);
+    if (endedByServer(session, account)) onEnd();
+  });
 }
 
 function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
@@ -83,6 +109,7 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
   const inFlight = useRef(false);
   const onPage = useRef(true);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const authStore = useAuthStoreApi();
 
   useEffect(() => {
     onPage.current = true;
@@ -119,12 +146,18 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
     }
     inFlight.current = true;
     setSending(true);
+    let endedMeanwhile = false;
+    const stopListening = authStore.subscribe((session) => {
+      endedMeanwhile ||= endedByServer(session, accountId);
+    });
     try {
       await accountApi.requestDeletion({ password });
       if (!isAnotherSignedIn()) leave('started');
     } catch (error) {
       if (isAnotherSignedIn()) return;
-      const refusal = isParkioApiError(error) && error.status < 500 ? error : undefined;
+      // A conflict is another request for the account at that moment: what became of it is not known either.
+      const refusal =
+        isParkioApiError(error) && error.status < 500 && error.code !== 'CONFLICT' ? error : undefined;
       if (refusal?.code === 'ACCOUNT_ERASURE_IN_PROGRESS') {
         leave('started');
         return;
@@ -132,13 +165,20 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
       // An auth-service older than the first code answers a wrong password with the second.
       const wrongPassword =
         refusal?.code === 'CURRENT_PASSWORD_INCORRECT' || refusal?.code === 'INVALID_CREDENTIALS';
-      if (!isStillSignedIn() && !wrongPassword && (!refusal || refusal.status === 401)) {
-        // An earlier request may have arrived although its answer did not, and have ended the session.
+      if (!refusal && endedMeanwhile) {
         leave('unknown');
         return;
       }
+      // The session had ended before this request, which did nothing: the way leads through sign-in and back.
+      if (!isStillSignedIn() && refusal?.status === 401 && !wrongPassword) return;
+      // A finished deletion replaces the password: after an earlier request without an answer, the refused
+      // password does not show that the account is still there.
+      const wrongPasswordText = mayHaveStarted.has(authStore)
+        ? t('errors:code.CURRENT_PASSWORD_INCORRECT')
+        : texts.wrongPassword;
+      if (!refusal && isStillSignedIn()) rememberUnanswered(authStore, accountId, () => leave('unknown'));
       const { message, traceId } = wrongPassword
-        ? { message: texts.wrongPassword, traceId: undefined }
+        ? { message: wrongPasswordText, traceId: undefined }
         : refusal
           ? describeAuthError(refusal, t('errors:common.generic'), t)
           : { message: texts.unknown, traceId: isParkioApiError(error) ? error.traceId || undefined : undefined };
@@ -146,6 +186,7 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
       else if (wrongPassword) refusePassword(message);
       else setFailure({ message, traceId });
     } finally {
+      stopListening();
       inFlight.current = false;
       setSending(false);
     }

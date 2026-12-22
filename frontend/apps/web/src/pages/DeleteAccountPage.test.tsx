@@ -103,6 +103,14 @@ const submitButton = () => screen.findByRole('button', { name: en.submit });
 // The field's label also holds its message, once there is one.
 const passwordField = () => screen.getByLabelText(new RegExp(`^${en.passwordLabel}`));
 
+const accountId = () => runtime.authStore.getState().user!.id;
+
+/** Another request of the app is the first to be told that the server has ended the session. */
+async function findSessionEnded() {
+  server.use(http.get(`${API_BASE}/users/me/stats`, refusal(401, 'TOKEN_REVOKED')));
+  await runtime.sdk.usersApi.getMyStats().catch(() => undefined);
+}
+
 async function askForDeletion(password = PASSWORD) {
   const user = userEvent.setup();
   const button = await submitButton();
@@ -153,7 +161,7 @@ describe('the account deletion page', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // Which account it is about: a browser can hold any of the visitor's.
     expect(page).toContain('tester@parkio.dev');
-    expect(document.title).toBe(locale === 'tr' ? 'Parkio — Hesabı Sil' : 'Parkio — Delete Account');
+    expect(document.title).toBe(locale === 'tr' ? 'Parkio — Hesap' : 'Parkio — Account');
     // The page alone: without the stylesheet the shell shows its wide and its narrow navigation at once.
     expect(await axe(screen.getByRole('main'))).toHaveNoViolations();
   });
@@ -188,8 +196,9 @@ describe('the account deletion page', () => {
     );
     open();
     await waitFor(() => expect(asked).toHaveBeenCalled());
-    // Nothing is promised before the answer either.
+    // Nothing is promised before the answer either, nor in the tab's title.
     expect(document.body).not.toHaveTextContent(/delet/i);
+    expect(document.title).toBe('Parkio — Account');
     await act(status.release);
 
     expect(await screen.findByRole('heading', { name: 'Profile page stub' })).toBeInTheDocument();
@@ -205,7 +214,8 @@ describe('the account deletion page', () => {
     open();
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByLabelText(en.passwordLabel)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Account' })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/delet/i);
     await pressRetry();
 
     expect(await submitButton()).toBeInTheDocument();
@@ -318,7 +328,7 @@ describe('the account deletion page', () => {
     await askForDeletion();
     await screen.findByRole('heading', { level: 1, name: en.startedTitle });
 
-    // To another origin, which the API is on, this sends no cookie and stores none.
+    // To an API on another origin this sends no cookie and stores none; on the app's own it does both.
     expect(sentCredentials).toEqual(['same-origin']);
   });
 
@@ -349,6 +359,7 @@ describe('the account deletion page', () => {
     { name: 'no answer', answer: lost },
     { name: 'a server failure', answer: refusal(503, 'DURABLE_RECORDING_UNAVAILABLE') },
     { name: 'a failure of a server in between', answer: () => new HttpResponse('Bad gateway', { status: 502 }) },
+    { name: 'another request for the account at that moment', answer: refusal(409, 'CONFLICT') },
   ])('claims nothing and can be tried again after $name', async ({ answer }) => {
     answerDeletion(answer, accepted);
     open();
@@ -365,7 +376,7 @@ describe('the account deletion page', () => {
     expect(sentPasswords).toEqual([PASSWORD, PASSWORD]);
   });
 
-  it('says that it is not known when a second try finds the session ended', async () => {
+  it('says what has probably happened when a second try finds the session ended', async () => {
     answerDeletion(lost, refusal(401, 'TOKEN_REVOKED'));
     open();
     const user = await askForDeletion();
@@ -378,6 +389,126 @@ describe('the account deletion page', () => {
     expect(screen.queryByText(en.startedTitle)).not.toBeInTheDocument();
     expect(runtime.authStore.getState().user).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  });
+
+  it.each(['/delete-account', '/map'])(
+    'says so too when another request is the first to find the session ended, at %s',
+    async (at) => {
+      answerDeletion(lost);
+      open();
+      await askForDeletion();
+      await screen.findByText(en.unknown);
+      await act(async () => runtime.router.navigate(at));
+      keepShareDraft(accountId(), { note: 'typed' });
+      const account = accountId();
+
+      await findSessionEnded();
+
+      expect(await screen.findByRole('heading', { level: 1, name: en.sessionEndedTitle })).toBeInTheDocument();
+      expect(path()).toBe('/deletion-requested');
+      expect(visited).not.toContain('/login');
+      expect(sentPasswords).toHaveLength(1);
+      expect(keptShareDraft(account)).toBeNull();
+    },
+  );
+
+  it('remembers a request without an answer anew once the session has been renewed', async () => {
+    answerDeletion(lost);
+    open();
+    const user = await askForDeletion();
+    await screen.findByText(en.unknown);
+    act(() => {
+      const { setSession, user: signedIn } = runtime.authStore.getState();
+      setSession('renewed-access-token', signedIn!);
+    });
+    await user.click(screen.getByRole('button', { name: en.submit }));
+    await waitFor(() => expect(sentPasswords).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: en.submit })).not.toHaveAttribute('aria-disabled', 'true'));
+
+    await act(findSessionEnded);
+
+    expect(await screen.findByRole('heading', { level: 1, name: en.sessionEndedTitle })).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: 'the visitor signs out',
+      then: async () => {
+        await runtime.authSession.logout();
+      },
+    },
+    {
+      name: 'the visitor signs out in another tab',
+      then: async () => {
+        const newValue = `sign-out ${accountId()}`;
+        window.dispatchEvent(new StorageEvent('storage', { key: 'parkio.signOutPending', newValue }));
+        await findSessionEnded();
+      },
+    },
+    {
+      // The deletion would have ended it: it had not started.
+      name: 'the server has renewed the session since',
+      then: async () => {
+        const { setSession, user } = runtime.authStore.getState();
+        setSession('renewed-access-token', user!);
+        await findSessionEnded();
+      },
+    },
+    {
+      name: 'the server refuses to renew the session for another reason',
+      then: async () => {
+        server.use(http.post(`${API_BASE}/auth/refresh-token`, refusal(403, 'FORBIDDEN')));
+        await findSessionEnded();
+      },
+    },
+  ])('claims nothing after a request without an answer when $name', async ({ then }) => {
+    answerDeletion(lost);
+    open();
+    await askForDeletion();
+    await screen.findByText(en.unknown);
+
+    await act(then);
+
+    await waitFor(() => expect(path()).toBe('/login'));
+    expect(visited).not.toContain('/deletion-requested');
+  });
+
+  it('claims nothing when the session ends after a request that the server refused', async () => {
+    answerDeletion(wrongPassword);
+    open();
+    await askForDeletion();
+    await screen.findByText(en.wrongPassword);
+
+    await act(findSessionEnded);
+
+    await waitFor(() => expect(path()).toBe('/login'));
+    expect(visited).not.toContain('/deletion-requested');
+  });
+
+  // A finished deletion replaces the password, so the right one can be refused after a lost answer.
+  it('does not say that the account is still there when an earlier request got no answer', async () => {
+    answerDeletion(lost, wrongPassword);
+    open();
+    const user = await askForDeletion();
+    await screen.findByText(en.unknown);
+
+    await user.click(screen.getByRole('button', { name: en.submit }));
+
+    await waitFor(() => expect(passwordField()).toHaveAccessibleDescription('Current password is incorrect.'));
+    expect(screen.queryByText(en.wrongPassword)).not.toBeInTheDocument();
+  });
+
+  it('leads through sign-in and back when the session had ended before the first request', async () => {
+    answerDeletion(refusal(401, 'TOKEN_REVOKED'));
+    open();
+
+    await askForDeletion();
+
+    await waitFor(() => expect(path()).toBe('/login'));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    expect(visited).not.toContain('/deletion-requested');
+    expect(new URLSearchParams(runtime.router.state.location.search).get('return')).toBe('/delete-account');
+    expect(toast.showError).not.toHaveBeenCalled();
   });
 
   it('starts afresh when another account takes the session over', async () => {
@@ -439,22 +570,47 @@ describe('the account deletion page', () => {
       },
     );
 
+    const signOut = async () => {
+      await runtime.authSession.logout();
+    };
+
     it.each([
-      { answered: 'accepted', answer: accepted, heading: en.startedTitle },
-      { answered: 'lost', answer: lost as () => Response, heading: en.sessionEndedTitle },
-    ])('still tells it when the visitor has signed out meanwhile: $answered', async ({ answer, heading }) => {
+      { answered: 'accepted', answer: accepted, ended: 'signed out', end: signOut, heading: en.startedTitle },
+      { answered: 'accepted', answer: accepted, ended: 'been signed out', end: findSessionEnded, heading: en.startedTitle },
+      {
+        answered: 'lost',
+        answer: lost as () => Response,
+        ended: 'been signed out',
+        end: findSessionEnded,
+        heading: en.sessionEndedTitle,
+      },
+    ])('still tells it when the visitor has $ended meanwhile: $answered', async ({ answer, end, heading }) => {
       const late = held(answer);
       answerDeletion(late.answer);
       open();
       await askForDeletion();
       await waitFor(() => expect(sentPasswords).toHaveLength(1));
-      await act(async () => {
-        await runtime.authSession.logout();
-      });
+      await act(end);
+      expect(visited).not.toContain('/deletion-requested');
 
       await act(late.release);
 
       expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+      expect(toast.showError).not.toHaveBeenCalled();
+    });
+
+    it('says that it is not known, and no more, when the visitor has signed out meanwhile and it is lost', async () => {
+      const late = held(lost as () => Response);
+      answerDeletion(late.answer);
+      open();
+      await askForDeletion();
+      await waitFor(() => expect(sentPasswords).toHaveLength(1));
+      await act(signOut);
+
+      await act(late.release);
+
+      expect(toast.showError).toHaveBeenCalledExactlyOnceWith(en.unknown);
+      expect(visited).not.toContain('/deletion-requested');
     });
 
     it.each([

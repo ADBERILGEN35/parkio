@@ -31,7 +31,7 @@ const canBeOf = (signOut: string, account: string | undefined) =>
   !signOut.startsWith('ended:') && (signOut.split(' ')[1] ?? account) === account;
 
 /** The session ended because `account` pressed "Sign out": to this tab it looks as if the server had ended it. */
-function signOutPressed(account: string | undefined): boolean {
+export function signOutPressed(account: string | undefined): boolean {
   if (signedOutInAnotherTab) return true;
   try {
     const pending = window.localStorage.getItem(SIGN_OUT_PENDING_KEY);

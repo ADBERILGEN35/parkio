@@ -78,12 +78,18 @@ and no web release is needed to turn the feature on or off.
 | 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs out as "Sign out of all devices" does; `/deletion-requested` says that the deletion has started |
 | 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
 | 429 | how long to wait, as at a password change |
-| 5xx, no answer | says that it is not known whether the request arrived; it can be sent again |
-| 401, session gone | `/deletion-requested` says that it is not known, and that signing in tells |
+| 5xx, no answer, 409 `CONFLICT` (another request at that moment) | says that it is not known whether the request arrived; it can be sent again |
+| 401 to the first request | an ordinary end of the session: sign-in, then back to the page |
 
-An answer that arrives after another account has signed in in the browser changes nothing. The request is sent without
-credentials, so that the cookie a 202 clears is not the next account's. That protection ends when the API is served from
-the app's own origin: the browser then takes the cookie from any answer.
+A request without an answer is remembered for as long as the session lasts, on every page. When the server then ends the
+session (401 to any request of the app), `/deletion-requested` says that the deletion has probably started, and that a
+sign-in which works shows that the account was not deleted. It is forgotten when the session is renewed, because a deletion
+revokes the refresh tokens in its own transaction, and when the visitor signs out. A page load forgets it too.
+
+An answer that arrives after another account has signed in in the browser changes nothing in the page. The refresh cookie
+is the server's part: while the 202 clears it, a late one signs the next account out of the browser. The request is sent
+without credentials, which prevents that only while the API is on another origin than the app. The release image has the
+API on the app's own origin, so the 202 must have stopped clearing the cookie before the switch is turned on.
 
 ## Policy matrix (summary)
 
