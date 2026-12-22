@@ -25,6 +25,7 @@ import com.parkio.parking.application.recommendation.ranking.RankingMetrics;
 import com.parkio.parking.application.recommendation.ranking.RankingProperties;
 import com.parkio.parking.application.recommendation.ranking.RankingStatus;
 import com.parkio.parking.application.recommendation.ranking.RankingVersion;
+import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationService;
 import com.parkio.parking.application.recommendation.ranking.shadow.BoundedShadowEvaluationStore;
 import com.parkio.parking.application.recommendation.ranking.shadow.FakeShadowParkingRanker;
 import com.parkio.parking.application.recommendation.ranking.shadow.ShadowRankingMetrics;
@@ -62,6 +63,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionOperations;
 
 class RecommendationApplicationServiceTest {
 
@@ -424,7 +430,8 @@ class RecommendationApplicationServiceTest {
                 new RecommendationMetrics(new SimpleMeterRegistry()),
                 queued::add,
                 Duration.ofMillis(20),
-                2);
+                2,
+                TransactionOperations.withoutTransaction());
         when(community.searchNearby(any())).thenReturn(List.of());
 
         ParkingException ex = assertThrows(
@@ -435,6 +442,110 @@ class RecommendationApplicationServiceTest {
         queued.forEach(Runnable::run);
 
         assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+    }
+
+    @Test
+    void eachChannelReadsInOneReadOnlyTransactionWithADeadline() {
+        RecordingTransactionManager transactions = new RecordingTransactionManager();
+        RecommendationApplicationService bounded = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                new DeterministicParkingCandidateRanker(clock),
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                disabledShadowOrchestrator(),
+                null,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                Runnable::run,
+                RecommendationApplicationService.CHANNEL_BUDGET,
+                2,
+                RecommendationApplicationService.boundedReads(transactions, Duration.ofMillis(1500)));
+        when(community.searchNearby(any())).thenAnswer(invocation -> {
+            assertTrue(transactions.open);
+            return List.of();
+        });
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            assertTrue(transactions.open);
+            throw new IllegalStateException("query cancelled at the deadline");
+        });
+
+        RecommendationResult result = bounded.recommend(query(true, true, 10));
+
+        assertEquals(InventoryChannelStatus.EMPTY, result.communityStatus());
+        assertEquals(InventoryChannelStatus.DEGRADED, result.municipalStatus());
+        assertEquals(2, transactions.begun.size());
+        for (TransactionDefinition definition : transactions.begun) {
+            assertTrue(definition.isReadOnly());
+            assertEquals(2, definition.getTimeout(), "1.5 s rounds up to whole seconds");
+        }
+        assertFalse(transactions.open);
+        assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));
+        assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.MUNICIPAL_FACILITY));
+    }
+
+    @Test
+    void aQueryTimeoutThatWouldSwitchTheDeadlineOffIsRefused() {
+        RecordingTransactionManager transactions = new RecordingTransactionManager();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> RecommendationApplicationService.boundedReads(transactions, Duration.ZERO));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> RecommendationApplicationService.boundedReads(transactions, Duration.ofSeconds(-1)));
+    }
+
+    @Test
+    void shadowAndEvaluationGetTheDistanceCapOfTheRanking() {
+        rankingProperties.setEnabled(true);
+        rankingProperties.setDistanceCapMeters(2400);
+        rankingProperties.validate();
+        ShadowRankingOrchestrator shadow = mock(ShadowRankingOrchestrator.class);
+        RankingEvaluationService evaluations = mock(RankingEvaluationService.class);
+        RecommendationApplicationService observed = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                new DeterministicParkingCandidateRanker(clock),
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                shadow,
+                evaluations,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                Runnable::run);
+        when(community.searchNearby(any())).thenReturn(List.of(
+                spot("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 38.4501, 27.2001, "A")));
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+
+        observed.recommend(query(true, true, 10));
+
+        verify(evaluations).maybeCreateEvaluation(any(), any(), any(), eq(false), eq(1500), eq(2400), eq(USER));
+        verify(shadow).maybeEvaluateAsync(any(), any(), any(), eq(false), eq(1500), eq(2400), any(), any());
+    }
+
+    /** Records what each transaction asked for; there is no database behind it. */
+    private static final class RecordingTransactionManager implements PlatformTransactionManager {
+        private final List<TransactionDefinition> begun = new java.util.ArrayList<>();
+        private boolean open;
+
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            begun.add(definition);
+            open = true;
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            open = false;
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            open = false;
+        }
     }
 
     @Test

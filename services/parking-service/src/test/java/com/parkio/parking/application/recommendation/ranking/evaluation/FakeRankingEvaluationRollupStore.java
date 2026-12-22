@@ -61,13 +61,6 @@ final class FakeRankingEvaluationRollupStore implements RankingEvaluationRollupS
         return doomed.size();
     }
 
-    @Override
-    public int deleteExpiredRawBeforeWatermark(
-            Instant expiresBefore, Instant createdBefore, int batchSize) {
-        // Raw deletion handled by FakeRankingEvaluationStore in integration-style unit tests.
-        return 0;
-    }
-
     List<RankingEvaluationRollupRecord> allRows() {
         List<RankingEvaluationRollupRecord> result = new ArrayList<>();
         byHour.values().forEach(result::addAll);

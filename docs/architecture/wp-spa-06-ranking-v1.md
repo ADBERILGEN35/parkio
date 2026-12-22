@@ -96,9 +96,15 @@ One bounded batch call:
 
 `GET /api/v1/places/favourites/parking/status?targetIds=…`
 
-Headers: `X-Gateway-Auth`, `X-User-Id`. Timeouts short; no retries.
+Headers: `X-Gateway-Auth`, `X-User-Id`. No retries.
 **Fail-open**: empty set → favourite factor 0. Does **not** mark inventory
 `DEGRADED`.
+
+The recommendation waits for this call, so it is bounded twice:
+
+- `parkio.user.client.lookup-budget` (300 ms) covers the whole exchange, from connecting to the last byte.
+- The circuit breaker `user-favourites` pauses the lookup for 30 s when half of the last 10 calls failed (from
+  the fifth call on). A paused lookup counts as `parkio.spa.ranking.favourite_lookup{outcome="skipped"}`.
 
 ## Ordering / tie-breaks
 

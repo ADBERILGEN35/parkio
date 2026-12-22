@@ -41,6 +41,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Dual-inventory recommendation orchestration (WP-SPA-05 / WP-SPA-06).
@@ -71,9 +74,18 @@ public class RecommendationApplicationService {
      * Default of {@code parkio.spa.recommendations.channel-max-in-flight}. Channel work abandoned at
      * the deadline cannot be interrupted and keeps its pooled connection until its query ends. At
      * most this many tasks per channel may run (abandoned ones included); beyond it the channel is
-     * DEGRADED at once, so both channels together hold at most 4 of the 8 pooled connections.
+     * DEGRADED at once, so both channels together hold at most 4 of the 8 pooled connections. What to
+     * settle before the flag goes on is listed in docs/architecture/wp-spa-05-recommendations-api.md.
      */
     static final int DEFAULT_CHANNEL_MAX_IN_FLIGHT = 2;
+
+    /**
+     * Default of {@code parkio.spa.recommendations.query-timeout}: how long the inventory queries of one
+     * channel may run in the database, counted from the moment they have a connection. Equal to
+     * {@link #CHANNEL_BUDGET}, so it cuts off only work whose request has already given up on it, and
+     * frees that work's connection and permit.
+     */
+    static final String DEFAULT_QUERY_TIMEOUT = "3s";
 
     private static final Duration CAPACITY_LOG_INTERVAL = Duration.ofMinutes(1);
 
@@ -100,6 +112,7 @@ public class RecommendationApplicationService {
     private final Clock clock;
     private final RecommendationMetrics metrics;
     private final Executor executor;
+    private final TransactionOperations inventoryReads;
 
     @Autowired
     public RecommendationApplicationService(
@@ -113,8 +126,11 @@ public class RecommendationApplicationService {
             RankingEvaluationService rankingEvaluationService,
             Clock clock,
             RecommendationMetrics metrics,
+            PlatformTransactionManager transactionManager,
             @Value("${parkio.spa.recommendations.channel-max-in-flight:" + DEFAULT_CHANNEL_MAX_IN_FLIGHT + "}")
-                    int channelMaxInFlight) {
+                    int channelMaxInFlight,
+            @Value("${parkio.spa.recommendations.query-timeout:" + DEFAULT_QUERY_TIMEOUT + "}")
+                    Duration queryTimeout) {
         this(
                 communityParking,
                 municipalFacilities,
@@ -128,7 +144,8 @@ public class RecommendationApplicationService {
                 metrics,
                 Executors.newVirtualThreadPerTaskExecutor(),
                 CHANNEL_BUDGET,
-                channelMaxInFlight);
+                channelMaxInFlight,
+                boundedReads(transactionManager, queryTimeout));
     }
 
     RecommendationApplicationService(
@@ -156,7 +173,8 @@ public class RecommendationApplicationService {
                 metrics,
                 executor,
                 CHANNEL_BUDGET,
-                DEFAULT_CHANNEL_MAX_IN_FLIGHT);
+                DEFAULT_CHANNEL_MAX_IN_FLIGHT,
+                TransactionOperations.withoutTransaction());
     }
 
     RecommendationApplicationService(
@@ -172,7 +190,8 @@ public class RecommendationApplicationService {
             RecommendationMetrics metrics,
             Executor executor,
             Duration channelBudget,
-            int channelMaxInFlight) {
+            int channelMaxInFlight,
+            TransactionOperations inventoryReads) {
         if (channelMaxInFlight < 1) {
             throw new IllegalArgumentException("parkio.spa.recommendations.channel-max-in-flight must be at least 1");
         }
@@ -191,6 +210,22 @@ public class RecommendationApplicationService {
         this.clock = clock;
         this.metrics = metrics;
         this.executor = executor;
+        this.inventoryReads = inventoryReads;
+    }
+
+    /**
+     * One read-only transaction per channel with a deadline. The deadline covers every query in it, JPA
+     * and JDBC alike: each statement gets the time that is left, and PostgreSQL cancels the one that
+     * exceeds it. Transaction timeouts are whole seconds, so a fraction is rounded up.
+     */
+    static TransactionOperations boundedReads(PlatformTransactionManager transactionManager, Duration queryTimeout) {
+        if (queryTimeout == null || queryTimeout.isZero() || queryTimeout.isNegative()) {
+            throw new IllegalArgumentException("parkio.spa.recommendations.query-timeout must be positive");
+        }
+        TransactionTemplate reads = new TransactionTemplate(transactionManager);
+        reads.setReadOnly(true);
+        reads.setTimeout(Math.toIntExact(queryTimeout.plusSeconds(1).minusNanos(1).toSeconds()));
+        return reads;
     }
 
     public RecommendationResult recommend(RecommendationQuery raw) {
@@ -289,7 +324,9 @@ public class RecommendationApplicationService {
                     outcome.version(),
                     outcome.status(),
                     partial,
-                    query.radiusMeters());
+                    query.radiusMeters(),
+                    config.distanceCapMeters(),
+                    query.requesterUserId());
             if (evaluationId != null) {
                 result = new RecommendationResult(
                         result.destination(),
@@ -330,6 +367,7 @@ public class RecommendationApplicationService {
                     limited,
                     partial,
                     query.radiusMeters(),
+                    config.distanceCapMeters(),
                     evaluationId,
                     executor);
         }
@@ -540,7 +578,7 @@ public class RecommendationApplicationService {
             // finally block, and the permit would be lost.
             return ChannelFetch.pending(CompletableFuture.supplyAsync(() -> {
                 try {
-                    return work.get();
+                    return inventoryReads.execute(status -> work.get());
                 } finally {
                     permits.release();
                 }

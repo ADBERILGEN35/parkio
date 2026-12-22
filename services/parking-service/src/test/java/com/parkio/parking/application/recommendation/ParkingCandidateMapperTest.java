@@ -142,6 +142,49 @@ class ParkingCandidateMapperTest {
                 .anyMatch(r -> r.code() == RecommendationReasonCode.HIGH_CAPACITY));
     }
 
+    /**
+     * The clients translate exactly these English titles (frontend/packages/geo/src/recommendationPresentation.ts)
+     * and show any other title as a real name. Changing one here puts English text on their cards.
+     */
+    @Test
+    void titlesOfCandidatesWithoutANameStayTheOnesTheClientsTranslate() {
+        assertEquals("Community parking", communityTitle(null, null));
+        assertEquals("Community parking", communityTitle(" ", " "));
+        assertEquals("Near the school", communityTitle(null, " Near the school "));
+
+        assertEquals("on street", municipalTitle(null, null, MunicipalFacilityType.ON_STREET));
+        assertEquals("off street", municipalTitle(" ", " ", MunicipalFacilityType.OFF_STREET));
+        assertEquals("unknown", municipalTitle(null, null, MunicipalFacilityType.UNKNOWN));
+        assertEquals("Municipal facility", municipalTitle(null, null, null));
+        assertEquals("Belediye", municipalTitle(null, "Belediye", MunicipalFacilityType.ON_STREET));
+        assertEquals(3, MunicipalFacilityType.values().length, "a new facility type needs a client translation");
+    }
+
+    private static String communityTitle(String address, String description) {
+        return ParkingCandidateMapper.fromCommunity(communitySpot(address, description), DEST_LAT, DEST_LNG).title();
+    }
+
+    private static String municipalTitle(String name, String operator, MunicipalFacilityType type) {
+        FacilityView view = new FacilityView(
+                UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc"),
+                name,
+                operator,
+                type,
+                null,
+                38.4505,
+                27.2005,
+                null,
+                null,
+                null,
+                MunicipalOccupancyFreshness.UNAVAILABLE,
+                "attr",
+                "OSM",
+                NOW,
+                null,
+                MunicipalAccessClassification.PUBLIC);
+        return ParkingCandidateMapper.fromMunicipal(view, DEST_LAT, DEST_LNG).title();
+    }
+
     private static FacilityView facility(
             MunicipalOccupancyFreshness freshness,
             Integer available,
@@ -167,14 +210,18 @@ class ParkingCandidateMapperTest {
     }
 
     private static ParkingSpot communitySpot() {
+        return communitySpot("Alsancak Cad.", null);
+    }
+
+    private static ParkingSpot communitySpot(String address, String description) {
         return new ParkingSpot(
                 UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
                 UUID.fromString("11111111-1111-1111-1111-111111111111"),
                 UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"),
                 38.4502,
                 27.2002,
-                "Alsancak Cad.",
-                null,
+                address,
+                description,
                 false,
                 Set.of(VehicleType.SEDAN),
                 ParkingContext.STREET_PARKING,

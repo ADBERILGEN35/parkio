@@ -77,8 +77,45 @@ Reasons describe; they do not rank.
 | One fails | return survivors; `partial=true`; failed channel `DEGRADED` |
 | Both fail | `503 RECOMMENDATION_INVENTORIES_UNAVAILABLE` |
 | Channel still running after the shared 3 s budget | counted as failed (`DEGRADED`) |
+| Channel already has `channel-max-in-flight` (2) lookups running | `DEGRADED` at once, no wait |
 | Intentionally excluded | `DISABLED` (not degraded) |
 | Success empty | `EMPTY` |
+
+## Limits
+
+| Limit | Key (default) | What it bounds |
+|-------|---------------|----------------|
+| Request budget | fixed, 3 s | how long the request waits for both channels |
+| In-flight cap | `parkio.spa.recommendations.channel-max-in-flight` (2) | lookups per channel at once, abandoned ones included; both channels together hold at most 4 of the 8 pooled connections |
+| Query timeout | `parkio.spa.recommendations.query-timeout` (3s) | database time of one channel, from the moment it has a connection |
+| Favourites budget | `parkio.user.client.lookup-budget` (300ms) | the whole user-service call (WP-SPA-06) |
+
+Each channel reads in one read-only transaction with the query timeout as its deadline. A lookup the request
+has given up on is not interrupted, but PostgreSQL cancels its query at the deadline, so its connection and its
+place under the cap are free again at most `query-timeout` after it got the connection. The timeout counts in
+whole seconds.
+
+## Before the flag goes on in production
+
+The flag is off. These points are open; none of them changes a default here.
+
+1. **The in-flight cap turns a burst into errors.** The cap does not queue: the third request that arrives while
+   two are being answered is refused on both channels at once and gets `503
+   RECOMMENDATION_INVENTORIES_UNAVAILABLE`, however fast the queries are. Three drivers searching in the same
+   moment are enough. Let a refused lookup wait briefly for a place (some hundreds of milliseconds, inside the
+   3 s budget, holding no connection meanwhile) before the channel counts as `DEGRADED`. Raising the cap alone
+   only moves the number.
+2. **The cap and the pool belong together.** `2 × channel-max-in-flight` connections, plus one per request for
+   the evaluation row when WP-SPA-14B is on, must leave enough of the pool (8) for spot creation, claims, Kafka
+   consumers and the schedulers. Raise the pool, and the database's connection limit with it, before the cap.
+3. **Load test on production-size data.** Measure both nearby queries and the endpoint with at least 20 requests
+   at once, and choose cap, wait and pool from the result. Watch the pool's pending connections and the share of
+   `partial` and `503` answers.
+4. **Refusals are only logged** (`recommendation inventory channel at capacity`, once a minute per channel). Add
+   a counter and an alert for them and for the 503 rate.
+5. **Favourites need both sides.** `PARKIO_SPA_RANKING_FAVOURITES_ENABLED` here and
+   `PARKIO_SPA_FAVOURITES_ENABLED` in user-service go on together. Alone, the first one gets `404` for every
+   lookup, and the circuit breaker keeps the factor at 0.
 
 ## Cache
 
