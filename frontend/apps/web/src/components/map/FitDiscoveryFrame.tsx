@@ -1,6 +1,6 @@
 import { LngLatBounds } from 'maplibre-gl';
-import { useEffect, useRef } from 'react';
-import { useMap } from 'react-map-gl/maplibre';
+import { useCallback, useEffect, useRef } from 'react';
+import { useMap, type MapRef } from 'react-map-gl/maplibre';
 import type { LatLng } from './mapConfig';
 import { mapTopInset, TOP_OVERLAY_CLEARANCE, type MapTopOverlayRef } from './mapTopInset';
 
@@ -14,6 +14,11 @@ const FIT_PADDING = {
   right: 72,
 } as const;
 
+/** Room above the topmost point, in pixels: at least enough for a marker below the controls. */
+function topPadding(map: MapRef, topOverlayRef: MapTopOverlayRef | undefined): number {
+  return Math.max(FIT_PADDING.top, mapTopInset(map.getContainer(), topOverlayRef) + TOP_OVERLAY_CLEARANCE);
+}
+
 export interface FitDiscoveryFrameProps {
   /** Discovery anchor (user location or destination) — always included in the frame. */
   anchor: LatLng;
@@ -25,7 +30,8 @@ export interface FitDiscoveryFrameProps {
   enabled: boolean;
   /**
    * Controls drawn over the top of the map. The frame keeps every point at least a marker's half height
-   * below them, so no marker starts under them (Asana 1219147334320125).
+   * below them, so no marker starts under them (Asana 1219147334320125), also when a notice makes them
+   * taller while the map still shows the frame.
    */
   topOverlayRef?: MapTopOverlayRef;
 }
@@ -45,6 +51,28 @@ export function FitDiscoveryFrame({
   const { current: map } = useMap();
   const appliedRevisionRef = useRef<string | null>(null);
   const openedAtRef = useRef(anchor);
+  /** The frame the map was given last. */
+  const frameRef = useRef<{ bounds: LngLatBounds; top: number } | null>(null);
+  /** Something else has moved the map since it opened, or since that frame. */
+  const movedRef = useRef(false);
+
+  useEffect(() => {
+    if (!map) return;
+    const onMoveStart = () => {
+      movedRef.current = true;
+    };
+    map.on('movestart', onMoveStart);
+    return () => {
+      map.off('movestart', onMoveStart);
+    };
+  }, [map]);
+
+  const fit = useCallback((target: MapRef, bounds: LngLatBounds, top: number, duration: number) => {
+    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom: MAX_FIT_ZOOM, duration });
+    frameRef.current = { bounds, top };
+    // The camera reports the start of this move before fitBounds returns.
+    movedRef.current = false;
+  }, []);
 
   useEffect(() => {
     if (!map || !enabled || points.length === 0) return;
@@ -54,6 +82,7 @@ export function FitDiscoveryFrame({
     // animation there would download the tiles of every zoom level on its way.
     const opening =
       appliedRevisionRef.current === null &&
+      !movedRef.current &&
       openedAtRef.current.lat === anchor.lat &&
       openedAtRef.current.lng === anchor.lng;
 
@@ -69,12 +98,7 @@ export function FitDiscoveryFrame({
         bounds.extend([point.lng, point.lat]);
       }
 
-      const topInset = mapTopInset(map.getContainer(), topOverlayRef);
-      map.fitBounds(bounds, {
-        padding: { ...FIT_PADDING, top: Math.max(FIT_PADDING.top, topInset + TOP_OVERLAY_CLEARANCE) },
-        maxZoom: MAX_FIT_ZOOM,
-        duration: opening ? 0 : 700,
-      });
+      fit(map, bounds, topPadding(map, topOverlayRef), opening ? 0 : 700);
     };
 
     if (opening) {
@@ -88,7 +112,22 @@ export function FitDiscoveryFrame({
     const timer = window.setTimeout(apply, 80);
 
     return () => window.clearTimeout(timer);
-  }, [map, enabled, revision, anchor.lat, anchor.lng, points, topOverlayRef]);
+  }, [map, enabled, revision, anchor.lat, anchor.lng, points, topOverlayRef, fit]);
+
+  useEffect(() => {
+    const overlay = topOverlayRef?.current;
+    if (!map || !enabled || !overlay || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const frame = frameRef.current;
+      if (!frame || movedRef.current) return;
+      const top = topPadding(map, topOverlayRef);
+      // More than half of the map is no notice but a list in its place, with no room left for a frame.
+      if (top <= frame.top || top > map.getContainer().clientHeight / 2) return;
+      fit(map, frame.bounds, top, 300);
+    });
+    observer.observe(overlay);
+    return () => observer.disconnect();
+  }, [map, enabled, topOverlayRef, fit]);
 
   return null;
 }

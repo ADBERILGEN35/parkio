@@ -3,13 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FitDiscoveryFrame } from './FitDiscoveryFrame';
 
 /** A map whose only 'load' event is over, while isStyleLoaded() is false again (its sources still load). */
-const fakeMap = vi.hoisted(() => ({
-  fitBounds: vi.fn(),
-  isStyleLoaded: () => false,
-  getContainer: () => document.createElement('div'),
-  once: () => undefined,
-  off: () => undefined,
-}));
+const fakeMap = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  return {
+    // Like MapLibre, each camera move reports its start before it returns.
+    fitBounds: vi.fn<(...args: unknown[]) => void>(() => listeners.forEach((listener) => listener())),
+    moveByUser: () => listeners.forEach((listener) => listener()),
+    isStyleLoaded: () => false,
+    getContainer: () => {
+      const container = document.createElement('div');
+      Object.defineProperty(container, 'clientHeight', { value: 736 });
+      return container;
+    },
+    once: () => undefined,
+    on: (_type: string, listener: () => void) => void listeners.add(listener),
+    off: (_type: string, listener: () => void) => void listeners.delete(listener),
+  };
+});
 
 vi.mock('react-map-gl/maplibre', () => ({ useMap: () => ({ current: fakeMap }) }));
 
@@ -47,7 +57,7 @@ describe('FitDiscoveryFrame', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
   });
 
-  // E2E-WE-05: an animated first frame downloads the tiles of every zoom level on its way.
+  // An animated first frame downloads the tiles of every zoom level on its way.
   it('puts a new map on its first frame at once, and animates the later ones', () => {
     const { rerender } = render(frame());
     // Before any timer: the map asks for its first tiles in the next frames.
@@ -59,6 +69,71 @@ describe('FitDiscoveryFrame', () => {
     rerender(frame({ revision: 'r2' }));
     act(() => void vi.advanceTimersByTime(100));
     expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({ duration: 700 });
+  });
+
+  it('animates back when the user moved the map before the first answer', () => {
+    const { rerender } = render(frame({ enabled: false }));
+    fakeMap.moveByUser();
+    rerender(frame());
+    act(() => void vi.advanceTimersByTime(100));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    expect(fakeMap.fitBounds.mock.calls[0]![1]).toMatchObject({ duration: 700 });
+  });
+
+  describe('when the controls over the map grow', () => {
+    let overlayBottom = 0;
+    let overlayGrew: () => void = () => undefined;
+    const overlay = document.createElement('div');
+    overlay.getBoundingClientRect = () => ({ bottom: overlayBottom }) as DOMRect;
+    const topOverlayRef = { current: overlay };
+    const growTo = (bottom: number) => {
+      overlayBottom = bottom;
+      act(() => overlayGrew());
+    };
+
+    beforeEach(() => {
+      overlayBottom = 160;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            overlayGrew = callback;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('frames again, so that no marker is left under them', () => {
+      render(frame({ topOverlayRef }));
+      const topOf = (call: number) =>
+        (fakeMap.fitBounds.mock.calls[call]![1] as { padding: { top: number } }).padding.top;
+      growTo(228);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+      expect(topOf(1) - topOf(0)).toBe(68);
+
+      // The same room, or less, needs no new frame.
+      growTo(228);
+      growTo(90);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a map alone that the user has moved', () => {
+      render(frame({ topOverlayRef }));
+      fakeMap.moveByUser();
+      growTo(228);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the map alone when they cover most of it, as the list of a failed map does', () => {
+      render(frame({ topOverlayRef }));
+      growTo(580);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('animates to a place searched before anything was framed', () => {
