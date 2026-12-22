@@ -1520,7 +1520,10 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
   revokes the user's active refresh tokens; restoration re-enables login without
-  resurrecting old tokens), `notification-service` (inform the user; a suspension also
+  resurrecting old tokens; a decision of moderation-service is also a row in the admin audit
+  log, with `caseId`, `caseReason` and `moderatorId`; for a SUPER_ADMIN account it applies only
+  an active SUPER_ADMIN's decision, and never one that suspends the last SUPER_ADMIN who can
+  sign in), `notification-service` (inform the user; a suspension also
   deactivates the user's active device tokens registered no later than its `occurredAt`),
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
