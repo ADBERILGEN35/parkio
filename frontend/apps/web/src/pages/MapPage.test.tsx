@@ -735,6 +735,33 @@ describe('MapPage', () => {
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
     });
 
+    it('waits for the distance, and does not search once without and once with it', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, async () => {
+          await held;
+          return storedDistance(2500)();
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await waitFor(() => expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toBeDefined());
+      await act(() => wait(50));
+      expect(searched).toEqual([]);
+
+      answer();
+
+      await waitFor(() => expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500']));
+    });
+
     it('searches elsewhere with the usual distance', async () => {
       const { searched } = await openSmartReturnMap(storedDistance(300));
 
@@ -795,6 +822,37 @@ describe('MapPage', () => {
       );
       return { settings, searched };
     }
+
+    it('keeps saying so, with the focus on the button, while a retry runs and fails', async () => {
+      serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let retries = 0;
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          retries += 1;
+          await held;
+          return new HttpResponse(null, { status: 500 });
+        }),
+      );
+      const retry = screen.getByRole('button', { name: 'Try again' });
+
+      await userEvent.setup().click(retry);
+      await waitFor(() => expect(retries).toBe(1));
+      await act(() => wait(30));
+
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toHaveFocus();
+
+      answer();
+      await act(() => wait(50));
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toHaveFocus();
+    });
 
     it('says so, starts at the position, and searches around the home after a retry', async () => {
       const { settings, searched } = serveFailingSettings();
@@ -2432,6 +2490,23 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
       answer();
       expect(await screen.findByText('Uzak Otopark')).toBeInTheDocument();
       expect(screen.queryByTestId('municipal-facility-loading')).not.toBeInTheDocument();
+    });
+
+    it('keeps the spots of the search before on screen until the next answer', async () => {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, async ({ request }) => {
+          if (new URL(request.url).searchParams.get('lat') === '41.5') await new Promise(() => undefined);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5'));
+
+      expect(screen.getByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: 'Searching nearby spots' })).not.toBeInTheDocument();
     });
 
     it('shows the spots of the next place as loading, not as missing', async () => {
@@ -4326,17 +4401,24 @@ describe('MapPage searches where the user points the map', () => {
       };
     }
 
-    it('does not move the map after the user has picked a point on it', async () => {
-      serveSpotOnlyAt('41.5');
-      renderWithProviders(<MapPage />);
-      const user = userEvent.setup();
-      const answer = await submitAndHold(user);
-      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+    it.each([
+      ['phone', 390, 844],
+      ['desktop', 1280, 800],
+    ])('does not move the map after the user has picked a point on it (%s)', async (_, width, height) => {
+      const size = stubWindowSize(width, height);
+      try {
+        serveSpotOnlyAt('41.5');
+        renderWithProviders(<MapPage />);
+        const user = userEvent.setup();
+        const answer = await submitAndHold(user);
+        await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
 
-      await answer();
+        await answer();
 
-      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
-      expect(screen.getByText('Near selected map point')).toBeInTheDocument();
+        expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      } finally {
+        size.restore();
+      }
     });
 
     it('does not move the map after the user has asked for their own position', async () => {

@@ -237,6 +237,20 @@ describe('PlaceSearch', () => {
     });
   });
 
+  it('opens the list again after Escape without asking again', async () => {
+    const calls = serveSearch({ results: konakMatches });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    const input = await typeKonak();
+    await screen.findByRole('option', { name: /Konak Mahallesi/ });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(calls.count).toBe(1);
+  });
+
   describe('as a combobox', () => {
     it('owns a named listbox of options, says how many there are, and passes axe', async () => {
       serveSearch({ results: [place('1', 'Konak'), { ...place('2', 'Alsancak'), secondary: 'Alsancak' }] });
