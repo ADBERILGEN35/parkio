@@ -160,7 +160,7 @@ jobs:
 
       # Supply-chain: verify the wrapper jar is an unmodified official Gradle distribution.
       - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Build + unit tests
         run: ./gradlew --no-daemon build -PparkioVersion=${{ needs.version.outputs.version }}
@@ -225,7 +225,7 @@ jobs:
 
       - name: Attest SBOMs
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "sbom/*.cdx.json"
 
@@ -599,7 +599,7 @@ jobs:
       # org has attestations enabled.
       - name: Attest image provenance
         if: ${{ needs.version.outputs.publish == 'true' && !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ steps.refs.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
