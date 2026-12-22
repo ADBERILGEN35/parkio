@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 
-type ToastKind = 'success' | 'error' | 'warning' | 'info';
+type ToastKind = 'success' | 'error' | 'warning' | 'info' | 'copyable';
 
 function toastId(kind: ToastKind, message: string) {
   return `${kind}:${message}`;
@@ -16,15 +16,23 @@ export function showError(message: string) {
 
 /**
  * An error with text the user has to copy by hand, such as a link the app could neither share nor
- * copy (#811). It stays until the user closes it, and one tap selects the whole text.
+ * copy (#811). It stays until the user closes it or the account's session ends in this tab (see
+ * {@link dismissCopyableTexts}), and one tap selects the whole text.
  */
 export function showErrorWithCopyableText(message: string, text: string) {
   toast.error(message, {
-    id: toastId('error', `${message}\n${text}`),
+    id: toastId('copyable', `${message}\n${text}`),
     description: text,
     duration: Infinity,
     classNames: { description: 'select-all break-all' },
   });
+}
+
+/** Takes every text to copy off the screen, and leaves the other messages: it belongs to one account. */
+export function dismissCopyableTexts() {
+  for (const { id } of toast.getToasts()) {
+    if (String(id).startsWith(toastId('copyable', ''))) toast.dismiss(id);
+  }
 }
 
 /**
