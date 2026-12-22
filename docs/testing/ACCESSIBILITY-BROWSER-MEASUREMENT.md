@@ -15,7 +15,7 @@ Later commits change only the measurement harness and this document, not the web
 ## Method
 
 - **Browser and engine:** Playwright 1.60 with Chromium, desktop viewport.
-  - axe-core 4.10.2, resolved through `jest-axe`, so the unit tests and the browser use the same engine.
+  - axe-core as `jest-axe` brings it (4.10.2 in the measurement above, 4.12.1 since #1022), so the unit tests and the browser use the same engine.
   - axe runs with the WCAG 2.0, 2.1 and 2.2 **A and AA** tags only.
   - Best-practice rules are not part of the pass criterion. A missing `main` landmark is recorded but not failed.
 - **Per page and locale:**
