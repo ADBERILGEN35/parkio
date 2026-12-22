@@ -56,12 +56,15 @@ Never introduces `EXPIRED`. Forgotten ACTIVE sessions become COMPLETED.
 | `parkio.lifecycle.parking-session-stale.fixed-delay-ms` | `PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS` | `3600000` |
 | `parkio.parking.session.scheduler-rate` | `PARKIO_PARKING_SESSION_SCHEDULER_RATE` | `PT1H` |
 | `parkio.parking.session.scheduler-batch-size` | `PARKIO_PARKING_SESSION_SCHEDULER_BATCH_SIZE` | `100` |
-| `parkio.lifecycle.parking-session-stale.batch-size` | `PARKIO_PARKING_SESSION_STALE_BATCH_SIZE` | (legacy override; prefer scheduler-batch-size) |
+| `parkio.lifecycle.parking-session-stale.batch-size` | `PARKIO_PARKING_SESSION_STALE_BATCH_SIZE` | `0` (legacy override of `scheduler-batch-size`, which `0` leaves in force; not mapped in Compose) |
 | `parkio.parking.session.reminders-enabled` | `PARKIO_PARKING_SESSION_REMINDERS_ENABLED` | `true` |
 | `parkio.parking.session.auto-complete-enabled` | `PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED` | `true` |
 | `parkio.parking.session.notification-enabled` | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED` | `true` |
 | `parkio.parking.session.retention-enabled` | `PARKIO_PARKING_SESSION_RETENTION_ENABLED` | `false` |
 | `parkio.parking.session.retention-after` | `PARKIO_PARKING_SESSION_RETENTION_AFTER` | `P365D` |
+
+Set a value in the host's env file and recreate parking-service. `docker/docker-compose.apps.yml` passes each
+variable on, except the legacy one, with the default above.
 
 Ordering constraint (startup): `confirm-after < reminder-2-after < auto-complete-after` (strict).
 
