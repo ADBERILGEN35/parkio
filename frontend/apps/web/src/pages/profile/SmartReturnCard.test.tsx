@@ -132,6 +132,33 @@ describe('SmartReturnCard home area', () => {
     expect(screen.queryByLabelText('Home area')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['elsewhere', alsancak],
+    ['straight north of the saved one', { ...alsancak, lng: configured.homeLongitude! }],
+    ['straight east of the saved one', { ...alsancak, lat: configured.homeLatitude! }],
+  ])('calls a picked area %s saved only once the server has it', async (_name, place) => {
+    useSmartReturnServer();
+    server.use(
+      http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({ results: [place] })),
+      http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) =>
+        HttpResponse.json({ ...configured, ...((await request.json()) as Partial<SmartReturnSettings>) }),
+      ),
+    );
+    renderCard();
+    const user = await openSettings();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.type(await screen.findByLabelText('Home area'), 'Alsancak');
+    await user.click(await screen.findByRole('option', { name: /Alsancak/ }));
+    expect(await screen.findByText('Not saved yet')).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.queryByText('Not saved yet')).not.toBeInTheDocument();
+  });
+
   it('cancels "Change" and keeps the saved area', async () => {
     useSmartReturnServer();
     renderCard();

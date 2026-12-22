@@ -176,6 +176,7 @@
     "homeArea": "Home area",
     "savedArea": "Saved area",
     "saved": "Saved",
+    "notSaved": "Not saved yet",
     "change": "Change",
     "deleteHome": "Delete saved home area",
     "deleteHomeTitle": "Delete your saved home area?",

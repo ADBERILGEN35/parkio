@@ -592,6 +592,8 @@ function SmartReturnSettingsForm({
   const homeLatitude = watch('homeLatitude');
   const homeLongitude = watch('homeLongitude');
   const hasHome = homeLatitude !== null && homeLongitude !== null;
+  // A pick only fills the form; it is stored with the button below.
+  const homeStored = homeLatitude === settings.homeLatitude && homeLongitude === settings.homeLongitude;
 
   const onSelectPlace = (place: GeocodeResult) => {
     setValue('homeLatitude', place.lat, { shouldDirty: true, shouldValidate: true });
@@ -625,6 +627,7 @@ function SmartReturnSettingsForm({
     <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
       <HomeLocationField
         hasHome={hasHome}
+        stored={homeStored}
         label={homeLabel}
         error={errors.homeLatitude?.message}
         onSelect={onSelectPlace}
@@ -745,11 +748,14 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
 
 function HomeLocationField({
   hasHome,
+  stored,
   label,
   error,
   onSelect,
 }: {
   hasHome: boolean;
+  /** Whether the home shown is the one the server has. */
+  stored: boolean;
   label: string;
   error?: string;
   onSelect: (place: GeocodeResult) => void;
@@ -760,7 +766,7 @@ function HomeLocationField({
   // Set when "Change" is cancelled, so focus goes back to it instead of to the page.
   const [refocusChange, setRefocusChange] = useState(false);
 
-  // Collapse back to the saved chip whenever a home becomes set (e.g. after a pick).
+  // Collapse back to the chip whenever a home becomes set (e.g. after a pick).
   useEffect(() => {
     if (hasHome) setEditing(false);
   }, [hasHome]);
@@ -781,10 +787,14 @@ function HomeLocationField({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body-md font-medium text-on-surface">{label || t('smartReturn.savedArea')}</span>
-            <span className="flex items-center gap-xs text-label-sm text-secondary">
-              <Icon name="check" className="text-[14px] leading-none" />
-              {t('smartReturn.saved')}
-            </span>
+            {stored ? (
+              <span className="flex items-center gap-xs text-label-sm text-secondary">
+                <Icon name="check" className="text-[14px] leading-none" />
+                {t('smartReturn.saved')}
+              </span>
+            ) : (
+              <span className="block text-label-sm text-on-surface-variant">{t('smartReturn.notSaved')}</span>
+            )}
           </span>
           <button
             ref={changeRef}

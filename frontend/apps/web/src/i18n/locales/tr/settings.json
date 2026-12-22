@@ -176,6 +176,7 @@
     "homeArea": "Ev alanı",
     "savedArea": "Kayıtlı alan",
     "saved": "Kaydedildi",
+    "notSaved": "Henüz kaydedilmedi",
     "change": "Değiştir",
     "deleteHome": "Kayıtlı ev alanını sil",
     "deleteHomeTitle": "Kayıtlı ev alanınız silinsin mi?",

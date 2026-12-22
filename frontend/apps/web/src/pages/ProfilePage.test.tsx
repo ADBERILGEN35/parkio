@@ -1746,9 +1746,10 @@ describe('ProfilePage', () => {
     const options = await screen.findAllByRole('option', { name: /Konak/ });
     await user.click(options[0]);
 
-    // No raw coordinates are ever shown — only a friendly saved-area chip.
+    // No raw coordinates are ever shown — only the area's name, not called saved before it is.
     expect(await screen.findByText('İzmir')).toBeInTheDocument();
-    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Home latitude')).not.toBeInTheDocument();
   });
 
