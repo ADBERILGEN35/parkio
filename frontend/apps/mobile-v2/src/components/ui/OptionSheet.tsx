@@ -75,14 +75,14 @@ export function OptionSheet<T extends string>({
   useDismissed(visible, onDismissed);
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={title}>
-      {hint ? (
-        <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hint}>
-          {hint}
-        </AppText>
-      ) : null}
-      <ScrollView bounces={false} style={styles.list}>
+    <Sheet visible={visible} onClose={onClose} title={title} scrollable>
+      <ScrollView bounces={false} style={hint ? styles.listWithHint : styles.list}>
         <View style={styles.listInner}>
+          {hint ? (
+            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hint}>
+              {hint}
+            </AppText>
+          ) : null}
           {options.map((option) => {
             const isSelected = option.value === selected;
             const danger = option.tone === 'danger';
@@ -140,7 +140,9 @@ export function OptionSheet<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  hint: { marginTop: -6 },
+  // With large text the hint alone can fill a small screen: it scrolls with the options, without the limit.
+  listWithHint: { marginTop: -6 },
+  hint: { marginBottom: 4 },
   list: { maxHeight: 440 },
   listInner: { gap: 8, paddingBottom: 4 },
   optionDisabled: { opacity: 0.55 },
