@@ -17,9 +17,11 @@ are affected.
 | Backend SBOM | CycloneDX Gradle plugin, per service (runtime classpath) | `buildSrc` convention plugin → `:services:<svc>:cyclonedxBom` |
 | Frontend SBOM | Trivy `fs` → CycloneDX (reads `pnpm-lock.yaml`) | `supply-chain.yml`, `release.yml` |
 | Image SBOM | Trivy `image` → CycloneDX | `release.yml` |
-| Provenance (portable) | `provenance.json` manifest (commit/run/time/version/branch) | `supply-chain.yml`, attached to releases |
-| Provenance (cryptographic) | GitHub Artifact Attestations, keyless OIDC — **gated** | `vars.ATTESTATIONS_ENABLED` |
-| Image signing | Cosign keyless (OIDC, GHCR) — **gated** | `vars.PUBLISH_IMAGES` |
+| Provenance (portable) | `provenance.json` manifest (commit/run/time/version/branch) | `supply-chain.yml` workflow artifact (90 days) |
+| Provenance of candidate images | Cosign keyless SLSA attestation, verified at deploy | `candidate-publish.yml` (last section) |
+| Provenance of release images | GitHub Artifact Attestation, keyless OIDC — with a publish, **no run has succeeded yet** | `release.yml` |
+| Provenance of the SBOM files | GitHub Artifact Attestations — **off** | `vars.ATTESTATIONS_ENABLED` |
+| Release image signing | Cosign keyless (OIDC, GHCR) — **gated** | `vars.PUBLISH_IMAGES` or the `publish_images` input |
 | Image identity | OCI labels + `IMAGE_VERSION`/`IMAGE_REVISION`/`IMAGE_CREATED` build-args | every `services/*/Dockerfile` |
 | Build integrity | Gradle wrapper validation, reproducible archives | `backend-ci.yml`, `release.yml`, convention plugin |
 | Dependency provenance | Dependabot (gradle, npm, docker, actions) + Trivy gates | `dependabot.yml`, `security-ci.yml` |
@@ -53,14 +55,23 @@ to the draft GitHub Release.
 ## 3. Artifact provenance
 
 Every artifact is traceable to **commit SHA · workflow run · build timestamp · version ·
-branch** two ways:
+branch** by a portable manifest, and some by a signed attestation:
 
-1. **Portable manifest (always on).** `supply-chain.yml` writes `provenance.json` and the
-   release attaches it. No external dependency — works on any repo, public or private.
-2. **Cryptographic attestation (gated).** `actions/attest-build-provenance` (keyless, OIDC)
-   produces signed SLSA provenance for the SBOMs and, when images are published, for the
-   image digests. Gated behind `vars.ATTESTATIONS_ENABLED` because it needs a public repo or
-   GitHub Advanced Security — flip the variable to enable, no code change.
+1. **Portable manifest (always on).** `supply-chain.yml` writes `provenance.json` on every push to
+   `api` and `master` and keeps it as a workflow artifact for 90 days. A release does not attach it.
+2. **Release images.** When `release.yml` publishes, `actions/attest-build-provenance` (keyless, OIDC)
+   attests each image digest and stores the attestation next to the image in GHCR. No run of this
+   step has succeeded so far. GitHub refuses such attestations in a private personal repository: the
+   step failed every image job of v1.0.0-rc4 and was skipped after that while this one was private.
+   The next publishing release is the first proof. If the step fails then, the images are already
+   pushed and signed, and no draft release is made.
+3. **SBOM files (off).** Three steps, one in `release.yml` and two in `supply-chain.yml`, would
+   attest where the SBOM *files* were built. The repository variable `ATTESTATIONS_ENABLED` is not
+   set, and no run of them is known. They stay off: nothing verifies them, they do not tie an SBOM to an
+   image, and each push to `api` would add entries to the public Sigstore transparency log,
+   which cannot be removed. Setting the variable to `true` turns them on; the repository is public,
+   so GitHub no longer refuses them. To attest an image's SBOM, use `actions/attest` with
+   `sbom-path` and the image digest instead.
 
 Images additionally self-describe via OCI labels baked at build time:
 `org.opencontainers.image.{title,description,source,url,documentation,vendor,version,revision,created}`.
@@ -72,7 +83,10 @@ is intentionally omitted until a `LICENSE` file exists in the repo.
 ## 4. Image signing readiness (Cosign)
 
 The release workflow contains **keyless** Cosign signing (`cosign sign --yes <image>@<digest>`)
-and OIDC-based image attestation. They run only when `vars.PUBLISH_IMAGES == 'true'`, so:
+and OIDC-based image attestation. They run only when `vars.PUBLISH_IMAGES == 'true'` or the run was
+started with `publish_images`, and only from a tag. The cosign version is the one in
+`scripts/lib/cosign-pin.env`; `scripts/ci/check_workflow_security.py` fails when a workflow names
+another one or none. So:
 
 - **Today:** images build and are SBOM-scanned at the release commit, but are not pushed or
   signed — nothing requires GHCR or any secret. Fully portable.
@@ -89,12 +103,14 @@ Triggered by pushing a semver tag `vX.Y.Z` (or `workflow_dispatch` with a `versi
 `release.yml` runs:
 
 1. **version** — validates and pins the semver version + build timestamp.
-2. **verify** — Gradle wrapper validation, `build` (unit), `integrationTest` (Testcontainers).
-3. **sbom** — backend + frontend CycloneDX SBOMs, uploaded + (gated) attested.
+2. **verify** and **verify-integration**, side by side — Gradle wrapper validation and `build` (unit)
+   in one, every `integrationTest` (Testcontainers) in the other, with the 75-minute limit of the
+   nightly run on `api`. The images and the draft release need both.
+3. **sbom** — backend + frontend CycloneDX SBOMs, uploaded (their attestation is off, see §3).
 4. **images** — builds all 10 OCI-labelled images with reproducible `:vX.Y.Z` and
    `:sha-<commit>` tags, generates per-image SBOMs, and (gated) pushes + signs + attests.
 5. **release** — `environment: release` (add required reviewers for a hard gate) creates a
-   **DRAFT** GitHub Release with all SBOMs + provenance attached.
+   **DRAFT** GitHub Release with all SBOMs attached.
 
 **Nothing is published automatically.** The draft release is the manual approval gate: a
 human reviews the SBOMs/scans and clicks **Publish**. Image publish/signing is a second,
@@ -106,7 +122,7 @@ independent gate (`PUBLISH_IMAGES`).
 - [ ] Decide version `vX.Y.Z` (semver). Breaking API/event change → major.
 - [ ] Tag: `git tag vX.Y.Z && git push origin vX.Y.Z` (or run *Release* via dispatch).
 - [ ] Watch `release.yml`: verify + SBOM + image jobs green.
-- [ ] Review the **draft** release: SBOM components, Trivy results, provenance manifest.
+- [ ] Review the **draft** release: SBOM components, Trivy results.
 - [ ] (If publishing images) confirm `PUBLISH_IMAGES=true`, check signatures with `cosign verify`.
 - [ ] Click **Publish release**.
 - [ ] Record the release in the rollback log (§6).
@@ -131,8 +147,8 @@ Rollback safety rests on **immutable, content-addressable image tags**:
   restore drill). Prefer expand/contract migrations so image rollback stays safe. In production
   a database restore is BLOCKED (see `disaster-recovery-runbook.md`), so there a release is
   recovered with a forward fix.
-- **Provenance for forensics:** the `:sha-` tag + `provenance.json` + (when enabled)
-  attestations tie any deployed image back to its exact commit and build.
+- **Provenance for forensics:** the `:sha-` tag + the image labels + (when published)
+  the image attestation tie any deployed image back to its exact commit and build.
 
 > **Recommended improvement:** keep a short, append-only `deploy log` (version, image digest,
 > commit, date, who) so "what is running and how do we get back" is answerable in seconds.
@@ -146,9 +162,10 @@ Rollback safety rests on **immutable, content-addressable image tags**:
 - Elevated scopes (`id-token`, `attestations`, `packages`, `contents: write`) are granted at
   the **job** level only where consumed (SBOM/image/release jobs), never workflow-wide.
 - Gradle wrapper validation runs on every backend PR and in the release flow.
-- Actions are pinned to major-version tags and **kept current by Dependabot**
-  (`github-actions` ecosystem). Pinning to full commit SHAs is the next hardening step — see
-  §9; it is deferred because unverifiable SHAs must not be hand-invented.
+- Third-party actions are pinned to full commit SHAs, GitHub's own (`actions/*`, `github/*`) to
+  major-version tags, and both are **kept current by Dependabot** (`github-actions` ecosystem).
+  `scripts/ci/check_workflow_security.py` checks the pins in the workflows and in the composite
+  actions under `.github/actions`.
 - The release `concurrency` group uses `cancel-in-progress: false` so a release is never
   interrupted mid-flight.
 
@@ -171,10 +188,9 @@ Run on the dev box (WSL); see the sprint report for full output.
 
 ## 9. Remaining gaps / next steps
 
-- Pin GitHub Actions to commit SHAs (Dependabot can maintain digests).
 - Select the final open-source license, replace the license-status placeholder,
   and populate `org.opencontainers.image.licenses`.
-- Enable `ATTESTATIONS_ENABLED` and `PUBLISH_IMAGES` once the repo is on an org/GHAS + GHCR.
+- Watch the image attestation step in the next publishing release: no run of it has succeeded yet (§3).
 - Add a deploy log + (later) automated rollback in the CD layer (out of scope here — no
   Kubernetes/Helm/ArgoCD per constraints).
 - Reproducible jars are enabled (stable order, zeroed timestamps); full bit-for-bit image
