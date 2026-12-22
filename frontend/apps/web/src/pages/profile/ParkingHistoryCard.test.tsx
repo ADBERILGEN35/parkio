@@ -1,5 +1,5 @@
 import type { ParkingSessionResponse } from '@parkio/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
@@ -367,6 +367,59 @@ describe('ParkingHistoryCard', () => {
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
     // The other row is usable again: nothing waits for the second read.
     expect(screen.getByTestId('parking-history-delete')).toBeEnabled();
+  });
+
+  it.each([
+    {
+      what: 'one record',
+      trigger: 'parking-history-delete',
+      question: 'Remove this parking record from your history? This cannot be undone.',
+      keep: 'parking-history-keep-record',
+      confirm: 'parking-history-confirm-delete',
+    },
+    {
+      what: 'all records',
+      trigger: 'parking-history-delete-all',
+      question:
+        'Delete all completed and cancelled parking history? Your active parking session is not affected.',
+      keep: 'parking-history-keep-all',
+      confirm: 'parking-history-confirm-delete-all',
+    },
+  ])('keeps the keyboard with the question about $what, also when it fails (WM-19)', async (row) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const failure = async () => {
+      await held;
+      return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'nope'), { status: 500 });
+    };
+    server.use(
+      http.get(historyUrl(), () => HttpResponse.json({ items: [completed], nextCursor: null })),
+      http.delete(`${API_BASE}/parking/sessions/${completed.id}`, failure),
+      http.delete(`${API_BASE}/parking/sessions/history`, failure),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+    await screen.findByText('Completed');
+
+    const ask = async () => {
+      screen.getByTestId(row.trigger).focus();
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('dialog', { name: row.question })).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId(row.keep)).toHaveFocus());
+    };
+
+    await ask();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId(row.trigger)).toHaveFocus());
+
+    await ask();
+    await user.click(screen.getByTestId(row.confirm));
+    // Too late to take it back: the question stays until the answer is there.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId(row.trigger)).toHaveFocus());
   });
 
   it('preserves the row when single delete fails', async () => {

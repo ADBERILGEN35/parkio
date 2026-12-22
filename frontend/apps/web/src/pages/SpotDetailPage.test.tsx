@@ -431,6 +431,52 @@ describe('SpotDetailPage', () => {
     expect(claimCalls).toBe(0);
   });
 
+  it('keeps the keyboard with the claim question, before, after and when it fails (WM-19)', async () => {
+    useSpotHandlers();
+    let claims = 0;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, async () => {
+        claims += 1;
+        if (claims > 1) return HttpResponse.json({ ...spot, status: 'FILLED' });
+        await held;
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 });
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+    const claim = () => screen.getByRole('button', { name: 'I parked here' });
+    await screen.findByRole('button', { name: 'I parked here' });
+
+    const ask = async () => {
+      claim().focus();
+      await user.keyboard('{Enter}');
+      const question = screen.getByRole('dialog', {
+        name: 'This saves your parked location and marks the spot filled for everyone. Continue?',
+      });
+      // On the answer that changes nothing: the press that opened it must not answer it.
+      await waitFor(() => expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    };
+
+    await ask();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(claim()).toHaveFocus());
+
+    await ask();
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    // Too late to take it back: the question stays until the answer is there.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(claim()).toHaveFocus());
+
+    await ask();
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus());
+  });
+
   it('preserves an existing ACTIVE session when claim returns ACTIVE_PARKING_SESSION_EXISTS', async () => {
     useSpotHandlers();
     let activeFetches = 0;

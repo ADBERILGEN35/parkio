@@ -9,7 +9,8 @@ import {
 
 /**
  * Inline confirmation panel with dialog semantics for map chrome.
- * Focus trap, Escape → onDismiss, initial focus, restore previous focus.
+ * Focus trap, Escape → onDismiss, initial focus, restore previous focus. A button that the panel takes
+ * the place of is gone before the panel can note it: pass its ref as `returnFocusRef`.
  */
 export function InlineConfirmPanel({
   title,
@@ -18,6 +19,7 @@ export function InlineConfirmPanel({
   onDismiss,
   dismissDisabled = false,
   initialFocusRef,
+  returnFocusRef,
   children,
   className,
   testId,
@@ -28,6 +30,7 @@ export function InlineConfirmPanel({
   onDismiss: () => void;
   dismissDisabled?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
   className?: string;
   testId?: string;
@@ -52,9 +55,10 @@ export function InlineConfirmPanel({
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      previouslyFocused.current?.focus?.();
+      // Read now, when the button is back on the page.
+      (returnFocusRef?.current ?? previouslyFocused.current)?.focus?.();
     };
-  }, [initialFocusRef]);
+  }, [initialFocusRef, returnFocusRef]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {

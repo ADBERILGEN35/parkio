@@ -27,13 +27,14 @@ import {
   type ReportSpotFormValues,
   type VerifySpotFormValues,
 } from '@parkio/validation';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
+import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
@@ -769,6 +770,10 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
   const [confirmingClaim, setConfirmingClaim] = useState(false);
+  const claimPromptId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelClaimRef = useRef<HTMLButtonElement>(null);
   // A double click must not send the irreversible claim twice before the pending state renders.
   const claimInFlight = useRef(false);
   const refreshAfterRefusal = useRefreshAfterRefusal(spot.id);
@@ -811,6 +816,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       onSuccess: () => {
         setClaimed(true);
         setConfirmingClaim(false);
+        // The question and its button are gone for good: the keyboard stays on this card.
+        headingRef.current?.focus();
         showSuccess(t('spotDetail.claimSuccess'));
       },
       onError: (error) => {
@@ -829,7 +836,11 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
 
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
-      <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="m-0 flex items-center gap-sm text-title-lg text-on-surface focus:outline-none"
+      >
         <Icon name="bolt" className="text-primary" />
         {t('spotDetail.actions')}
       </h2>
@@ -926,8 +937,18 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               </p>
             ) : confirmingClaim ? (
               // Explicit confirmation for an irreversible, everyone-visible change.
-              <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md">
-                <p className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface">
+              <InlineConfirmPanel
+                className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
+                labelledBy={claimPromptId}
+                onDismiss={() => setConfirmingClaim(false)}
+                dismissDisabled={claimMutation.isPending}
+                initialFocusRef={cancelClaimRef}
+                returnFocusRef={claimButtonRef}
+              >
+                <p
+                  id={claimPromptId}
+                  className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface"
+                >
                   <Icon name="warning" className="text-[16px] leading-none text-tertiary" />
                   {t('spotDetail.claimConfirmPrompt')}
                 </p>
@@ -941,6 +962,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
     {claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
                   </Button>
                   <Button
+                    ref={cancelClaimRef}
                     variant="ghost"
                     onClick={() => setConfirmingClaim(false)}
                     disabled={claimMutation.isPending}
@@ -949,9 +971,10 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                     {t('actions.cancel', { ns: 'common' })}
                   </Button>
                 </div>
-              </div>
+              </InlineConfirmPanel>
             ) : (
               <Button
+                ref={claimButtonRef}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
                 disabled={disabled}
