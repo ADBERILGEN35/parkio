@@ -224,8 +224,10 @@ describe('MySpotsPage with a rejection that came after the listing ended (D-B6)'
     appealDeadline: '2026-07-13T13:00:00Z',
   };
 
+  const decisionPage = `/reports?caseId=${decision.id}`;
+
   function renderPage() {
-    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+    return renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
   }
 
   it.each(['EXPIRED', 'FILLED'] as const)('says why on the %s spot, and where to appeal', async (status) => {
@@ -238,7 +240,7 @@ describe('MySpotsPage with a rejection that came after the listing ended (D-B6)'
     ).toBeInTheDocument();
     const [rejected, untouched] = screen.getAllByRole('listitem');
     if (status === 'EXPIRED') expect(rejected).toHaveTextContent('Shown on the map; its listing has ended.');
-    expect(within(rejected!).getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', '/reports');
+    expect(within(rejected!).getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', decisionPage);
     expect(untouched).not.toHaveTextContent(/moderator/);
   });
 
@@ -249,8 +251,15 @@ describe('MySpotsPage with a rejection that came after the listing ended (D-B6)'
     );
     renderPage();
 
-    expect(await screen.findByRole('link', { name: 'See the decision' })).toHaveAttribute('href', '/reports');
+    expect(await screen.findByRole('link', { name: 'See the decision' })).toHaveAttribute('href', decisionPage);
     expect(screen.queryByRole('link', { name: 'Appeal this decision' })).not.toBeInTheDocument();
+  });
+
+  it('names a misuse in the words for the person it is about', async () => {
+    useMySpotsHandlers([{ ...spot, status: 'EXPIRED' }], [{ ...decision, reason: 'ABUSE_REPORT' }]);
+    renderPage();
+
+    expect(await screen.findByText(/Reason: Misuse of the service\.$/)).toBeInTheDocument();
   });
 
   it.each(['AI_UNCERTAIN', 'SOMETHING_NEW'])('gives no reason it cannot name (%s)', async (reason) => {
@@ -292,9 +301,10 @@ describe('MySpotsPage with a rejection that came after the listing ended (D-B6)'
 
   it('asks for the decisions only when a listing has ended', async () => {
     const reads = useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}6`, status: 'PENDING_REVIEW' }]);
-    renderPage();
+    const { queryClient } = renderPage();
 
     expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(reads.decisions).toBe(0);
   });
 });

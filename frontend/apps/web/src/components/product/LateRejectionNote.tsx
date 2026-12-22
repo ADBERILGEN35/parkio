@@ -20,7 +20,10 @@ export function LateRejectionNote({ spot }: { spot: Pick<PublicSpot, 'id' | 'sta
           ? t('mySpots.lateRejectionReason', { reason: caseReasonLabel(rejection.reason, t) })
           : t('mySpots.lateRejection')}
       </p>
-      <Link to="/reports" className="mt-xs inline-block text-label-md font-semibold text-primary">
+      <Link
+        to={`/reports?caseId=${encodeURIComponent(rejection.id)}`}
+        className="mt-xs inline-block text-label-md font-semibold text-primary"
+      >
         {t(rejection.appealable ? 'reports.appealThisDecision' : 'mySpots.seeDecision')}
       </Link>
     </>

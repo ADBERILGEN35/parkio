@@ -821,16 +821,20 @@ describe('SpotDetailPage with a rejection that came after the listing ended (D-B
     expect(
       await screen.findByText('A moderator rejected this spot after its listing ended. Reason: Wrong location.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', '/reports');
+    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute(
+      'href',
+      '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
+    );
   });
 
   it('neither asks nor tells anybody else', async () => {
     useSpotHandlers();
     serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: false });
     const reads = serveDecision();
-    renderSpotDetail();
+    const { queryClient } = renderSpotDetail();
 
     expect(await screen.findByText(/can no longer be verified or claimed/)).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryByText(/moderator rejected/)).not.toBeInTheDocument();
     expect(reads.decisions).toBe(0);
   });
