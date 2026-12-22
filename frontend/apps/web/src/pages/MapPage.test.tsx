@@ -643,6 +643,21 @@ describe('MapPage', () => {
     });
   });
 
+  it('takes the Smart Return banner away once the user searches elsewhere (WM-11)', async () => {
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+    );
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+    expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+    expect(screen.getByText('Near your saved home area')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+    expect(await screen.findByText('Near selected map point')).toBeInTheDocument();
+    expect(screen.queryByText('Showing parking near your saved home.')).not.toBeInTheDocument();
+  });
+
   // A reload, or Back from a detail page, opens the map the URL describes also in this mode (E2E-WB-41).
   describe('Smart Return map with a search in the URL (WM-3)', () => {
     async function openedAt(url: string) {

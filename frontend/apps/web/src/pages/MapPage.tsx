@@ -631,8 +631,12 @@ function MapView({
   const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
   const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
   const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
+  // Only while the search is the one around the home: its sentence names the results on the page.
   const showSmartReturnReadyBanner =
-    smartReturnMode && smartReturnBannerOpen && smartReturnHomeConfigured;
+    smartReturnMode &&
+    smartReturnBannerOpen &&
+    smartReturnHomeConfigured &&
+    centerSource?.kind === 'home';
   const showSmartReturnSetupNotice =
     smartReturnMode &&
     smartReturnBannerOpen &&
