@@ -782,6 +782,7 @@ public class AuthApplicationService {
      * may know that the account exists, unlike a caller of the public resend, which stays silent about it.
      * Uses the locale stored at registration.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resendVerificationForUser(AuthUser user) {
         if (user.emailVerified()) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already verified.");
