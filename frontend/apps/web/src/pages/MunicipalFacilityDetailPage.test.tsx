@@ -231,7 +231,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       availabilityObservationTimestamp: '2026-11-30T10:00:00Z',
       sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
     });
-    // The server answers LIVE at 10:01; the page then stays open and does not refetch.
+    // The server answers LIVE at 10:01; the page then stays open and no later read succeeds.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-11-30T10:01:00Z'));
 
@@ -239,6 +239,11 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-occupancy')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () =>
+        HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 }),
+      ),
+    );
 
     await act(async () => {
       vi.setSystemTime(new Date('2026-11-30T10:19:40Z'));
@@ -256,6 +261,42 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
       'Live data temporarily out of date',
     );
+  });
+
+  it('asks again while it stays open, and stops once the car park is gone (WM-20)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    const observedAt = new Date().toISOString();
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+        hits += 1;
+        if (hits === 3) return HttpResponse.json({ code: 'NOT_FOUND', message: 'Not found' }, { status: 404 });
+        return HttpResponse.json(
+          makeMunicipalFacility({
+            id: FACILITY_ID,
+            contributingSourceKeys: ['izmir-izum-otoparklar'],
+            availabilitySource: 'izmir-izum-otoparklar',
+            availabilityFreshness: 'LIVE',
+            freshness: 'LIVE',
+            availableSpaces: hits === 1 ? 45 : 12,
+            capacityTotal: 100,
+            lastUpdatedAt: observedAt,
+            availabilityObservationTimestamp: observedAt,
+          }),
+        );
+      }),
+    );
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-available')).toHaveTextContent('45');
+
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(30_000);
+    await waitFor(() => expect(screen.getByTestId('municipal-occupancy-available')).toHaveTextContent('12'));
+
+    await pass(30_000);
+    expect(await screen.findByTestId('municipal-facility-detail-not-found')).toBeInTheDocument();
+    await pass(90_000);
+    expect(hits).toBe(3);
   });
 
   it('renders OSM static occupancy copy without inventing free spaces', async () => {
