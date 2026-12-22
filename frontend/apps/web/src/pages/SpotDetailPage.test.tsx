@@ -947,6 +947,8 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
     serveActiveSession({});
     await pressRetry();
     expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+    // The button that held the focus is gone: the keyboard goes on from the page, not from its start.
+    expect(document.body).not.toHaveFocus();
     expect(saidEnded).not.toHaveBeenCalled();
     stop();
   });
