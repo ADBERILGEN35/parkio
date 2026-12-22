@@ -478,7 +478,7 @@ class RecommendationApplicationServiceTest {
         assertEquals(2, transactions.begun.size());
         for (TransactionDefinition definition : transactions.begun) {
             assertTrue(definition.isReadOnly());
-            assertEquals(3, definition.getTimeout(), "1.5 s rounded up, and the second Hibernate rounds away");
+            assertEquals(3, definition.getTimeout(), "1.5 s rounded up, and one second for the rounding of each query");
         }
         assertFalse(transactions.open);
         assertEquals(2, bounded.availablePermits(ParkingCandidateChannel.COMMUNITY_SPOT));

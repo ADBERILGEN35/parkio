@@ -218,10 +218,11 @@ public class RecommendationApplicationService {
      * and JDBC alike: each statement gets the time that is left, and PostgreSQL cancels the one that
      * exceeds it.
      *
-     * <p>Transaction timeouts are whole seconds, and Hibernate rounds the time that is left down where
-     * Spring's JDBC support rounds it up. The transaction therefore gets one second more than the
-     * timeout: a query that ends within the timeout is never cancelled, and one that does not is
-     * cancelled less than two seconds after it, counted from the moment the channel has its connection.
+     * <p>Every statement gets the time that is left in whole seconds, and for a JPA query that starts
+     * later in the transaction it can be rounded down: 1.3 s become 1 s. The transaction therefore gets
+     * one second more than the timeout: a query that ends within the timeout is never cancelled, and one
+     * that does not is cancelled less than two seconds after it, counted from the moment the channel has
+     * its connection.
      */
     static TransactionOperations boundedReads(PlatformTransactionManager transactionManager, Duration queryTimeout) {
         if (queryTimeout == null || queryTimeout.isZero() || queryTimeout.isNegative()) {

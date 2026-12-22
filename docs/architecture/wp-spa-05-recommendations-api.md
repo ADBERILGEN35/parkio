@@ -93,8 +93,9 @@ Reasons describe; they do not rank.
 Each channel reads in one read-only transaction with the query timeout as its deadline. A lookup the request
 has given up on is not interrupted, but PostgreSQL cancels its query at the deadline, so its connection and its
 place under the cap are free again less than two seconds after the query timeout, counted from the moment the
-channel has its connection. The timeout counts in whole seconds, and the transaction gets one second more, because
-Hibernate rounds the time that is left down: a query that ends within the timeout is never cancelled.
+channel has its connection. The timeout counts in whole seconds. The transaction gets one second more, because each
+query gets the time that is left in whole seconds and it can be rounded down: a query that ends within the timeout
+is never cancelled.
 
 ## Before the flag goes on in production
 

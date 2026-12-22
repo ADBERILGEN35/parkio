@@ -79,16 +79,23 @@ class RecommendationQueryDeadlinePostgresIT {
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
     }
 
-    /** Hibernate rounds the time that is left down to whole seconds: without the extra one this query had 1 s. */
+    /**
+     * The second query of each transaction starts with 1.3 of the 2 s left and ends in time. For JPA those
+     * 1.3 s are rounded to 1 s, so without the extra second of the transaction it was cancelled.
+     */
     @Test
-    void aQueryThatEndsWithinTheTimeoutIsNotCancelled() {
+    void aLaterQueryThatEndsWithinTheTimeoutIsNotCancelled() {
         TransactionOperations reads =
                 RecommendationApplicationService.boundedReads(transactionManager, Duration.ofSeconds(2));
 
-        Object throughJpa = reads.execute(status ->
-                entityManager.createNativeQuery("SELECT count(*) FROM pg_sleep(1.5)").getSingleResult());
-        Long throughJdbc = reads.execute(status ->
-                jdbc.queryForObject("SELECT count(*) FROM pg_sleep(1.5)", Long.class));
+        Object throughJpa = reads.execute(status -> {
+            entityManager.createNativeQuery("SELECT count(*) FROM pg_sleep(0.7)").getSingleResult();
+            return entityManager.createNativeQuery("SELECT count(*) FROM pg_sleep(1.2)").getSingleResult();
+        });
+        Long throughJdbc = reads.execute(status -> {
+            jdbc.queryForObject("SELECT count(*) FROM pg_sleep(0.7)", Long.class);
+            return jdbc.queryForObject("SELECT count(*) FROM pg_sleep(1.2)", Long.class);
+        });
 
         assertThat(((Number) throughJpa).longValue()).isEqualTo(1);
         assertThat(throughJdbc).isEqualTo(1);
