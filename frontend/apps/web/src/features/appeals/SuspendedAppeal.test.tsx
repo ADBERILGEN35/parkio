@@ -300,7 +300,8 @@ describe('SuspendedAppeal', () => {
 
     await openSession(user);
 
-    expect(await screen.findByText('Your account is active again. Sign in to continue.')).toBeInTheDocument();
+    // The shared error catalogue's text, as the phone app shows it.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Your account is not suspended\. Sign in to continue\.$/);
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
