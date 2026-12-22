@@ -1,8 +1,9 @@
 import type { CaseAboutMe, Spot } from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parkingKeys } from '@/data/keys';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
@@ -73,12 +74,33 @@ describe('MySpotsPage', () => {
     });
     await vi.waitFor(() => expect(reads).toBe(2));
     expect(screen.getByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
+    // The page says so, instead of showing old cards as current (WM-6).
+    expect(await screen.findByText("Couldn't refresh this page. It may be out of date.")).toBeInTheDocument();
 
     // The next successful read shows the decision.
     await act(async () => {
       vi.advanceTimersByTime(31_000);
     });
     expect(await screen.findByText('Active')).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
+  });
+
+  it('reads the list again from the notice of a failed refresh (WM-6)', async () => {
+    useMySpotsHandlers([spot]);
+    const { queryClient } = renderWithProviders(<MySpotsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/my-spots'],
+    });
+    await screen.findByText('Active');
+
+    failNextRead('/parking/my-spots');
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: parkingKeys.mySpots() });
+    });
+    const notice = await screen.findByTestId('refresh-failed');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument());
   });
 
   it('counts down while the list stays the same (WM-5)', async () => {
@@ -344,6 +366,8 @@ describe('MySpotsPage after a failed read (E2E-WE-41)', () => {
     failNextRead('/parking/my-spots');
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
 
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
     await pressRetry();
     expect(await screen.findByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();

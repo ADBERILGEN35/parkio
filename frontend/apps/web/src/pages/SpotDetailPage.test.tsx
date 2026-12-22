@@ -1,6 +1,6 @@
 import type { PublicSpot, Spot } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -522,6 +522,7 @@ describe('SpotDetailPage', () => {
       vi.advanceTimersByTime(30_000);
     });
     expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
     expect(reads).toBe(3);
 
     // A spot that is gone is not polled again.
@@ -529,6 +530,34 @@ describe('SpotDetailPage', () => {
       vi.advanceTimersByTime(65_000);
     });
     expect(reads).toBe(3);
+  });
+
+  it('says that the page is out of date while its refresh fails, and offers another try (WM-6)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useSpotHandlers();
+    let failing = false;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        failing
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 })
+          : HttpResponse.json(spot),
+      ),
+    );
+    renderSpotDetail();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
+
+    failing = true;
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(await screen.findByText("Couldn't refresh this page. It may be out of date.")).toBeInTheDocument();
+    const notice = screen.getByTestId('refresh-failed');
+    expect(screen.getByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+
+    failing = false;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument());
   });
 
   it('keeps the actions open when a fast device clock is past the server expiry', async () => {

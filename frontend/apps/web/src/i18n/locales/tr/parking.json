@@ -95,6 +95,7 @@
     "notListed": "Haritada gösterilmiyor",
     "lifetimeEnded": "Sona erdi",
     "lessThanMinuteLeft": "1 dakikadan az kaldı",
+    "refreshFailed": "Sayfa yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
     "reviewFailedTitle": "İnceleme tamamlanamadı",
     "reviewFailedBody": "Bu paylaşım süresi içinde incelenemediği için yayınlanmadı. Puanınız etkilenmedi; yeniden paylaşabilirsiniz.",
     "parkingContext": "Park bağlamı",

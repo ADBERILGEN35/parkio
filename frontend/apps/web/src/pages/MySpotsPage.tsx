@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
@@ -23,6 +24,15 @@ export function MySpotsPage() {
 
   return (
     <PageShell title={t('mySpots.title')}>
+      {query.isError && query.data ? (
+        <RefreshFailedNotice
+          testId="refresh-failed"
+          message={t('spotDetail.refreshFailed')}
+          retryLabel={t('map:discovery.refreshRetry')}
+          onRetry={() => void query.refetch()}
+          className="mb-md"
+        />
+      ) : null}
       <Card title={t('mySpots.cardTitle')}>
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />

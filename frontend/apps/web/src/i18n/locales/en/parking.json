@@ -95,6 +95,7 @@
     "notListed": "Not shown on the map",
     "lifetimeEnded": "Ended",
     "lessThanMinuteLeft": "Less than a minute left",
+    "refreshFailed": "Couldn't refresh this page. It may be out of date.",
     "reviewFailedTitle": "Review could not be completed",
     "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
     "parkingContext": "Parking context",

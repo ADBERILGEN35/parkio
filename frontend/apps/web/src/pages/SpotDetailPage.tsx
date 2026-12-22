@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
@@ -118,6 +119,16 @@ function SpotDetail({ spotId }: { spotId: string }) {
           {t('spotDetail.backToMap')}
         </Link>
       </nav>
+
+      {spotQuery.isError && spotQuery.data && !gone ? (
+        <RefreshFailedNotice
+          testId="refresh-failed"
+          message={t('spotDetail.refreshFailed')}
+          retryLabel={t('map:discovery.refreshRetry')}
+          onRetry={() => void spotQuery.refetch()}
+          className="mb-md"
+        />
+      ) : null}
 
       {spotQuery.isPending ? (
         <SpotDetailSkeleton />
