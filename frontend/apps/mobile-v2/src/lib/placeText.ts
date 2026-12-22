@@ -1,12 +1,8 @@
 import { haversineMeters } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 
-/** The province (il) of a place, when the server knows it; older servers do not send it. */
-interface WithProvince {
-  province?: string | null;
-}
-type PlaceText = Pick<GeocodeResult, 'primary' | 'secondary'> & WithProvince;
-type PlaceHit = Pick<GeocodeResult, 'primary' | 'secondary' | 'displayName' | 'lat' | 'lng'> & WithProvince;
+type PlaceText = Pick<GeocodeResult, 'primary' | 'secondary' | 'province'>;
+type PlaceHit = Pick<GeocodeResult, 'primary' | 'secondary' | 'province' | 'displayName' | 'lat' | 'lng'>;
 
 /** Turkish lower case by hand, as in upperCase.ts: the engine's Intl data is not relied on. */
 function folded(text: string): string {
