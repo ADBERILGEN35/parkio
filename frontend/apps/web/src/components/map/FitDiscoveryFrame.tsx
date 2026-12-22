@@ -121,8 +121,10 @@ export function FitDiscoveryFrame({
       const frame = frameRef.current;
       if (!frame || movedRef.current) return;
       const top = topPadding(map, topOverlayRef);
-      // More than half of the map is no notice but a list in its place, with no room left for a frame.
-      if (top <= frame.top || top > map.getContainer().clientHeight / 2) return;
+      // More than half of the map is no notice but the list of a failed map, which leaves no room for
+      // a frame. A map that loads after all is framed under that list: it is framed again once it closes.
+      const mostOfMap = map.getContainer().clientHeight / 2;
+      if (top > mostOfMap || (top <= frame.top && frame.top <= mostOfMap)) return;
       fit(map, frame.bounds, top, 300);
     });
     observer.observe(overlay);

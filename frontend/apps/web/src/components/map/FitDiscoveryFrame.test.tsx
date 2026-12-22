@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FitDiscoveryFrame } from './FitDiscoveryFrame';
+import { TOP_OVERLAY_CLEARANCE } from './mapTopInset';
 
 /** A map whose only 'load' event is over, while isStyleLoaded() is false again (its sources still load). */
 const fakeMap = vi.hoisted(() => {
@@ -134,6 +135,39 @@ describe('FitDiscoveryFrame', () => {
       growTo(580);
       expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('frames a recovered map again once the list that replaced it has closed', () => {
+    let overlayBottom = 580;
+    let overlayChanged: () => void = () => undefined;
+    const overlay = document.createElement('div');
+    overlay.getBoundingClientRect = () => ({ bottom: overlayBottom }) as DOMRect;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          overlayChanged = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      render(frame({ topOverlayRef: { current: overlay } }));
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+      overlayBottom = 160;
+      act(() => overlayChanged());
+
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+      expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({
+        padding: { top: 160 + TOP_OVERLAY_CLEARANCE },
+      });
+      act(() => overlayChanged());
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('animates to a place searched before anything was framed', () => {
