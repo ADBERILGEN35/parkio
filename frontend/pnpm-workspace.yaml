@@ -20,7 +20,7 @@ overrides:
   # CVE-2026-101906 GHSA-mghh-pgcx-3jjj, CVE-2026-101907 GHSA-r4gj-5m52-g5wh,
   # CVE-2026-101909 GHSA-x97p-jq2g-jp4f.
   'axios': '^1.22.0'
-  'postcss': '^8.5.34'
+  'postcss': '^8.5.35'
   'js-yaml': '4.3.2'
   '@xmldom/xmldom@0.8': '0.8.15'
   '@xmldom/xmldom@0.9': '0.9.12'
