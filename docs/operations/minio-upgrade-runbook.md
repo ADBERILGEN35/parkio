@@ -203,7 +203,7 @@ The last three lines must show two old images, exactly one container id and one 
 docker pull "$NEW" && docker pull "$NEW_MC"                             # the wrapper never pulls
 docker image inspect "$OLD" "$OLD_MC" >/dev/null && echo "old images present"
 old_server_in_place
-docker volume ls -q | grep -x "$COPY"
+docker volume ls -q | grep "^$COPY"
 docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint du "$NEW" -sh /data; df -h /
 MINIO_IMAGE="$NEW" MINIO_MC_IMAGE="$NEW_MC" ./scripts/parkio-prod-compose.sh --dry-run up -d --no-build minio-setup
 state; presigned
@@ -213,7 +213,7 @@ flock -n /var/lock/parkio-backup.lock ./scripts/run-production-backup.sh
 Go on only if:
 - the old images are present. **Do not prune images until the upgrade is accepted:** the old server can no longer be pulled from its publisher.
 - `parkio-minio has the old image`. If not, `$OLD_LINES` is from an earlier upgrade: delete that file and run the block of 3a again.
-- the `docker volume ls` line prints nothing. If it prints the copy's name, that is left from an earlier attempt. With the old image in place and no return under way it is not needed: `docker volume rm "$COPY"`.
+- the `docker volume ls` line prints nothing. If it prints a name, that is left from an earlier attempt. With the old image in place and no return under way it is not needed: `docker volume rm "$COPY" "$COPY-verified"`.
 - the disk has room for a second copy of the volume.
 - the dry run ends without `ERROR` and names only `parkio-minio` and `parkio-minio-setup`.
 - `state` prints the number of photos, without an error, and the presigned read is 200.
@@ -226,13 +226,13 @@ docker stop "$MEDIA"
 BEFORE="$(state)"; echo "$BEFORE"
 docker stop parkio-minio
 docker volume inspect "$COPY" >/dev/null 2>&1 && echo "STOP: a copy exists already" ||
-  { create_volume "$COPY" && replace "$VOLUME" "$COPY"; }
+  { replace "$VOLUME" "$COPY" && create_volume "$COPY-verified"; }
 ```
 
-It must print the number of photos, which you note, and `copied, identical`. If not, nothing has changed yet: run `docker start parkio-minio && start_media`, and stop here.
+It must print the number of photos, which you note, `copied, identical`, and the marker `parkio-minio-before-upgrade-verified`. If not, or if the session is lost before the marker exists, nothing has changed yet: run `docker start parkio-minio && start_media`, and stop here. The next block and return A refuse to run without the marker.
 
 ```bash
-set_images "$NEW" "$NEW_MC" && start_minio && same "$(state)" && presigned
+media_has_not_run "$COPY-verified" && set_images "$NEW" "$NEW_MC" && start_minio && same "$(state)" && presigned
 ```
 
 If it prints `STOP: the wrapper failed`, run `old_server_in_place`. When the old image is still there, the new server never started, and this ends the interruption. Repair what the wrapper named before the next attempt:
@@ -258,9 +258,9 @@ The interruption is over.
 1. In the app, open an existing spot photo. Upload a new photo and open it.
 2. `docker logs --since 10m "$MEDIA" 2>&1 | grep -c -i 'access denied'` prints `0`.
 3. `curl -s -o /dev/null -w '%{http_code}\n' https://media.parkio.dev/minio/health/live` prints `403`: the server is still closed to the outside.
-4. Remove the copy the same day. It holds users' photos, and an erasure does not reach it: `docker volume rm "$COPY"`.
+4. Remove the copy the same day. It holds users' photos, and an erasure does not reach it: `docker volume rm "$COPY" "$COPY-verified"`.
 5. Run the backup command of 3a again. It is the first backup with the new `mc`, and must end with `Backup completed successfully.`
-6. `rm "$OLD_LINES"`, so that the next upgrade does not take these images for the old ones.
+6. `mv "$OLD_LINES" "$OLD_LINES.done"`, so that the next upgrade does not take these images for the old ones. A return after this step first needs `mv "$OLD_LINES.done" "$OLD_LINES"` and the block of 3a again.
 
 Do 4 and 6 only when 1 and 2 are fine. If 1 or 2 fails, use [return B](#return-b-media-service-has-run-since-the-upgrade).
 
@@ -270,7 +270,7 @@ Do 4 and 6 only when 1 and 2 are fine. If 1 or 2 fails, use [return B](#return-b
 
 | When | Way back | Data it needs |
 |---|---|---|
-| Before media-service runs again (3b) | Return A | the copy `parkio-minio-before-upgrade` |
+| Before media-service runs again (3b) | Return A | the copy `parkio-minio-before-upgrade` and its marker |
 | After media-service has run | Return B | the running new server |
 | The application has to go back, MinIO is fine | The normal rollback. It keeps the new MinIO, because `set_images` also changed the env files of the older checkouts | none |
 
@@ -281,11 +281,11 @@ Prefer a fix forward with another build from `docker/minio` when the problem all
 ### Return A: media-service has not run since the upgrade
 
 ```bash
-media_has_not_run "$COPY" && docker stop parkio-minio && replace "$COPY" "$VOLUME" &&
+media_has_not_run "$COPY-verified" && docker stop parkio-minio && replace "$COPY" "$VOLUME" &&
   set_images "$OLD" "$OLD_MC" && start_minio && same "$(state)"
 ```
 
-After `copied, identical` and `SAME STATE`, run `start_media`, check the app as in 3c, and remove the copy: `docker volume rm "$COPY"`. For a `STOP`, see [below](#when-a-return-stops-half-way).
+After `copied, identical` and `SAME STATE`, run `start_media`, check the app as in 3c, and remove the copy: `docker volume rm "$COPY" "$COPY-verified"`. For a `STOP`, see [below](#when-a-return-stops-half-way).
 
 ### Return B: media-service has run since the upgrade
 
@@ -323,7 +323,7 @@ media_has_not_run "$RETURN-verified" && docker stop parkio-minio "$RETURN" && re
 
 ```bash
 docker rm "$RETURN" && docker volume rm "$RETURN" "$RETURN-verified"
-docker volume rm "$COPY" 2>/dev/null || true
+docker volume rm "$COPY" "$COPY-verified" 2>/dev/null || true
 ```
 
 ### When a return stops half way
@@ -332,7 +332,7 @@ This is for return A and for the second block of return B. Start nothing by hand
 - `STOP: not copied`: the volume may be incomplete. Repair the cause, usually disk space, and run the same block again.
 - `STOP: the wrapper failed`: the volume is already right. Repair what the wrapper named, then run `start_minio && same "$(state)"`.
 - `minio-setup` failed, or the state differs: leave media-service stopped and read `docker logs parkio-minio-setup`. The data to repeat the return from is still in `$COPY` or `$RETURN`.
-- `STOP: … does not exist, or media-service has run since it was made`: this run of the block touched nothing. In return A, use return B. In return B, its first block did not finish, or the return was given up after it. If `state` still reads the photos, remove the return server and the marker (`docker rm -f "$RETURN"; docker volume rm "$RETURN" "$RETURN-verified"`) and begin with the first block.
+- `STOP: … does not exist, or media-service has run since it was made`: this run of the block touched nothing. In return A, use return B. In return B, its first block did not finish, or the return was given up after it. If `state` prints the number of photos you noted, remove the return server and the marker (`docker rm -f "$RETURN"; docker volume rm "$RETURN" "$RETURN-verified"`) and begin with the first block.
 
 **If the new server cannot read its own volume and media-service has run,** neither way works. Leave media-service stopped, delete nothing, and follow "Incident response while data recovery is BLOCKED" in [disaster-recovery-runbook.md](disaster-recovery-runbook.md).
 
