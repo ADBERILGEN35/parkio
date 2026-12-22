@@ -47,6 +47,7 @@ beforeEach(() => {
   file.asked = 0;
   vi.spyOn(toast, 'showError').mockReset().mockImplementation(() => undefined);
   vi.spyOn(toast, 'showErrorWithReload').mockReset().mockImplementation(() => undefined);
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
   // The failed file is still on the server: a failed request, not a new release.
   server.use(http.head('*/assets/Pin.js', () => new HttpResponse(null)));
@@ -125,6 +126,48 @@ it('names a new version, and nothing else, when a release replaced the dialog', 
   for (const [message] of vi.mocked(toast.showErrorWithReload).mock.calls) {
     expect(message).toMatch(/^A new version of Parkio is available/);
   }
+});
+
+it.each([
+  ['only a second question to the server would find the file gone', [503, 404], true],
+  ['there is no connection', [404, 404], false],
+])('says that the dialog did not open, and nothing else, when %s', async (_case, statuses, online) => {
+  const answers = [...statuses];
+  server.use(http.head('*/assets/Pin.js', () => new HttpResponse(null, { status: answers.shift() ?? 200 })));
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+  const { cta } = renderControl();
+  await userEvent.setup().click(cta);
+
+  await waitFor(() => expect(toast.showError).toHaveBeenCalledExactlyOnceWith(NOT_ARRIVED));
+  await settle();
+  expect(toast.showErrorWithReload).not.toHaveBeenCalled();
+});
+
+it('stays busy until the server has said whether the dialog is gone, and says nothing after a sign-out', async () => {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const checked = vi.fn();
+  server.use(
+    http.head('*/assets/Pin.js', async () => {
+      checked();
+      await answered;
+      return new HttpResponse(null);
+    }),
+  );
+  const { cta, runtime } = renderControl();
+  await userEvent.setup().click(cta);
+  await waitFor(() => expect(checked).toHaveBeenCalled());
+  await settle();
+  expect(cta).toHaveAttribute('aria-disabled', 'true');
+  expect(toast.showError).not.toHaveBeenCalled();
+
+  act(() => resetAuth(runtime));
+  answer();
+  await waitFor(() => expect(cta).toHaveAttribute('aria-disabled', 'false'));
+  await settle();
+  expect(toast.showError).not.toHaveBeenCalled();
 });
 
 it('says nothing to a driver who signed out while the dialog loaded', async () => {

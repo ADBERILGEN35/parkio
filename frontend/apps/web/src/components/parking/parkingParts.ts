@@ -1,7 +1,6 @@
 import i18n from 'i18next';
 import { useCallback, useEffect, useState } from 'react';
-import { offerReloadWhenGone } from '@/app/onDemandFile';
-import { failedFileState } from '@/lib/chunkReload';
+import { newVersionOffered, offerReloadWhenGone } from '@/app/onDemandFile';
 import { importAgain } from '@/lib/importAgain';
 import { showErrorWithReload } from '@/lib/toast';
 
@@ -41,12 +40,10 @@ export const loadParkingParts = () =>
     ]),
   );
 
-/** Whether only a reload brings the file back. `loadParkingParts` has offered it then: say nothing more. */
-export const replacedByRelease = async (error: unknown) => (await failedFileState(error)) === 'gone';
-
 /**
  * Offers the reload of the page to a driver who has asked again in vain: it also helps when a file
- * that this one imports has failed (see `importAgain`), or when the request got stuck.
+ * that this one imports has failed (see `importAgain`), or when the request got stuck. Not after
+ * `newVersionOffered`.
  */
 export function offerReloadAfterRetry(): void {
   if (navigator.onLine) showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
@@ -70,7 +67,7 @@ export function useParkingParts() {
       (error: unknown) => {
         if (!shown) return;
         setFailed(true);
-        if (retried) void replacedByRelease(error).then((replaced) => replaced || offerReloadAfterRetry());
+        if (retried) void newVersionOffered(error).then((offered) => offered || offerReloadAfterRetry());
       },
     );
     return () => {

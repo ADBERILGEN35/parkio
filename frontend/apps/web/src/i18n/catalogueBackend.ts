@@ -26,8 +26,9 @@ const isStaffNamespace = (namespace: string) =>
 let english: Promise<Catalogues> | undefined;
 let staff: Promise<StaffCatalogues> | undefined;
 
-// A failed or timed-out request is forgotten, so the next attempt imports the file again. English
-// can be chosen again on the same page; a staff page that failed is loaded anew with the page.
+// A failure is forgotten, so the next attempt asks for the file again; after a time-out it waits for
+// the request that is still under way. English can be chosen again on the same page, hence
+// importAgain; a staff page that failed is loaded anew with the page.
 function loadEnglish(): Promise<Catalogues> {
   english ??= importAgain(() => import('./catalogues/en')).then(
     (module) => module.catalogues,

@@ -3,6 +3,9 @@ import { failedFileState, isChunkLoadError } from '@/lib/chunkReload';
 import { showErrorWithReload } from '@/lib/toast';
 import { reportFrontendError } from '@/observability/errorReporting';
 
+/** Per failure, whether the server said that the file is gone. Asked once, so all who tell the user agree. */
+const goneFiles = new WeakMap<Error, Promise<boolean>>();
+
 /**
  * The load of a file the app fetches on first use (WX-28), with what the user needs when it fails.
  *
@@ -22,17 +25,30 @@ export async function offerReloadWhenGone<T>(load: () => Promise<T>): Promise<T>
     const chunkError = isChunkLoadError(error);
     reportFrontendError(error, { source: 'sdk.on-demand-load', chunkError });
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (chunkError && !offline) void offerReloadUnlessFailedRequest(error);
+    if (chunkError && !offline) {
+      const gone = offerReloadUnlessFailedRequest(error);
+      if (error instanceof Error) goneFiles.set(error, gone);
+    }
     throw error;
   }
 }
 
-/** Asks the server about the failed file (up to 3 s), and offers the reload unless it is there. */
-async function offerReloadUnlessFailedRequest(error: unknown): Promise<void> {
+/**
+ * Whether the reload was offered for a new version after this failure of an `offerReloadWhenGone`
+ * load. A caller that would ask the user to try again says nothing then: that cannot help.
+ */
+export async function newVersionOffered(error: unknown): Promise<boolean> {
+  return error instanceof Error && ((await goneFiles.get(error)) ?? false);
+}
+
+/** Asks the server about the failed file (up to 3 s), and offers the reload unless it is there. Answers whether it is gone. */
+async function offerReloadUnlessFailedRequest(error: unknown): Promise<boolean> {
   const state = await failedFileState(error);
-  if (state === 'failed') return;
+  if (state === 'failed') return false;
+  const gone = state === 'gone';
   showErrorWithReload(
-    i18n.t(state === 'gone' ? 'common:appUpdate.newVersion' : 'common:appUpdate.notLoaded'),
+    i18n.t(gone ? 'common:appUpdate.newVersion' : 'common:appUpdate.notLoaded'),
     i18n.t('common:appUpdate.reload'),
   );
+  return gone;
 }
