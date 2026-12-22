@@ -26,7 +26,7 @@ The gateway uses a **strict origin allow-list with credentialed CORS**. Verified
 Consequences:
 
 - A **browser** app can call this API **only if served from `https://app.parkio.dev`** (today's allow-list).
-- To develop locally against the real API, the operator must add the dev origin to the gateway env: `PARKIO_CORS_ALLOWED_ORIGINS=https://app.parkio.dev,http://localhost:5173` (comma-separated; the deploy uses this env var) — or you use a local reverse proxy (e.g. Vite `server.proxy` → `https://api.parkio.dev`, so the browser sees same-origin).
+- A web app on a **local dev server** (`http://localhost:5173`) cannot sign in against the real API: the deploy preflight refuses an origin that is not https in `PARKIO_CORS_ALLOWED_ORIGINS`, and a local reverse proxy passes the browser's `Origin` on, so only public reads get through (§9).
 - **Non-browser clients are unaffected**: native mobile apps, curl, server-side code all work from anywhere (CORS is a browser-only mechanism).
 - Credentialed mode is ON: browser clients that use the cookie refresh flow must send `credentials: 'include'` on `/auth/**` calls.
 
@@ -478,13 +478,13 @@ export class ParkioClient {
 
 ## 9. Pointing the EXISTING apps at the live API
 
-- **Web** (`frontend/apps/web`): set `VITE_API_BASE_URL=https://api.parkio.dev/api/v1` (env or `.env`). Production builds fail fast if it's unset. Remember §2: the deployed CORS allow-list only admits `https://app.parkio.dev`, so for local dev either get the origin added or proxy `/api` through Vite:
+- **Web** (`frontend/apps/web`): release builds use `VITE_API_BASE_URL=https://app.parkio.dev/api/v1`, the same API on the web app's own origin (`docs/operations/web-same-origin-api.md`). To run the app elsewhere against the live API, set `VITE_API_BASE_URL=https://api.parkio.dev/api/v1` (env or `.env`). Production builds fail fast if it's unset. Remember §2: the deployed CORS allow-list only admits `https://app.parkio.dev`. On a local dev server, a Vite proxy gets the public reads through (for example `/explore`, with `VITE_PUBLIC_EXPLORE_ENABLED=true`), but not sign-in:
   ```ts
-  // vite.config.ts — dev-only workaround for CORS
+  // vite.config.ts — local only, do not commit
   server: { proxy: { '/api': { target: 'https://api.parkio.dev', changeOrigin: true } } }
-  // then VITE_API_BASE_URL=/api/v1
+  // then VITE_API_BASE_URL=http://localhost:5173/api/v1 (the app does not start with a relative /api/v1)
   ```
-  (Note: the cookie-based refresh flow still expects the gateway's cookie domain; for pure prototyping the token-mode client in §8 is simpler.)
+  The proxy passes the browser's `Origin: http://localhost:5173` on, so the gateway answers `403` to every POST, PUT, PATCH and DELETE, sign-in and token refresh included. To work signed in, run the backend locally: its gateway allows `http://localhost:5173` with the `dev` profile and in the Compose stack, and `VITE_API_BASE_URL` defaults to `http://localhost:8080/api/v1`.
 - **Mobile** (`frontend/apps/mobile`): `EXPO_PUBLIC_API_BASE_URL=https://api.parkio.dev/api/v1` — this is already the production value in `eas.json`, and the release-artifact check asserts exactly this URL. Native apps have no CORS constraint.
 
 ## 10. Practical integration notes

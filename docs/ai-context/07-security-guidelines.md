@@ -261,8 +261,8 @@ Privilege boundaries / enforcement notes:
   carry route-specific CSRF protection in addition to the Origin/Referer guard (CodeQL #7,
   2026-10-08): a browser-shaped request that presents the refresh cookie must repeat the
   HttpOnly same-site `XSRF-TOKEN` cookie's value in the `X-XSRF-TOKEN` header. The token is
-  handed out in the web login/refresh body and on `GET /api/v1/auth/csrf` (the API is another
-  origin, so the SPA cannot read the cookie); native clients send the refresh token in the
+  handed out in the web login/refresh body and on `GET /api/v1/auth/csrf` (the SPA cannot
+  read an HttpOnly cookie, whichever origin the API is on); native clients send the refresh token in the
   body and need neither. Spring CSRF protection is never disabled; it is scoped by
   `CookieTransportCsrf`. Do not add a cookie-authenticated endpoint outside that scope.
 - Registration passwords must be at least 12 characters, include lowercase,

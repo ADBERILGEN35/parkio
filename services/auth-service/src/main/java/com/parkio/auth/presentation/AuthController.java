@@ -200,8 +200,8 @@ public class AuthController {
     }
 
     /**
-     * Hands the web client its CSRF token for the cookie-authenticated endpoints (the API is another origin,
-     * so the SPA cannot read the XSRF-TOKEN cookie). The response also (re)issues that cookie. A cross-site
+     * Hands the web client its CSRF token for the cookie-authenticated endpoints (the XSRF-TOKEN cookie is
+     * HttpOnly, so the SPA cannot read it on any origin). The response also (re)issues that cookie. A cross-site
      * page cannot read this body (CORS) and cannot send the cookie's value, so revealing the token here is safe.
      */
     @Operation(summary = "CSRF token for the cookie transport")

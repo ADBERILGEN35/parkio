@@ -15,10 +15,11 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * other endpoint authenticates with a bearer token or with credentials in the body.
  *
  * <p>Double submit: the token lives in the HttpOnly {@code XSRF-TOKEN} cookie (same-site, scoped to
- * {@code /api/v1/auth}) and must be repeated in the {@code X-XSRF-TOKEN} header. The SPA cannot read the
- * cookie (the API is another origin), so the server hands the token out in the body of the web login and
- * refresh responses and on {@code GET /api/v1/auth/csrf}; a cross-site page can read neither (CORS) and
- * cannot forge the header. The Origin/Referer guard in {@code AuthController} stays as the second layer.
+ * {@code /api/v1/auth}) and must be repeated in the {@code X-XSRF-TOKEN} header. The SPA cannot read an
+ * HttpOnly cookie, also when the API shares the page's origin, so the server hands the token out in the body of
+ * the web login and refresh responses and on {@code GET /api/v1/auth/csrf}; a cross-site page can read
+ * neither (CORS) and cannot forge the header. The Origin/Referer guard in {@code AuthController} stays as
+ * the second layer.
  */
 public final class CookieTransportCsrf {
 
