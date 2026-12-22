@@ -136,6 +136,19 @@ describe('Turkish voice and glossary (#680)', () => {
     expect(tr[key]).toBe(term);
   });
 
+  // The next report hides a spot that was reported once and then confirmed, so the text counts drivers and
+  // does not say "you, then another one". Only two of the answers show a warning on their own.
+  it('says which reports warn about a spot and how many take it off the map', () => {
+    for (const texts of [tr, en]) {
+      const [warned, hidden] = texts['spot.verifySheet.reportEffect'].split(';');
+      for (const answer of ['FILLED', 'ILLEGAL_OR_RISKY'] as const) {
+        expect(warned).toContain(`"${texts[`spot.verifyResult.${answer}`]}"`);
+      }
+      expect(warned).not.toMatch(/sorun|problem/);
+      expect(hidden).toMatch(/iki sürücü .* haritadan kalkar\.$|two drivers .* leaves the map\.$/);
+    }
+  });
+
   it.each([
     ['publicExplore.contribute.cta', 'Share a spot'],
     ['authGate.contribute.title', 'Share a spot'],

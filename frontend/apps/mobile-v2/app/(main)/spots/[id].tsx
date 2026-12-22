@@ -20,6 +20,7 @@ import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
+import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
 import { DecisionCard } from '@/features/moderation/decision';
 import {
   discoveryFailureCopyKey,
@@ -391,6 +392,7 @@ export default function SpotDetailScreen() {
               bg={visual.bg}
             />
           )}
+          {isOwner && <LateRejectionNote spot={spot} />}
 
           <AppText variant="headlineMd">{spotTitle(spot, t)}</AppText>
 

@@ -551,7 +551,7 @@ export const tr = {
   'spot.verifySheet.title': 'Bu yer şu an nasıl?',
   'spot.verifySheet.hint': 'Gördüğünüzü bildirin — sinyali herkes için güçlendirir.',
   'spot.verifySheet.reportEffect':
-    '"Dolu" ya da bir sorun bildirirseniz yer uyarıyla gösterilir; başka bir sürücü de bildirirse haritadan kalkar.',
+    'Bir sürücü "Dolu" ya da "Yasadışı veya riskli" bildirirse yer uyarıyla gösterilir; iki sürücü "Dolu" ya da herhangi bir sorun bildirirse haritadan kalkar.',
   'spot.verifySheet.reportEffectWarned':
     'Bu yeri bir sürücü zaten bildirdi. "Dolu" ya da bir sorun bildirirseniz yer haritadan kalkar; "Müsait" yeri yeniden onaylar.',
   'spot.ownSpotNote':
@@ -705,6 +705,11 @@ export const tr = {
   'mySpots.filter.closed': 'Kapanan',
   'mySpots.confidence': 'Yer güvenilirliği: %{percent}',
   'mySpots.filledReports': '{count} doluluk bildirimi',
+  'mySpots.lateRejection': 'Yayını sona erdikten sonra bir moderatör bu yeri reddetti.',
+  'mySpots.lateRejectionReason':
+    'Yayını sona erdikten sonra bir moderatör bu yeri reddetti. Gerekçe: {reason}.',
+  'mySpots.appealDecision': 'Bu karara itiraz et',
+  'mySpots.seeDecision': 'Kararı gör',
 
   // ── Leaderboard ──────────────────────────────────────────────────────────
   'leaderboard.title': 'Sıralama',
@@ -1884,7 +1889,7 @@ export const en: Record<TranslationKey, string> = {
   'spot.verifySheet.title': 'How is this spot right now?',
   'spot.verifySheet.hint': 'Report what you see — it strengthens the signal for everyone.',
   'spot.verifySheet.reportEffect':
-    'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+    'If one driver reports "Filled" or "Illegal or risky", the spot is shown with a warning; if two drivers report "Filled" or any problem, it leaves the map.',
   'spot.verifySheet.reportEffectWarned':
     'A driver has already reported this spot. If you report "Filled" or a problem, it leaves the map; "Available" confirms it again.',
   'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
@@ -2032,6 +2037,11 @@ export const en: Record<TranslationKey, string> = {
   'mySpots.filter.closed': 'Closed',
   'mySpots.confidence': 'Spot reliability: {percent}%',
   'mySpots.filledReports': 'Filled reports: {count}',
+  'mySpots.lateRejection': 'A moderator rejected this spot after its listing ended.',
+  'mySpots.lateRejectionReason':
+    'A moderator rejected this spot after its listing ended. Reason: {reason}.',
+  'mySpots.appealDecision': 'Appeal this decision',
+  'mySpots.seeDecision': 'See the decision',
 
   'leaderboard.title': 'Leaderboard',
   'leaderboard.period': 'All time',
