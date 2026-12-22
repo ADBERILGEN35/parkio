@@ -119,12 +119,18 @@ relies on that foreign key. A fenced call waits behind an erasure for at most
 default `PT2S`, the gateway's status-check budget) and then fails with
 `PROFILE_BUSY`. The API returns that as 503, so the gateway's status check fails
 closed. A Kafka listener rethrows it, so the event is retried and then
-dead-lettered like any other failure, with its inbox claim rolled back. Only this
-wait is bounded; the erasure's own wait for the exclusive lock is not. Late
+dead-lettered like any other failure, with its inbox claim rolled back. The
+erasure's own wait for the exclusive lock is not bounded. Late
 registration/status events are inbox-consumed without recreating a profile or
 pending-status row. H2 tests do not prove this ordering; `UserErasureFencePostgresIT`
 uses real PostgreSQL transactions and deterministic barriers (PA30-S01 / #524,
 #597). Production erasure remains disabled pending separate recovery acceptance.
+
+New custom places and favourites also take turns per user: after the fence, the
+transaction takes a second advisory lock for that user's lists (`UserOwnerFence.holdLists`)
+before it counts the entries, so two requests at once cannot both take the last place
+under a limit (20 custom places, 50 favourite destinations, 100 favourite car parks).
+The wait has the bound of the fence and the same `PROFILE_BUSY`.
 
 From the repository root:
 

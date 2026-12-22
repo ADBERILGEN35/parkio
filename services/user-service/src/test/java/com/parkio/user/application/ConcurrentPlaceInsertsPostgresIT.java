@@ -1,10 +1,16 @@
 package com.parkio.user.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
 
+import com.parkio.user.application.port.FavouriteDestinationRepository;
+import com.parkio.user.application.port.FavouriteParkingRepository;
+import com.parkio.user.domain.exception.UserErrorCode;
+import com.parkio.user.domain.exception.UserException;
 import com.parkio.user.domain.place.FavouriteDestination;
 import com.parkio.user.domain.place.FavouriteParking;
+import com.parkio.user.domain.place.FavouriteParkingTargetKind;
 import com.parkio.user.domain.place.PlaceDestinationSource;
 import com.parkio.user.domain.place.PlaceIdentity;
 import com.parkio.user.domain.place.RecentDestination;
@@ -12,9 +18,11 @@ import com.parkio.user.domain.place.RecentParking;
 import com.parkio.user.domain.place.RecentParkingTargetKind;
 import com.parkio.user.domain.place.SavedPlace;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,7 +48,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * transactions: the first has inserted and not committed yet when the second inserts. Before, the second request's
  * unique violation surfaced at the flush, outside its catch block, so it failed with 500 instead of returning the
  * winner's row. Now the second insert waits, inserts nothing after the commit, and the request answers with the
- * stored row.
+ * stored row. Changes of favourites take turns per user as well (the list lock), so there the first request is played
+ * by an instance of the version before that lock, which can run beside this one during a release.
+ *
+ * <p>Two different requests of one user at the same time: neither passes a limit.
  */
 @Tag("integration")
 @SpringBootTest
@@ -81,6 +92,12 @@ class ConcurrentPlaceInsertsPostgresIT {
     SavedPlaceApplicationService savedPlaces;
 
     @Autowired
+    FavouriteParkingRepository favouriteParkingRows;
+
+    @Autowired
+    FavouriteDestinationRepository favouriteDestinationRows;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -102,7 +119,11 @@ class ConcurrentPlaceInsertsPostgresIT {
     void theSecondOfTwoIdenticalFavouritesReturnsTheFirst() throws Exception {
         FavouriteParking[] winner = new FavouriteParking[1];
         FavouriteParking loser = whileAnotherTransactionInsertsFirst(
-                () -> winner[0] = favourites.addMunicipalFacility(AUTH_USER, FACILITY),
+                () -> {
+                    winner[0] = FavouriteParking.create(
+                            PROFILE, FavouriteParkingTargetKind.MUNICIPAL_FACILITY, FACILITY, Instant.now());
+                    favouriteParkingRows.insertIfAbsent(winner[0]);
+                },
                 () -> favourites.addMunicipalFacility(AUTH_USER, FACILITY));
 
         assertThat(loser.id()).isEqualTo(winner[0].id());
@@ -135,8 +156,11 @@ class ConcurrentPlaceInsertsPostgresIT {
         PlaceIdentity identity = PlaceIdentity.of("osm-nominatim", "N9");
         FavouriteDestination[] winner = new FavouriteDestination[1];
         FavouriteDestination loser = whileAnotherTransactionInsertsFirst(
-                () -> winner[0] = favouriteDestinations.add(AUTH_USER, "Kordon", 38.43, 27.14,
-                        PlaceDestinationSource.GEOCODING, identity, null),
+                () -> {
+                    winner[0] = FavouriteDestination.create(PROFILE, "Kordon", 38.43, 27.14,
+                            PlaceDestinationSource.GEOCODING, identity, null, Instant.now());
+                    favouriteDestinationRows.insertIfAbsent(winner[0]);
+                },
                 () -> favouriteDestinations.add(AUTH_USER, "Kordon", 38.43, 27.14,
                         PlaceDestinationSource.GEOCODING, identity, null));
 
@@ -156,6 +180,80 @@ class ConcurrentPlaceInsertsPostgresIT {
         assertThat(count("recent_destinations")).isEqualTo(1);
     }
 
+    /** Two requests at once while the person is one below a limit: one gets the last place, the other the refusal. */
+    @Test
+    void twoCustomPlacesAtOnceDoNotPassTheLimit() throws Exception {
+        for (int i = 1; i < SavedPlace.MAX_CUSTOM_PLACES_PER_USER; i++) {
+            custom("Yer " + i);
+        }
+
+        assertThat(errorOf(() -> whileAnotherTransactionIsOpen(() -> custom("Birinci"), () -> custom("Ikinci"))))
+                .isEqualTo(UserErrorCode.SAVED_PLACE_LIMIT_EXCEEDED);
+        assertThat(count("saved_places")).isEqualTo(SavedPlace.MAX_CUSTOM_PLACES_PER_USER);
+    }
+
+    @Test
+    void twoFavouriteDestinationsAtOnceDoNotPassTheLimit() throws Exception {
+        for (int i = 1; i < FavouriteDestination.MAX_PER_USER; i++) {
+            favouriteDestination(i);
+        }
+
+        assertThat(errorOf(() -> whileAnotherTransactionIsOpen(
+                () -> favouriteDestination(900), () -> favouriteDestination(901))))
+                .isEqualTo(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
+        assertThat(count("favourite_destinations")).isEqualTo(FavouriteDestination.MAX_PER_USER);
+    }
+
+    @Test
+    void twoFavouriteCarParksAtOnceDoNotPassTheLimit() throws Exception {
+        for (int i = 1; i < FavouriteParking.MAX_PER_USER; i++) {
+            favourites.addMunicipalFacility(AUTH_USER, facility(i));
+        }
+
+        assertThat(errorOf(() -> whileAnotherTransactionIsOpen(
+                () -> favourites.addMunicipalFacility(AUTH_USER, facility(900)),
+                () -> favourites.addMunicipalFacility(AUTH_USER, facility(901)))))
+                .isEqualTo(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
+        assertThat(count("favourite_parking")).isEqualTo(FavouriteParking.MAX_PER_USER);
+    }
+
+    /**
+     * A change of a list takes its turn behind other changes only. If the turn were taken on the erasure fence, it
+     * would wait for every open request of the person, and two changes at once would wait for each other.
+     */
+    @Test
+    void aListChangeDoesNotWaitForAnOpenRequestThatOnlyReads() {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                savedPlaces.list(AUTH_USER);
+                assertThat(executor.submit(() -> custom("Yer"))).succeedsWithin(Duration.ofSeconds(15));
+            });
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(count("saved_places")).isEqualTo(1);
+    }
+
+    private SavedPlace custom(String label) {
+        return savedPlaces.createCustom(AUTH_USER, label, 38.43, 27.14, PlaceDestinationSource.MAP_PIN, null, null);
+    }
+
+    private FavouriteDestination favouriteDestination(int number) {
+        return favouriteDestinations.add(AUTH_USER, "Yer " + number, 38.43, 27.14, PlaceDestinationSource.GEOCODING,
+                PlaceIdentity.of("osm-nominatim", "N" + number), null);
+    }
+
+    private static UUID facility(int number) {
+        return new UUID(0x4000L, number);
+    }
+
+    private static UserErrorCode errorOf(Callable<?> request) {
+        Throwable failure = catchThrowable(request::call);
+        assertThat(failure).isInstanceOf(ExecutionException.class).cause().isInstanceOf(UserException.class);
+        return ((UserException) failure.getCause()).errorCode();
+    }
+
     private long count(String table) {
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
@@ -165,6 +263,16 @@ class ConcurrentPlaceInsertsPostgresIT {
      * the loser is blocked on the winner's uncommitted row, then commits the winner.
      */
     private <T> T whileAnotherTransactionInsertsFirst(Runnable winner, Supplier<T> loser) throws Exception {
+        return whileAnotherTransactionIsOpen(winner, loser, false);
+    }
+
+    /** The same, but a second request that does not wait for the first is let through to show its result. */
+    private <T> T whileAnotherTransactionIsOpen(Runnable first, Supplier<T> second) throws Exception {
+        return whileAnotherTransactionIsOpen(first, second, true);
+    }
+
+    private <T> T whileAnotherTransactionIsOpen(Runnable winner, Supplier<T> loser, boolean mayFinishEarly)
+            throws Exception {
         CountDownLatch inserted = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -182,8 +290,8 @@ class ConcurrentPlaceInsertsPostgresIT {
                     }));
             assertThat(inserted.await(20, TimeUnit.SECONDS)).isTrue();
             Future<T> losing = executor.submit((Callable<T>) loser::get);
-            await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.queryForObject(
-                    "SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) > 0);
+            await().atMost(Duration.ofSeconds(20)).until(() -> mayFinishEarly && losing.isDone()
+                    || jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) > 0);
             commit.countDown();
             winning.get(20, TimeUnit.SECONDS);
             return losing.get(20, TimeUnit.SECONDS);
