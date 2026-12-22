@@ -299,6 +299,7 @@ YAML_PINNED = {
         "PARKIO_RESEND_READ_TIMEOUT",
         # AUTHAPI-05/AUTHAPI-14: refresh-token reuse grace window and refresh-token retention cleanup.
         "PARKIO_JWT_REFRESH_REUSE_GRACE",
+        "PARKIO_JWT_REFRESH_ABSOLUTE_TTL",
         "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
         "PARKIO_REFRESH_TOKEN_RETENTION",
         # AUTHINF-08: the connection pool, at application.yml's 8.
@@ -442,7 +443,6 @@ YAML_PINNED = {
         "PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED",
         "PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT",
         "PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS",
-        "PARKIO_OUTBOX_RETENTION_ENABLED",
         "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_GEOCODING_CACHE_POSITIVE_TTL",
         "PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_RECENT_RUN_LIMIT_DEFAULT",
@@ -497,6 +497,21 @@ YAML_PINNED = {
         "PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE",
     ),
 }
+
+
+# The cleanup of outbox and inbox, one shared block in docker-compose.apps.yml for all nine services.
+RETENTION_KEYS = (
+    "PARKIO_OUTBOX_RETENTION_ENABLED",
+    "PARKIO_INBOX_RETENTION_ENABLED",
+    "PARKIO_OUTBOX_RETENTION",
+    "PARKIO_INBOX_RETENTION",
+    "PARKIO_RETENTION_FIXED_DELAY_MS",
+    "PARKIO_RETENTION_BATCH_SIZE",
+)
+for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
+    YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
+for svc_name in ("gamification-service", "analytics-service"):
+    YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
 def yaml_defaults(service, key):

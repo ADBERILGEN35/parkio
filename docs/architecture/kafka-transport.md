@@ -138,13 +138,15 @@ DLT retention is 14 days (within the 14–30d band) to allow triage/redrive.
 
 `replicas` comes from `parkio.kafka.replication-factor` (default **1** for the
 single-broker docker-compose). **Production must override** to ≥ 3 (with
-`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`.
+`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`. The variable is
+not mapped in Compose: the Compose set runs one broker, where only 1 works.
 
 ## Producer / consumer config assumptions
 
 Set in each service's `application.yml` (`spring.kafka.*`); the broker is externalized
 via `PARKIO_KAFKA_BOOTSTRAP_SERVERS` (default `localhost:29092`, the compose host
-listener; in-cluster use `kafka:9092`).
+listener; in-cluster use `kafka:9092`). That variable is not mapped in Compose, which sets
+`SPRING_KAFKA_BOOTSTRAP_SERVERS` instead.
 
 - **Producer:** `acks=all`, `enable.idempotence=true`, `StringSerializer` key,
   `JsonSerializer` value.
@@ -313,8 +315,9 @@ service-local cleanup job:
 - All lifecycle jobs are disabled in test configuration unless a test
   explicitly enables or invokes them.
 
-The common property names are local to each service and can be overridden
-independently:
+The property names are local to each service. Compose passes one variable to all nine
+services, so a value in the host's env file changes them together; recreate them
+afterwards:
 
 | Property | Environment variable | Default |
 |----------|----------------------|---------|
@@ -323,7 +326,7 @@ independently:
 | `parkio.lifecycle.retention.outbox-retention` | `PARKIO_OUTBOX_RETENTION` | `P7D` |
 | `parkio.lifecycle.retention.inbox-retention` | `PARKIO_INBOX_RETENTION` | `P30D` |
 | `parkio.lifecycle.retention.fixed-delay-ms` | `PARKIO_RETENTION_FIXED_DELAY_MS` | `3600000` |
-| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` |
+| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` (parking-service: `5000`) |
 
 Inbox retention bounds the deduplication window. After an inbox row is deleted,
 replaying that older Kafka event can execute the consumer again. Production

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A setting that a document under docs/operations names has to reach the container.
+"""A setting that a document under docs/operations or docs/architecture names has to reach the container.
 
 A service reads PARKIO_X from its environment, and Compose passes only the names it maps: a value in the
 host's env file that no Compose file maps does nothing, without a word. So for every PARKIO_* name of an
@@ -138,7 +138,7 @@ class RunbookSettingsTest(unittest.TestCase):
     def test_every_setting_a_document_names_reaches_the_container(self):
         found = {}
         named = set()
-        for path in sorted((ROOT / "docs/operations").rglob("*.md")):
+        for path in sorted(p for folder in ("operations", "architecture") for p in (ROOT / "docs" / folder).rglob("*.md")):
             document = read_document(path)
             named |= set(NAME.findall(document)) & self.readers.keys()
             missing = unreachable(document, self.readers, self.production, self.overlay_names)

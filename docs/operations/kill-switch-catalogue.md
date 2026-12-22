@@ -46,7 +46,7 @@ maps every one named here.
 | `parkio.lifecycle.parking-expiry.enabled` | `PARKIO_PARKING_EXPIRY_ENABLED` | `true` | Stale spots remain visible |
 | `parkio.lifecycle.moderation-timeout.enabled` | `PARKIO_MODERATION_TIMEOUT_ENABLED` | `true` | Spots stuck in moderation |
 | `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` (dry run) | Ended spots, their history and their photos are kept past 365 days |
-| `parkio.lifecycle.retention.outbox-enabled` | `PARKIO_OUTBOX_RETENTION_ENABLED` (parking-service; not mapped in Compose for the other services) | `true` | Outbox table growth |
+| `parkio.lifecycle.retention.outbox-enabled` | `PARKIO_OUTBOX_RETENTION_ENABLED` (one value for all nine services) | `true` | Outbox table growth |
 | `parkio.lifecycle.outcome-history-retention.enabled` | `PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED` | `true` (dry run) | Outcomes and their shadow rows are kept past 365 days; the shadow claims stay bounded |
 
 ## Municipal parking sources (DATA-WP-01)

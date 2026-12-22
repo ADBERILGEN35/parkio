@@ -28,6 +28,9 @@ services:
     platform: linux/amd64
     environment:
       PARKIO_TRACING_ENABLED: "false"
+      # Same default as application.yml: the longest a session lives, however often it is used. Not below the 30
+      # days of a single refresh token.
+      PARKIO_JWT_REFRESH_ABSOLUTE_TTL: ${PARKIO_JWT_REFRESH_ABSOLUTE_TTL:-P90D}
       # Same default as application.yml: the one replay of a just-rotated refresh token (PT0S turns it off).
       PARKIO_JWT_REFRESH_REUSE_GRACE: ${PARKIO_JWT_REFRESH_REUSE_GRACE:-PT10S}
       # Same defaults as application.yml: expired refresh tokens are deleted 30 days after expiry.

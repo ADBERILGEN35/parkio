@@ -109,6 +109,17 @@ x-datasource-depends: &datasource-depends
   kafka:
     condition: service_healthy
 
+# Cleanup of sent outbox rows and of the inbox, which recognises an event that arrives twice
+# (docs/architecture/kafka-transport.md). Defaults equal application.yml. One value in the env file applies to all
+# nine services; the gateway has no such tables.
+x-retention-env: &retention-env
+  PARKIO_OUTBOX_RETENTION_ENABLED: ${PARKIO_OUTBOX_RETENTION_ENABLED:-true}
+  PARKIO_INBOX_RETENTION_ENABLED: ${PARKIO_INBOX_RETENTION_ENABLED:-true}
+  PARKIO_OUTBOX_RETENTION: ${PARKIO_OUTBOX_RETENTION:-P7D}
+  PARKIO_INBOX_RETENTION: ${PARKIO_INBOX_RETENTION:-P30D}
+  PARKIO_RETENTION_FIXED_DELAY_MS: ${PARKIO_RETENTION_FIXED_DELAY_MS:-3600000}
+  PARKIO_RETENTION_BATCH_SIZE: ${PARKIO_RETENTION_BATCH_SIZE:-1000}
+
 services:
   # Edge — owns the narrow public waitlist table; uses Redis for rate limiting.
   gateway-service:
@@ -249,7 +260,7 @@ services:
       dockerfile: services/auth-service/Dockerfile
     ports: ["8081:8081"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-auth:5432/${POSTGRES_AUTH_DB:-parkio_auth}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER:-parkio_auth}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
@@ -332,7 +343,7 @@ services:
       dockerfile: services/user-service/Dockerfile
     ports: ["8082:8082"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/${POSTGRES_USER_DB:-parkio_user}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
@@ -370,7 +381,7 @@ services:
       dockerfile: services/parking-service/Dockerfile
     ports: ["8083:8083"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-parking:5432/${POSTGRES_PARKING_DB:-parkio_parking}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_PARKING_USER:-parkio_parking}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PARKING_PASSWORD}
@@ -421,7 +432,6 @@ services:
       PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED: ${PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED:-false}
       PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT: ${PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT:-10}
       PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS: ${PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS:-25}
-      PARKIO_OUTBOX_RETENTION_ENABLED: ${PARKIO_OUTBOX_RETENTION_ENABLED:-true}
       # How long a repeated request with the same Idempotency-Key gets the first answer.
       PARKIO_IDEMPOTENCY_TTL: ${PARKIO_IDEMPOTENCY_TTL:-24h}
       # Forgotten parking sessions: reminders, auto-complete and the deletion of old history (off); defaults
@@ -444,6 +454,8 @@ services:
       PARKIO_LOCATION_LOG_RETENTION: ${PARKIO_LOCATION_LOG_RETENTION:-P30D}
       # Outbox and inbox purge batches per run, and the record clean-ups, each in dry run until switched;
       # defaults equal to application.yml. An older image does not read these keys.
+      # Larger than the 1000 of the other services: the search and view logs are cleaned with it too.
+      PARKIO_RETENTION_BATCH_SIZE: ${PARKIO_RETENTION_BATCH_SIZE:-5000}
       PARKIO_RETENTION_MAX_BATCHES: ${PARKIO_RETENTION_MAX_BATCHES:-20}
       PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED: ${PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED:-true}
       PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN: ${PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN:-true}
@@ -503,7 +515,7 @@ services:
     tmpfs: []
     volumes: ["/tmp"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-media:5432/${POSTGRES_MEDIA_DB:-parkio_media}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MEDIA_USER:-parkio_media}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MEDIA_PASSWORD}
@@ -574,7 +586,8 @@ services:
       dockerfile: services/gamification-service/Dockerfile
     ports: ["8085:8085"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-gamification:5432/${POSTGRES_GAMIFICATION_DB:-parkio_gamification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_GAMIFICATION_USER:-parkio_gamification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_GAMIFICATION_PASSWORD}
@@ -594,7 +607,7 @@ services:
       dockerfile: services/notification-service/Dockerfile
     ports: ["8086:8086"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-notification:5432/${POSTGRES_NOTIFICATION_DB:-parkio_notification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_NOTIFICATION_USER:-parkio_notification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
@@ -649,7 +662,7 @@ services:
       dockerfile: services/moderation-service/Dockerfile
     ports: ["8087:8087"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
@@ -701,7 +714,7 @@ services:
       dockerfile: services/ai-validation-service/Dockerfile
     ports: ["8088:8088"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ai-validation:5432/${POSTGRES_AIVALIDATION_DB:-parkio_aivalidation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
@@ -740,7 +753,8 @@ services:
       dockerfile: services/analytics-service/Dockerfile
     ports: ["8089:8089"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-analytics:5432/${POSTGRES_ANALYTICS_DB:-parkio_analytics}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_ANALYTICS_USER:-parkio_analytics}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_ANALYTICS_PASSWORD}
