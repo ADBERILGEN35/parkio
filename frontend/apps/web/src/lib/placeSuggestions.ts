@@ -13,9 +13,23 @@ export const NEARBY_PLACE_RADIUS_METERS = 50_000;
  */
 export const DUPLICATE_PLACE_RADIUS_METERS = 1_000;
 
-/** Case- and space-insensitive label, with Turkish case folding (İ/i, I/ı). */
+/** Case- and space-insensitive text, with Turkish case folding (İ/i, I/ı). */
+const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+
+/**
+ * The second line of a suggestion: its town and province ("Derik, Mardin"), so that places of one
+ * name can be told apart. An answer without a province, or whose town line already names it, reads
+ * as it came; one without a town line shows the full address.
+ */
+export function placeAreaLabel(result: GeocodeResult): string {
+  const { secondary, displayName } = result;
+  if (!secondary) return displayName;
+  const province = result.province?.trim();
+  if (!province || secondary.split(',').some((part) => fold(part) === fold(province))) return secondary;
+  return `${secondary}, ${province}`;
+}
+
 function labelKey(result: GeocodeResult): string {
-  const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
   return `${fold(result.primary)}|${fold(result.secondary)}`;
 }
 

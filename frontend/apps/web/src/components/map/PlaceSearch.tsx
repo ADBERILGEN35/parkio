@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GEOCODING_QUERY_MAX_LENGTH, type GeocodeResult } from '@/lib/geocoding';
+import { placeAreaLabel } from '@/lib/placeSuggestions';
 import {
   usePlaceAutocomplete,
   type AutocompleteStatus,
@@ -329,7 +330,7 @@ function SuggestionsDropdown({
           className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
         >
           {results.map((result, index) => {
-            const secondary = result.secondary || result.displayName;
+            const secondary = placeAreaLabel(result);
             return (
               // The option itself is chosen (no control inside it); the field keeps the focus.
               <li
