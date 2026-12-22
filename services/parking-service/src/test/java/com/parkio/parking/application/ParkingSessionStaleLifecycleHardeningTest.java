@@ -3,6 +3,7 @@ package com.parkio.parking.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -103,14 +104,14 @@ class ParkingSessionStaleLifecycleHardeningTest {
     @Test
     void oneFailingSessionLeavesTheRestOfThePageAloneAndIsCountedUnlessItLostARace() {
         Instant due = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter());
-        for (var failure : java.util.List.of(new OptimisticLockingFailureException("confirmed meanwhile"),
+        for (RuntimeException failure : List.of(new OptimisticLockingFailureException("confirmed meanwhile"),
                 new IllegalStateException("broken row"))) {
             ParkingSession first = staleSession(due.minusSeconds(120));
             ParkingSession second = staleSession(due.minusSeconds(60));
             ParkingSessionRepository sessions = mock(ParkingSessionRepository.class);
-            when(sessions.findStaleActiveCandidates(any(), any(), anyInt())).thenReturn(java.util.List.of(first, second));
+            when(sessions.findStaleActiveCandidates(any(), any(), anyInt())).thenReturn(List.of(first, second));
             when(sessions.findReminderCandidates(anyInt(), any(), any(), anyInt()))
-                    .thenReturn(java.util.List.of(first, second));
+                    .thenReturn(List.of(first, second));
             ParkingSessionStaleRowProcessor rows = mock(ParkingSessionStaleRowProcessor.class);
             when(rows.tryAutoComplete(first.getId(), NOW)).thenThrow(failure);
             when(rows.tryAutoComplete(second.getId(), NOW)).thenReturn(true);
