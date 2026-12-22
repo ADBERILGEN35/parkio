@@ -216,6 +216,14 @@
               uri: ${PARKIO_AI_VALIDATION_SERVICE_URI:http://localhost:8088}
               predicates:
                 - Path=/api/v1/ai-validations/**
+              metadata:
+                # A moderator's photo check answers only when it is done. By ai-validation-service's
+                # default limits that is up to 56 s: the photo and its metadata from media-service
+                # (2 s to connect and 5 s to answer, each), two attempts at the vision provider (20 s
+                # each) and the wait between them (2 s). With a shorter limit here the moderator sees an
+                # error for a check that is still paid for and stored. Keep both 90s values equal.
+                response-timeout: ${PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT:90s}
+                response-timeout-default: 90s
               filters:
                 - name: RequestRateLimiter
                   args:
