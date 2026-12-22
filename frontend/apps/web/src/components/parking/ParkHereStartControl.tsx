@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { newVersionOffered } from '@/app/onDemandFile';
 import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
@@ -66,7 +67,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       if (!loadedParkingParts()) setPhase('loading');
       const failure = await loadParkingParts().then(
         () => null,
-        (error: unknown) => ({ error }),
+        async (error: unknown) => ({ newVersion: await newVersionOffered(error) }),
       );
       setPhase('idle');
       // Signed out, or on another page by now.
@@ -75,8 +76,9 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         setQuestion(next);
         return;
       }
+      if (failure.newVersion) return;
       showError(t('parkingSession.start.pinFailed'));
-      if (missedDialogRef.current) void offerReloadAfterRetry(failure.error);
+      if (missedDialogRef.current) offerReloadAfterRetry();
       missedDialogRef.current = true;
     };
 

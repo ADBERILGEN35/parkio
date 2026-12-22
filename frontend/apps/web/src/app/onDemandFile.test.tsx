@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { AppToaster } from '@/components/AppToaster';
 import { reportFrontendError } from '@/observability/errorReporting';
-import { offerReloadWhenGone } from './onDemandFile';
+import { newVersionOffered, offerReloadWhenGone } from './onDemandFile';
 
 vi.mock('@/observability/errorReporting', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/observability/errorReporting')>()),
@@ -114,6 +114,8 @@ describe('offerReloadWhenGone (WX-28)', () => {
     expect(await screen.findByText(NOT_LOADED)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
     expect(screen.queryByText(NEW_VERSION)).not.toBeInTheDocument();
+    // The caller still says what did not happen.
+    await expect(newVersionOffered(webkit)).resolves.toBe(false);
     expect(fileCheck).not.toHaveBeenCalled();
   });
 
