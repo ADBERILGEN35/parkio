@@ -76,9 +76,10 @@ export function AccountCard() {
       return;
     }
     setLoggingOutAll(true);
+    // Whatever the server answers, this browser is signed out; after some answers nobody is left to name.
+    if (user) tellSignedOutEverywhere(user.id);
     try {
       await authApi.logoutAll();
-      if (user) tellSignedOutEverywhere(user.id);
       authSession.destroyLocalSession();
       // Said once, like "Signed out.": a toast is not shown again on reload.
       showSuccess(t('account.signedOutAll'));

@@ -144,10 +144,13 @@ describe('the share details kept over an ended session (D-P19)', () => {
     describe('of all devices', () => {
       /** Does it as that tab does, and passes on what the browser would tell this one. */
       function signOutEverywhere(accountId: string) {
+        // That tab has a session storage of its own, so this one's stays as it is.
+        const kept = window.sessionStorage.getItem('parkio.shareDraft');
         const written = vi.spyOn(Storage.prototype, 'setItem');
         tellSignedOutEverywhere(accountId);
         const told = written.mock.calls.map(([key, newValue]) => ({ key, newValue }));
         written.mockRestore();
+        if (kept !== null) window.sessionStorage.setItem('parkio.shareDraft', kept);
         expect(told).toHaveLength(1);
         for (const change of told) window.dispatchEvent(new StorageEvent('storage', change));
       }
@@ -174,7 +177,9 @@ describe('the share details kept over an ended session (D-P19)', () => {
       });
 
       it('leaves nothing in the storage, and never fails where the browser blocks it', () => {
+        keepShareDraft(OWNER, { description: 'Near the gate' });
         tellSignedOutEverywhere(OWNER);
+        expect(window.sessionStorage).toHaveLength(0);
         expect(window.localStorage).toHaveLength(0);
 
         vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {

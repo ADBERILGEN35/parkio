@@ -116,21 +116,24 @@ describe('AccountCard log out of all devices', () => {
     expect(await screen.findByText('Login page')).toBeInTheDocument();
   }
 
-  it('tells the other tabs which account it was, once the server has ended its sessions', async () => {
+  it.each([
+    ['ends them', 204],
+    ['has ended this one already', 401],
+  ])('names the account to the other tabs, also when the server %s', async (_answer, status) => {
     const written = vi.spyOn(Storage.prototype, 'setItem');
-    const told = () => written.mock.calls.filter(([key]) => key === 'parkio.signedOutEverywhere');
-    let toldBeforeTheAnswer = -1;
+    const refused = () => HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'No session.'), { status: 401 });
     server.use(
-      http.post(`${API_BASE}/auth/logout-all`, () => {
-        toldBeforeTheAnswer = told().length;
-        return new HttpResponse(null, { status: 204 });
-      }),
+      http.post(`${API_BASE}/auth/logout-all`, () =>
+        status === 204 ? new HttpResponse(null, { status }) : refused(),
+      ),
+      http.post(`${API_BASE}/auth/refresh-token`, refused),
     );
 
     await logOutOfAllDevices();
 
-    expect(toldBeforeTheAnswer).toBe(0);
-    expect(told()).toEqual([['parkio.signedOutEverywhere', `- ${freshUser.id}`]]);
+    expect(written.mock.calls.filter(([key]) => key === 'parkio.signedOutEverywhere')).toEqual([
+      ['parkio.signedOutEverywhere', `- ${freshUser.id}`],
+    ]);
     expect(localStorage.getItem('parkio.signedOutEverywhere')).toBeNull();
   });
 

@@ -36,8 +36,9 @@ function signOutPressed(account: string | undefined): boolean {
   }
 }
 
-/** Tells the other tabs that the account has signed out of all devices, so that they drop its details too. */
+/** The account signs out of all devices: drops its details here, and tells the other tabs to do so. */
 export function tellSignedOutEverywhere(accountId: string): void {
+  dropShareDraft();
   try {
     window.localStorage.setItem(SIGNED_OUT_EVERYWHERE_KEY, `- ${accountId}`);
     window.localStorage.removeItem(SIGNED_OUT_EVERYWHERE_KEY);

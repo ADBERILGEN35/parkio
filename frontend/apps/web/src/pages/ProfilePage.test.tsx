@@ -469,7 +469,8 @@ describe('ProfilePage', () => {
       return {
         saved,
         async answerToTheNextAccount() {
-          server.use(http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(nextAccounts)));
+          // A reload that is answered would hide a wrong write by replacing it.
+          server.use(http.get(`${API_BASE}/users/me/preferences`, () => delay('infinite')));
           act(() => {
             runtime.authStore.getState().clearSession();
             runtime.authStore.getState().setSession('other-access-token', {
