@@ -934,8 +934,8 @@ groups:
         # the same for every photo, so any one in 15m fires, once per error_type. error_type is the Claude
         # API's error type: authentication_error (invalid, expired or revoked key), permission_error,
         # billing_error (credit or payment), not_found_error (retired or unknown model), rate_limit_error
-        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error
-        # or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
+        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error,
+        # conflict_error or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
         # series at 0, so increase() sees the first error.
         expr: sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{job="parkio-services",category="http_4xx"}[15m])) > 0
         labels:
