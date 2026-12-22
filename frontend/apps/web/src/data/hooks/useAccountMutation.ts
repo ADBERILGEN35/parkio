@@ -15,7 +15,7 @@ export const accountMutationKey = (data: QueryKey, accountId: string | undefined
  * `useMutation` for data that belongs to the signed-in account. A request can outlive a sign-out, and
  * another account can be signed in by the time it goes out or is answered: it is then not sent, and
  * neither `onSuccess` nor `onError` puts its answer among that account's data or announces it there.
- * `mutateAsync` settles all the same.
+ * The same goes while nobody is signed in. `mutateAsync` settles all the same.
  */
 export function useAccountMutation<TData, TVariables = void>(
   data: QueryKey,
