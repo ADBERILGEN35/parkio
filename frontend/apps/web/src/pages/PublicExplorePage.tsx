@@ -623,16 +623,15 @@ export function PublicExplorePage() {
                               className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                             >
                               <Icon name="garage" className="shrink-0 text-[18px] leading-none text-secondary" />
-                              <span className="min-w-0 flex-1 truncate">
-                                {facility.displayName?.trim() ||
-                                  facility.addressText?.trim() ||
-                                  t('map:municipal.unnamedFacility')}
-                              </span>{' '}
-                              <span
-                                data-testid="public-explore-list-occupancy"
-                                className="max-w-[60%] shrink-0 text-right text-label-sm text-on-surface-variant"
-                              >
-                                {municipalOccupancyText(facility, freshnessClock, t).text}
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="truncate">
+                                  {facility.displayName?.trim() ||
+                                    facility.addressText?.trim() ||
+                                    t('map:municipal.unnamedFacility')}
+                                </span>{' '}
+                                <span className="text-label-sm text-on-surface-variant">
+                                  {municipalOccupancyText(facility, freshnessClock, t).text}
+                                </span>
                               </span>
                             </button>
                           </li>

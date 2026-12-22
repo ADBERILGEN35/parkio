@@ -438,13 +438,18 @@ function MunicipalFacilityListItem({
                 {occupancy.text}
               </span>
             </span>
-            {source ? <span title={source}>· {source}</span> : null}
-            {facility.accessClassification ? (
-              <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
-                · {t(`municipal.access.${facility.accessClassification}`)}
-              </span>
-            ) : null}
           </span>
+          {source || facility.accessClassification ? (
+            <span className="mt-xs block text-label-sm text-on-surface-variant">
+              {source ? <span title={source}>{source}</span> : null}
+              {source && facility.accessClassification ? ' · ' : null}
+              {facility.accessClassification ? (
+                <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
+                  {t(`municipal.access.${facility.accessClassification}`)}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </span>
       </button>
     </li>
