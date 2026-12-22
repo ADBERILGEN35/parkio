@@ -12,6 +12,7 @@ import { performLogout } from '@/auth/logout';
 import { useAuthStore } from '@/auth/store';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
 import { tellSignedOutEverywhere } from '@/lib/shareDraft';
@@ -37,6 +38,9 @@ export function AccountCard() {
   const user = useAuthStore((s) => s.user);
   const roles = useAuthStore((s) => s.roles);
   const status = useAuthStore((s) => s.status);
+  // Both requests below can be answered after a sign-out here and another account's sign-in. The
+  // answer is then not that account's: it stays signed in, where it is, and is told nothing.
+  const { isAnotherSignedIn } = useSignedInAccount();
   const [signingOut, setSigningOut] = useState(false);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
@@ -80,10 +84,12 @@ export function AccountCard() {
     if (user) tellSignedOutEverywhere(user.id);
     try {
       await authApi.logoutAll();
+      if (isAnotherSignedIn()) return;
       authSession.destroyLocalSession();
       // Said once, like "Signed out.": a toast is not shown again on reload.
       showSuccess(t('account.signedOutAll'));
     } catch {
+      if (isAnotherSignedIn()) return;
       showWarning(t('account.logoutAllOffline'));
       // This browser's refresh cookie is still valid: sign it out the way "Sign out" does, so the
       // cookie is revoked, or the next visit does not restore the session (#672). The tab signs out
@@ -92,7 +98,7 @@ export function AccountCard() {
       void authSession.logout();
     } finally {
       setLoggingOutAll(false);
-      navigate('/login', { replace: true });
+      if (!isAnotherSignedIn()) navigate('/login', { replace: true });
     }
   };
 
@@ -105,11 +111,13 @@ export function AccountCard() {
         newPassword: values.password,
       });
       reset();
+      if (isAnotherSignedIn()) return;
       setPasswordMessage(t('account.passwordChanged'));
       showSuccess(t('account.passwordChanged'));
       authSession.destroyLocalSession();
       navigate('/login', { replace: true });
     } catch (error) {
+      if (isAnotherSignedIn()) return;
       // No answer arrived, so the change may have gone through: "try again" alone could lock the user out.
       const unanswered =
         isParkioSdkError(error) && (error.kind === 'timeout' || error.kind === 'network');
