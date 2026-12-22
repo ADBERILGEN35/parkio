@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { API_BASE, server } from '@/test/server';
 import {
@@ -1437,6 +1437,86 @@ describe('PublicExplorePage', () => {
       await waitFor(() => expect(mapRenders.at(-1)!.framePoints).toEqual([at(facility), at(farFacility)]));
       expect(mapRenders.at(-1)!.frameEnabled).toBe(true);
       expect(mapRenders.at(-1)!.frameRevision).not.toBe(last.frameRevision);
+    });
+  });
+
+  describe('while the page stays open (WM-20)', () => {
+    /** Serves each answer in turn, then repeats the last one; `hold` keeps the next one back. */
+    function serveInTurn(...answers: Array<() => Response>) {
+      const feed = { calls: 0, hold: null as Promise<void> | null };
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          const answer = answers[Math.min(feed.calls, answers.length - 1)];
+          feed.calls += 1;
+          await feed.hold;
+          return answer();
+        }),
+      );
+      return feed;
+    }
+    const list = (...facilities: unknown[]) => () => HttpResponse.json(discoveryResponse({ facilities }));
+    const failure = () => HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('asks again after a minute, and shows the results before it until the answer is there', async () => {
+      const feed = serveInTurn(list(facility), list(facility, farFacility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const summary = await screen.findByTestId('public-explore-discovery-summary');
+      expect(summary).toHaveTextContent('1 parking facility');
+      let answer: () => void = () => undefined;
+      feed.hold = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(55_000));
+      expect(feed.calls).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      await waitFor(() => expect(feed.calls).toBe(2));
+
+      expect(screen.getByTestId('public-explore-discovery-summary')).toBe(summary);
+      expect(summary).toHaveTextContent('1 parking facility');
+      act(() => answer());
+      await waitFor(() => expect(summary).toHaveTextContent('2 parking facilities'));
+    });
+
+    it('does not say again that nothing is nearby', async () => {
+      const feed = serveInTurn(list());
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const empty = await screen.findByTestId('public-explore-empty');
+      let answer: () => void = () => undefined;
+      feed.hold = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      await waitFor(() => expect(feed.calls).toBe(2));
+
+      // The same element: a status that comes back is read out again.
+      expect(screen.getByTestId('public-explore-empty')).toBe(empty);
+      act(() => answer());
+    });
+
+    it('hands the focus of the Retry button to the results that came without it', async () => {
+      // The first request and its automatic retry fail, and so do the two of the Retry button.
+      const feed = serveInTurn(failure, failure, failure, failure, list(facility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      fireEvent.click(retry);
+      retry.focus();
+      await waitFor(() => expect(feed.calls).toBe(4), { timeout: 4000 });
+      await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
+      expect(retry).toHaveFocus();
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+      await waitFor(() => expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus());
+      expect(retry).not.toBeInTheDocument();
     });
   });
 

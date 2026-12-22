@@ -50,6 +50,8 @@ const PUBLIC_EXPLORE_LIMIT = 6;
 const PUBLIC_EXPLORE_RADIUS_METERS = 5_000;
 /** CL-F20: one automatic retry after a failed public query; after that the visitor retries. */
 const PUBLIC_EXPLORE_QUERY_RETRIES = 1;
+/** How often an open page asks again, as the phone app does; TanStack Query pauses it in a hidden tab. */
+const PUBLIC_EXPLORE_REFRESH_MS = 60_000;
 
 /** Destination framing: enough context for nearby municipal markers without over-zoom. */
 const DESTINATION_ZOOM = DEFAULT_PICKER_ZOOM;
@@ -162,7 +164,15 @@ export function PublicExplorePage() {
   const areaSearchPendingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const emptyStatusRef = useRef<HTMLParagraphElement>(null);
-  const retryRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement | null>(null);
+  /** A refresh can take the alert away under a focused Retry button: the results then take the focus. */
+  const attachRetry = useCallback((button: HTMLButtonElement) => {
+    retryRef.current = button;
+    return () => {
+      retryRef.current = null;
+      if (document.activeElement === button) setResultsFocusRequest((count) => count + 1);
+    };
+  }, []);
   const listFallbackRef = useRef<HTMLElement>(null);
   /** The search and discovery stack over the top of the map: framing and fanned markers stay below it. */
   const topOverlayRef = useRef<HTMLDivElement>(null);
@@ -197,6 +207,7 @@ export function PublicExplorePage() {
       }),
     enabled: frontendConfig.features.publicExplore,
     staleTime: 30_000,
+    refetchInterval: PUBLIC_EXPLORE_REFRESH_MS,
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
 
@@ -502,7 +513,7 @@ export function PublicExplorePage() {
                   )}
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard focus. */}
                   <button
-                    ref={retryRef}
+                    ref={attachRetry}
                     type="button"
                     data-testid="public-explore-retry"
                     onClick={retryQuery}
@@ -534,7 +545,7 @@ export function PublicExplorePage() {
               {!searchInteractionActive ? (
                 <>
               {/* Coherent discovery stack — visible count + optional membership teasers. */}
-              {discoverySettled && municipalFacilities.length > 0 ? (
+              {municipalFacilities.length > 0 ? (
                 <div
                   ref={summaryRef}
                   tabIndex={-1}
@@ -620,7 +631,7 @@ export function PublicExplorePage() {
                   {locationFeedback}
                 </p>
               ) : null}
-              {discoverySettled && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
+              {query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
                 <p
                   ref={emptyStatusRef}
                   tabIndex={-1}
