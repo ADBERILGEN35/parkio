@@ -30,6 +30,7 @@ not asserted.
 | [Restore Drill 01](restore-drill-01-isolated-database.md) | Prepared isolated real-stamp database restore (not authorized); procedure executed in CI on synthetic stamps |
 | [Backup/Restore Follow-ups](backup-restore-follow-ups.md) | Separate changes: erasure-export failure (FU-1), stale scheduled drill (FU-2) |
 | [Disaster Recovery](disaster-recovery.md) | DR scenarios and sequencing |
+| [Production Recovery Coverage Design](production-recovery-coverage-design.md) | #365 design: complete and fresh erasure evidence, the restore gate, owner steps; restore stays refused |
 | [Database Migration Policy](database-migration-policy.md) | Flyway safety and expand/contract |
 | [Managed Parking Flyway Baseline](managed-parking-flyway-baseline.md) | Why `parkio_parking` begins at V2 on Azure, and the one-time preparation |
 | [Capacity & Load Plan](capacity-and-load-plan.md) | Baselines and load profiles |
