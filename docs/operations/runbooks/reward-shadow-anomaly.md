@@ -1,10 +1,10 @@
-#  reward shadow anomaly.Groups[1].Value + reward shadow anomaly.Groups[2].Value.ToUpper() eward reward shadow anomaly.Groups[1].Value + reward shadow anomaly.Groups[2].Value.ToUpper() hadow reward shadow anomaly.Groups[1].Value + reward shadow anomaly.Groups[2].Value.ToUpper() nomaly
+# Reward shadow anomaly
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-3 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | None: found on a dashboard, in the logs or by a report |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Disable reward-shadow job
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

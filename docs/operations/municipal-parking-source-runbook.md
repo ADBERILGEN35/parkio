@@ -610,7 +610,7 @@ Read-only ADMIN report for registry coverage and source health. **Default off** 
 (canonical, prod profile, hosted-beta Compose). Does not trigger sync, import, linking, or
 İZELMAN publication.
 
-1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and restart parking-service (or
+1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and recreate parking-service (or
    enable only for DATA-WP-15A on hosted-beta).
 2. Call with gateway JWT and ADMIN role (`X-User-Roles` includes `ADMIN` or `SUPER_ADMIN`):
    - Overall: `GET /api/v1/parking/admin/municipal/quality-report`
