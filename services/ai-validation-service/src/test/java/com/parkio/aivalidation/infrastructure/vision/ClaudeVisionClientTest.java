@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +28,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -59,7 +63,10 @@ class ClaudeVisionClientTest {
                                    String anthropicVersion, String anthropicBeta, String body) {
     }
 
-    private record StubResponse(int status, String body, String retryAfter, long delayMillis) {
+    private record StubResponse(int status, String body, String retryAfter, long delayMillis, boolean cutInBody) {
+        StubResponse(int status, String body, String retryAfter, long delayMillis) {
+            this(status, body, retryAfter, delayMillis, false);
+        }
     }
 
     @BeforeEach
@@ -92,6 +99,12 @@ class ClaudeVisionClientTest {
             }
             try {
                 exchange.sendResponseHeaders(response.status(), body.length);
+                if (response.cutInBody()) {
+                    exchange.getResponseBody().write(body, 0, body.length / 2);
+                    exchange.getResponseBody().flush();
+                    exchange.close(); // fewer bytes than declared: the server drops the connection
+                    return;
+                }
                 try (OutputStream out = exchange.getResponseBody()) {
                     out.write(body);
                 }
@@ -152,6 +165,11 @@ class ClaudeVisionClientTest {
 
     private static StubResponse ok(String text) {
         return new StubResponse(200, message("end_turn", text), null, 0);
+    }
+
+    /** A complete 200 answer whose connection the server drops halfway through the body. */
+    private static StubResponse cutInBody(String text) {
+        return new StubResponse(200, message("end_turn", text), null, 0, true);
     }
 
     private static StubResponse error(int status, String type) {
@@ -450,6 +468,41 @@ class ClaudeVisionClientTest {
                 .contains("status=404 errorType=not_found_error");
     }
 
+    /** Every documented error type, the HTTP status it comes with and the resulting category. */
+    @ParameterizedTest
+    @CsvSource({
+            "400, invalid_request_error, HTTP_4XX",
+            "401, authentication_error, HTTP_4XX",
+            "402, billing_error, HTTP_4XX",
+            "403, permission_error, HTTP_4XX",
+            "404, not_found_error, HTTP_4XX",
+            "413, request_too_large, HTTP_4XX",
+            "429, rate_limit_error, HTTP_429",
+            "500, api_error, HTTP_5XX",
+            "504, timeout_error, HTTP_5XX",
+            "529, overloaded_error, HTTP_5XX",
+            "400, a_type_the_library_does_not_know, HTTP_4XX"})
+    void everyErrorTypeReachesTheExceptionUnchanged(int status, String type,
+                                                    VisionProviderException.Category category) {
+        fallback = error(status, type);
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.errorType()).isEqualTo(type);
+        assertThat(failure.category()).isEqualTo(category);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<html>bad gateway</html>", "{}", "{\"error\":\"text\"}", "{\"error\":{\"type\":7}}"})
+    void errorResponseWithoutAReadableTypeHasNone(String body) {
+        fallback = new StubResponse(403, body, null, 0);
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.errorType()).isNull();
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.HTTP_4XX);
+    }
+
     @Test
     void spendLimit429FailsFastLikeA4xx(CapturedOutput output) {
         fallback = new StubResponse(429, "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\","
@@ -497,6 +550,31 @@ class ClaudeVisionClientTest {
 
         assertThat(categoryOf(() -> client().analyze(IMAGE, "image/jpeg")))
                 .isEqualTo(VisionProviderException.Category.TIMEOUT);
+    }
+
+    /**
+     * A connection lost while the answer is read counts as a lost connection (TIMEOUT, one more
+     * attempt), not as a malformed answer, which would fail the photo at once.
+     */
+    @Test
+    void connectionCutInTheResponseBodyIsTimeoutAndRetriedOnce() {
+        fallback = cutInBody(verdictText("LIKELY_PARKING", 0.9, "CLEAR_USABLE_SPACE"));
+
+        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+
+        assertThat(failure.category()).isEqualTo(VisionProviderException.Category.TIMEOUT);
+        // The cut itself, not the request timeout: that one is an InterruptedIOException.
+        assertThat(failure).rootCause().isInstanceOf(IOException.class)
+                .isNotInstanceOf(InterruptedIOException.class);
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void connectionCutInTheResponseBodyRecoversOnTheRetry() {
+        scripted.add(cutInBody(verdictText("NOT_A_PARKING_SPOT", 0.9, "UNRELATED_SUBJECT")));
+
+        assertThat(client().analyze(IMAGE, "image/jpeg").verdict()).isEqualTo("LIKELY_PARKING");
+        assertThat(requests).hasSize(2);
     }
 
     @Test
