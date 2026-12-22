@@ -89,8 +89,11 @@ export function CenterInUncovered({
       handRef.current.dragged = true;
     };
     const onPress = (event: PointerEvent) => {
-      // The first finger: one whose release never arrived is gone.
-      if (event.isPrimary) pressed.clear();
+      if (event.isPrimary) {
+        // The first finger: one whose release never arrived is gone, and so is a drag that has come to rest.
+        pressed.clear();
+        if (!map.isMoving()) handRef.current.dragged = false;
+      }
       if (event.button === 0) pressed.add(event.pointerId);
     };
     const onRelease = (event: PointerEvent) => {
