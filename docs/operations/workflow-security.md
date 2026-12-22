@@ -1,7 +1,8 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`. It enforces four rules.
+`.github/workflows/`, `.github/actions/` or the cosign pin. It enforces five rules, on the workflows
+and on the composite actions under `.github/actions`. The fourth rule is about workflows only.
 
 ## Third-party actions are pinned
 
@@ -9,8 +10,10 @@
   the version as a comment, for example `uses: docker/login-action@c94ce9f… # v3.7.0`.
 - A `docker://` action is pinned to its image digest.
 - A tag can be moved to other code; a commit cannot.
-- GitHub-owned actions (`actions/*`, `github/*`) and local actions stay on tags. Pinning those too
-  is a separate policy choice (U08).
+- GitHub-owned actions (`actions/*`, `github/*`) stay on tags. Pinning those too is a separate policy
+  choice (U08).
+- A local action needs no pin, but it must lie in `.github/actions`, and a local reusable workflow in
+  `.github/workflows`. The checker refuses any other place, because it would not read it there.
 
 To add or update one, resolve the release tag all the way to its commit and write that SHA, with
 the exact release as the comment:

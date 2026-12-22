@@ -101,7 +101,9 @@ def candidates(get) -> tuple:
             union.setdefault(run["id"], run)
     counts = {"filtered": len(filtered), "unfiltered": len(unfiltered),
               "unfiltered_successful": sum(1 for run in unfiltered if successful(run)), "distinct": len(union),
-              "complete": len(filtered) >= filtered_total and len(unfiltered) >= unfiltered_total}
+              # By id: a run that arrives between two pages repeats a row, which must not hide a missing run.
+              "complete": len({run["id"] for run in filtered}) >= filtered_total
+                          and len({run["id"] for run in unfiltered}) >= unfiltered_total}
     return list(union.values()), counts
 
 
@@ -161,8 +163,8 @@ def report_no_record(chosen: dict, counts: dict, listed_at: str, listings: str) 
     expired, build_only = chosen["expired"], chosen["build_only"]
     why = (f"the newest expired one belongs to {describe(expired)}" if expired
            else "the listings hold no successful deploy run")
-    text = (f"No invite-production deploy run on api holds a manifest any more ({why}; GitHub keeps manifests "
-            f"{RETENTION.days} days).")
+    text = (f"No successful invite-production deploy run on api holds a manifest any more ({why}; GitHub keeps "
+            f"manifests {RETENTION.days} days).")
     print(f"::notice title=Real deploy record: NOT RUN::{text}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write(
@@ -170,7 +172,8 @@ def report_no_record(chosen: dict, counts: dict, listed_at: str, listings: str) 
             f"{text} The checks on a real deploy's manifest were therefore **not run**; this result says nothing "
             "about them. A rollback through `invite-production-deploy.yml` has no target either: it refuses an "
             "expired manifest. The unit tests, the references that must be refused and the synthetic manifest "
-            f"still ran and are required. A new deploy through that workflow brings this part back. {listings}\n\n")
+            f"still ran and are required. A new deploy through that workflow brings this part back. The API listings "
+            f"can lag, so a deploy from the last minutes may be missing here. {listings}\n\n")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"record=none\nlisted_at={listed_at}\n"
                   f"build_only_reference={reference_of(build_only[0]) if build_only else ''}\n"

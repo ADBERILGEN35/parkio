@@ -33,12 +33,13 @@
    installer changes that version silently.
 
 The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
-rules 1, 2, 3 and 5 like a job, and a docker action there to rule 1 for its image. A local action
-outside .github/actions is refused, because it would not be checked.
+rules 1, 2, 3 and 5 like a job, and a docker action there to rule 1 for its image. A step may use a
+local action from .github/actions only, and a job a local workflow from .github/workflows only, because
+nothing checks one that lies elsewhere.
 
 Usage: check_workflow_security.py [file ...]
-(default: .github/workflows/*.yml and *.yaml, .github/actions/**/action.yml and action.yaml; a file
-named action.yml or action.yaml is read as an action, every other one as a workflow)
+(default: .github/workflows/*.yml and *.yaml, .github/actions/**/action.yml and action.yaml; a file with
+`runs` is checked as an action, every other file, and one with `jobs` too, as a workflow)
 Exit 1 lists every problem as file: job: step: reason.
 """
 from __future__ import annotations
@@ -75,11 +76,11 @@ PULL_REQUEST_GUARD = "github.event_name != 'pull_request'"
 GUARD_TERMS = {"github.event_name!='pull_request'", "'pull_request'!=github.event_name"}
 
 
-def action_problem(uses: str) -> str | None:
+def action_problem(uses: str, local: str = "./.github/actions/") -> str | None:
     uses = uses.strip()
     if uses.startswith("./"):
-        checked = uses.startswith(("./.github/actions/", "./.github/workflows/")) and ".." not in uses
-        return None if checked else f"{uses} is a local action outside .github/actions, which is not checked"
+        checked = uses.startswith(local) and ".." not in uses
+        return None if checked else f"{uses} is local but outside {local}, so nothing checks it"
     if uses.startswith(FIRST_PARTY):
         return None
     if uses.startswith("docker://"):
@@ -199,7 +200,7 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
             problems.extend(f"{name}: {job_id}: defaults.run.shell: {problem}"
                             for problem in script_problems(default_shell(job)))
         if isinstance(job.get("uses"), str):
-            problem = action_problem(job["uses"])
+            problem = action_problem(job["uses"], local="./.github/workflows/")
             if problem:
                 problems.append(f"{name}: {job_id}: {problem}")
         java_set_up = False
@@ -245,10 +246,10 @@ def main(argv: list[str]) -> int:
     actions = 0
     for path in paths:
         content = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if path.stem == "action":
+        if "runs" in content:
             actions += 1
             problems.extend(check_action(f"{path.parent.name}/{path.name}", content))
-        else:
+        if "runs" not in content or "jobs" in content:
             problems.extend(check_workflow(path.name, content))
     if problems:
         print("Workflow security check FAILED:\n  " + "\n  ".join(problems))

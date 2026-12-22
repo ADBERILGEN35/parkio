@@ -64,8 +64,8 @@ The rollback job then works in three steps:
 Only then does it run the rollback. Manifest artifacts are kept for 90 days, the
 maximum for a public repository, so a rollback can only return to an api deploy
 from that window. `rollback-manifest-acceptance.yml` reads the same artifacts. It
-warns two weeks before its source manifest expires. Once no deploy run holds a
-manifest any more, it says "Real deploy record: NOT RUN" in the job summary: then
+warns two weeks before its source manifest expires. Once no successful
+deploy run holds a manifest any more, it says "Real deploy record: NOT RUN" in the job summary: then
 a rollback through this workflow has no target, until the next deploy through it.
 `hosted-beta-deploy.yml` (deprecated path) works the same way, with the
 `deploy-manifest-live-<sha>` artifact of its `Deploy (self-hosted beta)` job.

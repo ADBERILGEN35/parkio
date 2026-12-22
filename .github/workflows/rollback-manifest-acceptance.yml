@@ -15,7 +15,7 @@ name: Rollback manifest acceptance
 #     naming the files, before anything is written. The job then states that a rollback to that
 #     deploy run is NOT currently possible.
 #
-# When no deploy run holds a manifest any more (none found, or expired after its 90 days), there is no
+# When no successful deploy run holds a manifest any more (none found, or expired after its 90 days), there is no
 # real record to check. The steps that need one are then skipped and the job summary says "NOT RUN"; the
 # unit tests, the refused references and the synthetic manifest still run and stay required. A record that
 # exists and fails, cannot be read or cannot be fetched is an error, and so is a listing that does not
@@ -246,6 +246,6 @@ jobs:
         run: |
           case "$RECORD/$REAL" in
             found/success) echo "The checks on the newest deploy run's manifest ran." ;;
-            none/skipped) echo "NOT RUN: no deploy run holds a manifest any more (see the job summary)." ;;
+            none/skipped) echo "NOT RUN: no successful deploy run holds a manifest any more (see the job summary)." ;;
             *) echo "::error::the selection says record='$RECORD', but the real-record check ended '$REAL'"; exit 1 ;;
           esac

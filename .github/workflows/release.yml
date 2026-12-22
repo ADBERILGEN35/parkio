@@ -123,7 +123,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # 2. Verify — the same gates as CI, but all in the release lineage. Two jobs side by side: the
-  #    integration tests alone take longer than the 45 minutes they once shared with the build.
+  #    integration tests now need nearly all of the 45 minutes they once shared with the build.
   #    The images and the draft release need both (scripts/ci/test_release_workflow.py).
   # ---------------------------------------------------------------------------
   verify:
@@ -153,8 +153,8 @@ jobs:
         run: ./gradlew --no-daemon build -PparkioVersion=${{ needs.version.outputs.version }}
 
   # Every integration test in one job, as the nightly run on api does (backend-integration.yml, shard
-  # "all"): the same limit and one task at a time. That run took 47 minutes on 2026-12-22 (run
-  # 51150037065, without a dependency cache). The pull request shards would be faster, but they also
+  # "all"): the same limit and one task at a time. The runs of that shard between 2026-12-17 and
+  # 2026-12-22 took 35 to 48 minutes. The pull request shards would be faster, but they also
   # need the plan, the records and the summary job that prove them complete.
   verify-integration:
     name: Integration tests
@@ -255,7 +255,7 @@ jobs:
           path: sbom/*.cdx.json
           retention-days: 90
 
-      # Switched off, and it has never run: the variable is not set. See
+      # Switched off: the variable is not set, and no run of this step is known. See
       # docs/operations/supply-chain-security.md section 3 for what it would attest and publish.
       - name: Attest where the SBOM files were built (off)
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
@@ -629,10 +629,11 @@ jobs:
           set -euo pipefail
           cosign sign --yes "${{ steps.refs.outputs.image }}@${DIGEST}"
 
-      # Not proven yet: while the repository was private this step was skipped, because GitHub refuses
-      # artifact attestations there. The repository is public now, so the next publishing release is the
-      # first run of it. It comes after the push and the signature: if it fails, the signed images stay
-      # in the registry and no draft release is made. Re-run the failed jobs, or drop this step.
+      # No run of this step has succeeded yet. In v1.0.0-rc4 it failed every image job, because GitHub
+      # refuses artifact attestations in a private personal repository; from then on it was skipped. The
+      # repository is public now, so the next publishing release runs it again. It comes after the push
+      # and the signature: if it fails, the signed images stay in the registry and no draft release is
+      # made. Re-run the failed jobs, or drop this step.
       # Deploys do not read this attestation; they verify the one candidate-publish.yml writes.
       - name: Attest image provenance
         if: ${{ needs.version.outputs.publish == 'true' && !github.event.repository.private }}

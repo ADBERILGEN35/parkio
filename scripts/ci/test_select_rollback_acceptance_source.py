@@ -254,6 +254,13 @@ class NoRecordLeft(unittest.TestCase):
                 api.unlisted = {which: 1}
                 self.assert_failed(run_main(api, AFTER_EXPIRY), "incomplete listing")
 
+    def test_a_repeated_row_does_not_hide_a_missing_run(self):
+        for which in ("filtered", "unfiltered"):
+            with self.subTest(which=which):
+                api = self.deployed(NEW)
+                setattr(api, which, [NEW, NEW])  # the API counts two runs, but lists one of them twice
+                self.assert_failed(run_main(api, AFTER_EXPIRY), "incomplete listing")
+
     def test_a_live_record_that_is_there_is_chosen_whatever_the_count(self):
         api = self.deployed(NEW, artifacts={NEW["id"]: [artifact()]})
         api.unlisted = {"filtered": 1, "unfiltered": 1}

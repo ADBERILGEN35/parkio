@@ -19,8 +19,8 @@ are affected.
 | Image SBOM | Trivy `image` → CycloneDX | `release.yml` |
 | Provenance (portable) | `provenance.json` manifest (commit/run/time/version/branch) | `supply-chain.yml` workflow artifact (90 days) |
 | Provenance of candidate images | Cosign keyless SLSA attestation, verified at deploy | `candidate-publish.yml` (last section) |
-| Provenance of release images | GitHub Artifact Attestation, keyless OIDC — with a publish, **no run yet** | `release.yml` |
-| Provenance of the SBOM files | GitHub Artifact Attestations — **off, never run** | `vars.ATTESTATIONS_ENABLED` |
+| Provenance of release images | GitHub Artifact Attestation, keyless OIDC — with a publish, **no run has succeeded yet** | `release.yml` |
+| Provenance of the SBOM files | GitHub Artifact Attestations — **off** | `vars.ATTESTATIONS_ENABLED` |
 | Release image signing | Cosign keyless (OIDC, GHCR) — **gated** | `vars.PUBLISH_IMAGES` or the `publish_images` input |
 | Image identity | OCI labels + `IMAGE_VERSION`/`IMAGE_REVISION`/`IMAGE_CREATED` build-args | every `services/*/Dockerfile` |
 | Build integrity | Gradle wrapper validation, reproducible archives | `backend-ci.yml`, `release.yml`, convention plugin |
@@ -60,13 +60,14 @@ branch** by a portable manifest, and some by a signed attestation:
 1. **Portable manifest (always on).** `supply-chain.yml` writes `provenance.json` on every push to
    `api` and `master` and keeps it as a workflow artifact for 90 days. A release does not attach it.
 2. **Release images.** When `release.yml` publishes, `actions/attest-build-provenance` (keyless, OIDC)
-   attests each image digest and stores the attestation next to the image in GHCR. No run has done
-   this so far: GitHub refuses such attestations in a private personal repository, so the step was
-   skipped while this one was private. The next publishing release is the first proof. If the step
-   fails then, the images are already pushed and signed, and no draft release is made.
+   attests each image digest and stores the attestation next to the image in GHCR. No run of this
+   step has succeeded so far. GitHub refuses such attestations in a private personal repository: the
+   step failed every image job of v1.0.0-rc4 and was skipped after that while this one was private.
+   The next publishing release is the first proof. If the step fails then, the images are already
+   pushed and signed, and no draft release is made.
 3. **SBOM files (off).** Three steps, one in `release.yml` and two in `supply-chain.yml`, would
    attest where the SBOM *files* were built. The repository variable `ATTESTATIONS_ENABLED` is not
-   set, so they have never run. They stay off: nothing verifies them, they do not tie an SBOM to an
+   set, and no run of them is known. They stay off: nothing verifies them, they do not tie an SBOM to an
    image, and each push to `api` would add entries to the public Sigstore transparency log,
    which cannot be removed. Setting the variable to `true` turns them on; the repository is public,
    so GitHub no longer refuses them. To attest an image's SBOM, use `actions/attest` with
@@ -189,7 +190,7 @@ Run on the dev box (WSL); see the sprint report for full output.
 
 - Select the final open-source license, replace the license-status placeholder,
   and populate `org.opencontainers.image.licenses`.
-- Watch the image attestation step in the next publishing release: it has not run yet (§3).
+- Watch the image attestation step in the next publishing release: no run of it has succeeded yet (§3).
 - Add a deploy log + (later) automated rollback in the CD layer (out of scope here — no
   Kubernetes/Helm/ArgoCD per constraints).
 - Reproducible jars are enabled (stable order, zeroed timestamps); full bit-for-bit image

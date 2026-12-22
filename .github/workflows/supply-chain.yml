@@ -12,7 +12,7 @@
 #                all 10 images on every push.
 #
 # The two attestation steps (GitHub Artifact Attestations, keyless via OIDC) are switched off by the
-# unset repository variable ATTESTATIONS_ENABLED and have never run: see
+# unset repository variable ATTESTATIONS_ENABLED, and no run of them is known: see
 # docs/operations/supply-chain-security.md section 3. A portable provenance.json manifest is ALWAYS
 # produced so the build is traceable (commit, run, timestamp, version, branch) without them.
 

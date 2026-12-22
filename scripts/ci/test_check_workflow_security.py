@@ -45,10 +45,14 @@ class ActionPins(unittest.TestCase):
         self.assertEqual(check.check_workflow("w.yml", workflow(*steps)), [])
 
     def test_a_local_action_that_nothing_checks_is_refused(self):
-        for uses in ("./tools/x", "./", "./.github/actions/../../tools/x"):
+        for uses in ("./tools/x", "./", "./.github/actions/../../tools/x", "./.github/workflows/x"):
             problems = check.check_workflow("w.yml", workflow({"uses": uses}))
             self.assertEqual(len(problems), 1, uses)
-            self.assertIn("outside .github/actions", problems[0])
+            self.assertIn("outside ./.github/actions/", problems[0])
+        for uses in ("./tools/build.yml", "./.github/actions/x"):
+            problems = check.check_workflow("w.yml", workflow(job_uses=uses))
+            self.assertEqual(len(problems), 1, uses)
+            self.assertIn("outside ./.github/workflows/", problems[0])
 
     def test_a_reusable_workflow_from_another_repository_needs_a_pin(self):
         problems = check.check_workflow("w.yml", workflow(job_uses="octo/shared/.github/workflows/build.yml@v1"))
@@ -271,6 +275,17 @@ class CompositeActions(unittest.TestCase):
 class Repository(unittest.TestCase):
     def test_every_repository_workflow_passes(self):
         self.assertEqual(check.main([]), 0)
+
+    def test_a_workflow_named_like_an_action_is_still_checked(self):
+        for extra in ("", "runs: {using: composite}\n"):
+            with tempfile.TemporaryDirectory() as root:
+                path = Path(root, ".github", "workflows", "action.yml")
+                path.parent.mkdir(parents=True)
+                path.write_text(extra + "jobs:\n  build:\n    steps:\n      - uses: pnpm/action-setup@v4\n", encoding="utf-8")
+                output = io.StringIO()
+                with mock.patch.object(check, "ROOT", Path(root)), contextlib.redirect_stdout(output):
+                    self.assertEqual(check.main([]), 1)
+                self.assertIn("action.yml: build: step 1", output.getvalue())
 
     def test_yaml_extension_workflows_are_scanned_too(self):
         with tempfile.TemporaryDirectory() as root:
