@@ -1,6 +1,7 @@
 package com.parkio.notification.presentation;
 
 import com.parkio.notification.application.NotificationApplicationService;
+import com.parkio.notification.application.NotificationCursor;
 import com.parkio.notification.application.command.RegisterDeviceTokenCommand;
 import com.parkio.notification.application.command.UpdatePreferencesCommand;
 import com.parkio.notification.domain.DeviceToken;
@@ -19,10 +20,12 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -52,7 +56,6 @@ public class NotificationController {
 
     private static final String USER_ID_HEADER = "X-User-Id";
     private static final String SESSION_ID_HEADER = "X-Parkio-Session-Id";
-    private static final int RECENT_LIMIT = 50;
 
     private final NotificationApplicationService notificationService;
 
@@ -60,17 +63,30 @@ public class NotificationController {
         this.notificationService = notificationService;
     }
 
-    @Operation(summary = "List current user's notifications")
+    /**
+     * One page of the caller's notifications. The answer is the bare list installed clients read, so it carries no
+     * link to the next page: a caller takes {@code before} and {@code beforeId} from the last notification it holds,
+     * and learns whether there are more by asking for one more than it shows.
+     */
+    @Operation(summary = "List current user's notifications",
+            description = "Newest first. Without parameters: the 50 most recent. limit: 1-100, a value outside is "
+                    + "brought into that range. before and beforeId, always together: createdAt and id of the last "
+                    + "notification of the page before; the answer continues right after it.")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me")
     public List<NotificationResponse> getMyNotifications(
-            @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
-        return notificationService.getMyNotifications(requireUserId(userId), RECENT_LIMIT).stream()
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestParam(value = "before", required = false) Instant before,
+            @RequestParam(value = "beforeId", required = false) UUID beforeId,
+            @RequestParam(value = "limit", required = false) Integer limit)
+            throws MissingServletRequestParameterException {
+        UUID caller = requireUserId(userId);
+        return notificationService.getMyNotifications(caller, cursorOrNull(before, beforeId), limit).stream()
                 .map(NotificationResponse::from)
                 .toList();
     }
 
-    /** The unread count for the apps' badges: all of the caller's unread, where the list above stops at 50. */
+    /** The unread count for the apps' badges: all of the caller's unread, where the list above is one page. */
     @Operation(summary = "Count current user's unread notifications")
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me/unread-count")
@@ -79,7 +95,7 @@ public class NotificationController {
         return new UnreadCountResponse(notificationService.countMyUnread(requireUserId(userId)));
     }
 
-    /** Marks every unread notification of the caller read, past the 50 the list returns. Idempotent. */
+    /** Marks every unread notification of the caller read, whatever pages a list has loaded. Idempotent. */
     @Operation(summary = "Mark all of the current user's notifications as read")
     @SecurityRequirement(name = "bearerAuth")
     @PatchMapping("/me/read-all")
@@ -147,6 +163,21 @@ public class NotificationController {
         UpdatePreferencesCommand command =
                 new UpdatePreferencesCommand(request.pushEnabled(), request.emailEnabled(), request.inAppEnabled());
         return PreferencesResponse.from(notificationService.updateMyPreferences(requireUserId(userId), command));
+    }
+
+    /** Half a cursor is refused: several notifications can share one instant, so it names no position. */
+    private static NotificationCursor cursorOrNull(Instant before, UUID beforeId)
+            throws MissingServletRequestParameterException {
+        if (before == null && beforeId == null) {
+            return null;
+        }
+        if (before == null) {
+            throw new MissingServletRequestParameterException("before", "Instant");
+        }
+        if (beforeId == null) {
+            throw new MissingServletRequestParameterException("beforeId", "UUID");
+        }
+        return new NotificationCursor(before, beforeId);
     }
 
     /** Never refuses a registration: a session that cannot be read only leaves the token without one. */

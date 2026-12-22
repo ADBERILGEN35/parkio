@@ -35,7 +35,7 @@ device tokens (another user's id is treated as `404`).
 
 | Method & path | Purpose |
 |---------------|---------|
-| `GET /api/v1/notifications/me` | The caller's recent notifications: the 50 most recent |
+| `GET /api/v1/notifications/me` | The caller's notifications, newest first: the 50 most recent, or a page (`limit`, `before`, `beforeId`; see "Paging") |
 | `GET /api/v1/notifications/me/unread-count` | `{"count": n}`: how many of the caller's notifications are unread, all of them |
 | `PATCH /api/v1/notifications/{notificationId}/read` | Mark a notification READ; idempotent: `200` with the notification, also when it races read-all or another mark-read |
 | `PATCH /api/v1/notifications/me/read-all` | `{"markedRead": n}`: mark every unread notification of the caller READ, all of them; idempotent |
@@ -44,17 +44,31 @@ device tokens (another user's id is treated as `404`).
 | `GET /api/v1/notifications/me/preferences` | Channel preferences; `pushEnabled` is the notifications switch as user-service last reported it; `emailEnabled` is always `false` (Parkio sends no e-mail) and `inAppEnabled` always `true` (the list is never off) |
 | `PATCH /api/v1/notifications/me/preferences` | Nothing is settable: `pushEnabled` is refused (`400 PUSH_FOLLOWS_NOTIFICATIONS_SWITCH`); `emailEnabled` and `inAppEnabled` are accepted for installed clients and change nothing (NOTIF-12, D-H6) |
 
+**Paging.** `GET /me` answers a bare array, newest first by `createdAt`, then by `id` (both
+descending), so notifications of one instant keep one order. Without parameters it answers the 50
+most recent, as it did before paging, for the clients already installed.
+
+- `limit`: how many at most. Default 50; a value outside 1 to 100 is brought into that range.
+- `before` and `beforeId`: the `createdAt`, as the server wrote it, and the `id` of the last
+  notification shown. The answer starts with the one after it. One without the other, or a value
+  that cannot be read, is `400 MALFORMED_REQUEST`.
+
+The cursor is a position, not a row: the notification it names may be gone by then, and one of
+another user only gives a time, never that user's rows. The array carries no "there is more" mark. A
+client that wants to know asks for one more than it shows, as the apps do (51, showing 50). Against a
+server without paging, which answers 50, they offer no older ones. A page is read through
+`idx_notifications_user (user_id, created_at DESC)`, starting at the cursor's time.
+
 The **unread count** is what the apps' badges show. A notification is unread while its status is
 anything but `READ` (`PENDING`, `SENT` or `FAILED`), the rule of `isUnreadNotification` in
-`@parkio/types`, and the count covers all of the caller's notifications, so it is right past the 50
-that `GET /me` returns. Marking a notification read lowers it by one. It reads
+`@parkio/types`, and the count covers all of the caller's notifications, so it is right whichever
+pages of `GET /me` a client has loaded. Marking a notification read lowers it by one. It reads
 `idx_notifications_user_status (user_id, status)` (V19) alone, an index-only scan of the caller's
 entries. Notifications are removed 90 days after they were created (see "Retention").
 
 **Mark all read** is one `UPDATE` of the caller's unread rows, found through the same index: each
 becomes `READ` with the read time, and its `version` goes up by one, as a single mark-read would do.
-It covers notifications older than the 50 that `GET /me` lists, which the apps cannot reach one by
-one, so it brings the unread count to 0. Rows already `READ` keep their read time, and a second call
+It covers the older ones that a client has not loaded, so it brings the unread count to 0. Rows already `READ` keep their read time, and a second call
 marks none.
 
 **A mark-read that races** (#753). A single mark-read that loaded a row before read-all marked it
