@@ -196,9 +196,11 @@ updates:
       - dependency-name: "@hookform/resolvers"
         update-types: ["version-update:semver-major"]
       # i18next 27 fails the type check in 35 web files, with react-i18next 18 as well as without.
-      # i18next 24 is shipped and has GHSA-6jcc-5g8w-32mx (moderate), fixed in 26.3.4.
+      # 26.3.4 is shipped: the first version without GHSA-6jcc-5g8w-32mx. Later 26 releases are larger,
+      # and 26.7.2 puts the release build over two byte budgets (`bundle-budget.json`). Raise the bound
+      # when the signed-out Explore page has 2.5 kB of room, or for a new advisory.
       - dependency-name: "i18next"
-        update-types: ["version-update:semver-major"]
+        versions: [">= 26.4"]
       - dependency-name: "react-i18next"
         update-types: ["version-update:semver-major"]
       # Tailwind 4 has its own PostCSS plugin and another configuration; the web build stops.
