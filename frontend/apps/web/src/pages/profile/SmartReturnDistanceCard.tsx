@@ -32,7 +32,7 @@ function formatSearchDistance(meters: number, locale: string): string {
 
 /**
  * How far from home Smart Return looks for a free spot near the return time. It is the stored
- * preferred radius; a choice is saved at once.
+ * preferred radius; a choice is saved once it has rested, or when the user leaves the card.
  */
 export function SmartReturnDistanceCard() {
   const { t } = useTranslation('settings');
@@ -70,6 +70,12 @@ function DistanceChoice({ stored }: { stored: number }) {
     onError: () => showError(t('preferences.saveError')),
   });
   const { mutate } = save;
+  // What the server holds once the save under way is done.
+  const settled = save.isPending && save.variables !== undefined ? save.variables : stored;
+  const settledRef = useRef(settled);
+  useEffect(() => {
+    settledRef.current = settled;
+  }, [settled]);
   // A choice resting before its save, shown as selected at once.
   const [resting, setResting] = useState<number | null>(null);
   const pending = useRef<{ meters: number; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -80,7 +86,8 @@ function DistanceChoice({ stored }: { stored: number }) {
     clearTimeout(choice.timer);
     pending.current = null;
     setResting(null);
-    mutate(choice.meters);
+    // Back on the distance that is stored anyway: nothing to save, and nothing to report as saved.
+    if (choice.meters !== settledRef.current) mutate(choice.meters);
   }, [mutate]);
 
   // A choice made just before leaving the card is saved all the same.
@@ -93,7 +100,7 @@ function DistanceChoice({ stored }: { stored: number }) {
   };
 
   // The choice shows as selected while it rests and while it is being saved.
-  const selected = resting ?? (save.isPending && save.variables !== undefined ? save.variables : stored);
+  const selected = resting ?? settled;
 
   return (
     <ChipRadioGroup

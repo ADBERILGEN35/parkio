@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
@@ -250,9 +250,18 @@ describe('ProfilePage', () => {
     expect(showSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('still saves a distance chosen just before leaving Smart Return', async () => {
+  it('still saves a distance chosen just before leaving Smart Return, as it leaves', async () => {
     useProfileHandlers();
     const saved = useStoredPreferences();
+    // The choice's rest never ends here, as when the page is reloaded right after: only leaving can save it.
+    const setTimer = globalThis.setTimeout;
+    const restTimer = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation(((run: () => void, ms?: number) =>
+        setTimer(ms === 600 ? () => undefined : run, ms)) as typeof setTimeout);
+    onTestFinished(() => {
+      restTimer.mockRestore();
+    });
     renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
     const user = userEvent.setup();
 
@@ -263,6 +272,64 @@ describe('ProfilePage', () => {
 
     expect(screen.queryByRole('radiogroup', { name: 'Smart Return search distance' })).not.toBeInTheDocument();
     await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }]), { timeout: 3000 });
+    expect(restTimer.mock.calls.filter(([, ms]) => ms === 600)).toHaveLength(1);
+  });
+
+  it.each([
+    ['after a rest', false],
+    ['and leaving at once', true],
+  ])('saves nothing when the chips settle back on the stored distance, %s', async (_name, leave) => {
+    useProfileHandlers();
+    const saved = useStoredPreferences();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    within(group).getByRole('radio', { name: '1.5 km' }).focus();
+    await user.keyboard('{ArrowLeft}{ArrowRight}');
+    expect(within(group).getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
+    if (leave) await user.click(screen.getByRole('tab', { name: 'Vehicle' }));
+
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(saved).toEqual([]);
+    expect(showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('saves the first distance again when another one is already on its way to the server', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    let answerFirst!: () => void;
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(preferences)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        if (saved.length === 1) await firstAnswer;
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    await user.click(within(group).getByRole('radio', { name: '1 km' }));
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }]), { timeout: 3000 });
+    // The page still knows 1.5 km as the stored distance, but the server is about to store 1 km.
+    await user.click(within(group).getByRole('radio', { name: '1.5 km' }));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    answerFirst();
+
+    await waitFor(
+      () => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 1500 }]),
+      { timeout: 3000 },
+    );
+    await waitFor(() =>
+      expect(within(group).getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true'),
+    );
   });
 
   it('offers the Smart Return search distance next to Smart Return and saves the chosen one', async () => {
