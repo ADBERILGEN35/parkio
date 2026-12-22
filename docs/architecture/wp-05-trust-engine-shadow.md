@@ -239,7 +239,14 @@ Unknown policy and schema versions fail explicitly.
 
 The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome of the retention period (365 days, section 30) again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
 
-Rollback: v1 rows written by the release that brings v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image built before it knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`). The candidate `b8491e82` sets such an outcome aside after five failed runs (V46); the live image `e4bfef6a` has no attempts table and claims it again at every run, so those outcomes take part of every batch, and all of it once a batch of them fails. Before rolling the image back past this release with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows, the snapshots (they are derived and rebuilt by the next update) and the failed runs:
+Rollback, by the source commit of the parking-service image a rollback would start (`docker/docker-compose.gmp-release-pins.yml` names it):
+
+| Image | Knows `trust-policy-v2` | Knows `outcome-history-retention` | Before rolling back to it |
+|---|---|---|---|
+| `69232b0e7` (live from 2026-12-12; the image before the release that brings `outcome-history-retention`) | yes | no | Nothing for v2, on or off. Only while `outcome-history-retention` is still in dry run (below) |
+| `e4bfef6a` (live before that) and older | no | no | With v2 ever switched on: the SQL below. Only while `outcome-history-retention` is still in dry run |
+
+v1 rows written by an image that knows v2 are byte-for-byte what earlier images write (the group prior is stored only in v2 rows). An image without v2 knows only `trust-policy-v1` and folds every ledger row of a subject, whatever its version: once a subject has v2 rows, each update of that subject fails there (`UnsupportedTrustPolicyVersionException`). `e4bfef6a` has no attempts table and claims such an outcome again at every run, so those outcomes take part of every batch, and all of it once a batch of them fails. Before rolling back to it with v2 ever switched on, switch the setting to `trust-policy-v1` and delete the v2 rows, the snapshots (they are derived and rebuilt by the next update) and the failed runs:
 
 ```sql
 DELETE FROM trust_ledger WHERE trust_policy_version = 'trust-policy-v2';
@@ -251,9 +258,9 @@ The last statement also belongs to a switch back to v1 on the same image. The fa
 
 Once `outcome-history-retention` has deleted rows, the snapshots cannot be rebuilt from the ledger alone: `DELETE FROM trust_snapshot` then also drops the trust the deleted rows earned. For a reporter with a ledger row left, the first one carries what was deleted before it, and only that.
 
-An image built before `outcome-history-retention` does not know that rows can be missing: once rows have been deleted, it starts a reporter without ledger rows from the initial snapshot at the next outcome, and a reporter with rows left at the next out-of-order one, and stores the result over the kept snapshot. The trust of the deleted period is then lost. Turn the dry run of `outcome-history-retention` off only when no rollback past this release is planned any more.
+An image built before `outcome-history-retention`, `69232b0e7` included, does not know that rows can be missing: once rows have been deleted, it starts a reporter without ledger rows from the initial snapshot at the next outcome, and a reporter with rows left at the next out-of-order one, and stores the result over the kept snapshot. The trust of the deleted period is then lost. Turn the dry run of `outcome-history-retention` off only when no rollback to such an image is planned any more.
 
-A rollback past this release also writes rows under the erased-user id again (D-C1): the older image ledgers the outcomes of erased owners' spots under it and moves later erasures' rows there. Nothing to run for them: after the roll forward the shadow jobs delete them at their next runs (section 30).
+A rollback to `e4bfef6a` or older also writes rows under the erased-user id again (D-C1): that image ledgers the outcomes of erased owners' spots under it and moves later erasures' rows there. Nothing to run for them: after the roll forward the shadow jobs delete them at their next runs (section 30).
 
 ## 26. Metrics catalogue
 
