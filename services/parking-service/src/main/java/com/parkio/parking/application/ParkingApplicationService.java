@@ -339,7 +339,11 @@ public class ParkingApplicationService {
         return publicView(spot);
     }
 
-    /** {@code spot} as any caller who may see it sees it: with its community warning, if any. */
+    /**
+     * {@code spot} as any caller who may see it sees it: with its community warning, if any. Without a
+     * transaction: it reads nothing, and a search asks it for every spot it found, which took a connection each.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotView publicView(ParkingSpot spot) {
         return new SpotView(spot, spot.communityWarning(clock.instant(), rules.singleReportHides()), null, null);
     }

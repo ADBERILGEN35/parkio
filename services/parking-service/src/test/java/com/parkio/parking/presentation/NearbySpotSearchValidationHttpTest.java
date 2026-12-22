@@ -1,8 +1,12 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,9 +19,11 @@ import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.VehicleType;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +34,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * CL-F38b: the authenticated nearby search validates coordinates like Public Explore
@@ -151,6 +158,25 @@ class NearbySpotSearchValidationHttpTest {
         mockMvc.perform(get("/internal/parking/spots/nearby")
                         .header("X-Gateway-Auth", GATEWAY_SECRET).param("lat", "91").param("lng", "29.0"))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** PC-9: the answer is built from spots already read; a transaction takes a connection for each of them. */
+    @Test
+    void buildingTheAnswerOpensNoTransactionPerSpot() throws Exception {
+        List<Boolean> inTransaction = new ArrayList<>();
+        List<ParkingSpot> found = IntStream.range(0, 10).mapToObj(n -> {
+            ParkingSpot spot = spy(listedSpot());
+            doAnswer(call -> {
+                inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+                return call.callRealMethod();
+            }).when(spot).communityWarning(any(), anyBoolean());
+            return spot;
+        }).toList();
+        when(spots.findNearby(anyDouble(), anyDouble(), anyDouble(), anyInt())).thenReturn(found);
+
+        search(UUID.randomUUID(), "41.0", "29.0");
+
+        assertThat(inTransaction).hasSize(10).containsOnly(false);
     }
 
     private ParkingSpot listedSpot() {
