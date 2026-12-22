@@ -43,7 +43,8 @@ that no longer exists fails the gate as stale.
     suite requires its minimum to be its own test count, so a change that adds or drops a test also
     changes the minimum, in the same pull request.
   - Backend unit tests: `Unit test evidence: N tests`, printed by `scripts/ci/junit_summary.py`
-    after `./gradlew build`.
+    after `./gradlew build`. N is the number of tests that ran. Skipped tests are printed beside it
+    and not counted, so the gate fails a job that skipped all its tests.
   - Integration tests: `Integration test evidence: N tests`, printed the same way.
   - Frontend vitest: `Tests N passed`.
   - Mobile-v2 jest: `Tests: N passed`.

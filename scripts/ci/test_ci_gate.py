@@ -159,7 +159,7 @@ class RequiredChecks(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
-    LOGS = {11: "x\n2026-10-04T00:00:00Z Unit test evidence: 1415 tests in 12 modules (0 failures, 0 errors, 3 skipped)\n"}
+    LOGS = {11: "x\n2026-10-04T00:00:00Z Unit test evidence: 1415 tests ran in 12 modules (0 failures, 0 errors; 3 skipped, not counted)\n"}
 
     def judge(self, req, runs, jobs, logs=None):
         logs = self.LOGS if logs is None else logs
@@ -194,7 +194,7 @@ class Judge(unittest.TestCase):
         runs = {"backend-ci.yml": run(1), "security-ci.yml": run(2), "mobile-ci.yml": run(3)}
         jobs = {1: [job(11, "Build & unit tests")], 2: [job(21, "Secret scan"), job(22, "Container scan (a)")],
                 3: [job(31, "Legacy mobile (advisory)")]}
-        zero = {11: "Unit test evidence: 0 tests in 0 modules (0 failures, 0 errors, 0 skipped)"}
+        zero = {11: "Unit test evidence: 0 tests ran in 0 modules (0 failures, 0 errors; 0 skipped, not counted)"}
         failures, _ = self.judge(req, runs, jobs, zero)
         self.assertEqual(len(failures), 1)
         self.assertIn("unit tests 0, below 1", failures[0])
@@ -242,7 +242,8 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count("Tests:       560 passed, 560 total", pattern["jest tests"]), 560)
         self.assertEqual(ci_gate.evidence_count("Tests:       2 skipped, 560 passed, 562 total", pattern["jest tests"]), 560)
         self.assertEqual(ci_gate.evidence_count(
-            "Unit test evidence: 2898 tests in 12 modules (0 failures, 0 errors, 4 skipped)", pattern["unit tests"]), 2898)
+            "Unit test evidence: 2894 tests ran in 12 modules (0 failures, 0 errors; 4 skipped, not counted)",
+            pattern["unit tests"]), 2894)
         # The summary line of frontend/scripts/contracts/openapi-comparison.mjs (#681).
         self.assertEqual(ci_gate.evidence_count(
             "OpenAPI contract comparison passed: parking-service (10 operations, 6 schemas)",
@@ -432,7 +433,7 @@ class BackendIntegrationShards(unittest.TestCase):
     def test_every_shard_needs_its_own_test_evidence(self):
         jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
                 for i, shard in enumerate(integration_shards.SHARDS)]
-        line = "Integration test evidence: {} tests in 2 modules (0 failures, 0 errors, 0 skipped)"
+        line = "Integration test evidence: {} tests ran in 2 modules (0 failures, 0 errors; 0 skipped, not counted)"
         logs = {entry["id"]: line.format(5) for entry in jobs}
         failures, report = self.judge(jobs, logs)
         self.assertEqual(failures, [])
