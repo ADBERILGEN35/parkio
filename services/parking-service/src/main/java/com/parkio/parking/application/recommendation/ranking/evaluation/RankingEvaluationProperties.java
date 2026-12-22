@@ -1,7 +1,9 @@
 package com.parkio.parking.application.recommendation.ranking.evaluation;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -41,7 +43,7 @@ public class RankingEvaluationProperties {
                 cleanupEnabled,
                 Math.max(1, cleanupBatchSize),
                 trafficClass == null ? RankingEvaluationTrafficClass.UNKNOWN : trafficClass,
-                controlledQaUserIds == null ? Set.of() : Set.copyOf(controlledQaUserIds),
+                controlledQaUserIds,
                 rollupEnabled,
                 clampedRollupRetentionDays(),
                 clampedGraceMinutes(),
@@ -124,7 +126,10 @@ public class RankingEvaluationProperties {
     }
 
     public void setControlledQaUserIds(Set<UUID> controlledQaUserIds) {
-        this.controlledQaUserIds = controlledQaUserIds;
+        // An empty element of the list (a comma too many) binds to null and names nobody.
+        this.controlledQaUserIds = controlledQaUserIds == null
+                ? Set.of()
+                : controlledQaUserIds.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }
 
     public boolean isRollupEnabled() {

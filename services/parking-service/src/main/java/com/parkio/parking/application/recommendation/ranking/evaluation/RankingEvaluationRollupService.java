@@ -314,8 +314,8 @@ public class RankingEvaluationRollupService {
 
     /**
      * The hour of the oldest stored evaluation, or null when no closed hour holds one. No lower bound:
-     * rows older than the retention are deleted only once their hours are completed, so skipping them
-     * here would keep them for good.
+     * a row older than the retention that is still there was never counted, because the cleanup deletes a
+     * row only once its hours are completed. Starting after it would delete it uncounted.
      */
     private Instant findBootstrapSliceStart(Instant latestClosedEnd) {
         Optional<Instant> oldest = evaluationStore.findOldestCreatedAt();

@@ -81,9 +81,9 @@ public class RecommendationApplicationService {
 
     /**
      * Default of {@code parkio.spa.recommendations.query-timeout}: how long the inventory queries of one
-     * channel may run in the database, counted from the moment they have a connection. Equal to
-     * {@link #CHANNEL_BUDGET}, so it cuts off only work whose request has already given up on it, and
-     * frees that work's connection and permit.
+     * channel may at least run in the database, counted from the moment they have a connection. Equal to
+     * {@link #CHANNEL_BUDGET}, so {@link #boundedReads} cuts off only work whose request has already given
+     * up on it, and frees that work's connection and permit.
      */
     static final String DEFAULT_QUERY_TIMEOUT = "3s";
 
@@ -216,7 +216,12 @@ public class RecommendationApplicationService {
     /**
      * One read-only transaction per channel with a deadline. The deadline covers every query in it, JPA
      * and JDBC alike: each statement gets the time that is left, and PostgreSQL cancels the one that
-     * exceeds it. Transaction timeouts are whole seconds, so a fraction is rounded up.
+     * exceeds it.
+     *
+     * <p>Transaction timeouts are whole seconds, and Hibernate rounds the time that is left down where
+     * Spring's JDBC support rounds it up. The transaction therefore gets one second more than the
+     * timeout: a query that ends within the timeout is never cancelled, and one that does not is
+     * cancelled at most about a second after it.
      */
     static TransactionOperations boundedReads(PlatformTransactionManager transactionManager, Duration queryTimeout) {
         if (queryTimeout == null || queryTimeout.isZero() || queryTimeout.isNegative()) {
@@ -224,7 +229,7 @@ public class RecommendationApplicationService {
         }
         TransactionTemplate reads = new TransactionTemplate(transactionManager);
         reads.setReadOnly(true);
-        reads.setTimeout(Math.toIntExact(queryTimeout.plusSeconds(1).minusNanos(1).toSeconds()));
+        reads.setTimeout(Math.toIntExact(queryTimeout.plusSeconds(1).minusNanos(1).toSeconds() + 1));
         return reads;
     }
 

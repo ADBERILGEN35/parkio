@@ -133,6 +133,9 @@ services:
       # hosted-beta env may set true. Weights/timeouts stay application.yml defaults.
       PARKIO_SPA_RECOMMENDATIONS_ENABLED: ${PARKIO_SPA_RECOMMENDATIONS_ENABLED:-false}
       PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT: ${PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT:-2}
+      # Same defaults as application.yml: database time of one channel, and the whole favourites lookup.
+      PARKIO_SPA_RECOMMENDATIONS_QUERY_TIMEOUT: ${PARKIO_SPA_RECOMMENDATIONS_QUERY_TIMEOUT:-3s}
+      PARKIO_USER_CLIENT_LOOKUP_BUDGET: ${PARKIO_USER_CLIENT_LOOKUP_BUDGET:-300ms}
       PARKIO_SPA_RANKING_ENABLED: ${PARKIO_SPA_RANKING_ENABLED:-false}
       # PKREC-02: the favourite factor asks user-service for the visitor's favourites. application.yml
       # defaults to true, but user-service favourites (PARKIO_SPA_FAVOURITES_ENABLED) are off, and then every

@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -76,6 +77,21 @@ class RecommendationQueryDeadlinePostgresIT {
         registry.add("parkio.lifecycle.moderation-timeout.enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.outbox-enabled", () -> "false");
         registry.add("parkio.lifecycle.retention.inbox-enabled", () -> "false");
+    }
+
+    /** Hibernate rounds the time that is left down to whole seconds: without the extra one this query had 1 s. */
+    @Test
+    void aQueryThatEndsWithinTheTimeoutIsNotCancelled() {
+        TransactionOperations reads =
+                RecommendationApplicationService.boundedReads(transactionManager, Duration.ofSeconds(2));
+
+        Object throughJpa = reads.execute(status ->
+                entityManager.createNativeQuery("SELECT count(*) FROM pg_sleep(1.5)").getSingleResult());
+        Long throughJdbc = reads.execute(status ->
+                jdbc.queryForObject("SELECT count(*) FROM pg_sleep(1.5)", Long.class));
+
+        assertThat(((Number) throughJpa).longValue()).isEqualTo(1);
+        assertThat(throughJdbc).isEqualTo(1);
     }
 
     @Test

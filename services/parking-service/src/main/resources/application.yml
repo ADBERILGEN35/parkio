@@ -547,9 +547,9 @@ parkio:
       # included. Beyond it the channel answers DEGRADED at once; 2 keeps 4 of the 8 pooled
       # connections at most for recommendation lookups.
       channel-max-in-flight: ${PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT:2}
-      # Database time one channel may use, in whole seconds, from the moment it has a connection. A
-      # request waits 3 s for its channels; the queries of one it gave up on are cancelled at this limit,
-      # which frees their connection.
+      # Database time one channel has at least, in whole seconds, from the moment it has a connection. A
+      # request waits 3 s for its channels; the queries of one it gave up on are cancelled at most about
+      # a second after this limit, which frees their connection.
       query-timeout: ${PARKIO_SPA_RECOMMENDATIONS_QUERY_TIMEOUT:3s}
     ranking:
       # WP-SPA-06 deterministic ranking. Default off — preserves SPA-05 distance order.

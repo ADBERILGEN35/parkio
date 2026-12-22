@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -19,8 +21,10 @@ class RankingEvaluationPropertiesBindingTest {
 
     private static final String TRAFFIC_CLASS = "PARKIO_SPA_RANKING_EVALUATION_TRAFFIC_CLASS";
     private static final String QA_USERS = "PARKIO_SPA_RANKING_EVALUATION_CONTROLLED_QA_USER_IDS";
-    private static final UUID FIRST = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    private static final UUID SECOND = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final String FIRST_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String SECOND_ID = "22222222-2222-2222-2222-222222222222";
+    private static final UUID FIRST = UUID.fromString(FIRST_ID);
+    private static final UUID SECOND = UUID.fromString(SECOND_ID);
 
     @Test
     void trafficIsUnknownAndNobodyIsATestAccountByDefault() throws IOException {
@@ -47,6 +51,15 @@ class RankingEvaluationPropertiesBindingTest {
             assertThat(config.trafficClass()).isEqualTo(RankingEvaluationTrafficClass.ORGANIC);
             assertThat(config.controlledQaUserIds()).containsExactlyInAnyOrder(FIRST, SECOND);
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {FIRST_ID + ",", "," + FIRST_ID, FIRST_ID + ",," + SECOND_ID})
+    void aCommaTooManyInTheListNamesNobody(String list) throws IOException {
+        contextWith(Map.of(QA_USERS, list)).run(context -> assertThat(
+                        snapshot(context.getBean(RankingEvaluationProperties.class)).controlledQaUserIds())
+                .contains(FIRST)
+                .isSubsetOf(FIRST, SECOND));
     }
 
     @Test

@@ -166,6 +166,13 @@ PARKING_EVALUATION_TRAFFIC_DEFAULTS = {
     "PARKIO_SPA_RANKING_EVALUATION_CONTROLLED_QA_USER_IDS": "",
 }
 PARKING_ALLOWED |= set(PARKING_EVALUATION_TRAFFIC_DEFAULTS)
+# Recommendations: how long one channel's queries and the whole favourites lookup may take. The check below
+# pins both defaults.
+PARKING_RECOMMENDATION_BUDGET_DEFAULTS = {
+    "PARKIO_SPA_RECOMMENDATIONS_QUERY_TIMEOUT": "3s",
+    "PARKIO_USER_CLIENT_LOOKUP_BUDGET": "300ms",
+}
+PARKING_ALLOWED |= set(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -661,6 +668,9 @@ check("ranking favourite factor off with user-service favourites off by example/
 traffic_drift = sorted(k for k, v in PARKING_EVALUATION_TRAFFIC_DEFAULTS.items() if penv.get(k) != v)
 check("parking ranking evaluations unclassified, no test accounts by example/default",
       not traffic_drift, ", ".join(traffic_drift) or f"{len(PARKING_EVALUATION_TRAFFIC_DEFAULTS)} keys")
+budget_drift = sorted(k for k, v in PARKING_RECOMMENDATION_BUDGET_DEFAULTS.items() if penv.get(k) != v)
+check("parking recommendation budgets: channel queries 3s, favourites lookup 300ms by example/default",
+      not budget_drift, ", ".join(budget_drift) or f"{len(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)} keys")
 check("parking İSPARK proxy off (no host, port 3128) by example/default",
       not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})
