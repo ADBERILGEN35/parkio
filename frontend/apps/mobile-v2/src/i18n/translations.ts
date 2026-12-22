@@ -141,7 +141,7 @@ export const tr = {
     'Katkı yaptıkça arama yarıçapınız 300 metreden 2500 metreye kadar genişler.',
   'onboarding.permission.location.title': 'Konum',
   'onboarding.permission.location.body':
-    'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken. Hareket geçmişiniz kaydedilmez.',
+    'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken.',
   'onboarding.permission.notifications.title': 'Bildirimler',
   'onboarding.permission.notifications.body':
     'Yeriniz doğrulanınca ve Akıllı Dönüş hatırlatmaları için.',
@@ -888,7 +888,7 @@ export const tr = {
     'Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.',
   'smartReturn.distance.loadError': 'Arama mesafeniz yüklenemedi.',
   'smartReturn.privacy':
-    'Hareket geçmişiniz kaydedilmez. Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
+    'Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
   'smartReturn.morning.title': 'Bugün araçla mı çıktınız?',
   'smartReturn.morning.estimated': 'Tahmini dönüş {time}',
   'smartReturn.morning.yes': 'Evet, araçla',
@@ -1049,7 +1049,7 @@ export const tr = {
   'profile.about.stage': 'Kapalı beta',
   'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
-    'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
+    'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
   'legal.terms': 'Kullanım Koşulları',
   'legal.privacy': 'Gizlilik Politikası',
@@ -1442,7 +1442,7 @@ export const en: Record<TranslationKey, string> = {
     'As you contribute, your search radius grows from 300 m up to 2500 m.',
   'onboarding.permission.location.title': 'Location',
   'onboarding.permission.location.body':
-    'To show spots near you — only while you use the app. No movement history is stored.',
+    'To show spots near you — only while you use the app.',
   'onboarding.permission.notifications.title': 'Notifications',
   'onboarding.permission.notifications.body':
     'For verification updates and Smart Return reminders.',
@@ -2158,7 +2158,7 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.distanceHint': 'Near your return time, we look for free spots within this distance of your home.',
   'smartReturn.distance.loadError': 'Your search distance could not be loaded.',
   'smartReturn.privacy':
-    'No movement history is stored. We only check real spots around your home near the time you set.',
+    'We only check real spots around your home near the time you set.',
   'smartReturn.morning.title': 'Did you leave by car today?',
   'smartReturn.morning.estimated': 'Estimated return {time}',
   'smartReturn.morning.yes': 'Yes, by car',
@@ -2314,7 +2314,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.stage': 'Closed beta',
   'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
-    'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
+    'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server.',
   'legal.terms': 'Terms of Service',
   'legal.privacy': 'Privacy Policy',
   'legal.opensInBrowser': 'Opens in your browser.',
