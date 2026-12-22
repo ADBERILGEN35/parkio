@@ -44,6 +44,12 @@ class ActionPins(unittest.TestCase):
         steps = [{"uses": "actions/checkout@v4"}, {"uses": "github/codeql-action/init@v4"}, {"uses": "./.github/actions/x"}]
         self.assertEqual(check.check_workflow("w.yml", workflow(*steps)), [])
 
+    def test_a_local_action_that_nothing_checks_is_refused(self):
+        for uses in ("./tools/x", "./", "./.github/actions/../../tools/x"):
+            problems = check.check_workflow("w.yml", workflow({"uses": uses}))
+            self.assertEqual(len(problems), 1, uses)
+            self.assertIn("outside .github/actions", problems[0])
+
     def test_a_reusable_workflow_from_another_repository_needs_a_pin(self):
         problems = check.check_workflow("w.yml", workflow(job_uses="octo/shared/.github/workflows/build.yml@v1"))
         self.assertEqual(len(problems), 1)
@@ -213,6 +219,53 @@ class GradleCacheOnPullRequests(unittest.TestCase):
         self.assertEqual(len(check.check_workflow("w.yml", yaml.safe_load(text))), 1)
         jobs = yaml.safe_load(text[text.index("jobs"):])
         self.assertEqual(len(check.check_workflow("w.yml", {"on": "pull_request", **jobs})), 1)
+
+
+class CosignVersion(unittest.TestCase):
+    INSTALLER = f"sigstore/cosign-installer@{SHA}"
+
+    def test_the_installer_names_the_pinned_version(self):
+        pinned = check.cosign_version()
+        self.assertRegex(pinned, r"^v\d+\.\d+\.\d+$")
+        step = {"uses": self.INSTALLER, "with": {"cosign-release": pinned}}
+        self.assertEqual(check.check_workflow("w.yml", workflow(step)), [])
+
+    def test_another_version_or_none_is_refused(self):
+        for inputs in ({"with": {"cosign-release": "v0.0.1"}}, {"with": {"install-dir": "x"}}, {}):
+            problems = check.check_workflow("w.yml", workflow({"uses": self.INSTALLER, **inputs}))
+            self.assertEqual(len(problems), 1, inputs)
+            self.assertIn("scripts/lib/cosign-pin.env pins", problems[0])
+
+
+class CompositeActions(unittest.TestCase):
+    def action(self, *steps):
+        return {"name": "x", "runs": {"using": "composite", "steps": list(steps)}}
+
+    def test_its_steps_are_held_to_the_rules_of_a_job(self):
+        for step, reason in (({"uses": "docker/login-action@v3"}, "not pinned to a full commit SHA"),
+                             ({"run": "echo ${{ inputs.x }}", "shell": "bash"}, "pass it through env:"),
+                             ({"run": "./gradlew build", "shell": "bash"}, "without an earlier actions/setup-java"),
+                             ({"uses": f"sigstore/cosign-installer@{SHA}"}, "cosign-release is not set")):
+            problems = check.check_action("x/action.yml", self.action({"uses": f"a/b@{SHA}"}, step))
+            self.assertEqual(len(problems), 1, step)
+            self.assertIn(reason, problems[0])
+            self.assertIn("x/action.yml: runs: step 2", problems[0])
+
+    def test_a_docker_action_needs_a_digest(self):
+        for image, count in (("docker://a/b:1", 1), (f"docker://a/b@{DIGEST}", 0), ("Dockerfile", 0)):
+            self.assertEqual(len(check.check_action("x/action.yml", {"runs": {"using": "docker", "image": image}})), count)
+
+    def test_the_default_run_reads_every_action_file(self):
+        for name in ("action.yml", "action.yaml"):
+            with tempfile.TemporaryDirectory() as root:
+                folder = Path(root, ".github", "actions", "group", "x")
+                folder.mkdir(parents=True)
+                folder.joinpath(name).write_text(
+                    "runs:\n  using: composite\n  steps:\n    - uses: docker/login-action@v3\n", encoding="utf-8")
+                output = io.StringIO()
+                with mock.patch.object(check, "ROOT", Path(root)), contextlib.redirect_stdout(output):
+                    self.assertEqual(check.main([]), 1)
+                self.assertIn(f"x/{name}: runs: step 1", output.getvalue())
 
 
 class Repository(unittest.TestCase):
