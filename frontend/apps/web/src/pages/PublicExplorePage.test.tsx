@@ -1097,6 +1097,38 @@ describe('PublicExplorePage', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('keeps the list of a failed map, and says the data may be old, when a refresh fails (WM-8)', async () => {
+      let available = true;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          available
+            ? HttpResponse.json(discoveryResponse())
+            : HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }),
+        ),
+      );
+      const user = userEvent.setup();
+      const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('fail-map-style'));
+      expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
+
+      available = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: ['public-explore'] });
+      });
+
+      const alert = await screen.findByTestId('public-explore-query-error');
+      expect(alert).toHaveTextContent("Couldn't refresh the results. They may be out of date.");
+      expect(alert).not.toHaveTextContent('temporarily unavailable');
+      expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
+
+      // The retry keeps its focus rules (CL-F20): the results take it once they are there.
+      available = true;
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.getByTestId('public-explore-list-fallback')).toHaveFocus());
+      expect(screen.queryByTestId('public-explore-query-error')).not.toBeInTheDocument();
+    });
+
     // Review R2-N2: a failed Retry must not leave a pending focus move for a later, unrelated load.
     it('does not move focus to the results when data loads for another reason after a failed Retry', async () => {
       let available = false;

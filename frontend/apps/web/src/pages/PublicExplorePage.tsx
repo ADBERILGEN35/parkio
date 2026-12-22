@@ -88,7 +88,8 @@ interface SelectedDestination {
  * Count invariant: displayed visible count == renderable green marker count.
  *
  * Failures (CL-F20): the map and search stay when the public query fails. An alert explains it and
- * offers a retry. When the map style never loads, the facilities are listed instead, under an alert.
+ * offers a retry. After a failed refresh the car parks stay too, and the alert says they may be old.
+ * When the map style never loads, the facilities are listed instead, under an alert.
  */
 export function PublicExplorePage() {
   const { publicExploreApi, publicGeocodingApi } = useParkioSdk();
@@ -266,7 +267,8 @@ export function PublicExplorePage() {
    * focused Retry button with it, for as long as the retry runs.
    */
   const queryFailed = query.errorUpdatedAt > query.dataUpdatedAt;
-  const showListFallback = mapUnavailable && query.isSuccess;
+  // A failed refresh keeps the answer before it: the list stays, and the alert says it may be old.
+  const showListFallback = mapUnavailable && query.data !== undefined;
   const listFallbackEmpty = showListFallback && municipalFacilities.length === 0;
   const retryStatus =
     retryOutcome?.kind === 'succeeded' && query.isSuccess && query.dataUpdatedAt === retryOutcome.at
@@ -481,12 +483,18 @@ export function PublicExplorePage() {
                   data-testid="public-explore-query-error"
                   className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
                 >
-                  <h2 className="m-0 text-title-sm font-semibold text-on-surface">
-                    {t('explore:unavailableTitle')}
-                  </h2>
-                  <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
-                    {t('explore:queryErrorBody')}
-                  </p>
+                  {query.data === undefined ? (
+                    <>
+                      <h2 className="m-0 text-title-sm font-semibold text-on-surface">
+                        {t('explore:unavailableTitle')}
+                      </h2>
+                      <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
+                        {t('explore:queryErrorBody')}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="m-0 text-body-sm text-on-surface">{t('map:discovery.refreshFailed')}</p>
+                  )}
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard focus. */}
                   <button
                     ref={retryRef}
