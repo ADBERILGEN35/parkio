@@ -1,8 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
 import { Button, Surface } from '@parkio/ui';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MunicipalMapErrorBoundary } from '@/components/map/MunicipalMapErrorBoundary';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
@@ -29,7 +27,6 @@ export function MunicipalFacilityLocationSection({
 }: MunicipalFacilityLocationSectionProps) {
   const { t } = useTranslation('map');
   const coordsValid = isUsableParkedCoordinate(facility.latitude, facility.longitude);
-  const [mapFailed, setMapFailed] = useState(false);
   const mapAria = t('municipal.detail.mapAria', { name: facilityTitle });
   const address = facility.addressText?.trim() || null;
 
@@ -42,16 +39,6 @@ export function MunicipalFacilityLocationSection({
       showError(t('parkingSession.maps.failed'));
     }
   };
-
-  const mapUnavailable = (
-    <p
-      className="m-0 rounded-2xl bg-surface-container px-md py-lg text-body-md text-on-surface-variant"
-      data-testid="municipal-facility-map-unavailable"
-      role="status"
-    >
-      {t('municipal.detail.mapUnavailable')}
-    </p>
-  );
 
   return (
     <Surface
@@ -121,24 +108,16 @@ export function MunicipalFacilityLocationSection({
           >
             {t('municipal.detail.locationUnavailable')}
           </p>
-        ) : mapFailed ? (
-          mapUnavailable
         ) : (
-          <MunicipalMapErrorBoundary
-            fallback={mapUnavailable}
-            onError={() => setMapFailed(true)}
-          >
-            <div className="max-h-[320px] min-h-[200px] w-full max-w-full overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
-              <SpotMap
-                latitude={facility.latitude}
-                longitude={facility.longitude}
-                height={240}
-                ariaLabel={mapAria}
-                markerPresentation="municipal"
-                onError={() => setMapFailed(true)}
-              />
-            </div>
-          </MunicipalMapErrorBoundary>
+          <div className="max-h-[320px] min-h-[200px] w-full max-w-full overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
+            <SpotMap
+              latitude={facility.latitude}
+              longitude={facility.longitude}
+              height={240}
+              ariaLabel={mapAria}
+              markerPresentation="municipal"
+            />
+          </div>
         )}
       </div>
     </Surface>

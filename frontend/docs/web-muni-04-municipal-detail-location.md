@@ -24,8 +24,8 @@ Coordinates come only from the existing facility detail payload:
 - Optional props added without forking the stack:
   - `ariaLabel` — accessible map region name
   - `markerPresentation: 'municipal'` — secondary/garage pin (non-interactive)
-  - `onError` — MapLibre error → local unavailable UI (no retry loop)
-- Local `MunicipalMapErrorBoundary` isolates optional map failures from the page
+- The shared map box (`lazyMaps`) keeps a map failure out of the page: a failed tile leaves the map, a style that
+  fails shows the box with its retry
 
 **Marker limitation:** Detail map uses SpotMap’s municipal presentation (same visual language as discovery pins). It does **not** invent a new backend category. Community SpotDetail continues to use the default Marker.
 

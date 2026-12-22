@@ -16,21 +16,18 @@ export interface SpotMapProps {
    * without forking the map stack; default keeps the community SpotMap pin.
    */
   markerPresentation?: 'default' | 'municipal';
-  /**
-   * Called when MapLibre reports a map error (tiles/style). Does not retry. Without it, a style that
-   * cannot be loaded ends in the map's own "could not load" box (`lazyMaps`), which offers a retry.
-   */
-  onError?: () => void;
 }
 
-/** Read-only map centered on a single spot, with one marker. */
+/**
+ * Read-only map centered on a single spot, with one marker. A style that cannot be loaded ends in the
+ * map's own "could not load" box (`lazyMaps`), which offers a retry.
+ */
 export function SpotMap({
   latitude,
   longitude,
   height = 220,
   ariaLabel,
   markerPresentation = 'default',
-  onError,
 }: SpotMapProps) {
   // Without the map's worker or WebGL 2 the map would stay empty: its box says that it could not load
   // (D-F3a).
@@ -57,10 +54,6 @@ export function SpotMap({
         style={{ height: '100%', width: '100%', borderRadius: '0.5rem' }}
         onStyleData={() => setStyleReady(true)}
         onError={(event) => {
-          if (onError) {
-            onError();
-            return;
-          }
           // A tile or source that fails names itself; the rest of the map still shows.
           if (!styleReady && !('sourceId' in event) && !('tile' in event)) {
             setStyleError(event.error instanceof Error ? event.error : new Error('The map style failed to load'));

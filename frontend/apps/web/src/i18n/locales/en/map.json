@@ -247,7 +247,6 @@
       "openInMapsA11y": "Open in maps: opens the facility's location in an external maps app, in a new tab",
       "openInMapsExternal": "Opens in a new tab",
       "locationUnavailable": "Location isn't available for this facility.",
-      "mapUnavailable": "Map couldn't be loaded. Facility details remain available.",
       "mapAria": "Map of municipal parking facility: {{name}}"
     },
     "freshness": {

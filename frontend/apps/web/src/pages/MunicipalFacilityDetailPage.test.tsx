@@ -13,7 +13,6 @@ import { failNextRead, pressRetry } from '@/test/failedRead';
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 
 const spotMapBehavior = vi.hoisted(() => ({
-  failViaOnError: false,
   throwOnRender: false,
   lastProps: null as null | {
     latitude: number;
@@ -31,7 +30,6 @@ function StubSpotMap(props: {
   longitude: number;
   ariaLabel?: string;
   markerPresentation?: string;
-  onError?: () => void;
 }) {
   spotMapBehavior.lastProps = {
     latitude: props.latitude,
@@ -42,10 +40,6 @@ function StubSpotMap(props: {
   spotMapBehavior.mountCount += 1;
   if (spotMapBehavior.throwOnRender) {
     throw new Error('simulated map render failure');
-  }
-  if (spotMapBehavior.failViaOnError) {
-    queueMicrotask(() => props.onError?.());
-    return null;
   }
   return (
     <div
@@ -96,7 +90,6 @@ function stubFacility(overrides?: Parameters<typeof makeMunicipalFacility>[0]) {
 
 describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
   beforeEach(() => {
-    spotMapBehavior.failViaOnError = false;
     spotMapBehavior.throwOnRender = false;
     spotMapBehavior.lastProps = null;
     spotMapBehavior.mountCount = 0;
@@ -433,8 +426,9 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
-  it('keeps textual detail and open-in-maps when map onError fires', async () => {
-    spotMapBehavior.failViaOnError = true;
+  it('keeps textual detail and open-in-maps when the map fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    spotMapBehavior.throwOnRender = true;
     const mapsSpy = vi.spyOn(openMaps, 'openParkingLocationInMaps').mockReturnValue(true);
     const user = userEvent.setup();
     stubFacility();
@@ -442,7 +436,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     renderDetail(`/facilities/${FACILITY_ID}`);
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
-    expect(await screen.findByTestId('municipal-facility-map-unavailable')).toBeInTheDocument();
+    expect(await screen.findByTestId('map-unavailable')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
     expect(screen.queryByTestId('spot-map')).not.toBeInTheDocument();
 

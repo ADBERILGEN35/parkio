@@ -247,7 +247,6 @@
       "openInMapsA11y": "Haritalarda aç: tesisin konumu harici harita uygulamasında, yeni sekmede açılır",
       "openInMapsExternal": "Yeni sekmede açılır",
       "locationUnavailable": "Bu tesis için konum kullanılamıyor.",
-      "mapUnavailable": "Harita yüklenemedi. Tesis ayrıntıları kullanılabilir durumda kalır.",
       "mapAria": "Belediye otopark tesisi haritası: {{name}}"
     },
     "freshness": {
