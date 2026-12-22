@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { effectiveMediaVariant, isParkioApiError, type ParkioApiError } from '@parkio/api-client';
 import {
   ADMIN_MODERATION_ACTIONS,
+  APPEAL_STATUSES,
   MODERATION_STATUSES,
   SPOT_REVIEW_NOTE_MAX_LENGTH,
   hasAdminRole,
@@ -36,7 +37,16 @@ import {
 } from '@parkio/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -57,6 +67,8 @@ import { showError, showSuccess, showWarning } from '@/lib/toast';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { DECISION_NOTE_MAX_LENGTH, accountText, caseActionsFor } from './ModerationPage.actions';
+import { StaffListEnd } from './ModerationPage.listEnd';
+import { useStaffPages } from './ModerationPage.paging';
 import {
   AccountRef,
   CaseReportsSection,
@@ -174,32 +186,60 @@ export function ModerationPage() {
   );
 }
 
+/** A row of the review queue, with the time on this page's own clock at which the answer came. */
+interface QueuedReview {
+  item: SpotReviewQueueItem;
+  receivedAt: number;
+}
+
 /**
- * The current time for a countdown to `deadlineMs` (#808). It moves every 30 s, every second in
- * the last two minutes, and once more exactly at the deadline, where it stops: a row closes on
- * time. `refresh` reads the clock again for an action that must not trust a lagging countdown
- * (a background tab runs its timers late).
+ * The time left before an approval no longer publishes a queued spot (#808). The server says how
+ * long that is, by its own clock, and it is counted down on `performance.now()`: a wrong or changed
+ * computer clock neither closes a row early nor keeps it open. Only an older server names no time
+ * left, and then the deadline is compared with the computer's clock.
+ *
+ * `msLeft` moves every 30 s, every second in the last two minutes, and once more exactly at the
+ * deadline, where it stops: a row closes on time. `refresh` reads the clock again for an action that
+ * must not trust a lagging countdown (a background tab runs its timers late).
  */
-function useDeadlineClock(deadlineMs: number): { nowMs: number; refresh: () => number } {
+function useReviewTimeLeft({ item, receivedAt }: QueuedReview): {
+  msLeft: number;
+  refresh: () => number;
+} {
+  const { approvalTooLate, reviewSecondsLeft, publishableUntil } = item;
+  const readTimeLeft = useMemo(() => {
+    if (approvalTooLate === undefined || reviewSecondsLeft === undefined) {
+      const deadline = Date.parse(publishableUntil);
+      return () => deadline - Date.now();
+    }
+    const deadline = receivedAt + (approvalTooLate ? 0 : reviewSecondsLeft * 1000);
+    return () => deadline - performance.now();
+  }, [approvalTooLate, reviewSecondsLeft, publishableUntil, receivedAt]);
+
   // A new object on every tick, so the next tick is scheduled even when the time read is unchanged.
-  const [clock, setClock] = useState(() => ({ nowMs: Date.now() }));
+  const [shown, setShown] = useState(() => ({ readTimeLeft, msLeft: readTimeLeft() }));
+  // A newer answer of the queue replaces the countdown.
+  if (shown.readTimeLeft !== readTimeLeft) setShown({ readTimeLeft, msLeft: readTimeLeft() });
 
   useEffect(() => {
-    const remaining = deadlineMs - clock.nowMs;
-    if (!(remaining > 0)) return undefined;
+    const { msLeft } = shown;
+    if (!(msLeft > 0)) return undefined;
     const tick =
-      remaining <= SPOT_REVIEW_FINAL_STRETCH_MS ? SPOT_REVIEW_FINAL_TICK_MS : SPOT_REVIEW_TICK_MS;
-    const id = window.setTimeout(() => setClock({ nowMs: Date.now() }), Math.min(tick, remaining));
+      msLeft <= SPOT_REVIEW_FINAL_STRETCH_MS ? SPOT_REVIEW_FINAL_TICK_MS : SPOT_REVIEW_TICK_MS;
+    const id = window.setTimeout(
+      () => setShown({ readTimeLeft: shown.readTimeLeft, msLeft: shown.readTimeLeft() }),
+      Math.min(tick, msLeft),
+    );
     return () => window.clearTimeout(id);
-  }, [deadlineMs, clock]);
+  }, [shown]);
 
   const refresh = useCallback(() => {
-    const nowMs = Date.now();
-    setClock({ nowMs });
-    return nowMs;
-  }, []);
+    const msLeft = readTimeLeft();
+    setShown({ readTimeLeft, msLeft });
+    return msLeft;
+  }, [readTimeLeft]);
 
-  return { nowMs: clock.nowMs, refresh };
+  return { msLeft: shown.msLeft, refresh };
 }
 
 /**
@@ -216,23 +256,31 @@ function SpotReviewQueueCard() {
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
   // Spots someone else decided while this moderator was deciding them: they stay listed, with
   // the refusal and the typed note, until the moderator removes them.
-  const [conflictedSpots, setConflictedSpots] = useState<ReadonlyMap<string, SpotReviewQueueItem>>(
+  const [conflictedSpots, setConflictedSpots] = useState<ReadonlyMap<string, QueuedReview>>(
     () => new Map(),
   );
 
   const query = useQuery({
     queryKey: moderationKeys.spotReviewQueue(),
-    queryFn: ({ signal }) => parkingApi.getSpotReviewQueue({ signal }),
+    queryFn: async ({ signal }) => {
+      const items = await parkingApi.getSpotReviewQueue({ signal });
+      return { items, receivedAt: performance.now() };
+    },
     refetchInterval: SPOT_REVIEW_REFRESH_MS,
   });
 
-  const fetched = query.data?.filter((item) => !decidedSpotIds.has(item.id)) ?? [];
-  const fetchedIds = new Set(fetched.map((item) => item.id));
+  const receivedAt = query.data?.receivedAt ?? 0;
+  const fetched: QueuedReview[] = (query.data?.items ?? [])
+    .filter((item) => !decidedSpotIds.has(item.id))
+    .map((item) => ({ item, receivedAt }));
+  const fetchedIds = new Set(fetched.map(({ item }) => item.id));
   const waiting = [
     ...fetched,
-    ...[...conflictedSpots.values()].filter((item) => !fetchedIds.has(item.id)),
+    ...[...conflictedSpots.values()].filter(({ item }) => !fetchedIds.has(item.id)),
   ];
-  const updateConflicted = (update: (next: Map<string, SpotReviewQueueItem>) => void) =>
+  const hideDecided = (spotId: string) =>
+    setDecidedSpotIds((previous) => new Set(previous).add(spotId));
+  const updateConflicted = (update: (next: Map<string, QueuedReview>) => void) =>
     setConflictedSpots((previous) => {
       const next = new Map(previous);
       update(next);
@@ -274,15 +322,15 @@ function SpotReviewQueueCard() {
             />
           ) : (
             <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
-              {waiting.map((item) => (
+              {waiting.map((queued) => (
                 <SpotReviewItem
-                  key={item.id}
-                  item={item}
-                  onDecided={() => setDecidedSpotIds((previous) => new Set(previous).add(item.id))}
-                  onDecidedByOther={() => updateConflicted((next) => next.set(item.id, item))}
+                  key={queued.item.id}
+                  queued={queued}
+                  onDecided={() => hideDecided(queued.item.id)}
+                  onDecidedByOther={() => updateConflicted((next) => next.set(queued.item.id, queued))}
                   onDismiss={() => {
-                    updateConflicted((next) => next.delete(item.id));
-                    setDecidedSpotIds((previous) => new Set(previous).add(item.id));
+                    updateConflicted((next) => next.delete(queued.item.id));
+                    hideDecided(queued.item.id);
                   }}
                 />
               ))}
@@ -319,16 +367,17 @@ function useNearViewport<T extends Element>(): [RefObject<T | null>, boolean] {
 }
 
 function SpotReviewItem({
-  item,
+  queued,
   onDecided,
   onDecidedByOther,
   onDismiss,
 }: {
-  item: SpotReviewQueueItem;
+  queued: QueuedReview;
   onDecided: () => void;
   onDecidedByOther: () => void;
   onDismiss: () => void;
 }) {
+  const { item } = queued;
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -353,11 +402,12 @@ function SpotReviewItem({
     void mediaQuery.refetch();
   };
   const deadlineMs = Date.parse(item.publishableUntil);
-  const { nowMs, refresh } = useDeadlineClock(deadlineMs);
-  const now = new Date(nowMs);
+  const { msLeft, refresh } = useReviewTimeLeft(queued);
+  // The present as the countdown sees it, for the texts that name an age or the time left.
+  const now = new Date(deadlineMs - msLeft);
   // From `publishableUntil` on an approval no longer publishes the spot, so neither decision
   // is offered; the next fetch leaves the spot out.
-  const windowOpen = deadlineMs > nowMs;
+  const windowOpen = msLeft > 0;
   // Set on the click itself, before React re-renders: a second click sends no second decision.
   const inFlight = useRef(false);
   // A moderator may not decide on a spot they shared (#808); moderation-service refuses it too.
@@ -404,12 +454,11 @@ function SpotReviewItem({
     if (inFlight.current || ownSpot || decidedElsewhere) return;
     if (decision === 'APPROVE' && !photoShown) return;
     // The countdown can lag behind the clock: check the time again before sending a decision.
-    if (!(refresh() < deadlineMs)) return;
+    if (!(refresh() > 0)) return;
     inFlight.current = true;
     decideMutation.mutate(decision);
   };
 
-  const msLeft = deadlineMs - nowMs;
   const disabled = decideMutation.isPending || !windowOpen || ownSpot || decidedElsewhere;
   const publishBlockedByPhoto = !disabled && (mediaQuery.isError || imageFailed);
   const describedBy = ownSpot ? ownSpotId : undefined;
@@ -705,12 +754,14 @@ function CasesCard({
 }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
-  const [statusFilter, setStatusFilter] = useState<ModerationStatus | ''>('');
+  // The queue to work through: cases nobody took yet.
+  const [statusFilter, setStatusFilter] = useState<ModerationStatus | ''>('OPEN');
 
-  const query = useQuery({
-    queryKey: moderationKeys.cases(statusFilter || 'all'),
-    queryFn: () => moderationApi.getModerationCases(statusFilter || undefined),
-  });
+  const list = useStaffPages<ModerationCase>(
+    moderationKeys.cases(statusFilter || 'all'),
+    (paging, signal) => moderationApi.getModerationCases(statusFilter || undefined, paging, { signal }),
+  );
+  const { query, rows } = list;
 
   return (
     <Card>
@@ -723,7 +774,7 @@ function CasesCard({
             onChange={(event) => setStatusFilter(event.target.value as ModerationStatus | '')}
             className={SELECT_CLASS}
           >
-            <option value="">{t('cases.allRecent')}</option>
+            <option value="">{t('cases.allOpenFirst')}</option>
             {MODERATION_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {moderationLabel(t, 'status', status)}
@@ -735,34 +786,39 @@ function CasesCard({
 
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : !rows ? (
         <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}
           retrying={query.isFetching}
         />
-      ) : query.data.length === 0 ? (
-        <EmptyState
-          icon="inbox"
-          title={t('cases.emptyTitle')}
-          description={
-            statusFilter
-              ? t('cases.emptyFiltered', { status: moderationLabel(t, 'status', statusFilter) })
-              : t('cases.emptyClear')
-          }
-        />
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-sm p-0">
-          {query.data.map((moderationCase) => (
-            <CaseListItem
-              key={moderationCase.id}
-              moderationCase={moderationCase}
-              selected={moderationCase.id === selectedCaseId}
-              onSelect={() => onSelect(moderationCase.id)}
+        <>
+          {rows.length === 0 ? (
+            <EmptyState
+              icon="inbox"
+              title={t('cases.emptyTitle')}
+              description={
+                statusFilter
+                  ? t('cases.emptyFiltered', { status: moderationLabel(t, 'status', statusFilter) })
+                  : t('cases.emptyClear')
+              }
             />
-          ))}
-        </ul>
+          ) : (
+            <ul ref={list.listRef} className="m-0 flex list-none flex-col gap-sm p-0">
+              {rows.map((moderationCase) => (
+                <CaseListItem
+                  key={moderationCase.id}
+                  moderationCase={moderationCase}
+                  selected={moderationCase.id === selectedCaseId}
+                  onSelect={() => onSelect(moderationCase.id)}
+                />
+              ))}
+            </ul>
+          )}
+          <StaffListEnd list={list} mapper={(error) => mapModerationError(t, error)} />
+        </>
       )}
     </Card>
   );
@@ -819,6 +875,9 @@ function CaseListItem({
           </SoftBadge>
           {spotEndedWhileOpen(moderationCase) ? (
             <SoftBadge tone="neutral">{t('cases.spotEnded')}</SoftBadge>
+          ) : null}
+          {moderationCase.approvalTooLate ? (
+            <SoftBadge tone="warning">{t('cases.approvalTooLate')}</SoftBadge>
           ) : null}
         </div>
         <span className="text-label-sm text-on-surface-variant">
@@ -1120,6 +1179,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 {moderationCase.resolutionNote}
               </p>
             ) : null}
+            {moderationCase.approvalTooLate ? (
+              <p className="m-0 mt-xs flex items-start gap-xs text-body-md text-on-surface">
+                <Icon name="timer_off" className="text-[16px] leading-none" />
+                <span>{t('detail.approvalTooLate')}</span>
+              </p>
+            ) : null}
             <p className="m-0 mt-sm flex items-center gap-xs text-label-sm text-on-surface-variant">
               <Icon name="lock" className="text-[14px] leading-none" />
               {t('detail.closedNote')}
@@ -1286,33 +1351,62 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
+  const [statusFilter, setStatusFilter] = useState<AppealStatus | ''>('OPEN');
 
-  const query = useQuery({
-    queryKey: moderationKeys.appeals(),
-    queryFn: moderationApi.getModerationAppeals,
-  });
+  const list = useStaffPages<ModerationAppeal>(
+    moderationKeys.appeals(statusFilter || 'all'),
+    (paging, signal) =>
+      moderationApi.getModerationAppeals({ status: statusFilter || undefined, ...paging }, { signal }),
+  );
+  const { query, rows } = list;
 
   return (
     <Card title={t('appeals.title')}>
+      <label className="mb-md flex max-w-xs flex-col gap-xs text-label-sm text-on-surface-variant">
+        {t('appeals.filterByStatus')}
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value as AppealStatus | '')}
+          className={SELECT_CLASS}
+        >
+          <option value="">{t('cases.allOpenFirst')}</option>
+          {APPEAL_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {moderationLabel(t, 'appealStatus', status)}
+            </option>
+          ))}
+        </select>
+      </label>
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : !rows ? (
         <RetryableErrorAlert
           error={query.error}
           mapper={(error) => mapModerationError(t, error)}
           onRetry={query.refetch}
           retrying={query.isFetching}
         />
-      ) : query.data.length === 0 ? (
-        <EmptyState icon="balance" title={t('appeals.emptyTitle')} />
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-sm p-0">
-          {query.data.map((appeal) => (
-            <AppealItem key={appeal.id} appeal={appeal} onOpenCase={onOpenCase} />
-          ))}
-        </ul>
+        <>
+          {rows.length === 0 ? (
+            <EmptyState
+              icon="balance"
+              title={
+                statusFilter
+                  ? t('appeals.emptyFiltered', { status: moderationLabel(t, 'appealStatus', statusFilter) })
+                  : t('appeals.emptyTitle')
+              }
+            />
+          ) : (
+            <ul ref={list.listRef} className="m-0 flex list-none flex-col gap-sm p-0">
+              {rows.map((appeal) => (
+                <AppealItem key={appeal.id} appeal={appeal} onOpenCase={onOpenCase} />
+              ))}
+            </ul>
+          )}
+          <StaffListEnd list={list} mapper={(error) => mapModerationError(t, error)} />
+        </>
       )}
-      <p className="m-0 mt-md text-label-sm text-on-surface-variant">{t('appeals.footerNote')}</p>
     </Card>
   );
 }
@@ -1480,7 +1574,7 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
       }),
     onSuccess: () => {
       showSuccess(t('appeals.resolveSuccess'));
-      void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
+      void queryClient.invalidateQueries({ queryKey: moderationKeys.appealsRoot() });
       void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
     },
     onError: () => showError(t('appeals.resolveError')),
