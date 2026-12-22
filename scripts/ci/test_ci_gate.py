@@ -433,13 +433,16 @@ class BackendIntegrationShards(unittest.TestCase):
         jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
                 for i, shard in enumerate(integration_shards.SHARDS)]
         line = "Integration test evidence: {} tests in 2 modules (0 failures, 0 errors, 0 skipped)"
-        failures, report = self.judge(jobs, {10: line.format(120), 11: line.format(260), 12: line.format(310)})
+        logs = {entry["id"]: line.format(5) for entry in jobs}
+        failures, report = self.judge(jobs, logs)
         self.assertEqual(failures, [])
-        self.assertEqual(len(report), 3)
-        # Another shard's tests do not stand in for a shard that ran none.
-        failures, _ = self.judge(jobs, {10: line.format(120), 11: line.format(0), 12: line.format(310)})
-        self.assertEqual(len(failures), 1)
-        self.assertIn("(Testcontainers, auth-media-ai): integration tests 0, below 1", failures[0])
+        self.assertEqual(len(report), len(integration_shards.SHARDS))
+        # The other shards' tests do not stand in for a shard that ran none.
+        for entry, shard in zip(jobs, integration_shards.SHARDS):
+            with self.subTest(shard=shard):
+                failures, _ = self.judge(jobs, logs | {entry["id"]: line.format(0)})
+                self.assertEqual(len(failures), 1)
+                self.assertIn(f"(Testcontainers, {shard}): integration tests 0, below 1", failures[0])
 
     def test_an_out_of_scope_skip_is_allowed_and_a_failed_shard_is_not(self):
         failures, report = self.judge([job(1, self.JOB, "skipped")], {})

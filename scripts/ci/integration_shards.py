@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Backend integration shards: split the Testcontainers run across runners and prove none was left out.
 
-On pull requests, `.github/workflows/backend-integration.yml` runs the integration tests in three
+On pull requests, `.github/workflows/backend-integration.yml` runs the integration tests in four
 shards, each on its own runner and each still with `--max-workers=1` (#411, N-19). The one run that
 may save the Gradle dependency cache (a run on api that is not a pull request) runs every task in
 one job, as before the split, so the entry it saves holds every module's classpaths (#608, #638).
@@ -10,18 +10,23 @@ The full set is what `./gradlew integrationTest` schedules, read from its dry ru
 The named shards list their tasks. The `rest` shard takes every other task, so a new module lands
 in it without a change here.
 
+One class has a shard to itself: AccountExistenceTimingPostgresIT, which takes about as long as the
+other integration tests of auth-service together. The shards share out *parts*: a part is a whole
+task, or, for that module, the class alone or the task without the class. `record` reads the results
+such a part left and fails the shard when it ran the wrong tests; `verify` fails unless both ran.
+
   integration_shards.py plan --event EVENT --ref REF
       Prints `shards=<JSON list>` for $GITHUB_OUTPUT: the matrix of this run.
   integration_shards.py select --shard NAME --dry-run LOG --record DIR
-      Writes this shard's tasks to DIR/tasks.txt and its plan to DIR/plan.json, and sets the step
-      output reuse-check=true in the one shard that runs the modules
-      check-integration-test-not-reused.sh checks.
-  integration_shards.py record --gradle-log LOG --record DIR
+      Writes this shard's Gradle arguments to DIR/tasks.txt, one a line, and its plan to
+      DIR/plan.json, and sets the step output reuse-check=true in the one shard that runs the
+      modules check-integration-test-not-reused.sh checks.
+  integration_shards.py record --gradle-log LOG --record DIR [--root .]
       Adds the integrationTest tasks the run executed to DIR/plan.json. Fails unless the run
-      executed exactly this shard's tasks.
+      executed exactly this shard's parts.
   integration_shards.py verify --shards JSON --records DIR
       Fails unless every shard of the matrix left its record, the shards together executed every
-      task of the full set exactly once, and one shard ran the reuse check and passed it.
+      part of the full set exactly once, and one shard ran the reuse check and passed it.
 """
 from __future__ import annotations
 
@@ -35,11 +40,20 @@ from pathlib import Path
 TASK = "integrationTest"
 FULL = "all"
 REST = "rest"
+# The class with a shard to itself. It times 5,500 registrations and 1,100 sign-ins, about 12,100 real password
+# hashes; the medians it compares need every one of them. Each part of its module's task is written as the Gradle
+# arguments that run it, and both name the class from here. services/auth-service/build.gradle.kts reads the
+# property. No other run sets it, so every other run of the task runs every class.
+TIMING_TASK = f":services:auth-service:{TASK}"
+TIMING_CLASS = "com.parkio.auth.presentation.AccountExistenceTimingPostgresIT"
+TIMING_ALONE = f"{TIMING_TASK} --tests {TIMING_CLASS}"
+TIMING_LEFT_OUT = f"{TIMING_TASK} -Pparkio.integrationTest.withoutClass={TIMING_CLASS}"
 NAMED: dict[str, tuple[str, ...]] = {
     # Parking is the longest module (about 5.5 min in run 47525221072); user (1.1 min) evens it out.
     "parking-user": (":services:parking-service:integrationTest", ":services:user-service:integrationTest"),
-    "auth-media-ai": (":services:auth-service:integrationTest", ":services:media-service:integrationTest",
+    "auth-media-ai": (TIMING_LEFT_OUT, ":services:media-service:integrationTest",
                       ":services:ai-validation-service:integrationTest"),
+    "auth-timing": (TIMING_ALONE,),
 }
 SHARDS = (*NAMED, REST)
 # check-integration-test-not-reused.sh checks one module of each integrationTest definition, after a
@@ -73,7 +87,18 @@ def scheduled(dry_run_log: str) -> list[str]:
     return tasks
 
 
+def parts(tasks: list[str]) -> list[str]:
+    """What the shards share out: the tasks of the full set, the timing class's task as its two parts."""
+    return sorted(part for task in tasks
+                  for part in ((TIMING_ALONE, TIMING_LEFT_OUT) if task == TIMING_TASK else (task,)))
+
+
+def task_of(part: str) -> str:
+    return part.split()[0]
+
+
 def select(shard: str, full: list[str]) -> list[str]:
+    """This shard's share of the full set: of the tasks in the one full run, of their parts in the shards."""
     if shard == FULL:
         return list(full)
     if shard == REST:
@@ -107,10 +132,31 @@ def executed(gradle_log: str) -> dict[str, str]:
 
 
 def ran_problems(selected: list[str], ran: dict[str, str]) -> list[str]:
-    problems = [f"{task} did not run" for task in selected if task not in ran]
+    tasks = [task_of(part) for part in selected]
+    problems = [f"{task} did not run" for task in tasks if task not in ran]
     problems += [f"{task} ended {outcome}, it did not execute" for task, outcome in sorted(ran.items())
-                 if task in selected and outcome]
-    problems += [f"{task} ran, but it is not in this shard" for task in sorted(ran) if task not in selected]
+                 if task in tasks and outcome]
+    problems += [f"{task} ran, but it is not in this shard" for task in sorted(ran) if task not in tasks]
+    return problems
+
+
+def result_classes(root: Path, task: str) -> list[str]:
+    """The test classes a task left results of: build/test-results/integrationTest/TEST-<class>.xml."""
+    results = root.joinpath(*task.strip(":").split(":")[:-1], "build", "test-results", TASK)
+    return sorted(path.name[len("TEST-"):-len(".xml")] for path in results.glob("TEST-*.xml"))
+
+
+def timing_problems(selected: list[str], classes: list[str]) -> list[str]:
+    """A Gradle log names the task only, not which part of it ran. The results name the classes."""
+    timing = [name for name in classes if name.split("$")[0] == TIMING_CLASS]
+    others = len(classes) - len(timing)
+    problems = []
+    if TIMING_ALONE in selected and (not timing or others):
+        problems.append(f"this shard runs {TIMING_CLASS} alone, but {TIMING_TASK} left results of "
+                        f"{'it and ' if timing else ''}{others} other class(es)")
+    if TIMING_LEFT_OUT in selected and (timing or not others):
+        problems.append(f"this shard runs {TIMING_TASK} without {TIMING_CLASS}, but the task left results of "
+                        f"{'that class and ' if timing else ''}{others} other class(es)")
     return problems
 
 
@@ -166,20 +212,22 @@ def command_plan(args) -> int:
 
 def command_select(args) -> int:
     record = Path(args.record)
-    full = scheduled(Path(args.dry_run).read_text(encoding="utf-8"))
+    tasks = scheduled(Path(args.dry_run).read_text(encoding="utf-8"))
+    full = tasks if args.shard == FULL else parts(tasks)
     selected = select(args.shard, full)
     reuse = runs_reuse_check(selected)
     record.mkdir(parents=True, exist_ok=True)
     write_json(record / "plan.json", {"shard": args.shard, "all": full, "selected": selected, "reuse_check": reuse})
-    (record / "tasks.txt").write_text("".join(task + "\n" for task in selected), encoding="utf-8")
+    (record / "tasks.txt").write_text("".join(argument + "\n" for part in selected for argument in part.split()),
+                                      encoding="utf-8")
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(f"reuse-check={'true' if reuse else 'false'}\n")
-    print(f"Shard {args.shard}: {len(selected)} of {len(full)} {TASK} tasks"
+    print(f"Shard {args.shard}: {len(selected)} of {len(full)} {TASK} {'tasks' if full == tasks else 'parts'}"
           + ("; it runs the reuse check." if reuse else "."))
-    for task in selected:
-        print(f"  {task}")
+    for part in selected:
+        print(f"  {part}")
     return 0
 
 
@@ -187,12 +235,15 @@ def command_record(args) -> int:
     path = Path(args.record) / "plan.json"
     record = read_json(path)
     ran = executed(Path(args.gradle_log).read_text(encoding="utf-8"))
-    problems = ran_problems(record["selected"], ran)
+    classes = result_classes(Path(args.root), TIMING_TASK)
+    problems = ran_problems(record["selected"], ran) + timing_problems(record["selected"], classes)
     if problems:
         raise ShardError("; ".join(problems))
     record["ran"] = ran
     write_json(path, record)
-    print(f"Shard {record['shard']} executed its {len(record['selected'])} {TASK} tasks.")
+    print(f"Shard {record['shard']} executed its {len(record['selected'])} {TASK} task(s).")
+    if TIMING_TASK in ran:
+        print(f"  {TIMING_TASK}: {len(classes)} test class(es)")
     return 0
 
 
@@ -238,12 +289,13 @@ def command_verify(args) -> int:
     records, markers, problems = read_records(Path(args.records), shards)
     problems += verify(shards, records, markers)
     if problems:
-        raise ShardError("the shards did not run every integration test task once:\n  " + "\n  ".join(problems))
+        raise ShardError("the shards did not run every integration test once:\n  " + "\n  ".join(problems))
     full = records[shards[0]]["all"]
+    tasks = {task_of(part) for part in full}
     sizes = ", ".join(f"{shard} {len(records[shard]['selected'])}" for shard in shards)
     checker = next(shard for shard in shards if records[shard].get("reuse_check"))
-    print(f"Integration shard coverage: all {len(full)} {TASK} tasks ran, each in exactly one of "
-          f"{len(shards)} shard(s) ({sizes}); the reuse check passed in {checker}.")
+    print(f"Integration shard coverage: all {len(tasks)} {TASK} tasks ran in {len(full)} part(s), each part in exactly "
+          f"one of {len(shards)} shard(s) ({sizes}); the reuse check passed in {checker}.")
     return 0
 
 
@@ -262,6 +314,7 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("record")
     p.add_argument("--gradle-log", required=True)
     p.add_argument("--record", required=True)
+    p.add_argument("--root", default=".", help="the checkout Gradle ran in")
     p.set_defaults(func=command_record)
     p = sub.add_parser("verify")
     p.add_argument("--shards", required=True)

@@ -113,6 +113,10 @@ tasks.named<Test>("integrationTest") {
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // On pull requests AccountExistenceTimingPostgresIT runs on a CI runner of its own, and the shard with the
+    // rest of this module leaves it out with this property (scripts/ci/integration_shards.py, which fails unless
+    // both ran). Every other run leaves the property unset and runs every class.
+    providers.gradleProperty("parkio.integrationTest.withoutClass").orNull?.let { filter.excludeTestsMatching(it) }
 }
 
 // U02 recovery drill tool (scripts/recovery-drill.sh; coordinator decision D2). It runs from the
