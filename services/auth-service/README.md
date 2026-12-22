@@ -166,7 +166,8 @@ the user ID and family ID. The client still receives the generic
 Expired or unknown tokens, and tokens ended by sign-out, a password change, an
 operator or an earlier reuse detection, receive the same generic response without
 triggering family revocation or a new session epoch. A refused cookie refresh also
-expires the refresh cookies, so the browser does not present the token again.
+expires the refresh cookies, so the browser does not present the token again; only a
+refresh that lost the race for its token to another one leaves them (see the grace replay).
 
 **Grace replay.** A rotated token presented again within
 `parkio.security.jwt.refresh-reuse-grace` (default `PT10S`, `PT0S` turns it off, more than `PT60S`
@@ -174,8 +175,9 @@ stops the start) while its successor is unused is answered once with that same s
 access token: a lost answer, an immediate retry or a second tab does not end the session. A second
 replay, a replay after the window, after the successor was used or ended, or of a token whose account can
 no longer sign in is reuse as above. Two rotations of one token at the same moment end the same way: the
-second gets the first one's successor through this replay (with the window off it gets the plain
-`401 INVALID_REFRESH_TOKEN` and the cookie stays). The successor is derived from the presented token with
+second gets the first one's successor through this replay. With the window off, or as a third one at the
+same moment, it gets the plain `401 INVALID_REFRESH_TOKEN` and the cookie stays, because the browser may
+already hold the first one's. The successor is derived from the presented token with
 HMAC-SHA256 under a key derived from the JWT signing key (HKDF-SHA256), so every instance finds the same
 one. During a signing-key rollout an honest replay that reaches an instance holding the other key derives
 another successor and ends the family as reuse: it fails closed. The grace is one replay per token: if a

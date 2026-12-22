@@ -50,6 +50,7 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.domain.exception.RateLimitedException;
+import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -1065,13 +1066,10 @@ public class AuthApplicationService {
             rotated = transactions.execute(status -> rotate(command, false));
         } catch (OptimisticLockingFailureException lostRace) {
             // Another request rotated or revoked this token meanwhile (a double click, two tabs): its version
-            // check failed and nothing of this attempt is stored. With the grace window on, it is presented
-            // once more, as the replay it now is, and gets the winner's successor; otherwise, or if the
-            // successor cannot be given, it is refused without ending anything.
-            rotated = refreshReuseGrace.isZero() ? null : transactions.execute(status -> rotate(command, true));
-            if (rotated == null) {
-                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-            }
+            // check failed and nothing of this attempt is stored. It is presented once more, as the replay it
+            // now is, and gets the winner's successor within the grace window; if the successor cannot be given,
+            // or the token was ended, it is refused without ending anything.
+            rotated = transactions.execute(status -> rotate(command, true));
         }
         if (rotated == null) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
@@ -1125,7 +1123,7 @@ public class AuthApplicationService {
                 return replayed;
             }
             if (afterLostRace) {
-                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+                throw new RefreshRaceLostException();
             }
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),

@@ -17,6 +17,7 @@ import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import com.parkio.auth.infrastructure.config.AuthRecoveryDispatchConfig;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
@@ -61,7 +62,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -180,10 +180,10 @@ public class AuthController {
         AuthResult result;
         try {
             result = authService.refresh(new RefreshTokenCommand(token, clientIdentity.clientKey(request)));
-        } catch (ObjectOptimisticLockingFailureException lostRace) {
+        } catch (RefreshRaceLostException lostRace) {
             // Lost the race to another rotation of the same token: refused like any invalid refresh, and the
             // cookie stays, as it may already be the winner's.
-            throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            throw lostRace;
         } catch (AuthException ex) {
             // A refused cookie is of no further use, and left in place the browser would present it on every
             // page load.
