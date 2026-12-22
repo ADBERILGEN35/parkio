@@ -643,6 +643,68 @@ describe('MapPage', () => {
     });
   });
 
+  // A reload, or Back from a detail page, opens the map the URL describes also in this mode (E2E-WB-41).
+  describe('Smart Return map with a search in the URL (WM-3)', () => {
+    async function openedAt(url: string) {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: [url] });
+      await waitFor(() =>
+        expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toMatchObject({ homeLatitude: 38.4237 }),
+      );
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+      return searched;
+    }
+
+    it('stays at the place in the URL', async () => {
+      const searched = await openedAt('/map?smartReturn=1&lat=38.46&lng=27.1&place=Bornova');
+
+      expect(searched).toEqual(['?lat=38.46&lng=27.1']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+      expect(screen.getByText('Near Bornova')).toBeInTheDocument();
+    });
+
+    it('searches around the saved home with the radius and the limit in the URL', async () => {
+      const searched = await openedAt('/map?smartReturn=1&radius=2500&limit=7');
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500&limit=7']);
+    });
+
+    it('stays at a point the user picked before the saved home was known', async () => {
+      const searched: string[] = [];
+      let answerSettings: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSettings = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(searched).toHaveLength(1));
+
+      answerSettings();
+      await waitFor(() => expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toBeDefined());
+      await act(() => wait(50));
+
+      expect(searched).toEqual(['?lat=41.5&lng=29.5']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+  });
+
   const aroundTheCentre = 'parking around the Izmir city centre is shown. You can search elsewhere.';
   it.each([
     ['refused', { code: 1 }, `Location permission was not granted, so ${aroundTheCentre}`],

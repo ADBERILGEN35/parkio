@@ -343,6 +343,8 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0, offlineRoom = OFFLINE_RO
 const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., \u00a0\u202f]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+/** The number of a question that something newer has replaced from the start. */
+const QUESTION_OUTDATED = -1;
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
 const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
@@ -1562,19 +1564,44 @@ function MapView({
   // re-runs when `runSearch` changes with the breakpoint, so it remembers the pair it last applied
   // and moves only for a different one (#738). Leaving the mode forgets it.
   const appliedSmartReturnHomeRef = useRef<string | null>(null);
+  // The home is a question too, asked when the mode starts: the search the URL named, and one the
+  // user makes before the home is known, stay (E2E-WB-41). Null while the mode is off.
+  const homeQuestionRef = useRef<number | null>(initialSearch.center ? QUESTION_OUTDATED : null);
   useEffect(() => {
-    if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
+    if (!smartReturnMode) {
+      appliedSmartReturnHomeRef.current = null;
+      homeQuestionRef.current = null;
+      return;
+    }
+    homeQuestionRef.current ??= ++questionRef.current;
+    if (smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
       appliedSmartReturnHomeRef.current = null;
       return;
     }
     const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
     if (appliedSmartReturnHomeRef.current === home) return;
+    const firstHome = appliedSmartReturnHomeRef.current === null;
     appliedSmartReturnHomeRef.current = home;
+    if (firstHome && homeQuestionRef.current !== questionRef.current) return;
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
     setCenterSource({ kind: 'home' });
-    runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, radius: 1000 });
-  }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude]);
+    runSearch({
+      lat: smartReturnHomeLatitude,
+      lng: smartReturnHomeLongitude,
+      radius: optional.radius ?? 1000,
+      limit: optional.limit,
+    });
+  }, [
+    applyCoords,
+    currentOptionalSearchFields,
+    runSearch,
+    smartReturnMode,
+    smartReturnHomeLatitude,
+    smartReturnHomeLongitude,
+  ]);
 
   const locate = () => runGeolocation({ initial: false });
 
