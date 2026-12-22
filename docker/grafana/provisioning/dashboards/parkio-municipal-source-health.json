@@ -170,6 +170,28 @@
         "expr": "increase(parkio_municipal_source_recoveries_total[15m])",
         "legendFormat": "{{source_key}}"
       }]
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "IZUM known absences",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
+      "targets": [{
+        "expr": "parkio_municipal_sync_known_absent_facilities{source_key=\"izmir-izum-otoparklar\"}",
+        "legendFormat": "known"
+      }]
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "IZUM unexplained snapshots (alert at 3)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
+      "targets": [{
+        "expr": "parkio_municipal_sync_consecutive_unexplained_snapshots{source_key=\"izmir-izum-otoparklar\"}",
+        "legendFormat": "runs"
+      }]
     }
   ]
 }

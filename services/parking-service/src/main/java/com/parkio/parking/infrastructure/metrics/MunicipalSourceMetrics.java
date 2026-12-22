@@ -125,6 +125,17 @@ public class MunicipalSourceMetrics {
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
                 .register(registry);
+        // The same runs without those whose whole gap is a recorded absence: what the İZUM alert reads.
+        Gauge.builder("parkio.municipal.sync.consecutive_unexplained_snapshots",
+                        state.consecutiveUnexplainedSnapshots, AtomicInteger::get)
+                .tag("source_key", sourceKey)
+                .tag("source_mode", mode)
+                .register(registry);
+        Gauge.builder("parkio.municipal.sync.known_absent_facilities",
+                        state.knownAbsentFacilities, AtomicInteger::get)
+                .tag("source_key", sourceKey)
+                .tag("source_mode", mode)
+                .register(registry);
         for (MunicipalSourceOperationalState operationalState : MunicipalSourceOperationalState.values()) {
             Gauge.builder("parkio.municipal.source.operational_state", state,
                             gauges -> gauges.operationalState.get() == operationalState ? 1.0 : 0.0)
@@ -247,6 +258,12 @@ public class MunicipalSourceMetrics {
                 && (result.status() == MunicipalSyncRunStatus.SUCCESS
                         || result.status() == MunicipalSyncRunStatus.PARTIAL_SUCCESS)) {
             syncState.lastActiveLinkCount.set(result.activeLinkCount());
+            syncState.knownAbsentFacilities.set(result.knownAbsentFacilities());
+            if (result.incompleteSnapshotSkipped() && !result.onlyKnownAbsences()) {
+                syncState.consecutiveUnexplainedSnapshots.incrementAndGet();
+            } else {
+                syncState.consecutiveUnexplainedSnapshots.set(0);
+            }
         }
         if (result.incompleteSnapshotSkipped()) {
             registry.counter("parkio.municipal.sync.reconciliation_skipped",
@@ -458,6 +475,8 @@ public class MunicipalSourceMetrics {
         private final AtomicInteger failuresInWindow = new AtomicInteger();
         private final AtomicInteger lastActiveLinkCount = new AtomicInteger();
         private final AtomicInteger consecutiveIncompleteSnapshots = new AtomicInteger();
+        private final AtomicInteger consecutiveUnexplainedSnapshots = new AtomicInteger();
+        private final AtomicInteger knownAbsentFacilities = new AtomicInteger();
         private final AtomicReference<Instant> unchangedSince = new AtomicReference<>();
         private final AtomicLong unchangedFeedSeconds = new AtomicLong();
         private final AtomicLong unchangedFeedThresholdSeconds = new AtomicLong();

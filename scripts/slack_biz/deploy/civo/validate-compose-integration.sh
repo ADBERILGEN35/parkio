@@ -319,6 +319,11 @@ YAML_PINNED = {
         "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN",
         "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION",
         "PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE",
+        # PRIV-001: personal parts of audit rows about erased accounts, dry run by default.
+        "PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED",
+        "PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN",
+        "PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION",
+        "PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE",
         # D-P22: PASSWORD_UNCHANGED answers per reset link.
         "PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS",
     ),
@@ -388,6 +393,8 @@ YAML_PINNED = {
     "parking-service": (
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
+        # The car parks known to be missing from the İZUM feed.
+        "PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES",
         "PARKIO_GEOCODING_BASE_URL",
         # The settings the municipal runbook names for tuning: operating modes, nearby duplicates, the
         # stable rejected-record set (decision D-P10), and the address search contact and limits.

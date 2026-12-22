@@ -157,10 +157,75 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: İZUM art arda eksik tesis listesi döndürüyor
-              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı.
-              operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
+              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
+              operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
       - eval_time: 9m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  # The known-absences list. The tests above have no unexplained gauge, like a parking-service from before it.
+  - name: an izum gap made only of known absences stays silent
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0+1x600"
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0x600"
+      - series: 'parkio_municipal_sync_known_absent_facilities{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "1x600"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "0x600"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+      - eval_time: 10h
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  # Another car park goes missing, a known one returned and left again, or its review is due: for the rule all
+  # three are a growing unexplained gauge while the older streak has been running for hours.
+  - name: an unexplained izum absence next to a known one fires after three runs and resolves with it
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "100+1x12"
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0 1 1 2 2 3 3 3 0 0 0 0 0"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "0x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalIzumIncompleteSnapshotsRepeated
+              severity: warning
+              owner: parking
+              source_key: izmir-izum-otoparklar
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İZUM art arda eksik tesis listesi döndürüyor
+              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
+              operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+      - eval_time: 9m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  - name: a disabled izum source suppresses an unexplained absence too
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "5x6"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "1x6"
+    alert_rule_test:
+      - eval_time: 4m
         alertname: MunicipalIzumIncompleteSnapshotsRepeated
         exp_alerts: []
 

@@ -22,8 +22,13 @@ WORKDIR /app
 
 # curl is the ONLY added runtime package: the HEALTHCHECK below (and the compose apps
 # overlay) use it to probe the Spring Boot Actuator readiness endpoint. apt lists removed.
+# The other six are already in the base image; naming them upgrades them, because the pinned digest (and
+# the newer one of 2026-12-22) still has two HIGH findings: CVE-2026-136270 in glibc, fixed in
+# 2.43-2ubuntu2.8, and CVE-2026-150246 in shadow, fixed in 1:4.17.4-2ubuntu3.2. Drop them once the
+# pinned base image has those versions.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
+      libc-bin libc-gconv-modules-extra libc6 locales login.defs passwd \
  && rm -rf /var/lib/apt/lists/*
 
 # The Ubuntu 26.04 base layer (built with Rockcraft) ships /usr/bin/pebble, a Go service manager

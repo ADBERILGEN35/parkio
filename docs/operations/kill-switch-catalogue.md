@@ -48,6 +48,7 @@ maps every one named here.
 | `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` (dry run) | Ended spots, their history and their photos are kept past 365 days |
 | `parkio.lifecycle.retention.outbox-enabled` | `PARKIO_OUTBOX_RETENTION_ENABLED` (one value for all nine services) | `true` | Outbox table growth |
 | `parkio.lifecycle.outcome-history-retention.enabled` | `PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED` | `true` (dry run) | Outcomes and their shadow rows are kept past 365 days; the shadow claims stay bounded |
+| `parkio.auth.erased-account-audit-retention.enabled` (auth-service) | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` | `true` (dry run) | Audit rows about deleted accounts keep the reason an administrator typed past 90 days ([ADMIN-PANEL.md](ADMIN-PANEL.md)) |
 
 ## Municipal parking sources (DATA-WP-01)
 

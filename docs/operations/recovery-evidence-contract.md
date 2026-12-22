@@ -114,7 +114,7 @@ Configured ACK set (`DEFAULT_PARTICIPANTS` /
 | Gateway waitlist | Email-hash only; no `authUserId`. Separate workflow. |
 | Ranking evaluation / shadow tables | No account user id (aggregates / correlation ids). |
 | Analytics daily/parking snapshots | Documented as aggregates without `user_id`. |
-| Municipal operator VARCHAR / public explore | Not account-linked. |
+| Municipal registry reviewer columns / public explore | The reviewer is an administrator's account id on a car park record; left unchanged by erasure (PRIV-001). |
 | SPA telemetry | Designed without user id / coords / facility ids. |
 | Gateway Redis status cache | Derived cache, not a recovery dataset. |
 

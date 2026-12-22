@@ -63,8 +63,8 @@ One verification mail per address per cooldown. Within it the resend answers `42
 
 - **Every action, refused ones too.** A done action's row is written in the action's own transaction. When the action is refused or fails, a `FAILURE` row is written after its rollback, with the answer's error code. Only callers with an admin role are recorded; a request refused before it reaches the action (no reason, no role, the rate limit) is not.
 - **Account decisions made on moderation cases.** A suspension or restore from moderation-service is recorded when auth-service applies or refuses it, under the moderator who decided, with `origin: "MODERATION"`, the case id and the case's reason code. A decision it ignores leaves only a log line: one that is older than the account's current state, one about another case, or one about a banned, deleted or being-deleted account.
-- **Account deletion.** The rows stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made.
-- **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database.
+- **Account deletion.** The rows stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made. 90 days after the deletion was requested, the typed reason, the correlation id and the ids in `details` are taken out of the rows about that account too, once the owner has switched that on ("Clearing audit rows about deleted accounts" below).
+- **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database, until the clean-up of a deleted account's rows takes it out.
 - **`actorEmail` / `targetEmail`** are the accounts' current addresses, read when the page is served and never stored with the row. They are null for an account that is deleted, being deleted or unknown.
 
 ## First SUPER_ADMIN bootstrap (Azure / VPS)
@@ -117,6 +117,17 @@ What it sends: one `UserSuspended` per suspended account on `parkio.moderation.a
 
 Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.
 
+### Clearing audit rows about deleted accounts (owner's step)
+
+What is cleared, what stays and why: [priv-001-account-data-erasure.md](../architecture/priv-001-account-data-erasure.md), "Audit rows of deleted accounts". auth-service runs the job every hour and right after it starts. It ships in dry run: it counts and changes nothing. It does not depend on any other clean-up job, so the order of the switches does not matter.
+
+1. **Read the count.** The log line `retention dry run job=erased-account-audit-retention candidates=…`, or the gauge `parkio_auth_erased_account_audit_retention_dry_run_candidates`. It is the number of rows that would lose their personal parts; 0 means there is nothing to do yet.
+2. **Look for a reason to wait.** While a complaint, objection or claim about a deleted account is open, leave dry run on, or set a longer period (`PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION`, in days, such as `P180D`; `P1Y`, `180` without a unit or anything under 30 days stops the service from starting). The period counts for all accounts; one account cannot be held back on its own.
+3. **Switch it on.** Set `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN=false` and recreate auth-service. **Cleared text cannot be restored**, only read from a backup while one exists: 14 days for local copies, up to about 42 days for offsite ones.
+4. **Check.** `retention job=erased-account-audit-retention cleared=…` shows the rows of each run, at most `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` (1000) an hour, and 0 once all are done. The gauge is 0 outside dry run.
+
+To stop it, set the switch back to `true`. An older auth-service image ignores these settings and reads cleared rows without trouble: they look like rows without a reason.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -124,6 +135,10 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 | `PARKIO_ADMIN_BOOTSTRAP_ENABLED` | `false` | Allow one-time SUPER_ADMIN bootstrap |
 | `PARKIO_ADMIN_BOOTSTRAP_TOKEN` | empty | Shared secret for bootstrap header |
 | `PARKIO_RL_ADMIN_REPLENISH` / `BURST` | 20 / 40 | Gateway rate limit for `/api/v1/admin/**` |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` | `true` | The clean-up of audit rows about deleted accounts runs at all |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN` | `true` | It only counts |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` | `P90D` | Period since the deletion was requested and since the row was written; at least 30 days, or the service does not start |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` | `1000` | Rows per hourly run |
 
 ## Deployment (Azure hosted-beta)
 
