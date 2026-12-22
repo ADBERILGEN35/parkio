@@ -252,7 +252,7 @@ export function MapListFallback({
                     pressed && styles.pressed,
                   ]}
                 >
-                  <MaterialCommunityIcons name="map-marker-outline" size={20} color={colors.primary} />
+                  <MaterialCommunityIcons name="map-marker-outline" size={20} color={colors.primaryInk} />
                   <View style={styles.rowLabels}>
                     <AppText variant="bodyMd" numberOfLines={1}>
                       {title}

@@ -79,7 +79,7 @@ export function ParkingSessionHistoryRow({
         <MaterialCommunityIcons
           name={session.status === 'COMPLETED' ? 'check-circle-outline' : 'close-circle-outline'}
           size={18}
-          color={session.status === 'COMPLETED' ? colors.primary : colors.tertiary}
+          color={session.status === 'COMPLETED' ? colors.primaryInk : colors.tertiary}
           accessible={false}
         />
       </View>

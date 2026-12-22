@@ -8,6 +8,8 @@ const mockPlaces = {
     { id: 'p1', primary: 'Synthetic Gar', secondary: 'North Quarter', lat: 38.43, lng: 27.14 },
     { id: 'p2', primary: 'Synthetic Gar', secondary: 'North Quarter', lat: 38.431, lng: 27.141 },
     { id: 'p3', primary: 'Synthetic Gar', secondary: 'South Quarter', lat: 38.42, lng: 27.13 },
+    { id: 'p4', primary: 'Synthetic Gar', secondary: 'Merkez', province: 'Manisa', lat: 38.61, lng: 27.43 },
+    { id: 'p5', primary: 'Synthetic Gar', secondary: 'Merkez', province: 'Balıkesir', lat: 39.65, lng: 27.88 },
   ],
   isFetching: false,
 };
@@ -26,6 +28,7 @@ jest.mock('@/features/map/hooks', () => ({
     getCanAskAgain: () => true,
     position: null,
     accuracy: null,
+    getAccuracy: () => null,
     request: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
     refresh: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
   }),
@@ -41,8 +44,7 @@ async function flush() {
 describe('LocationStep address search', () => {
   beforeEach(() => {
     useShareDraftStore.getState().reset();
-    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 });
-    useShareDraftStore.getState().setGpsAccuracy(7);
+    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 }, { source: 'gps', accuracy: 7 });
   });
 
   it('asks the wizard to keep the field and its suggestions above the keyboard', async () => {
@@ -64,11 +66,22 @@ describe('LocationStep address search', () => {
     expect(screen.getAllByText('South Quarter')).toHaveLength(1);
   });
 
+  it('tells the same name in two provinces apart, and stores the province with the address', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    expect(screen.getByText('Merkez, Manisa')).toBeTruthy();
+    // Heard apart as well as seen apart.
+    expect(screen.getByLabelText('Synthetic Gar, Merkez, Manisa')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, Merkez, Balıkesir'));
+    expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, Merkez, Balıkesir');
+  });
+
   it('says the pin follows the picked address, and the GPS again after "Konumuma git"', async () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
     expect(screen.queryByText('Pin elle düzeltildi')).toBeNull();
 
@@ -88,7 +101,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, North Quarter');
 
     fireEvent.press(screen.getByText('Konumuma git'));
@@ -103,7 +116,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
 
     act(() => mockMap.onMoveEnd?.({ lat: 38.4192, lng: 27.1287, byGesture: true }));
 
@@ -114,7 +127,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
 
     act(() => mockMap.onMoveEnd?.({ lat: 38.4302, lng: 27.1401, byGesture: true }));
 

@@ -184,7 +184,7 @@ export function RecommendationCard({
         </AppText>
         {reasons.length > 0 ? (
           <View style={styles.reasons}>
-            <MaterialCommunityIcons name="lightbulb-outline" size={14} color={colors.primary} />
+            <MaterialCommunityIcons name="lightbulb-outline" size={14} color={colors.primaryInk} />
             <AppText variant="bodySm" color={colors.onSurface} style={styles.reasonText}>
               {reasonText}
             </AppText>

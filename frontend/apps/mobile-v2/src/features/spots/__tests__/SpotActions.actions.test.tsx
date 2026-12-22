@@ -63,8 +63,8 @@ describe('SpotActions', () => {
 
     async function confirmClaim(onClaimed: jest.Mock) {
       renderActions(onClaimed);
-      fireEvent.press(await screen.findByText('Park ettim'));
-      fireEvent.press(screen.getByText('Buraya park ettim'));
+      fireEvent.press(await screen.findByText('Buraya park ettim'));
+      fireEvent.press(screen.getAllByText('Buraya park ettim')[1]);
     }
 
     const apiBody = (code: string) => ({
@@ -89,7 +89,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
@@ -101,7 +101,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
@@ -133,7 +133,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();
     });
@@ -172,7 +172,7 @@ describe('SpotActions', () => {
       getActive.mockResolvedValue(null);
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
-      await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
       // Only the reading taken before the claim was sent.
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();
@@ -252,8 +252,8 @@ describe('SpotActions claim answer and report effect', () => {
     const answer = { id: SPOT_ID, status: 'FILLED', parkingSessionId: session().id };
     claimSpot.mockResolvedValue(answer);
     const onClaimed = renderActions();
-    fireEvent.press(await screen.findByText('Park ettim'));
-    fireEvent.press(screen.getByText('Buraya park ettim'));
+    fireEvent.press(await screen.findByText('Buraya park ettim'));
+    fireEvent.press(screen.getAllByText('Buraya park ettim')[1]);
     await waitFor(() => expect(onClaimed).toHaveBeenCalledWith(answer));
   });
 

@@ -14,6 +14,7 @@ import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { useT } from '@/i18n/LocaleProvider';
+import { confidencePercent } from '@/lib/confidencePercent';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Filter = 'all' | 'live' | 'pending' | 'closed';
@@ -176,7 +177,11 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
             label={t('spot.verifications', { count: spot.verificationCount })}
             size="sm"
           />
-          <Chip icon="chart-arc" label={t('mySpots.confidence', { score: spot.confidenceScore })} size="sm" />
+          <Chip
+            icon="chart-arc"
+            label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
+            size="sm"
+          />
         </View>
       }
     />

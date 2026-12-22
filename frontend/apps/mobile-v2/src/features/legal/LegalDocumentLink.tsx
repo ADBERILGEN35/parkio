@@ -27,7 +27,7 @@ export function LegalDocumentLink({ document }: { document: LegalDocument }) {
       onPress={() => void openDocument(document)}
       style={({ pressed }) => [styles.target, pressed && styles.pressed]}
     >
-      <AppText variant="bodySm" color={theme.colors.primary} style={styles.label}>
+      <AppText variant="bodySm" color={theme.colors.primaryInk} style={styles.label}>
         {label}
       </AppText>
     </Pressable>

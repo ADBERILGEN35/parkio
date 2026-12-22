@@ -1,9 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
-import { createProfileUpdateSchema, isValidPhoneNumber, normalizePhoneNumber } from '@parkio/validation';
+import {
+  hasControlCharacter,
+  isValidDisplayName,
+  isValidPhoneNumber,
+  normalizePhoneNumber,
+  stripDisplayName,
+} from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
@@ -38,16 +44,18 @@ function storedFields(profile: Profile): ProfileFields {
 }
 
 /**
- * Whether two values of `field` are the same as user-service stores them: trimmed, and the phone in
- * its normalised form (C15), so a stored phone typed again in another format is no change.
+ * A value of `field` as user-service stores it, and as it is sent: the phone in its normalised form
+ * (C15; empty removes it), the name stripped as the server does (C22; not `trim()`, which also takes
+ * off no-break spaces), the city trimmed.
  */
-function sameValue(field: keyof ProfileFields, a: string, b: string): boolean {
-  return field === 'phoneNumber' ? normalizePhoneNumber(a) === normalizePhoneNumber(b) : a.trim() === b.trim();
+function storedValue(field: keyof ProfileFields, value: string): string {
+  if (field === 'phoneNumber') return normalizePhoneNumber(value);
+  return field === 'displayName' ? stripDisplayName(value) : value.trim();
 }
 
-/** A changed value as it is sent: the phone normalised (C15; empty removes it), the others trimmed. */
-function sentValue(field: keyof ProfileFields, value: string): string {
-  return field === 'phoneNumber' ? normalizePhoneNumber(value) : value.trim();
+/** Whether two values are the same once stored: a stored phone typed in another format is no change. */
+function sameValue(field: keyof ProfileFields, a: string, b: string): boolean {
+  return storedValue(field, a) === storedValue(field, b);
 }
 
 /**
@@ -65,7 +73,7 @@ function followUntouched(current: ProfileFields, before: ProfileFields | null, s
 function changedFields(current: ProfileFields, stored: ProfileFields): UpdateProfileRequest {
   const body: UpdateProfileRequest = {};
   for (const field of PROFILE_FIELDS) {
-    if (!sameValue(field, current[field], stored[field])) body[field] = sentValue(field, current[field]);
+    if (!sameValue(field, current[field], stored[field])) body[field] = storedValue(field, current[field]);
   }
   return body;
 }
@@ -100,25 +108,14 @@ export default function ProfileEditScreen() {
     setForm((current) => ({ ...current, values: { ...current.values, [field]: value } }));
 
   const { displayName, phoneNumber: phone, city } = values;
-  // C22: a changed name follows user-service's rule (the shared schema). The stored one passes as it
-  // is, even one saved before the rule; a control character is refused, never trimmed away.
-  const nameRule = useMemo(
-    () => createProfileUpdateSchema(loaded?.displayName).shape.displayName,
-    [loaded?.displayName],
-  );
   // Only the fields the user changed: an omitted field stays as stored, so a value changed
   // elsewhere is never written back with an older one.
   const changes: UpdateProfileRequest = loaded ? changedFields(values, loaded) : {};
-  const nameCheck = 'displayName' in changes ? nameRule.safeParse(displayName) : null;
-  const nameIssue = nameCheck && !nameCheck.success ? nameCheck.error.issues[0]?.code : undefined;
-  const nameInvalid = nameIssue === 'custom';
-  if (nameCheck?.success) {
-    // As user-service stores it, and only when that is not the stored name.
-    if (nameCheck.data === loaded?.displayName) delete changes.displayName;
-    else changes.displayName = nameCheck.data;
-  }
-  const nameLengthWrong =
-    'displayName' in changes && !nameInvalid && (displayName.trim().length < 2 || nameIssue !== undefined);
+  // C22: a changed name follows user-service's rule. The stored one passes as it is, even one saved
+  // before the rule; a control character is refused, never trimmed away.
+  const nameChanged = 'displayName' in changes;
+  const nameInvalid = nameChanged && hasControlCharacter(displayName);
+  const nameLengthWrong = nameChanged && !nameInvalid && !isValidDisplayName(displayName);
   const nothingToSave = Object.keys(changes).length === 0;
   // C15: only a phone the user changed is checked; one stored before the rule never blocks a save.
   const phoneInvalid = 'phoneNumber' in changes && !isValidPhoneNumber(phone);

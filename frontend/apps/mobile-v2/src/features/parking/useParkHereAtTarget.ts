@@ -16,6 +16,7 @@ import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { parkingApi } from '@/services/api';
 import { recordOutcomeForSelectedCandidate } from '@/services/rankingEvaluationCorrelation';
+import { serverNowMs } from '@/services/serverClock';
 import {
   trackParkHereFailed,
   trackParkingSessionStarted,
@@ -26,6 +27,7 @@ import {
   recentParkingAttemptKey,
   recordRecentParkingAfterPark,
 } from './recordRecentParkingAfterPark';
+import { UNCLEAR_ATTEMPT_RESEND_MS } from './useStartParkingSession';
 
 export const ACTIVE_PARKING_SESSION_EXISTS = 'ACTIVE_PARKING_SESSION_EXISTS';
 
@@ -51,6 +53,15 @@ function samePlace(session: ParkingSessionResponse, input: ParkHereAtTargetInput
     Math.abs(session.latitude - input.latitude) < 1e-6 &&
     Math.abs(session.longitude - input.longitude) < 1e-6
   );
+}
+
+/**
+ * Whether the attempt, or one just before it whose answer was lost, started this session. The user
+ * can also tap at a place where a session of theirs has long been running: that is no new start.
+ */
+function startedJustNow(session: ParkingSessionResponse): boolean {
+  const startedAt = Date.parse(session.startedAt);
+  return (serverNowMs() ?? Date.now()) - startedAt <= UNCLEAR_ATTEMPT_RESEND_MS;
 }
 
 /**
@@ -106,9 +117,14 @@ export function useParkHereAtTarget() {
         return (state.user?.id ?? null) === startedUserId && state.sessionEpoch === startedEpoch;
       };
 
-      const started = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
+      const running = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
         unclearAttemptRef.current = null;
         queryClient.setQueryData(parkingKeys.activeSession(), session);
+        setPhase('success');
+        return { status: 'success', session };
+      };
+
+      const started = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
         trackParkingSessionStarted(originSurface, input.target?.kind ?? null);
         if (originSurface === 'recommendation') {
           recordOutcomeForSelectedCandidate('PARKING_SESSION_STARTED', 'MOBILE_V2');
@@ -127,8 +143,7 @@ export function useParkHereAtTarget() {
           }
         }
 
-        setPhase('success');
-        return { status: 'success', session };
+        return running(session);
       };
 
       // A retry at the place of an unclear attempt resends its key; anything else is a new attempt.
@@ -179,7 +194,7 @@ export function useParkHereAtTarget() {
             return { status: 'error' };
           }
           if (existing && samePlace(existing, input)) {
-            return started(existing);
+            return startedJustNow(existing) ? started(existing) : running(existing);
           }
           if (existing) {
             // A session elsewhere was already running: the server would refuse this start.
@@ -208,7 +223,7 @@ export function useParkHereAtTarget() {
           // The running session is at this very place: an earlier start whose answer was lost
           // (another surface, or this one remounted) started it. It is the user's, not a conflict.
           if (existing && samePlace(existing, input)) {
-            return started(existing);
+            return startedJustNow(existing) ? started(existing) : running(existing);
           }
           if (existing) {
             queryClient.setQueryData(parkingKeys.activeSession(), existing);

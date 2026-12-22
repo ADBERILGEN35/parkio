@@ -34,6 +34,7 @@ const location: LocationState = {
   getCanAskAgain: () => true,
   position: { lat: 41.0082, lng: 28.9784 },
   accuracy: 10,
+  getAccuracy: () => 10,
   request: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
   refresh: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
 };

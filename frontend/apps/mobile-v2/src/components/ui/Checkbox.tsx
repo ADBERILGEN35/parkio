@@ -31,7 +31,7 @@ export function Checkbox({ checked, onToggle, label, children, disabled, error }
           styles.box,
           {
             backgroundColor: checked ? colors.primary : colors.surface,
-            borderColor: checked ? colors.primary : error ? colors.error : colors.outlineVariant,
+            borderColor: checked ? colors.primary : error ? colors.error : colors.controlBorder,
           },
         ]}
       >

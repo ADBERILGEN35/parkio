@@ -34,8 +34,8 @@ describe('SpotActions when a claim fails', () => {
         </ToastProvider>
       </QueryClientProvider>,
     );
-    fireEvent.press(await screen.findByText('Park ettim'));
-    fireEvent.press(screen.getByText('Buraya park ettim'));
+    fireEvent.press(await screen.findByText('Buraya park ettim'));
+    fireEvent.press(screen.getAllByText('Buraya park ettim')[1]);
     return invalidate;
   }
 
@@ -44,7 +44,7 @@ describe('SpotActions when a claim fails', () => {
     act(() => onlineManager.setOnline(false));
     await confirmClaim();
 
-    await waitFor(() => expect(screen.queryByText('Buraya park ettim')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
     expect(claimSpot).toHaveBeenCalledTimes(1);
 
     await act(async () => {

@@ -1,7 +1,9 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { tr } from '@/i18n/translations';
+import { ToastProvider } from '@/providers/ToastProvider';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { PhotoTooSmallError } from '../photoTooSmall';
 import ShareCameraScreen from '../../../../app/(main)/share/camera';
 
 interface MockPermission {
@@ -122,6 +124,26 @@ describe('share camera screen shutter', () => {
       finish({ uri: 'file:///shot.jpg', width: 4000, height: 3000 });
     });
     expect(mockTakePicture).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a too small photo cannot be used and goes back to the camera', async () => {
+    mockTakePicture.mockResolvedValue({ uri: 'file:///shot.jpg', width: 400, height: 300 });
+    mockPrepareImage.mockRejectedValue(new PhotoTooSmallError(400, 300));
+    renderWithProviders(
+      <ToastProvider>
+        <ShareCameraScreen />
+      </ToastProvider>,
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['share.source.camera'] }));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['share.camera.use'] }));
+    });
+    expect(screen.getByText(tr['apiError.IMAGE_TOO_SMALL'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['common.error.generic'])).toBeNull();
+    expect(screen.queryByRole('button', { name: tr['share.camera.use'] })).toBeNull();
+    expect(screen.getByRole('button', { name: tr['share.source.camera'] })).toBeOnTheScreen();
   });
 
   it('deletes the prepared copy when the screen closed while it was being prepared', async () => {

@@ -66,7 +66,7 @@ describe('DecisionCard', () => {
       <DecisionCard rejection={AI} status="REJECTED" confidenceScore={0.92} />,
     );
 
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(/92%/);
+    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(/%92(?!%)/);
     expect(screen.getByTestId('decision-confidence')).toHaveTextContent(
       /destekleyici bilgidir/i,
     );
@@ -181,7 +181,7 @@ describe('DecisionBadge', () => {
       'Moderatör',
     );
     expect(screen.getByTestId('decision-badge-SYSTEM_MIGRATION').props.accessibilityLabel).toBe(
-      'Migrasyon',
+      'Sistem geçişi',
     );
   });
 });

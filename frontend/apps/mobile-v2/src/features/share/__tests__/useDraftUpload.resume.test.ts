@@ -73,6 +73,31 @@ describe('useDraftUpload after the app restarted', () => {
     expect(useShareDraftStore.getState().mediaId).toBe('media-1');
   });
 
+  it('does not upload a resumed photo again that the server refused as used before', async () => {
+    await writeJson('share-draft', {
+      step: 'photo',
+      photo: { uri: 'file://draft/photo.jpg', width: 100, height: 100, revision: 1, uploadKey: STORED_KEY },
+      photoRevision: 1,
+      mediaId: null,
+      photoAlreadyUsed: true,
+      location: null,
+      gpsAccuracy: null,
+      manualLocationEdited: false,
+      addressText: '',
+      description: '',
+      vehicleTypes: [],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: null,
+      violationReasons: [],
+      savedAt: new Date().toISOString(),
+    });
+    await act(() => useShareDraftStore.getState().hydrate());
+    renderHook(() => useDraftUpload());
+    await flush();
+    expect(uploadMedia).not.toHaveBeenCalled();
+    expect(useShareDraftStore.getState().uploadPhase).toBe('duplicate');
+  });
+
   it('does not offer a retry that can only fail again when the photo is a duplicate', async () => {
     uploadMedia.mockRejectedValue(
       new ConflictError({

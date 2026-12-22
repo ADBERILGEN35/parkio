@@ -125,7 +125,7 @@ export function RecommendationsSheet({
             accessibilityLabel={t('assistant.changeDestination')}
             style={styles.linkBtn}
           >
-            <AppText variant="labelMd" color={colors.primary}>
+            <AppText variant="labelMd" color={colors.primaryInk}>
               {t('assistant.changeDestination')}
             </AppText>
           </Pressable>
@@ -156,7 +156,7 @@ export function RecommendationsSheet({
               accessibilityLabel={t('common.retry')}
               style={styles.linkBtn}
             >
-              <AppText variant="labelMd" color={colors.primary}>
+              <AppText variant="labelMd" color={colors.primaryInk}>
                 {t('common.retry')}
               </AppText>
             </Pressable>

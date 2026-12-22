@@ -119,7 +119,7 @@ export function MorningPromptModal({
           style={[styles.card, { backgroundColor: colors.surface, borderRadius: radius.modal }, shadows.ambientDeep]}
         >
           <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-            <MaterialCommunityIcons name="car-outline" size={24} color={colors.primary} />
+            <MaterialCommunityIcons name="car-outline" size={24} color={colors.primaryInk} />
           </View>
           <AppText variant="titleLg" align="center">
             {t('smartReturn.morning.title')}
@@ -135,7 +135,7 @@ export function MorningPromptModal({
             <AppText variant="bodySm" tabular>
               {t('smartReturn.morning.estimated', { time: timeLabel })}
             </AppText>
-            <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primary} />
+            <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primaryInk} />
           </Pressable>
 
           {editing && (
