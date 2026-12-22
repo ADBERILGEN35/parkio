@@ -179,13 +179,21 @@ describe('the sign-in pages as one file on demand', () => {
     vi.restoreAllMocks();
   });
 
-  it('arrives by itself, once the first page has had the connection for a while', async () => {
+  it.each([
+    ['whose map has not arrived', undefined],
+    ['in a browser that cannot tell', () => vi.stubGlobal('PerformanceObserver', undefined)],
+  ])('arrives by itself after a while with a first page %s', async (_, prepare) => {
+    prepare?.();
     vi.useFakeTimers();
-    void router.loadAuthPagesLater();
-    await vi.advanceTimersByTimeAsync(router.AUTH_PAGES_DELAY_MS - 1);
-    expect(file.requests).toBe(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(file.requests).toBe(1);
+    try {
+      void router.loadAuthPagesLater();
+      await vi.advanceTimersByTimeAsync(router.AUTH_PAGES_DELAY_MS - 1);
+      expect(file.requests).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(file.requests).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

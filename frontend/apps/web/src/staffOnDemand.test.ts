@@ -2,7 +2,7 @@
 import { rollup, type OutputChunk, type Plugin } from 'rollup';
 import { describe, expect, it } from 'vitest';
 import { PROTECTED_ON_DEMAND, STAFF_ONLY, staticImportsOutOfGroup } from '../vite-plugins/bootAssets';
-import { authPagesFilePlugin, isAuthPagesFile, isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
+import { authPagesFilePlugin, authPagesFileProblem, isAuthPagesFile, isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
 
 const ROOT = '/repo/frontend/apps/web';
 
@@ -144,6 +144,12 @@ describe('staff-only code and the small-chunk merging', () => {
     await expect(
       exportsOfAuthPages([staffOnDemandPlugin() as Plugin, authPagesFilePlugin() as Plugin]),
     ).resolves.toMatchObject({ importers: 0 });
+    const file = (exports: string[]) =>
+      authPagesFileProblem({
+        'a.js': { type: 'chunk', fileName: 'a.js', moduleIds: ['C:/app/src/pages/authPages.ts'], imports: [], exports },
+      } as unknown as Parameters<typeof authPagesFileProblem>[0]);
+    expect(file(['P', 'a'])).toContain('does not export its pages under their names');
+    expect(file(['LoginPage'])).toBeNull();
     await expect(build([authPagesFilePlugin() as Plugin])).rejects.toThrow('no file holds src/pages/authPages.ts');
     expect(isAuthPagesFile('C:\\repo\\frontend\\apps\\web\\src\\pages\\authPages.ts')).toBe(true);
     expect(isAuthPagesFile(`${ROOT}/src/pages/LoginPage.tsx`)).toBe(false);
