@@ -1,8 +1,9 @@
 import { LoadingState } from '@parkio/ui';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAuthStore, useAuthStoreApi } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
@@ -13,8 +14,8 @@ import { ChipRadioGroup } from './ChipRadioGroup';
 /** How long a choice rests before it is saved, so the arrow keys can walk past distances. */
 const SETTLE_MS = 600;
 
-/** Names the card's saves in the mutation cache, where one goes on after the user has left the card. */
-const SAVE_KEY = ['smart-return-distance'];
+/** Names an account's saves in the mutation cache, where one goes on after the user has left the card. */
+const saveKey = (accountId: string | undefined) => ['smart-return-distance', accountId];
 
 /** The distances offered, in metres; the phone app offers the same. */
 const SMART_RETURN_DISTANCE_PRESETS: readonly number[] = [300, 600, 1000, 1500, 2500];
@@ -37,12 +38,13 @@ function formatSearchDistance(meters: number, locale: string): string {
  * The distance on its way to the server, the last one if there are several; also when the card was
  * left and opened again since. TanStack's `useMutationState` does the same, but every page would load it.
  */
-function useDistanceBeingSaved(): number | undefined {
+function useDistanceBeingSaved(accountId: string | undefined): number | undefined {
   const saves = useQueryClient().getMutationCache();
   return useSyncExternalStore(
-    useCallback((onChange) => saves.subscribe(onChange), [saves]),
+    // In the queue that also brings the saved preferences to the page, so they arrive together.
+    useCallback((onChange) => saves.subscribe(notifyManager.batchCalls(() => onChange())), [saves]),
     () =>
-      saves.findAll({ mutationKey: SAVE_KEY, status: 'pending' }).at(-1)?.state.variables as
+      saves.findAll({ mutationKey: saveKey(accountId), status: 'pending' }).at(-1)?.state.variables as
         | number
         | undefined,
   );
@@ -77,25 +79,35 @@ function DistanceChoice({ stored }: { stored: number }) {
   const { usersApi } = useParkioSdk();
   const { t, i18n } = useTranslation('settings');
   const queryClient = useQueryClient();
+  const accountId = useAuthStore((state) => state.user?.id);
+  const authStore = useAuthStoreApi();
+  // A save can outlive a sign-out, and another account can be signed in by the time it goes out or is
+  // answered.
+  const isStillSignedIn = () => authStore.getState().user?.id === accountId;
   const { mutate } = useMutation({
-    mutationKey: SAVE_KEY,
-    mutationFn: (preferredRadiusMeters: number) => usersApi.updateMyPreferences({ preferredRadiusMeters }),
+    mutationKey: saveKey(accountId),
+    mutationFn: async (preferredRadiusMeters: number) => {
+      if (!isStillSignedIn()) throw new Error('The account of this choice is no longer signed in.');
+      return usersApi.updateMyPreferences({ preferredRadiusMeters });
+    },
     // One save after the other, so the last choice is the one stored.
     scope: { id: 'smart-return-distance' },
     onSuccess: async (next) => {
+      if (!isStillSignedIn()) return;
       // A reload that began before this save would bring the older distance back.
       await queryClient.cancelQueries({ queryKey: meKeys.preferences(), exact: true });
       queryClient.setQueryData(meKeys.preferences(), next);
       showSuccess(t('preferences.savedToast'));
     },
     onError: () => {
+      if (!isStillSignedIn()) return;
       showError(t('preferences.saveError'));
       // The server may have stored it all the same, with only its answer lost.
       void queryClient.invalidateQueries({ queryKey: meKeys.preferences(), exact: true });
     },
   });
   // What the server holds once the save under way is done.
-  const settled = useDistanceBeingSaved() ?? stored;
+  const settled = useDistanceBeingSaved(accountId) ?? stored;
   const settledRef = useRef(settled);
   useEffect(() => {
     settledRef.current = settled;
@@ -111,8 +123,10 @@ function DistanceChoice({ stored }: { stored: number }) {
     pending.current = null;
     setResting(null);
     // Back on the distance that is stored anyway: nothing to save, and nothing to report as saved.
-    if (choice.meters !== settledRef.current) mutate(choice.meters);
-  }, [mutate]);
+    // After a lost answer the page does not know what is stored until it has loaded it again.
+    const inDoubt = queryClient.getQueryState(meKeys.preferences())?.isInvalidated;
+    if (inDoubt || choice.meters !== settledRef.current) mutate(choice.meters);
+  }, [mutate, queryClient]);
 
   // A choice made just before leaving the card is saved all the same.
   useEffect(() => saveResting, [saveResting]);

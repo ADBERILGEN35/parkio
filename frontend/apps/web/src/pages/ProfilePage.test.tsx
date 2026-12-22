@@ -6,12 +6,13 @@ import type {
   UserStats,
   VehicleProfile,
 } from '@parkio/types';
-import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { delay, http, HttpResponse } from 'msw';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
 import {
@@ -336,6 +337,117 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('does not jump back to the old distance as a save ends', async () => {
+    useProfileHandlers();
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        // Long enough for the page to draw the save as under way first, as with a real server.
+        await delay(60);
+        return HttpResponse.json({ ...preferences, ...((await request.json()) as Partial<UserPreference>) });
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
+    const group = await screen.findByRole('radiogroup', { name: 'Smart Return search distance' });
+    const shown: (string | null | undefined)[] = [];
+    const watch = new MutationObserver(() =>
+      shown.push(group.querySelector('[role="radio"][aria-checked="true"]')?.textContent),
+    );
+    watch.observe(group, { attributes: true, subtree: true, attributeFilter: ['aria-checked'] });
+    onTestFinished(() => watch.disconnect());
+
+    await user.click(within(group).getByRole('radio', { name: '1 km' }));
+    await waitFor(() => expect(showSuccess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(shown).toEqual(['1 km']);
+  });
+
+  it('saves the first distance again when it is chosen after another one that waits its turn', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    let answerFirst!: () => void;
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(preferences)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body.preferredRadiusMeters);
+        if (saved.length === 1) await firstAnswer;
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await waitFor(() => expect(saved).toEqual([1000]), { timeout: 3000 });
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screen.getByRole('radio', { name: '600 m' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('radio', { name: '1 km' }));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    answerFirst();
+
+    await waitFor(() => expect(saved).toEqual([1000, 600, 1000]), { timeout: 3000 });
+  });
+
+  it('keeps the saves of one account away from another that signs in meanwhile', async () => {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    let answerFirst!: () => void;
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(preferences)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body.preferredRadiusMeters);
+        await firstAnswer;
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
+    vi.mocked(showError).mockClear();
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await waitFor(() => expect(saved).toEqual([1000]), { timeout: 3000 });
+    // Waits its turn behind the first save.
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await user.click(screen.getByRole('tab', { name: 'Vehicle' }));
+
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ ...preferences, preferredRadiusMeters: 2500 }),
+      ),
+    );
+    act(() => {
+      runtime.authStore.getState().clearSession();
+      runtime.authStore.getState().setSession('other-access-token', {
+        id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+        email: 'other@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      });
+      void clearUserSessionQueries(runtime.queryClient);
+    });
+    await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+    expect(await screen.findByRole('radio', { name: '2.5 km' })).toHaveAttribute('aria-checked', 'true');
+    answerFirst();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(screen.getByRole('radio', { name: '2.5 km' })).toHaveAttribute('aria-checked', 'true');
+    // The save that waited would have gone out as the account that is signed in now.
+    expect(saved).toEqual([1000]);
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(showError).not.toHaveBeenCalled();
+  });
+
   /** The server stores the first distance, but its answer is lost on the way back. */
   function useLostFirstAnswer() {
     useProfileHandlers();
@@ -365,6 +477,30 @@ describe('ProfilePage', () => {
 
     await user.click(screen.getByRole('radio', { name: '600 m' }));
     await user.click(screen.getByRole('radio', { name: '1.5 km' }));
+    await waitFor(
+      () => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 1500 }]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('saves the old distance again while the reload after a lost answer is still under way', async () => {
+    const saved = useLostFirstAnswer();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    const oneKm = await screen.findByRole('radio', { name: '1 km' });
+    const reloading = vi.fn();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => {
+        reloading();
+        return new Promise<never>(() => undefined);
+      }),
+    );
+
+    await user.click(oneKm);
+    await waitFor(() => expect(reloading).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await user.click(screen.getByRole('radio', { name: '1.5 km' }));
+
     await waitFor(
       () => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 1500 }]),
       { timeout: 3000 },
