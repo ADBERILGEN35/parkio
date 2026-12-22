@@ -13,13 +13,19 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -175,6 +181,37 @@ class ParkingRecordRetentionPostgresIT {
         assertThat(ids("calibration_report")).containsExactly(youngReport).doesNotContain(oldReport);
         assertThat(ids("calibration_observation")).containsExactly(youngObservation)
                 .doesNotContain(oldObservation);
+    }
+
+    /**
+     * An account erasure and the clean-up of erased users delete calibration copies too, in the order of their
+     * ledger rows. A run that waited for a copy they hold, while holding one they want, would be a deadlock.
+     */
+    @Test
+    void aRowAnotherTransactionHoldsIsLeftForTheNextRun() {
+        UUID held = insertObservation(daysAgo(200));
+        insertObservation(daysAgo(190));
+        ParkingRecordRetentionJob job = new ParkingRecordRetentionJob(jdbc, clock(), meters,
+                real(), real(), real(), real(), new Settings(true, false, Duration.ofDays(180), 100));
+
+        TransactionTemplate other = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            other.executeWithoutResult(status -> {
+                jdbc.queryForList("SELECT id FROM calibration_observation WHERE id = ? FOR UPDATE", held);
+                try {
+                    assertThat(pool.submit(() -> job.run("calibration-retention")).get(15, TimeUnit.SECONDS))
+                            .isEqualTo(1);
+                } catch (Exception ex) {
+                    throw new AssertionError("The retention run waited for the held row", ex);
+                }
+            });
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(ids("calibration_observation")).containsExactly(held);
+        assertThat(job.run("calibration-retention")).isEqualTo(1);
     }
 
     @Test

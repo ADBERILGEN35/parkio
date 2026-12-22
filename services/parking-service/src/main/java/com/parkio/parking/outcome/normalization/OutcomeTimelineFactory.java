@@ -15,7 +15,20 @@ import java.util.Optional;
 /** Builds outcome timelines from repository-backed history rows or aggregate snapshots. */
 public final class OutcomeTimelineFactory {
 
+    /** The status history reason of a claim its driver took back. */
+    static final String CLAIM_UNDONE = "CLAIM_UNDONE";
+
     private OutcomeTimelineFactory() {}
+
+    /** A claim taken back says nothing about the spot: the timeline reads as if it had not been made. */
+    static void withdrawLastClaim(List<OutcomeSignal> signals) {
+        for (int index = signals.size() - 1; index >= 0; index--) {
+            if (signals.get(index).type() == OutcomeSignalType.COMMUNITY_CLAIM) {
+                signals.remove(index);
+                return;
+            }
+        }
+    }
 
     public static OutcomeTimeline fromStatusHistory(
             Instant publishedAt,
@@ -28,7 +41,13 @@ public final class OutcomeTimelineFactory {
         }
         history.stream()
                 .sorted(Comparator.comparing(ParkingSpotStatusHistory::createdAt))
-                .forEach(row -> mapReason(row.reason(), row.createdAt()).ifPresent(signals::add));
+                .forEach(row -> {
+                    if (CLAIM_UNDONE.equals(row.reason())) {
+                        withdrawLastClaim(signals);
+                    } else {
+                        mapReason(row.reason(), row.createdAt()).ifPresent(signals::add);
+                    }
+                });
         return OutcomeTimeline.of(publishedAt, validationWindowEnd, signals);
     }
 

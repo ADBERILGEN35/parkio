@@ -1,10 +1,13 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.parkio.parking.application.SpotRuleSettings;
 import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort;
 import com.parkio.parking.outcome.history.OutcomeEvaluationTrigger;
 import com.parkio.parking.application.outcome.OutcomeEvaluationTriggerRequest;
 import com.parkio.parking.infrastructure.persistence.entity.OutcomeEvaluationTriggerEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.OutcomeEvaluationTriggerJpaRepository;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -16,14 +19,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class OutcomeEvaluationTriggerRepositoryAdapter implements OutcomeEvaluationTriggerPort {
 
+    /** A cancel inside the undo window commits a little after the window's end. */
+    static final Duration CLAIM_UNDO_COMMIT_MARGIN = Duration.ofMinutes(1);
+
     private final OutcomeEvaluationTriggerJpaRepository jpa;
     private final int maxAttempts;
+    private final SpotRuleSettings rules;
+    private final Clock clock;
 
     public OutcomeEvaluationTriggerRepositoryAdapter(
             OutcomeEvaluationTriggerJpaRepository jpa,
-            @Value("${parkio.parking.outcome.max-processing-attempts:10}") int maxAttempts) {
+            @Value("${parkio.parking.outcome.max-processing-attempts:10}") int maxAttempts,
+            SpotRuleSettings rules,
+            Clock clock) {
         this.jpa = jpa;
         this.maxAttempts = maxAttempts;
+        this.rules = rules;
+        this.clock = clock;
     }
 
     @Override
@@ -50,7 +62,15 @@ public class OutcomeEvaluationTriggerRepositoryAdapter implements OutcomeEvaluat
 
     @Override
     public List<UUID> findPendingTriggerIds(int limit) {
-        return jpa.findPendingIds(limit);
+        Instant now = clock.instant();
+        return jpa.findPendingIds(
+                rules.claimUndoEnabled() ? now.minus(rules.claimUndoWindow()).minus(CLAIM_UNDO_COMMIT_MARGIN) : now,
+                limit);
+    }
+
+    @Override
+    public void withdrawClaim(UUID parkingSpotId, UUID triggerReference, Instant withdrawnAt) {
+        jpa.withdrawClaim(parkingSpotId, triggerReference, withdrawnAt);
     }
 
     @Override

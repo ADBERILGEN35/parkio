@@ -62,6 +62,11 @@ public class ContinuousCalibrationMetrics implements ContinuousCalibrationObserv
     }
 
     @Override
+    public void recordEvaluationSetAside(CalibrationEngineType engineType) {
+        registry.counter("parkio.parking.calibration.evaluation.set_aside", engineTag(engineType)).increment();
+    }
+
+    @Override
     public void recordReportGenerated(CalibrationReport report, Duration duration) {
         registry.counter(
                         "parkio.parking.calibration.report.generated",

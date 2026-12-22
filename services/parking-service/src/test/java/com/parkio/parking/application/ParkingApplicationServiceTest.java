@@ -2364,8 +2364,12 @@ class ParkingApplicationServiceTest {
                     assertThat(event.occurredAt()).isEqualTo(NOW.plus(4, ChronoUnit.MINUTES));
                 });
         assertThat(searchAround()).extracting(ParkingSpot::id).containsExactly(spot.id());
-        // An undo writes no outcome trigger of its own.
+        // An undo writes no outcome trigger of its own; it withdraws the claim's, by the claim's history row.
         assertThat(outcomeTriggers.enqueued).hasSize(triggersBefore);
+        assertThat(outcomeTriggers.withdrawn).containsExactly(outcomeTriggers.enqueued.stream()
+                .filter(trigger -> trigger.triggerType() == OutcomeEvaluationTrigger.CLAIM)
+                .map(OutcomeEvaluationTriggerRequest::triggerReference)
+                .toList().get(0));
     }
 
     @Test
@@ -3031,6 +3035,12 @@ class ParkingApplicationServiceTest {
     /** Records enqueued outcome-evaluation triggers; nothing is claimed or processed here. */
     private static final class RecordingOutcomeTriggerPort implements OutcomeEvaluationTriggerPort {
         private final List<OutcomeEvaluationTriggerRequest> enqueued = new ArrayList<>();
+        private final List<UUID> withdrawn = new ArrayList<>();
+
+        @Override
+        public void withdrawClaim(UUID parkingSpotId, UUID triggerReference, Instant withdrawnAt) {
+            withdrawn.add(triggerReference);
+        }
 
         @Override
         public void enqueue(OutcomeEvaluationTriggerRequest trigger) {

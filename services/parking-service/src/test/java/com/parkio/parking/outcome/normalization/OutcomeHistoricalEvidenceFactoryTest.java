@@ -67,6 +67,34 @@ class OutcomeHistoricalEvidenceFactoryTest {
         assertThat(evidence.timeline().countSignalType(OutcomeSignalType.VERIFICATION_INVALID)).isEqualTo(1);
     }
 
+    /** The spot expires after a claim that was taken back: the claim must not confirm it. */
+    @Test
+    void aClaimTakenBackIsNoEvidenceAndTheSpotIsOpenAgain() {
+        UUID spotId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-07-28T10:00:00Z");
+        List<ParkingSpotStatusHistory> upToTheUndo = List.of(
+                new ParkingSpotStatusHistory(UUID.randomUUID(), spotId, ParkingSpotStatus.PENDING_VALIDATION,
+                        ParkingSpotStatus.ACTIVE, "AI_PASSED", createdAt.plusSeconds(30)),
+                new ParkingSpotStatusHistory(UUID.randomUUID(), spotId, ParkingSpotStatus.ACTIVE,
+                        ParkingSpotStatus.FILLED, "CLAIMED", createdAt.plusSeconds(60)),
+                new ParkingSpotStatusHistory(UUID.randomUUID(), spotId, ParkingSpotStatus.FILLED,
+                        ParkingSpotStatus.ACTIVE, "CLAIM_UNDONE", createdAt.plusSeconds(120)));
+        List<ParkingSpotStatusHistory> expired = new java.util.ArrayList<>(upToTheUndo);
+        expired.add(new ParkingSpotStatusHistory(UUID.randomUUID(), spotId, ParkingSpotStatus.ACTIVE,
+                ParkingSpotStatus.EXPIRED, "EXPIRED", createdAt.plusSeconds(700)));
+
+        var open = OutcomeHistoricalEvidenceFactory.create(new OutcomeSpotSnapshotData(spotId, createdAt),
+                Duration.ofMinutes(10), upToTheUndo, List.of());
+        var ended = OutcomeHistoricalEvidenceFactory.create(new OutcomeSpotSnapshotData(spotId, createdAt),
+                Duration.ofMinutes(10), expired, List.of());
+
+        assertThat(open.status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(open.timeline().hasSignalType(OutcomeSignalType.COMMUNITY_CLAIM)).isFalse();
+        assertThat(ended.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(ended.timeline().hasSignalType(OutcomeSignalType.COMMUNITY_CLAIM)).isFalse();
+        assertThat(ended.timeline().hasSignalType(OutcomeSignalType.TIME_EXPIRED)).isTrue();
+    }
+
     @ParameterizedTest
     @EnumSource(VerificationResult.class)
     void reconstructsOneCommunitySignalForEveryVerificationResult(VerificationResult result) {
