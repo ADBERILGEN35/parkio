@@ -95,7 +95,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |
 | Claims (staff metrics) | Alınan park yerleri | Claims | Not "Talepler", which means requests. |
 | Parked at the roadside (source of a session) | Yol kenarı parkı | Curb parking | Not "Kaldırım parkı", which reads as parking on the pavement. Mobile says "Yol kenarında" / "At the curb". |
-| Driving (Smart Return question) | Araç kullanmak, araçla | Driving | Not "arabayla": the vehicle can be a motorcycle. The control "Arabamı bul" keeps its name. |
+| Driving (Smart Return question) | Araç kullanmak, araçla | Driving; the answer "Not by car" | Not "arabayla": the vehicle can be a motorcycle. Mobile asks "Bugün araçla mı çıktınız?" / "Did you leave by car today?". The control "Arabamı bul" keeps its name. |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
 | Moderation case | Vaka | Case | |
