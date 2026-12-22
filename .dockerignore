@@ -41,6 +41,9 @@ buildSrc/.gradle/
 buildSrc/.kotlin/
 out/
 
+# ---- Tool caches (CI keeps the Trivy database, about 1.9 GB, in .cache/trivy) ----
+.cache/
+
 # ---- Node / frontend generated output ----
 **/node_modules/
 **/dist/
