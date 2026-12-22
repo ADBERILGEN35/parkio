@@ -135,6 +135,25 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByText('MANUAL_MODERATOR_REJECTION')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['AI', AI],
+    ['moderator', { ...MODERATOR, rejectedBy: null }],
+    ['migration', MIGRATION],
+  ])('shows the owner neither the policy version nor the technical part of a decision (%s, RVP-14)', (_, rejection) => {
+    renderWithProviders(<ModerationDecisionCard rejection={rejection} status="REJECTED" />, { authRoles: ['USER'] });
+
+    expect(screen.getByTestId('decision-metadata')).toHaveTextContent(/Decided by|Source/);
+    expect(screen.queryByText(/photo-policy/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Policy version')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('technical-details')).not.toBeInTheDocument();
+  });
+
+  it('shows staff the policy version', () => {
+    renderWithProviders(<ModerationDecisionCard rejection={AI} status="REJECTED" />, { authRoles: ['MODERATOR'] });
+
+    expect(screen.getByTestId('decision-metadata')).toHaveTextContent('2026-07-photo-policy-v3-recall');
+  });
+
   it('keeps technical details collapsed until toggled', async () => {
     const user = userEvent.setup();
     renderWithProviders(
@@ -142,6 +161,7 @@ describe('ModerationDecisionCard', () => {
         rejection={AI}
         technical={{ provider: 'gemini', providerReason: 'UNRELATED_SUBJECT' }}
       />,
+      { authRoles: ['MODERATOR'] },
     );
 
     expect(screen.getByTestId('technical-details')).toBeInTheDocument();
