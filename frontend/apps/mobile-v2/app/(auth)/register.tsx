@@ -83,7 +83,7 @@ export default function RegisterScreen() {
     // Every field is checked at once; the rules are the server's. Name (C22): user-service's rule on the
     // name as typed, so a control character anywhere is refused, never trimmed away; else 2-50 stripped.
     const nextErrors: Partial<Record<FormField, FieldError>> = {};
-    if (displayName.trim().length === 0) {
+    if (strippedName.length === 0) {
       nextErrors.displayName = { message: t('common.requiredField'), traceId: null };
     } else if (!isValidDisplayName(displayName)) {
       nextErrors.displayName = {
