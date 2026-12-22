@@ -271,9 +271,9 @@ export const tr = {
   'auth.forgot.title': 'Şifrenizi sıfırlayın',
   'auth.forgot.body': 'E-postanızı girin; sıfırlama bağlantısı gönderelim.',
   'auth.forgot.cta': 'Sıfırlama bağlantısı gönder',
-  'auth.forgot.sentTitle': 'Bağlantı gönderildi',
+  'auth.forgot.sentTitle': 'E-postanızı kontrol edin',
   'auth.forgot.sentBody':
-    'E-postanızdaki bağlantıyı açarak yeni şifrenizi belirleyin. Ardından bu uygulamada yeni şifrenizle giriş yapın.',
+    'Hesap varsa, şifre sıfırlama talimatlarını gönderdik. Yeni şifrenizi belirledikten sonra bu uygulamaya dönüp giriş yapın.',
   'auth.reset.title': 'Yeni şifre belirleyin',
   'auth.reset.openLinkTitle': 'E-postanızdaki bağlantıyı açın',
   'auth.reset.openLinkBody':
@@ -1606,9 +1606,9 @@ export const en: Record<TranslationKey, string> = {
   'auth.forgot.title': 'Reset your password',
   'auth.forgot.body': "Enter your email and we'll send a reset link.",
   'auth.forgot.cta': 'Send reset link',
-  'auth.forgot.sentTitle': 'Link sent',
+  'auth.forgot.sentTitle': 'Check your email',
   'auth.forgot.sentBody':
-    'Open the link in your email to set a new password. Then sign in in this app with your new password.',
+    'If an account exists, we sent password reset instructions. After you set your new password, come back to this app and sign in.',
   'auth.reset.title': 'Set a new password',
   'auth.reset.openLinkTitle': 'Open the link in your email',
   'auth.reset.openLinkBody':

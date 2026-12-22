@@ -83,13 +83,23 @@ describe('email link screens', () => {
     expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
   });
 
-  it('forgot password, once sent, explains the link and offers no code screen', async () => {
+  /** The server sends a reset email only when the account can reset, and does not say which it was. */
+  it.each([
+    ['tr', tr, /^Hesap varsa, /],
+    ['en', en, /^If an account exists, /],
+  ])('forgot password does not claim that a link was sent (%s)', (_locale, texts, condition) => {
+    expect(texts['auth.forgot.sentTitle']).not.toMatch(/gönderildi|\bsent\b/i);
+    expect(texts['auth.forgot.sentBody']).toMatch(condition);
+  });
+
+  it('forgot password, once sent, leads to sign-in and offers no code screen', async () => {
     mockForgotPassword.mockResolvedValue(undefined);
     renderWithProviders(<ForgotPasswordScreen />);
     fireEvent.changeText(screen.getByLabelText(tr['auth.email']), 'driver@parkio.test');
     fireEvent.press(screen.getByRole('button', { name: tr['auth.forgot.cta'] }));
 
     expect(await screen.findByText(tr['auth.forgot.sentBody'])).toBeOnTheScreen();
+    expect(screen.getByText(tr['auth.forgot.sentTitle'])).toBeOnTheScreen();
     expect(screen.queryByText(CODE_FIELD_TEXT)).toBeNull();
 
     pressEveryButton();
