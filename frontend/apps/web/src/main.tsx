@@ -1,9 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderStartupFailure } from './app/startupFailure';
-// Part of the entry script. Imported below, it is a chunk under the folding limit of vite.config.ts, and
-// whether Rollup folds it into another start-up file or leaves it as one more request changes with
-// unrelated code (WX-31).
+// Static, unlike the parts below: the module imports nothing, so it cannot keep the failure screen away.
+// With import() it was one more start-up file, alone or merged with an on-demand helper (WX-31).
 import { registerServiceWorker } from './pwa/registerServiceWorker';
 // A static import puts the stylesheet into the entry HTML, so it loads with the first scripts.
 import './styles/index.css';
