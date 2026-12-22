@@ -27,6 +27,14 @@ export function isListedSpot(spot: { status: ParkingStatus; communityWarning?: s
 }
 
 /**
+ * Whether the time of the spot's last change says how fresh it is ("Yeni", the check mark). A report,
+ * a claim and the end of the listing change a spot too, and none of them confirms it.
+ */
+export function showsFreshness(spot: { status: ParkingStatus; communityWarning?: string | null }): boolean {
+  return (spot.status === 'ACTIVE' || spot.status === 'VERIFIED') && !spot.communityWarning;
+}
+
+/**
  * The warning in words, from the `common` namespace: `short` for a badge or a marker's name ("May be
  * taken"), `sentence` for a card, the sheet or the detail page ("A driver reported that…").
  */

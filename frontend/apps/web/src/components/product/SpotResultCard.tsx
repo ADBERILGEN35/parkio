@@ -19,7 +19,7 @@ import {
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { isListedSpot } from '@/lib/communityWarning';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
@@ -94,7 +94,7 @@ function SpotResultCardImpl({
   const showsSubmissionAge =
     awaitingReview || spot.status === 'REVIEW_FAILED' || spot.status === 'REJECTED';
   const listed = isListedSpot(spot);
-  const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt, now) : null;
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
   const discovery = typeof onSelect === 'function';
@@ -144,9 +144,14 @@ function SpotResultCardImpl({
           })}
         </p>
       ) : (
-        <p className={cn('m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold', freshness.className)}>
-          <Icon name={freshness.icon} className="text-[14px] leading-none" />
-          {freshnessLabel(freshness.freshness, t)} ·{' '}
+        <p
+          className={cn(
+            'm-0 mt-xs flex items-center gap-xs text-label-sm font-semibold',
+            freshness?.className ?? 'text-on-surface-variant',
+          )}
+        >
+          <Icon name={freshness?.icon ?? 'history'} className="text-[14px] leading-none" />
+          {freshness ? `${freshnessLabel(freshness.freshness, t)} · ` : ''}
           {t('spotDetail.updatedAgo', {
             ns: 'parking',
             time: formatRelativeAgo(spot.updatedAt, undefined, now),

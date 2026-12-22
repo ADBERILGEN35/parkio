@@ -10,6 +10,8 @@ import { http, HttpResponse } from 'msw';
 import { screen } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { SelectedSpotPreview } from '@/components/map/SelectedSpotPreview';
+import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
@@ -254,6 +256,63 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(await screen.findByText('Fresh')).toBeInTheDocument();
     expect(screen.getByText(/updated 1m ago/)).toBeInTheDocument();
     expect(screen.queryByText(/submitted/)).not.toBeInTheDocument();
+  });
+});
+
+/** Whatever changed a spot moves its `updatedAt`; only a live spot without a doubt is "fresh" (WM-9). */
+const CHANGED_BUT_NOT_CONFIRMED: ReadonlyArray<[string, Partial<PublicSpot>]> = [
+  ['taken', { status: 'FILLED' }],
+  ['expired', { status: 'EXPIRED' }],
+  ['warned', { status: 'SUSPICIOUS', communityWarning: 'MAYBE_TAKEN' }],
+  ['reported, from a server that sends no warning', { status: 'SUSPICIOUS' }],
+  ['warned in a way this build does not know', { status: 'ACTIVE', communityWarning: 'LATER_VALUE' }],
+];
+
+describe('a spot that changed without being confirmed (WM-9)', () => {
+  const changed = (change: Partial<PublicSpot>): PublicSpot => ({
+    ...pendingSpot('ACTIVE'),
+    ...agedInReview(),
+    expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
+    ...change,
+  });
+
+  it.each(CHANGED_BUT_NOT_CONFIRMED)('is not called fresh on its page: %s', async (_, change) => {
+    serveSpot(changed(change));
+
+    renderDetail();
+
+    expect(await screen.findByText(/updated 1m ago/)).toBeInTheDocument();
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+    expect(screen.queryByText('verified')).not.toBeInTheDocument();
+  });
+
+  it.each(CHANGED_BUT_NOT_CONFIRMED)('is not called fresh in the list: %s', (_, change) => {
+    renderWithProviders(<SpotResultCard spot={changed(change)} />);
+
+    expect(screen.getByText(/updated 1m ago/)).toBeInTheDocument();
+    expect(screen.queryByText(/Fresh/)).not.toBeInTheDocument();
+    expect(screen.queryByText('verified')).not.toBeInTheDocument();
+  });
+
+  it.each(CHANGED_BUT_NOT_CONFIRMED)('has no check mark in the map sheet: %s', (_, change) => {
+    renderWithProviders(
+      <SelectedSpotPreview spot={{ ...changed(change), distanceMeters: null }} onClose={() => undefined} />,
+    );
+
+    expect(screen.getByText('1m ago')).toBeInTheDocument();
+    expect(screen.queryByText('verified')).not.toBeInTheDocument();
+  });
+
+  it('keeps the word and the check mark for a live spot', () => {
+    renderWithProviders(
+      <>
+        <SpotResultCard spot={changed({ communityWarning: null })} />
+        <SelectedSpotPreview spot={{ ...changed({}), distanceMeters: null }} onClose={() => undefined} />
+      </>,
+    );
+
+    expect(screen.getByText(/Fresh · updated 1m ago/)).toBeInTheDocument();
+    expect(screen.getAllByText('verified')).toHaveLength(2);
   });
 });
 

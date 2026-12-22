@@ -54,7 +54,7 @@ import { mapParkingActionError, mapParkingReportError } from '@/data/parking/err
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
-import { isListedSpot } from '@/lib/communityWarning';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
@@ -256,7 +256,7 @@ function TrustStatusPanel({
   distanceMeters: number | null;
 }) {
   const { t } = useTranslation('parking');
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   const metrics = readOptionalMetrics(spot);
   // A pending spot has not started its visibility window, so `expiresAt` is null —
   // showing it as a countdown would be a lie. A spot whose review failed never will.
@@ -274,7 +274,7 @@ function TrustStatusPanel({
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
         <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
-        {showsSubmissionAge ? null : (
+        {freshness ? (
           <span
             className={cn(
               'inline-flex items-center gap-xs text-label-sm font-semibold',
@@ -284,7 +284,7 @@ function TrustStatusPanel({
             <Icon name={freshness.icon} className="text-[14px] leading-none" />
             {freshnessLabel(freshness.freshness, t)}
           </span>
-        )}
+        ) : null}
         <SoftBadge tone={LEGAL_STATUS_TONES[spot.legalStatus]}>
           {enumLabel(spot.legalStatus, t, ['legalStatus'])}
         </SoftBadge>
