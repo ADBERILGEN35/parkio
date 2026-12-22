@@ -136,11 +136,16 @@ describe('Turkish voice and glossary (#680)', () => {
     expect(tr[key]).toBe(term);
   });
 
-  // A spot that was reported once and then confirmed looks normal, and the next report hides it: so the
-  // text counts drivers and does not say "you, then another one".
-  it('says how many reports take a spot off the map', () => {
-    expect(tr['spot.verifySheet.reportEffect']).toMatch(/^Bir sürücü .*; iki sürücü bildirirse haritadan kalkar\.$/);
-    expect(en['spot.verifySheet.reportEffect']).toMatch(/^If one driver .*; if two drivers do, it leaves the map\.$/);
+  // The next report hides a spot that was reported once and then confirmed, so the text counts drivers and
+  // does not say "you, then another one". Only two of the answers show a warning on their own.
+  it('says which reports warn about a spot and how many take it off the map', () => {
+    for (const texts of [tr, en]) {
+      const [warned, hidden] = texts['spot.verifySheet.reportEffect'].split(';');
+      for (const answer of ['FILLED', 'ILLEGAL_OR_RISKY'] as const) {
+        expect(warned).toContain(`"${texts[`spot.verifyResult.${answer}`]}"`);
+      }
+      expect(hidden).toMatch(/iki sürücü|two drivers/);
+    }
   });
 
   it.each([
