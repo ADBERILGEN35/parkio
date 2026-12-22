@@ -42,6 +42,7 @@ import {
   getRejectionPresentation,
   isLegacySystemMigrationRejection,
 } from '@/lib/getRejectionPresentation';
+import { confidencePercent } from '@/lib/confidencePercent';
 import { formatClock, formatCountdown, remainingFraction, remainingMs } from '@/lib/time';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -446,7 +447,7 @@ export default function SpotDetailScreen() {
                 />
                 <Chip
                   icon="chart-arc"
-                  label={t('mySpots.confidence', { score: ownSpot.confidenceScore })}
+                  label={t('mySpots.confidence', { percent: confidencePercent(ownSpot.confidenceScore) })}
                   size="sm"
                 />
                 {ownSpot.filledReportCount > 0 && (

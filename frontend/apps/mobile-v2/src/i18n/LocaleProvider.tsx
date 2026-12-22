@@ -1,15 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { readJson, writeJson } from '@/services/jsonStore';
-import { translations, type ParkioLocale, type TranslationKey } from './translations';
+import { translatorFor, type Translator } from './translate';
+import type { ParkioLocale } from './translations';
+
+export { interpolate, type TranslateParams, type Translator } from './translate';
 
 /**
  * Locale state + `t()` lookup. Turkish is the product default (İzmir beta);
  * the user's explicit choice is persisted and survives cold starts.
  */
-export type TranslateParams = Record<string, string | number>;
-export type Translator = (key: TranslationKey, params?: TranslateParams) => string;
-
 interface LocaleContextValue {
   locale: ParkioLocale;
   setLocale: (locale: ParkioLocale) => void;
@@ -23,15 +23,6 @@ const LocaleContext = createContext<LocaleContextValue>({
 });
 
 const STORE_KEY = 'locale';
-
-export function interpolate(template: string, params?: TranslateParams): string {
-  if (!params) {
-    return template;
-  }
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  );
-}
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<ParkioLocale>('tr');
@@ -49,11 +40,10 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     void writeJson(STORE_KEY, next);
   }, []);
 
-  const value = useMemo<LocaleContextValue>(() => {
-    const table = translations[locale];
-    const t: Translator = (key, params) => interpolate(table[key] ?? key, params);
-    return { locale, setLocale, t };
-  }, [locale, setLocale]);
+  const value = useMemo<LocaleContextValue>(
+    () => ({ locale, setLocale, t: translatorFor(locale) }),
+    [locale, setLocale],
+  );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }

@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Toggle } from '@/components/ui/Toggle';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
-import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { usersApi } from '@/services/api';
 import {
@@ -24,7 +24,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 export default function PreferencesScreen() {
   const theme = useTheme();
   const t = useT();
-  const { locale } = useLocale();
   const toast = useToast();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
@@ -45,11 +44,6 @@ export default function PreferencesScreen() {
     },
     onError: (error) => toast.show(describeApiError(error, t).message, 'error'),
   });
-
-  const analyticsLabel =
-    locale === 'tr'
-      ? 'Anonim ürün analitikleri (isteğe bağlı)'
-      : 'Anonymous product analytics (optional)';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -87,7 +81,7 @@ export default function PreferencesScreen() {
           <Card style={styles.card}>
             <View style={styles.rowBetween}>
               <View style={styles.rowLabels}>
-                <AppText variant="titleMd">{analyticsLabel}</AppText>
+                <AppText variant="titleMd">{t('profile.prefs.analytics')}</AppText>
               </View>
               <Toggle
                 value={analyticsOptIn}
@@ -95,7 +89,7 @@ export default function PreferencesScreen() {
                   setAnalyticsOptIn(value);
                   void setProductAnalyticsConsent(value ? 'granted' : 'denied');
                 }}
-                accessibilityLabel={analyticsLabel}
+                accessibilityLabel={t('profile.prefs.analytics')}
                 testID="product-analytics-consent"
               />
             </View>

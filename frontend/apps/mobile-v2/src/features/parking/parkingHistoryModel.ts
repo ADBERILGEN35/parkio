@@ -1,4 +1,5 @@
 import type { ParkingSessionResponse, ParkingSessionStatus } from '@parkio/types';
+import { translatorFor } from '@/i18n/translate';
 import { formatDateTime, formatShortDuration } from '@/lib/time';
 
 /** Terminal statuses the history UI may expose for deletion. */
@@ -73,7 +74,9 @@ export function formatTerminalSessionDuration(
   const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
-  const [minuteUnit, secondUnit] = locale === 'tr' ? ['dk', 'sn'] : ['min', 's'];
+  const t = translatorFor(locale);
+  const minuteUnit = t('common.minuteShort');
+  const secondUnit = t('common.secondShort');
   if (minutes === 0) {
     return `${seconds} ${secondUnit}`;
   }

@@ -27,7 +27,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 export interface SpotActionsProps {
   spotId: string;
-  /** peek = Doğrula + Park ettim side by side; bar = all three (detail/expanded). */
+  /** peek = Doğrula + Buraya park ettim side by side; bar = all three (detail/expanded). */
   variant: 'peek' | 'bar';
   /** Called after a state-changing action succeeds (close sheets, refresh). */
   onActionDone?: () => void;
@@ -54,7 +54,7 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
 
 /**
  * The three free spot actions (brief §2.1): Verify (result chooser), Claim
- * ("Park ettim" confirm), Report (reason + optional note). Owns its sheets and
+ * ("Buraya park ettim" confirm), Report (reason + optional note). Owns its sheets and
  * mutations; invalidates nearby/spot caches on success.
  *
  * The owner may neither verify nor claim their own spot (OWNER_CANNOT_VERIFY /
