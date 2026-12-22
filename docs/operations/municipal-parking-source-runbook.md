@@ -122,7 +122,7 @@ How long the slow answers really take is not known, because every one was cut of
 release in `municipal_source_sync_runs`. The failed runs per day say little on their own: they were
 between 4 and 131 a day from 2026-12-05 to 2026-12-11. Look at the slow hours, that is at the runs
 longer than about 47 s (a first attempt that timed out), and at how many of them succeed, and at runs
-of 27 to 47 s, whose answer the old limit would have cut off. To go back without a new image, set in
+of about 28 to 47 s, whose answer the old limit would have cut off. To go back without a new image, set in
 the env file
 `PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT=27s`, `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME=30s` and
 `PARKIO_MUNICIPAL_IZUM_MAX_RETRIES=2`, all three together, and recreate parking-service.
