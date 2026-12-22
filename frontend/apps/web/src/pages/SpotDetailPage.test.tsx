@@ -785,6 +785,54 @@ function serveSpotWith(change: Partial<PublicSpot>) {
   server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...change })));
 }
 
+describe('SpotDetailPage with a rejection that came after the listing ended (D-B6)', () => {
+  function serveDecision() {
+    const reads = { decisions: 0 };
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () => {
+        reads.decisions += 1;
+        return HttpResponse.json([
+          {
+            id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+            reason: 'WRONG_LOCATION',
+            resolutionAction: 'REJECT',
+            resolvedAt: '2026-06-13T13:00:00Z',
+            appealable: true,
+            appealStatus: null,
+            targetType: 'PARKING_SPOT',
+            spotId: SPOT_ID,
+            appealDeadline: '2026-07-13T13:00:00Z',
+          },
+        ]);
+      }),
+    );
+    return reads;
+  }
+
+  it('tells the owner why', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: true });
+    serveDecision();
+    renderSpotDetail();
+
+    expect(
+      await screen.findByText('A moderator rejected this spot after its listing ended. Reason: Wrong location.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', '/reports');
+  });
+
+  it('neither asks nor tells anybody else', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: false });
+    const reads = serveDecision();
+    renderSpotDetail();
+
+    expect(await screen.findByText(/can no longer be verified or claimed/)).toBeInTheDocument();
+    expect(screen.queryByText(/moderator rejected/)).not.toBeInTheDocument();
+    expect(reads.decisions).toBe(0);
+  });
+});
+
 describe('SpotDetailPage with a community warning (D-B1)', () => {
   it('says what a report does before the first one', async () => {
     useSpotHandlers();

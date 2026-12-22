@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
@@ -102,6 +103,7 @@ function OutcomeNote({ spot }: { spot: Spot }) {
   return (
     <>
       {note ? <p className="m-0 mt-xs text-body-md text-on-surface-variant">{t(note)}</p> : null}
+      <LateRejectionNote spot={spot} />
       {action ? (
         <Link
           to={action.to}
