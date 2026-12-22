@@ -455,10 +455,10 @@ password, a completed password reset (for the client that reset) and a successfu
 refresh-token rotation. Admission and failures never make a client known. The
 client is the gateway-resolved IP (`X-Parkio-Client-Ip`, IPv6 by /64), trusted only
 on gateway-authenticated requests. A successful login or change-password clears that
-client's counter; a completed reset clears every client's counter. Client responses for
-wrong password, unknown email and a throttled attempt stay the same generic
-`INVALID_CREDENTIALS` shape; logs and the `login_lockouts` counter (now counting
-throttled attempts) distinguish them internally.
+client's counter; a completed reset clears every client's counter. A wrong password and
+an unknown email get the same generic `401 INVALID_CREDENTIALS`; a throttled attempt gets
+`429 RATE_LIMITED` with `Retry-After`, for a registered and an unknown address alike
+(`login-throttling.md`). The `login_lockouts` counter counts throttled attempts.
 
 Registration now enforces a 12-character minimum with at least one lowercase
 letter, one uppercase letter and one digit, plus a maintainable deny-list for
@@ -501,9 +501,10 @@ logging also fails startup. Delivery is observable through
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
-`POST /api/v1/auth/forgot-password` always returns `200 OK`; known verified active
-accounts receive a one-hour reset link and all other states get the same client
-response. Reset tokens are generated from 256 bits of randomness, stored only as
+`POST /api/v1/auth/forgot-password` always returns `200 OK`. A one-hour reset link goes
+to an active account, to one whose address is not verified yet, and to a verified
+suspended one, which stays suspended: its owner needs the password for the appeal. All
+other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as
 SHA-256 hashes, invalidated when superseded, and single-use. `POST
 /api/v1/auth/reset-password` enforces the same password policy as registration,
 marks the reset token consumed, revokes every active refresh-token family, and

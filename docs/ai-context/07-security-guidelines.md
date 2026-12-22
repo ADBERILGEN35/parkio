@@ -151,7 +151,8 @@ Privilege boundaries / enforcement notes:
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
   accounts. An unverified account gets a reset link too, and completing the reset
-  verifies its address (D-D3), unless a later registration took its invite. The current
+  verifies its address (D-D3), unless a later registration took its invite. So does a
+  verified suspended account, which stays suspended: its appeal needs the password. The current
   password is refused as the new one (`400 PASSWORD_UNCHANGED`) at most
   `parkio.security.password-reset.max-unchanged-answers` (3) times per link; the last
   such answer uses the link up (D-P22), so a link cannot test guesses of the current
@@ -273,7 +274,7 @@ Privilege boundaries / enforcement notes:
   address, never the address (AUTHAPI-16); logs carry a keyed pseudonym, never the
   address or `String.hashCode()` of it (AUTHINF-11).
 - Password reset must be enumeration-safe: store only reset-token hashes, expire
-  tokens quickly (default 30 minutes), consume previous active tokens for the
+  tokens quickly (default one hour), consume previous active tokens for the
   user when issuing a new one, and never log raw reset links outside explicit
   dev/test configuration. Successful reset/change-password revokes all refresh
   families and bumps `session_epoch`.

@@ -44,7 +44,7 @@ docker run -p 8081:8081 parkio/auth-service
 ## Roles
 
 Roles are stored and carried in the JWT `roles` claim by their **unprefixed**
-names — `USER`, `MODERATOR`, `ADMIN` (the `RoleName` domain enum). The Spring
+names — `USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN` (the `RoleName` domain enum). The Spring
 Security `ROLE_` prefix is applied only when building authorities in
 `JwtAuthenticationFilter`, so `hasRole("USER")` works downstream while tokens
 stay clean.
@@ -63,27 +63,22 @@ same server-side validation.
 
 ## Login brute-force protection
 
-auth-service applies Redis-backed per-account protection keyed by normalized
-email. This complements the gateway's Redis token-bucket rate limits, which
-remain per authenticated user or anonymous client IP.
+auth-service slows down repeated password checks of an account, per client and, for
+clients it does not know, per account. This complements the gateway's Redis token-bucket
+rate limits, which remain per authenticated user or anonymous client IP. The policy, its
+waits, the Redis keys and the answers are described in one place:
+`docs/architecture/login-throttling.md`.
 
-Policy:
-
-- 5 failed attempts: lock the normalized-email key for 30 seconds.
-- 10 failed attempts: lock for 5 minutes.
-- 20 failed attempts: lock for 1 hour.
-- Successful login clears the failed-attempt counter and any lock key.
-
-The failed-attempt and lock keys live in Redis (`auth:login:failures:*`,
-`auth:login:lock:*`), so the policy works across multiple auth-service
-instances. Configure Redis with `SPRING_DATA_REDIS_HOST` and
+The counters live in Redis, so the policy works across multiple auth-service
+instances. Their keys hold keyed digests, not e-mail addresses, so nobody's entries can
+be found by name. Configure Redis with `SPRING_DATA_REDIS_HOST` and
 `SPRING_DATA_REDIS_PORT`; production Redis should use network isolation plus
 AUTH/TLS where the provider supports it.
 
-Wrong password, unknown email and locked-account responses all return the same
-generic `401 INVALID_CREDENTIALS` shape. This intentionally avoids revealing
-whether an email exists or whether the account key is locked. Internally, logs
-record lock events without raw email addresses, and Micrometer exposes:
+A wrong password and an unknown email return the same generic `401 INVALID_CREDENTIALS`,
+and a throttled attempt returns `429 RATE_LIMITED` with `Retry-After`, whether the
+address has an account or not. Internally, logs record throttled attempts without raw
+email addresses, and Micrometer exposes:
 
 - `login_failures_total`
 - `login_lockouts_total`
@@ -116,7 +111,7 @@ The public key is exposed at
 ## Token claims: issuer and audience
 
 Issued access tokens carry `iss`, `aud`, `sub` (user id), `email`, `roles`,
-`status`, `iat` and `exp`.
+`status`, `session_epoch`, `sid` (the session, see below), `iat` and `exp`.
 
 - **Issuer (`iss`)** identifies *who signed* the token: `PARKIO_JWT_ISSUER`
   (default `parkio-auth`).
@@ -277,7 +272,7 @@ the raw token and hash are not included in responses or production logs.
 password through the login throttle (the same per-client and per-account budget as
 login; a wrong current password is answered `400 CURRENT_PASSWORD_INCORRECT`, not
 the login's 401 that clients read as an ended session, and a throttled attempt
-exactly like it, see
+`429 RATE_LIMITED` with `Retry-After`, see
 `docs/architecture/login-throttling.md`), applies the same password policy to the
 new password, refuses one equal to the current password (`400 PASSWORD_UNCHANGED`,
 nothing is revoked), then performs the
@@ -286,9 +281,9 @@ same session invalidation as reset-password: all refresh families are revoked an
 must sign in again after a successful change; this intentionally avoids leaving a
 possibly compromised current session alive.
 
-Pending-verification accounts do not receive reset emails and cannot complete
-password reset. They must finish email verification first or request a new
-verification link.
+Pending-verification accounts receive a reset email as well: the link went to the
+address, so completing the reset also verifies the account. One that registered with an
+invite can do so only while the invite is still reserved for it.
 
 Transactional email is provider-backed in hosted beta/production. Local/dev uses
 the logging fallback by default and logs only an email hash unless
@@ -310,9 +305,9 @@ user cannot log in until email verification succeeds; attempted login returns
 `403 ACCOUNT_NOT_VERIFIED` without issuing access or refresh tokens.
 
 `POST /api/v1/auth/verify-email` accepts the raw token, hashes it, checks the
-stored hash and expiry, then marks the account `ACTIVE` and verified. Repeating a
-valid verification for an already verified account is idempotent. Invalid or
-expired tokens return the safe `INVALID_VERIFICATION_TOKEN` error.
+stored hash and expiry, then marks the account verified and, when it was pending,
+`ACTIVE`. A link works once: a used, invalid or expired one returns the safe
+`400 INVALID_VERIFICATION_TOKEN` error.
 
 `POST /api/v1/auth/resend-verification` accepts an email address and always
 returns `202 Accepted`. It is enumeration-safe: unknown, already verified and
@@ -350,9 +345,9 @@ are exported at `/actuator/prometheus` as `email_sent_total`,
 synchronously, outside any database transaction, so no pooled connection is held during
 the provider call. There is **no** application
 retry loop (avoids duplicate sends). `ResendEmailSender` sets Resend's
-`Idempotency-Key` header (`auth/<template>/<emailHash>/<tokenFingerprint>`, ≤256 chars,
+`Idempotency-Key` header (`auth/<template>/<tokenFingerprint>`, ≤256 chars,
 24h retention per Resend docs). That key only deduplicates **retries of the same**
-template + recipient + raw token. A new registration or resend that mints a **new**
+template + raw token. A new registration or resend that mints a **new**
 token intentionally uses a new key and is a distinct send. Provider HTTP acceptance
 (`email_sent`) is **not** inbox delivery proof.
 
@@ -401,7 +396,7 @@ For native mobile requests (`X-Parkio-Client: mobile` with no browser
 refresh include the raw refresh token in the JSON body, and refresh/logout read
 the presented token from the JSON body. Refresh rotation keeps the same
 reuse-detection semantics: the presented token is revoked and the child token is
-issued. Logout revokes the current body token.
+issued. Logout ends the session that the body token belongs to.
 
 Because web refresh/logout use an ambient cookie, the presentation layer
 validates `Origin` or `Referer` against
