@@ -364,7 +364,7 @@
         "body": "Güven puanınız {{previousScore}} değerinden {{newScore}} değerine yükseldi."
       },
       "smartReturnPrompt": {
-        "title": "Bugün arabayla mı gidiyorsunuz?",
+        "title": "Bugün araç kullanacak mısınız?",
         "body": "Dönmeden önce park kontrolü istiyorsanız Parkio’ya bildirin."
       },
       "smartReturnAvailable": {
