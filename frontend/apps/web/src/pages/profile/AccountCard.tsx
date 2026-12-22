@@ -14,6 +14,7 @@ import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
+import { tellSignedOutEverywhere } from '@/lib/shareDraft';
 import {
   createChangePasswordSchema,
   getPasswordRequirements,
@@ -77,6 +78,7 @@ export function AccountCard() {
     setLoggingOutAll(true);
     try {
       await authApi.logoutAll();
+      if (user) tellSignedOutEverywhere(user.id);
       authSession.destroyLocalSession();
       // Said once, like "Signed out.": a toast is not shown again on reload.
       showSuccess(t('account.signedOutAll'));

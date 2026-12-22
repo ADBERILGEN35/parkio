@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, server } from '@/test/server';
 import { createTestAppRuntime } from '@/test/utils';
-import { dropShareDraft, keepShareDraft, keptShareDraft } from './shareDraft';
+import { dropShareDraft, keepShareDraft, keptShareDraft, tellSignedOutEverywhere } from './shareDraft';
 
 const user = (id: string): User => ({ id, email: `${id}@example.test`, status: 'ACTIVE', roles: ['USER'] });
 const OWNER = 'account-1';
@@ -107,6 +107,82 @@ describe('the share details kept over an ended session (D-P19)', () => {
 
       tellOfSignOut('sign-out-1');
       expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('is kept when the sign-out names another account', () => {
+      window.localStorage.setItem(PENDING, 'sign-out-1 account-2');
+      tellOfSignOut('sign-out-1 account-2');
+
+      auth().clearSession({ endedElsewhere: true });
+      tellOfSignOut('sign-out-2 account-2');
+
+      expect(keptShareDraft(OWNER)).toEqual({ description: 'Near the gate' });
+    });
+
+    it('is not kept when the sign-out names its account', () => {
+      window.localStorage.setItem(PENDING, `sign-out-1 ${OWNER}`);
+
+      auth().clearSession({ endedElsewhere: true });
+
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['its account', OWNER, false],
+      ['another account', 'account-2', true],
+    ])('after a page load, a pending sign-out of %s decides over what was kept before', (_whose, named, kept) => {
+      auth().clearSession({ endedElsewhere: true });
+      window.localStorage.setItem(PENDING, `sign-out-1 ${named}`);
+      const reloaded = createTestAppRuntime(undefined, undefined, { bootstrapPending: true });
+
+      reloaded.authStore.getState().markRestorePending(true);
+
+      expect(keptShareDraft(OWNER) !== null).toBe(kept);
+      reloaded.dispose();
+    });
+
+    describe('of all devices', () => {
+      /** Does it as that tab does, and passes on what the browser would tell this one. */
+      function signOutEverywhere(accountId: string) {
+        const written = vi.spyOn(Storage.prototype, 'setItem');
+        tellSignedOutEverywhere(accountId);
+        const told = written.mock.calls.map(([key, newValue]) => ({ key, newValue }));
+        written.mockRestore();
+        expect(told).toHaveLength(1);
+        for (const change of told) window.dispatchEvent(new StorageEvent('storage', change));
+      }
+
+      it('is not kept when the news comes before the end of the session', () => {
+        signOutEverywhere(OWNER);
+        auth().clearSession({ endedElsewhere: true });
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it('is dropped when the news comes after the end of the session', () => {
+        auth().clearSession({ endedElsewhere: true });
+        expect(keptShareDraft(OWNER)).not.toBeNull();
+
+        signOutEverywhere(OWNER);
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it("keeps another account's, whichever comes first", () => {
+        signOutEverywhere('account-2');
+        auth().clearSession({ endedElsewhere: true });
+        signOutEverywhere('account-2');
+        expect(keptShareDraft(OWNER)).toEqual({ description: 'Near the gate' });
+      });
+
+      it('leaves nothing in the storage, and never fails where the browser blocks it', () => {
+        tellSignedOutEverywhere(OWNER);
+        expect(window.localStorage).toHaveLength(0);
+
+        vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+          throw new DOMException('Access is denied for this document.', 'SecurityError');
+        });
+        expect(() => tellSignedOutEverywhere(OWNER)).not.toThrow();
+        vi.restoreAllMocks();
+      });
     });
 
     it('is kept again over a session that ends after the next sign-in', () => {

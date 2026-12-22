@@ -1,12 +1,9 @@
 import type { ParkioLocale } from '@parkio/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { meKeys } from '@/data/keys';
 import { useLocaleStore } from '@/i18n/localeStore';
-import { showError } from '@/lib/toast';
 import { ChipRadioGroup } from './ChipRadioGroup';
+import { useSavePreferences } from './useSavePreferences';
 
 const LANGUAGES = [
   { value: 'tr', labelKey: 'language.turkish' },
@@ -19,17 +16,11 @@ const LANGUAGES = [
  * the languages, as in any radio group.
  */
 export function LanguageCard() {
-  const { usersApi } = useParkioSdk();
   const { t, i18n } = useTranslation('settings');
-  const queryClient = useQueryClient();
   // The language the page is shown in is the one selected.
   const locale = i18n.language;
   const setLocale = useLocaleStore((s) => s.setLocale);
-  const save = useMutation({
-    mutationFn: usersApi.updateMyPreferences,
-    onSuccess: (next) => queryClient.setQueryData(meKeys.preferences(), next),
-    onError: () => showError(t('preferences.saveError')),
-  });
+  const save = useSavePreferences('language');
 
   const choose = (next: ParkioLocale) => {
     if (next === locale) return;

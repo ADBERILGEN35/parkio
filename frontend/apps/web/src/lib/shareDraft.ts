@@ -6,24 +6,43 @@ import type { AuthStore } from '@/auth/auth-store';
  * storage, which the browser empties when the tab closes, and never holds the photo.
  *
  * It belongs to the account that wrote it: {@link guardShareDraft} removes it when another account
- * signs in, and on "Sign out" in whichever tab. "Sign out of all devices" elsewhere looks like a
- * session the server ended: then it waits for its own account, until the tab closes.
+ * signs in, and when its own presses "Sign out" or "Sign out of all devices" in whichever tab.
  */
 const SHARE_DRAFT_KEY = 'parkio.shareDraft';
 
 /** Set by auth/session for a sign-out pressed in any tab, until the server confirms it or an account signs in. */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 
-/** A sign-out was pressed in another tab since an account last signed in here. */
+/**
+ * Set and removed at once by {@link tellSignedOutEverywhere}. A key of its own: the other tabs answer
+ * the one above by revoking the browser's session, which can be another account's by now.
+ */
+const SIGNED_OUT_EVERYWHERE_KEY = 'parkio.signedOutEverywhere';
+
+/** This tab's account pressed "Sign out" in another tab since an account last signed in here. */
 let signedOutInAnotherTab = false;
 
-/** The session ended because someone pressed "Sign out": to this tab it looks as if the server had ended it. */
-function signOutPressed(): boolean {
+/** Whether a sign-out can be `account`'s. Under both keys its second word names the account, if it is known. */
+const canBeOf = (signOut: string, account: string | undefined) => (signOut.split(' ')[1] ?? account) === account;
+
+/** The session ended because `account` pressed "Sign out": to this tab it looks as if the server had ended it. */
+function signOutPressed(account: string | undefined): boolean {
   if (signedOutInAnotherTab) return true;
   try {
-    return window.localStorage.getItem(SIGN_OUT_PENDING_KEY) !== null;
+    const pending = window.localStorage.getItem(SIGN_OUT_PENDING_KEY);
+    return pending !== null && canBeOf(pending, account);
   } catch {
     return false;
+  }
+}
+
+/** Tells the other tabs that the account has signed out of all devices, so that they drop its details too. */
+export function tellSignedOutEverywhere(accountId: string): void {
+  try {
+    window.localStorage.setItem(SIGNED_OUT_EVERYWHERE_KEY, `- ${accountId}`);
+    window.localStorage.removeItem(SIGNED_OUT_EVERYWHERE_KEY);
+  } catch {
+    // Storage blocked: the other tabs take it for a session the server ended.
   }
 }
 
@@ -43,7 +62,7 @@ function read(): KeptShareDraft | null {
 }
 
 export function keepShareDraft(owner: string, draft: unknown): void {
-  if (signOutPressed()) return;
+  if (signOutPressed(owner)) return;
   try {
     window.sessionStorage.setItem(SHARE_DRAFT_KEY, JSON.stringify({ owner, draft } satisfies KeptShareDraft));
   } catch {
@@ -75,12 +94,13 @@ export function guardShareDraft(authStore: AuthStore): () => void {
       return;
     }
     const endedByServer = state.sessionEndedElsewhere || state.sessionRenewalRefused;
-    if ((previous.user && !endedByServer) || signOutPressed()) dropShareDraft();
+    if ((previous.user && !endedByServer) || signOutPressed(read()?.owner)) dropShareDraft();
   });
   // A tab that slept hears of a sign-out late: maybe after the server confirmed it, and before or
   // after its own session ends.
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== SIGN_OUT_PENDING_KEY || event.newValue === null) return;
+    if (event.key !== SIGN_OUT_PENDING_KEY && event.key !== SIGNED_OUT_EVERYWHERE_KEY) return;
+    if (event.newValue === null || !canBeOf(event.newValue, authStore.getState().user?.id ?? read()?.owner)) return;
     signedOutInAnotherTab = true;
     dropShareDraft();
   };

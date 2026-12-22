@@ -2,22 +2,19 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { UserPreference } from '@parkio/types';
 import { Button, Icon, LoadingState } from '@parkio/ui';
 import { preferencesUpdateSchema } from '@parkio/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyPreferencesQuery } from '@/data/hooks/useMeQueries';
-import { meKeys } from '@/data/keys';
 import { useLocaleStore } from '@/i18n/localeStore';
-import { showError, showSuccess } from '@/lib/toast';
 import {
   getProductAnalyticsConsent,
   setProductAnalyticsConsent,
 } from '@/services/productAnalytics';
 import { useFollowServerValues } from './useFollowServerValues';
+import { useSavePreferences } from './useSavePreferences';
 
 /**
  * The switch governs push notifications only; the language and the Smart Return search distance
@@ -48,9 +45,7 @@ export function PreferencesCard() {
 }
 
 function PreferencesForm({ preferences }: { preferences: UserPreference }) {
-  const { usersApi } = useParkioSdk();
   const { t } = useTranslation('settings');
-  const queryClient = useQueryClient();
   const syncFromServer = useLocaleStore((s) => s.syncFromServer);
   const notificationsHintId = useId();
 
@@ -60,14 +55,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     }
   }, [preferences.preferredLocale, syncFromServer]);
 
-  const mutation = useMutation({
-    mutationFn: usersApi.updateMyPreferences,
-    onSuccess: (next) => {
-      queryClient.setQueryData(meKeys.preferences(), next);
-      showSuccess(t('preferences.savedToast'));
-    },
-    onError: () => showError(t('preferences.saveError')),
-  });
+  const mutation = useSavePreferences('notifications', { announce: true });
 
   const serverValues = useMemo<NotificationsFormValues>(
     () => ({ notificationsEnabled: preferences.notificationsEnabled }),

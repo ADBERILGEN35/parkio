@@ -54,7 +54,7 @@ async function installBackend(
       backend.signedIn = email === SECOND.email ? SECOND : FIRST;
       return session();
     }
-    if (method === 'POST' && path === '/auth/logout') {
+    if (method === 'POST' && (path === '/auth/logout' || path === '/auth/logout-all')) {
       backend.signedIn = null;
       return route.fulfill({ status: 204 });
     }
@@ -323,6 +323,45 @@ test.describe('a session that ends while sharing', () => {
     // The server has confirmed it by now, which must not bring the details back.
     await expect.poll(() => page.evaluate(() => localStorage.getItem('parkio.signOutPending'))).toBeNull();
     expect(await storedDraft(page)).toBeNull();
+  });
+
+  test('"Sign out of all devices" in another tab keeps nothing', async ({ page, context }) => {
+    const backend = await installBackend(page);
+    await openWizard(page);
+    await choosePhoto(page);
+    await pressNext(page);
+    await page.getByLabel('Adres (isteğe bağlı)').fill('4 numaralı kapı');
+    const otherTab = await context.newPage();
+    await installBackend(otherTab, backend);
+    otherTab.on('dialog', (dialog) => dialog.accept());
+
+    await otherTab.goto('/profile');
+    await otherTab.getByRole('button', { name: 'Tüm cihazlardan çıkış yap' }).click();
+
+    await expect(page).toHaveURL(/\/login\?/);
+    await expect(page.getByText(/Oturumunuz sona erdi/)).toBeVisible();
+    await expect.poll(() => storedDraft(page)).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('parkio.signedOutEverywhere'))).toBeNull();
+  });
+
+  test('another account that signs out of all devices leaves them to their owner', async ({ page, context }) => {
+    const backend = await installBackend(page);
+    await openWizard(page);
+    await choosePhoto(page);
+    await pressNext(page);
+    await page.getByLabel('Adres (isteğe bağlı)').fill('4 numaralı kapı');
+    backend.signedIn = SECOND;
+    const otherTab = await context.newPage();
+    await installBackend(otherTab, backend);
+    otherTab.on('dialog', (dialog) => dialog.accept());
+
+    await otherTab.goto('/profile');
+    await otherTab.getByRole('button', { name: 'Tüm cihazlardan çıkış yap' }).click();
+
+    await expect(page).toHaveURL(/\/login\?/);
+    expect(await storedDraft(page)).toContain('4 numaralı kapı');
+    await signIn(page, FIRST.email);
+    await expect(page.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
   });
 
   test('another account that signs in on the same browser never sees them', async ({ page }) => {

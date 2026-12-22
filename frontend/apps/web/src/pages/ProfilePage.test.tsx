@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { meKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
@@ -446,6 +447,96 @@ describe('ProfilePage', () => {
     expect(saved).toEqual([1000]);
     expect(showSuccess).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
+  });
+
+  describe('a save answered after another account has signed in', () => {
+    /** Holds back the first save's answer, and has another account sign in before it arrives. */
+    function useLateAnswer(answer: (body: Partial<UserPreference>) => Response) {
+      useProfileHandlers();
+      const saved: unknown[] = [];
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+          const body = (await request.json()) as Partial<UserPreference>;
+          saved.push(body);
+          await released;
+          return answer(body);
+        }),
+      );
+      return {
+        saved,
+        async answerToTheNextAccount() {
+          server.use(http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(nextAccounts)));
+          act(() => {
+            runtime.authStore.getState().clearSession();
+            runtime.authStore.getState().setSession('other-access-token', {
+              id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+              email: 'other@parkio.dev',
+              status: 'ACTIVE',
+              roles: ['USER'],
+            });
+            void clearUserSessionQueries(runtime.queryClient);
+            runtime.queryClient.setQueryData(meKeys.preferences(), nextAccounts);
+          });
+          release();
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        },
+      };
+    }
+    const nextAccounts: UserPreference = { ...preferences, preferredRadiusMeters: 2500 };
+    const stored = (body: Partial<UserPreference>) => HttpResponse.json({ ...preferences, ...body });
+
+    beforeEach(() => {
+      vi.mocked(showSuccess).mockClear();
+      vi.mocked(showError).mockClear();
+    });
+
+    async function saveLanguage(leave: boolean) {
+      renderProfile();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+      if (leave) await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
+      return user;
+    }
+    async function saveNotifications(leave: boolean) {
+      renderProfile({ initialEntries: ['/profile?section=notifications'] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('checkbox', { name: 'Push notifications' }));
+      await user.click(screen.getByRole('button', { name: 'Save preferences' }));
+      if (leave) await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+      return user;
+    }
+
+    it.each([
+      ['language', 'left', saveLanguage, true],
+      ['notification', 'left', saveNotifications, true],
+      ['notification', 'still open', saveNotifications, false],
+    ])('is kept out of its cache: %s card, %s', async (_card, _state, save, leave) => {
+      const late = useLateAnswer(stored);
+      await save(leave);
+      await waitFor(() => expect(late.saved).toHaveLength(1));
+
+      await late.answerToTheNextAccount();
+
+      expect(runtime.queryClient.getQueryData(meKeys.preferences())).toEqual(nextAccounts);
+      expect(showSuccess).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['language', saveLanguage],
+      ['notification', saveNotifications],
+    ])('is not reported to it when it was refused: %s card', async (_card, save) => {
+      const late = useLateAnswer(() => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Failed.'), { status: 500 }));
+      await save(true);
+      await waitFor(() => expect(late.saved).toHaveLength(1));
+
+      await late.answerToTheNextAccount();
+
+      expect(showError).not.toHaveBeenCalled();
+    });
   });
 
   /** The server stores the first distance, but its answer is lost on the way back. */
@@ -1304,6 +1395,7 @@ describe('ProfilePage', () => {
     );
     renderProfile();
     const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
 
     const group = await screen.findByRole('radiogroup', { name: 'Preferred language' });
     expect(within(group).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
@@ -1311,6 +1403,11 @@ describe('ProfilePage', () => {
 
     await waitFor(() => expect(bodies).toEqual([{ preferredLocale: 'tr' }]));
     expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
+    // The page itself has changed language, which says enough.
+    await waitFor(() =>
+      expect(runtime.queryClient.getQueryData<UserPreference>(meKeys.preferences())?.preferredLocale).toBe('tr'),
+    );
+    expect(showSuccess).not.toHaveBeenCalled();
     await user.click(screen.getByRole('tab', { name: 'Bildirimler' }));
     expect(await screen.findByRole('checkbox', { name: 'Anlık bildirimler' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
