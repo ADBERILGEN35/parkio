@@ -29,7 +29,9 @@
 # updates: Java base images beyond 21 LTS, Gradle 9, kafka-clients 4 and Babel 8 on
 # the Expo toolchain.
 # A major that was tried and does not work gets an entry when its PR is closed. Closing a PR
-# stops only that version; the next one opens the same PR again (#867, then #1023).
+# stops only that version; the next one opens the same PR again (#867, then #1023). The entry also
+# brings back the minors and patches of the line in use: Dependabot leaves a package out of the minor
+# and patch group as long as a newer major is not ignored.
 version: 2
 
 updates:
