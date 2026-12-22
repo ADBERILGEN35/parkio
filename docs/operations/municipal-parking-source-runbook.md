@@ -23,7 +23,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.max-response-size` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 50s |
 | `parkio.municipal.izum.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER` | 4h |
-| `parkio.municipal.izum.known-absences` | `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES` | empty; the production Compose overlay carries the current list (see "Known İZUM absences") |
+| `parkio.municipal.izum.known-absences` | `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES` | NEDAP-TR-IZM-024:2026-11-10:2026-12-22 |
 | `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
 | `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.ispark.operating-mode` | `PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE` | SCHEDULED |
@@ -553,9 +553,10 @@ is published changes:
   - **Known İZUM absences:** the city's feed can leave a car park out for months (#523). Such a gap is
     recorded, so that the alert is quiet about it and still fires for the next one.
     - **Where:** `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES`, comma separated entries
-      `externalId|lastSeen|acknowledged`, both ISO dates in UTC. The current list is the default in
-      `docker/docker-compose.azure-hosted-beta.yml`; the host's env file replaces the whole list. It is
-      read at startup, so recreate parking-service after a change.
+      `externalId:lastSeen:acknowledged`, both ISO dates in UTC. The current list is the default in
+      `application.yml`, the production Compose overlay and the settings table above (a test keeps the three
+      equal); the host's env file replaces the whole list. It is read at startup, so recreate
+      parking-service after a change.
     - **An entry ends by itself:** when the car park was seen after `lastSeen` (it came back, and leaving
       again is a new absence), and 45 days after `acknowledged`. The 45 days are fixed in the code. From
       then on the absence counts again and the alert fires.

@@ -473,7 +473,7 @@ public class MunicipalSourceProperties implements Validator {
          */
         private Duration unchangedFeedAlertAfter = Duration.ofHours(4);
         /**
-         * Car parks known to be missing from the feed, each {@code externalId|lastSeen|acknowledged} (ISO
+         * Car parks known to be missing from the feed, each {@code externalId:lastSeen:acknowledged} (ISO
          * dates, UTC): they do not count toward the incomplete-snapshot alert until they return or the
          * review is due. An entry that cannot be read covers nothing (see
          * {@link com.parkio.parking.application.KnownFeedAbsences}).

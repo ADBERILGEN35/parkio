@@ -17,11 +17,11 @@ class IzumKnownAbsencesConfigTest {
     private static final String VARIABLE = "PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES";
 
     @Test
-    void emptyByDefaultAndACommaSeparatedVariableBindsEveryEntry() {
-        assertThat(IzumReadTimeoutConfigTest.bindIzum(Map.of()).getKnownAbsences()).isEmpty();
+    void theVariableReplacesTheWholeListAndAnEmptyOneClearsIt() {
+        assertThat(IzumReadTimeoutConfigTest.bindIzum(Map.of(VARIABLE, "")).getKnownAbsences()).isEmpty();
         assertThat(IzumReadTimeoutConfigTest.bindIzum(
-                        Map.of(VARIABLE, "A|2026-11-10|2026-12-22,B|2026-12-01|2026-12-22")).getKnownAbsences())
-                .containsExactly("A|2026-11-10|2026-12-22", "B|2026-12-01|2026-12-22");
+                        Map.of(VARIABLE, "A:2026-11-10:2026-12-22,B:2026-12-01:2026-12-22")).getKnownAbsences())
+                .containsExactly("A:2026-11-10:2026-12-22", "B:2026-12-01:2026-12-22");
     }
 
     @Test

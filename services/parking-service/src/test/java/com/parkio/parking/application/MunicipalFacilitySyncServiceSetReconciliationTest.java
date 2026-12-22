@@ -120,7 +120,7 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
     private MunicipalSyncResult syncWithKnownAbsenceOfC(ArrayNode payload, List<String> listed, Instant lastSeenOfC) {
         service = new MunicipalFacilitySyncService(
                 List.of(adapter), sources, runs, ingestWriter, setReconciliation, Clock.fixed(NOW, ZoneOffset.UTC),
-                StableRejectedRecords.defaults(), KnownFeedAbsences.parse(List.of("C|2026-07-20|2026-08-01")));
+                StableRejectedRecords.defaults(), KnownFeedAbsences.parse(List.of("C:2026-07-20:2026-08-01")));
         stubSuccessfulFetch(payload, listed.stream().map(id -> facility(id)).toList(), Set.copyOf(listed));
         when(adapter.countAuthoritativeValidUniqueFacilityExternalIds(payload)).thenReturn(listed.size());
         when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of("A", "B", "C"));

@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
  * Car parks an operator has recorded as missing from the İZUM feed, so that a gap somebody already knows
  * about does not keep the incomplete-snapshot alert firing and hide the next one.
  *
- * <p>An entry is {@code externalId|lastSeen|acknowledged}, both ISO dates in UTC. It covers one absence of
+ * <p>An entry is {@code externalId:lastSeen:acknowledged}, both ISO dates in UTC. It covers one absence of
  * one car park, and it ends by itself:
  * <ul>
  *   <li>the car park was seen after {@code lastSeen}: it came back, and leaving again is a new absence;</li>
@@ -60,7 +60,7 @@ public final class KnownFeedAbsences {
     }
 
     private static Entry parse(String value) {
-        String[] parts = value.split("\\|", -1);
+        String[] parts = value.split(":", -1);
         if (parts.length != 3 || parts[0].isBlank()) {
             return null;
         }
