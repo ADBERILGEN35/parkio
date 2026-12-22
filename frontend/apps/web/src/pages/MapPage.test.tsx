@@ -731,6 +731,123 @@ describe('MapPage', () => {
     });
   });
 
+  describe('Smart Return map whose settings cannot be read (WM-12)', () => {
+    const failure = 'Your saved home could not be loaded.';
+
+    /** The settings answer 500 until `settings.fail` is false. */
+    function serveFailingSettings() {
+      const settings = { fail: true, requests: 0 };
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => {
+          settings.requests += 1;
+          return settings.fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          searched.push(`${query.get('lat')},${query.get('lng')}`);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      return { settings, searched };
+    }
+
+    it('says so, starts at the position, and searches around the home after a retry', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+
+      settings.fail = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      expect(screen.queryByText(failure)).not.toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
+    it('starts at the default centre without a position, and keeps the notice while a retry fails', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (_success, error) =>
+          error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+
+      expect(await screen.findByText(/Location permission was not granted, so parking around/)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      await userEvent.setup().click(retry);
+      await waitFor(() => expect(settings.requests).toBe(2));
+
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toBeInTheDocument();
+    });
+
+    it('goes home with a retry pressed after "Use my location"', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let latitude = 38.5;
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      const user = userEvent.setup();
+      await screen.findByText(failure);
+      latitude = 38.6;
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2']));
+
+      settings.fail = false;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2', '38.4237,27.1428']));
+    });
+
+    it('leaves a place the user chose alone when the settings come later by themselves', async () => {
+      const { settings, searched } = serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(searched).toEqual(['41.5,29.5']));
+      // The search is no longer about the home.
+      expect(screen.queryByText(failure)).not.toBeInTheDocument();
+
+      settings.fail = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+        await wait(50);
+      });
+
+      expect(searched).toEqual(['41.5,29.5']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('goes home when the settings come by themselves after the page has started without them', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+
+      settings.fail = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+      });
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+    });
+  });
+
   // A reload, or Back from a detail page, opens the map the URL describes also in this mode (E2E-WB-41).
   describe('Smart Return map with a search in the URL (WM-3)', () => {
     async function openedAt(url: string) {

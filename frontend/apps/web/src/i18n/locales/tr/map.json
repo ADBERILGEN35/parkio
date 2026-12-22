@@ -8,6 +8,7 @@
   "savedHome": "kayıtlı ev alanınız",
   "defaultCenter": "İzmir şehir merkezi",
   "smartReturnReady": "Kayıtlı evinizin yakınındaki park yerleri gösteriliyor.",
+  "smartReturnFailed": "Kayıtlı ev alanınız yüklenemedi.",
   "smartReturnSetup": "Kayıtlı eviniz yakınında aramak için Profil'de Akıllı Dönüş'ü kurun.",
   "smartReturnOpen": "Akıllı Dönüş ayarlarını aç",
   "dismissSmartReturn": "Akıllı Dönüş bildirimini kapat",

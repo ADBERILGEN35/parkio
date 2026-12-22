@@ -8,6 +8,7 @@
   "savedHome": "your saved home area",
   "defaultCenter": "the Izmir city centre",
   "smartReturnReady": "Showing parking near your saved home.",
+  "smartReturnFailed": "Your saved home could not be loaded.",
   "smartReturnSetup": "Set up Smart Return in Profile to search near your saved home.",
   "smartReturnOpen": "Open Smart Return settings",
   "dismissSmartReturn": "Dismiss Smart Return notice",

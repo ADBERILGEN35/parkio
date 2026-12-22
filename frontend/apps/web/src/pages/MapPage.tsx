@@ -553,6 +553,13 @@ function MapView({
     smartReturnBannerOpen &&
     smartReturnQuery.isSuccess &&
     !smartReturnHomeConfigured;
+  // The settings could not be read, also while a retry runs. The page then starts as without the mode,
+  // and offers the retry until the user searches somewhere of their own.
+  const smartReturnFailed =
+    smartReturnMode && smartReturnQuery.data === undefined && smartReturnQuery.isFetchedAfterMount;
+  const showSmartReturnFailedNotice =
+    smartReturnFailed &&
+    (centerSource === null || centerSource.kind === 'location' || centerSource.kind === 'default');
 
   // The Smart Return notice speaks of spots within the account's Smart Return distance. While its
   // result is on the map, the search uses that distance too, unless the form or the URL names a radius.
@@ -1197,21 +1204,24 @@ function MapView({
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
   // Only the last question counts, as in the share wizard: every search raises the number, except the
-  // page's own one around the default centre. A position asked for before that moves nothing any more.
+  // ones the page starts with on its own (`automatic`: the first position, the default centre). A
+  // position or a saved home asked for before that moves nothing any more.
   const questionRef = useRef(0);
   const runSearch = useCallback(
     (
       values: NearbySearchParams,
-      { reveal = true, defaultCenter = false }: { reveal?: boolean; defaultCenter?: boolean } = {},
+      {
+        reveal = true,
+        defaultCenter = false,
+        automatic = defaultCenter,
+      }: { reveal?: boolean; defaultCenter?: boolean; automatic?: boolean } = {},
     ) => {
       searchCommittedRef.current = true;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
-      if (!defaultCenter) {
-        questionRef.current += 1;
-        // A notice about the position speaks of the search before this one, or of the default centre.
-        setGeoError(null);
-      }
+      if (!automatic) questionRef.current += 1;
+      // A notice about the position speaks of the search before this one, or of the default centre.
+      if (!defaultCenter) setGeoError(null);
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1499,7 +1509,7 @@ function MapView({
         searchWithoutPosition('unavailable', { initial });
         return;
       }
-      const question = ++questionRef.current;
+      const question = initial ? questionRef.current : ++questionRef.current;
       setGeoStatus('locating');
       setGeoError(null);
       if (initial) setFirstPositionPending(true);
@@ -1529,7 +1539,10 @@ function MapView({
           // position that replaces the quiet default-centre search stays quiet too.
           runSearch(
             { lat, lng, ...optional },
-            { reveal: !(initial && (restoredSelection || searchCommittedRef.current)) },
+            {
+              reveal: !(initial && (restoredSelection || searchCommittedRef.current)),
+              automatic: initial,
+            },
           );
         },
         (error) => {
@@ -1569,15 +1582,16 @@ function MapView({
   }, [firstPositionPending]);
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
-  // URL names the place to search: that needs no device position, and no permission prompt.
+  // URL names the place to search, or the user has searched already: that needs no device position,
+  // and no permission prompt. Smart Return starts at the saved home instead, if that can be read.
   const autoLocatedRef = useRef(false);
   useEffect(() => {
-    if (smartReturnMode) return;
+    if (smartReturnMode && !smartReturnFailed) return;
     if (autoLocatedRef.current) return;
     autoLocatedRef.current = true;
-    if (initialSearch.center) return;
+    if (searchCommittedRef.current) return;
     runGeolocation({ initial: true });
-  }, [initialSearch.center, runGeolocation, smartReturnMode]);
+  }, [runGeolocation, smartReturnFailed, smartReturnMode]);
 
   // Only a new home area moves the map: a refetch that changes the rest, such as today's state after
   // user-service rolls it over at midnight (#717), must not pull a moved map back home. The effect also
@@ -1624,6 +1638,12 @@ function MapView({
     smartReturnHomeLatitude,
     smartReturnHomeLongitude,
   ]);
+
+  /** Asks for the home again: it counts as asked for now, after a "Use my location" for example. */
+  const retrySmartReturn = () => {
+    homeQuestionRef.current = questionRef.current;
+    void smartReturnQuery.refetch();
+  };
 
   const locate = () => runGeolocation({ initial: false });
 
@@ -2000,6 +2020,16 @@ function MapView({
               </div>
             ) : null}
 
+            {showSmartReturnFailedNotice ? (
+              <RefreshFailedNotice
+                testId="map-smart-return-failed"
+                className="mt-sm"
+                message={t('smartReturnFailed')}
+                retryLabel={t('discovery.refreshRetry')}
+                onRetry={retrySmartReturn}
+              />
+            ) : null}
+
             {geoStatus !== 'idle' && geoError ? (
               <div className="mt-sm">
                 <ErrorMessage message={geoError} />
@@ -2200,6 +2230,16 @@ function MapView({
                     {t('smartReturnOpen')}
                   </Link>
                 </div>
+              ) : null}
+
+              {showSmartReturnFailedNotice ? (
+                <RefreshFailedNotice
+                  testId="map-smart-return-failed"
+                  className="mx-auto mt-xs w-full max-w-[430px] bg-surface/90 shadow-soft backdrop-blur-xl"
+                  message={t('smartReturnFailed')}
+                  retryLabel={t('discovery.refreshRetry')}
+                  onRetry={retrySmartReturn}
+                />
               ) : null}
 
               {geoStatus !== 'idle' && geoError ? (
