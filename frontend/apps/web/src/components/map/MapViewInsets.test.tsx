@@ -268,12 +268,20 @@ describe('CenterInUncovered', () => {
   it.each<[string, () => void, (() => void) | null]>([
     ['when the browser takes the touch over', () => window.dispatchEvent(pointer('pointercancel')), null],
     [
-      'when the second of two fingers is lifted',
+      'when both of two fingers are lifted, the first one first',
       () => {
         press({ pointerId: 2, isPrimary: false });
         release();
       },
       () => release({ pointerId: 2 }),
+    ],
+    [
+      'when both of two fingers are lifted, the second one first',
+      () => {
+        press({ pointerId: 2, isPrimary: false });
+        release({ pointerId: 2 });
+      },
+      () => release(),
     ],
     [
       'at the next touch when a release never arrived',
@@ -423,16 +431,17 @@ describe('CenterInUncovered with a place selected already', () => {
     expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
   });
 
-  it('leaves it where the user has moved the map to', async () => {
+  it.each([
+    ['drag', () => map.drag()],
+    ['zoom', () => map.zoom()],
+  ])('leaves it where a %s of the user has taken it', async (_, move) => {
     render(<Page insets={HALF_SHEET} place={COVERED} />);
     await rest();
     await rest();
     map.easeTo.mockClear();
 
     // The place still lies under the sheet on this map, whatever the move.
-    map.drag();
-    await rest();
-    map.zoom();
+    move();
     await rest();
 
     expect(map.easeTo).not.toHaveBeenCalled();
@@ -474,6 +483,75 @@ describe('CenterInUncovered with a place selected already', () => {
 
     release();
     await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it.each([
+    ['when a panel covers it', HALF_SHEET, COVERED],
+    ['when it is chosen', LOW_SHEET, { latitude: 700, longitude: 180 }],
+  ])('brings it in %s under a finger that rests on the map, whatever was dragged before', async (_, insets, place) => {
+    const before = insets === LOW_SHEET ? null : place;
+    const { rerender } = render(<Page insets={LOW_SHEET} place={before} />);
+    await rest();
+    press();
+    map.drag();
+    release();
+    await rest();
+
+    press();
+    rerender(<Page insets={insets} place={place} />);
+    map.easeTo.mockClear();
+    release();
+    await nextFrame();
+
+    expect(map.easeTo).toHaveBeenCalledWith({
+      padding: insets,
+      center: [180, place.latitude],
+      duration: 280,
+    });
+  });
+
+  it('does not take it back from a user who stops the glide of their drag with another press', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
+    await rest();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.state.padding = { ...HALF_SHEET, bottom: 200 };
+    map.easeTo.mockClear();
+
+    press();
+    map.drag();
+    release();
+    await nextFrame();
+    press();
+    release();
+    await nextFrame();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it.each([
+    ['ends without a glide', () => map.endMove()],
+    ['is stopped by a press', () => {
+      press();
+      release();
+    }],
+  ])('does not take it back when the next press follows at once on a drag that %s', async (_, end) => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
+    await rest();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.state.padding = { ...HALF_SHEET, bottom: 200 };
+    map.easeTo.mockClear();
+
+    press();
+    map.drag();
+    release();
+    end();
+    press();
+    release();
+    await nextFrame();
 
     expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
