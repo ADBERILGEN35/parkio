@@ -264,7 +264,7 @@ describe('MySpotsPage', () => {
     expect(warned).toHaveTextContent('A driver reported that this spot may be taken.');
     expect(warned).toHaveTextContent('After one report it stays on the map with a warning');
     expect(warned).toHaveTextContent('5m left');
-    expect(removed).toHaveTextContent('Drivers reported a problem with this spot; it is no longer on the map.');
+    expect(removed).toHaveTextContent('A problem was reported with this spot; it is no longer on the map.');
     expect(removed).not.toHaveTextContent('it stays on the map');
     expect(removed).not.toHaveTextContent('left');
   });

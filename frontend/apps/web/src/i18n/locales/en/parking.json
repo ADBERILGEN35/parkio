@@ -195,8 +195,8 @@
     "pendingReviewNote": "Waiting for a moderator; your spot appears on the map once it is approved.",
     "activeNote": "On the map; other drivers can see it.",
     "verifiedNote": "On the map; another driver confirmed that it is available.",
-    "suspiciousNote": "Drivers reported a problem with this spot. After one report it stays on the map with a warning; after two it leaves the map.",
-    "suspiciousRemovedNote": "Drivers reported a problem with this spot; it is no longer on the map.",
+    "suspiciousNote": "A problem was reported with this spot. After one report it stays on the map with a warning; after two it leaves the map.",
+    "suspiciousRemovedNote": "A problem was reported with this spot; it is no longer on the map.",
     "filledNote": "This spot is taken now; it is no longer on the map."
   },
   "reports": {
