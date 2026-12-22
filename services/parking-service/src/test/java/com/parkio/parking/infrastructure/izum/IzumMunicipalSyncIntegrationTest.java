@@ -9,6 +9,7 @@ import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.MunicipalFacilitySyncService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.OsmImportSupportRepository;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.sun.net.httpserver.HttpServer;
@@ -17,6 +18,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -55,6 +58,7 @@ class IzumMunicipalSyncIntegrationTest {
     @Autowired MunicipalFacilityRepository facilities;
     @Autowired MunicipalOccupancySnapshotRepository snapshots;
     @Autowired JdbcTemplate jdbc;
+    @Autowired OsmImportSupportRepository setReconciliation;
     @Autowired MeterRegistry meterRegistry;
 
     @DynamicPropertySource
@@ -223,6 +227,15 @@ class IzumMunicipalSyncIntegrationTest {
         // Incomplete smaller SUCCESS snapshot must not mass soft-deactivate.
         assertThat(shrunk.recordsDeactivated()).isZero();
         assertThat(shrunk.activeLinkCount()).isEqualTo(12);
+        // The stored last sighting is what ends a known absence: the missing link keeps its earlier one.
+        UUID sourceId = jdbc.queryForObject(
+                "SELECT id FROM municipal_data_sources WHERE source_key=?",
+                UUID.class, IzumMunicipalParkingAdapter.SOURCE_KEY);
+        var lastSeen = setReconciliation.activeLastSeen(sourceId);
+        assertThat(lastSeen).hasSize(12);
+        assertThat(lastSeen.get("CPS-TR-IZM-M2-04")).isBefore(
+                lastSeen.entrySet().stream().filter(entry -> !entry.getKey().equals("CPS-TR-IZM-M2-04"))
+                        .map(Map.Entry::getValue).min(Comparator.naturalOrder()).orElseThrow());
 
         assertThat(jdbc.queryForObject(
                 """
