@@ -2741,3 +2741,32 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     expect(screen.getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
   });
 });
+
+describe('ModerationPage form errors for a screen reader (RVP-18)', () => {
+  it('ties the missing action to its field and announces it', async () => {
+    useModerationHandlers();
+    const detail = await openFirstCase(['MODERATOR']);
+    const action = await within(detail).findByLabelText(/Resolve with action/);
+    expect(action).not.toHaveAttribute('aria-invalid');
+
+    await userEvent.setup().click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('Choose an action to resolve the case.');
+    expect(action).toBeInvalid();
+    expect(action).toHaveAccessibleDescription('Choose an action to resolve the case.');
+  });
+
+  it('ties the missing answer to an appeal to its choice and announces it', async () => {
+    useModerationHandlers();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+    const choice = await screen.findByRole('radiogroup', { name: 'Decision' });
+    expect(choice).not.toHaveAttribute('aria-invalid');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resolve appeal' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose accept or reject.');
+    expect(choice).toBeInvalid();
+    expect(choice).toHaveAccessibleDescription('Choose accept or reject.');
+    expect(within(choice).getAllByRole('radio')).toHaveLength(2);
+  });
+});

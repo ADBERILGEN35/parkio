@@ -940,6 +940,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const noteOwnCase = useCallback((own: OwnCase) => setOwnCase(own), []);
   const ownSpot = ownCase !== null;
   const ownSpotReasonId = useId();
+  const actionErrorId = useId();
 
   const invalidateCases = () =>
     Promise.all([
@@ -1052,6 +1053,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     else resolveMutation.mutate(values);
   });
   const resolveDescribedBy = ownSpot ? ownSpotReasonId : undefined;
+  const actionDescribedBy = errors.action ? actionErrorId : resolveDescribedBy;
   const assignedToMe =
     moderationCase.assignedModeratorId !== null &&
     moderationCase.assignedModeratorId === signedInUserId;
@@ -1269,7 +1271,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   <select
                     defaultValue=""
                     className={SELECT_CLASS}
-                    aria-describedby={resolveDescribedBy}
+                    aria-invalid={errors.action ? true : undefined}
+                    aria-describedby={actionDescribedBy}
                     {...register('action')}
                   >
                     <option value="">{t('detail.selectAction')}</option>
@@ -1281,7 +1284,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   </select>
                 </label>
                 {errors.action ? (
-                  <p className="m-0 text-label-sm text-error">
+                  <p id={actionErrorId} role="alert" className="m-0 text-label-sm text-error">
                     {fieldErrorMessage(t, errors.action, {
                       label: t('detail.resolveWithAction'),
                       issues: { invalid_type: 'detail.actionRequired', invalid_enum_value: 'detail.actionRequired' },
@@ -1571,6 +1574,7 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
   const { moderationApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
+  const choiceErrorId = useId();
 
   const {
     register,
@@ -1620,7 +1624,13 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
         <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
       </p>
       <fieldset disabled={resolveMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
-        <div className="flex gap-md text-body-md text-on-surface">
+        <div
+          role="radiogroup"
+          aria-label={t('appeals.decisionFieldLabel')}
+          aria-invalid={errors.accepted ? true : undefined}
+          aria-describedby={errors.accepted ? choiceErrorId : undefined}
+          className="flex gap-md text-body-md text-on-surface"
+        >
           <label className="flex items-center gap-xs">
             <input type="radio" value="true" className="text-primary focus:ring-primary" {...register('accepted')} />
             {t('appeals.accept')}
@@ -1631,7 +1641,7 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
           </label>
         </div>
         {errors.accepted ? (
-          <p className="m-0 text-label-sm text-error">
+          <p id={choiceErrorId} role="alert" className="m-0 text-label-sm text-error">
             {fieldErrorMessage(t, errors.accepted, {
               label: t('appeals.decisionFieldLabel'),
               issues: { invalid_type: 'appeals.choiceRequired' },
