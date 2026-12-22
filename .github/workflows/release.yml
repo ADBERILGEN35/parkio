@@ -8,9 +8,9 @@
 #   * push of a semver tag  v*   (e.g. v1.2.3)  — the normal path, or
 #   * workflow_dispatch with an explicit `version` input (for dry runs / re-cuts).
 #
-# Pipeline: detect version -> build + unit + integration tests -> SBOMs -> build images
-# (OCI-labelled, reproducible tags) -> image SBOMs -> (gated) push + cosign keyless sign +
-# attest -> DRAFT GitHub Release with SBOMs + provenance attached.
+# Pipeline: detect version -> build + unit tests, integration tests and SBOMs side by side -> build
+# images (OCI-labelled, reproducible tags) -> image SBOMs -> (gated) push + cosign keyless sign +
+# attest -> DRAFT GitHub Release with the SBOMs attached.
 #
 # Nothing here needs a long-lived secret. Image publish/sign use GHCR + the built-in
 # GITHUB_TOKEN + OIDC, and stay OFF until vars.PUBLISH_IMAGES == 'true'.
@@ -122,12 +122,44 @@ jobs:
           echo "Releasing $version (commit ${GITHUB_SHA}, publish=$publish)"
 
   # ---------------------------------------------------------------------------
-  # 2. Verify — the same gates as CI, but all in the release lineage.
+  # 2. Verify — the same gates as CI, but all in the release lineage. Two jobs side by side: the
+  #    integration tests now need nearly all of the 45 minutes they once shared with the build.
+  #    The images and the draft release need both (scripts/ci/test_release_workflow.py).
   # ---------------------------------------------------------------------------
   verify:
-    name: Build, unit + integration tests
+    name: Build + unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: version
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      # Supply-chain: verify the wrapper jar is an unmodified official Gradle distribution.
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build + unit tests
+        run: ./gradlew --no-daemon build -PparkioVersion=${{ needs.version.outputs.version }}
+
+  # Every integration test in one job, as the nightly run on api does (backend-integration.yml, shard
+  # "all"): the same limit and one task at a time. The runs of that shard between 2026-12-17 and
+  # 2026-12-22 took 35 to 48 minutes. The pull request shards would be faster, but they also
+  # need the plan, the records and the summary job that prove them complete.
+  verify-integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
     needs: version
     steps:
       - name: Checkout
@@ -162,11 +194,11 @@ jobs:
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Build + unit tests
-        run: ./gradlew --no-daemon build -PparkioVersion=${{ needs.version.outputs.version }}
-
       - name: Integration tests (Testcontainers)
-        run: ./gradlew --no-daemon integrationTest -Pparkio.integrationTest.requireDocker=true -PparkioVersion=${{ needs.version.outputs.version }}
+        run: ./gradlew --no-daemon integrationTest -Pparkio.integrationTest.requireDocker=true --max-workers=1 -PparkioVersion=${{ needs.version.outputs.version }}
+
+      - name: Integration test evidence
+        run: python3 scripts/ci/junit_summary.py --label "Integration test" --task integrationTest
 
   # ---------------------------------------------------------------------------
   # 3. SBOMs — release-pinned, attached to the GitHub Release.
@@ -223,7 +255,9 @@ jobs:
           path: sbom/*.cdx.json
           retention-days: 90
 
-      - name: Attest SBOMs
+      # Switched off: the variable is not set, and no run of this step is known. See
+      # docs/operations/supply-chain-security.md section 3 for what it would attest and publish.
+      - name: Attest where the SBOM files were built (off)
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
         uses: actions/attest-build-provenance@v4
         with:
@@ -239,7 +273,7 @@ jobs:
     # Playwright 1.60 cannot install chromium on ubuntu-26.04 (ubuntu-latest since 2026-10-19, #506).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    needs: [version, verify]
+    needs: [version, verify, verify-integration]
     # WEB_MAPTILER_KEY (and any future release build secrets) live on the `release`
     # environment. Without this, secrets.WEB_MAPTILER_KEY is empty for the web image
     # even when the operator has configured the environment secret correctly.
@@ -582,7 +616,10 @@ jobs:
       # ---- Optional: keyless signing + provenance (only when publishing images) ----
       - name: Install cosign
         if: ${{ needs.version.outputs.publish == 'true' }}
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+        with:
+          # The version in scripts/lib/cosign-pin.env. Without it an installer bump changes what signs.
+          cosign-release: v2.5.3
 
       - name: Sign image (keyless / OIDC)
         if: ${{ needs.version.outputs.publish == 'true' }}
@@ -592,11 +629,12 @@ jobs:
           set -euo pipefail
           cosign sign --yes "${{ steps.refs.outputs.image }}@${DIGEST}"
 
-      # GitHub artifact attestations are unavailable on user-owned private
-      # repositories (API returns "Feature not available..."); attempting them
-      # after a successful push would fail a green publish. Cosign keyless
-      # signatures above still attach. Re-enable when the repo is public or the
-      # org has attestations enabled.
+      # No run of this step has succeeded yet. In v1.0.0-rc4 it failed every image job, because GitHub
+      # refuses artifact attestations in a private personal repository; from then on it was skipped. The
+      # repository is public now, so the next publishing release runs it again. It comes after the push
+      # and the signature: if it fails, the signed images stay in the registry and no draft release is
+      # made. Re-run the failed jobs, or drop this step.
+      # Deploys do not read this attestation; they verify the one candidate-publish.yml writes.
       - name: Attest image provenance
         if: ${{ needs.version.outputs.publish == 'true' && !github.event.repository.private }}
         uses: actions/attest-build-provenance@v4
@@ -614,7 +652,7 @@ jobs:
     name: Draft GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [version, verify, sbom, images]
+    needs: [version, verify, verify-integration, sbom, images]
     environment: release
     permissions:
       contents: write
@@ -636,7 +674,6 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           find artifacts -name '*.cdx.json' -exec cp {} release-assets/ \;
-          find artifacts -name 'provenance.json' -exec cp {} release-assets/ \; || true
           echo "Assets:"; ls -1 release-assets
 
       # Draft only — never auto-published. gh CLI uses the built-in token (no extra action).
@@ -651,8 +688,8 @@ jobs:
             --title "Parkio $VERSION" \
             --notes "Automated draft release for $VERSION (commit ${GITHUB_SHA}).
 
-          Attached: CycloneDX SBOMs (backend services, frontend, container images) and the
-          build provenance manifest. Review, then click **Publish release** to make it public.
+          Attached: CycloneDX SBOMs (backend services, frontend, container images).
+          Review, then click **Publish release** to make it public.
 
           Image publish + cosign signing are controlled by the repo variable PUBLISH_IMAGES." \
             release-assets/* || gh release upload "$VERSION" release-assets/* --clobber
