@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
-import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
+import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';

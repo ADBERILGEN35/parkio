@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
-import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
+import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import {
   recentParkingAttemptKey,

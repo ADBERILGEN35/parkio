@@ -9,8 +9,8 @@ import {
   createConfirmActiveParkingSessionMutationOptions,
   createDeleteParkingSessionHistoryMutationOptions,
   createDeleteParkingSessionMutationOptions,
-  createStartParkingSessionMutationOptions,
 } from './parkingSession';
+import { createStartParkingSessionMutationOptions } from './startParkingSession';
 
 const sessionId = '11111111-1111-4111-8111-111111111111';
 
