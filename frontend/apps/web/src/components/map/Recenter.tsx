@@ -7,6 +7,13 @@ import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { startFlight, type MapFlightRef } from './mapFlight';
 
+export interface RecenterTarget {
+  lat: number;
+  lng: number;
+  zoom?: number;
+  requestKey?: number;
+}
+
 /**
  * Imperatively recenters the map when the target coordinates change — the map is
  * uncontrolled (it owns its view state after first render), so external updates
@@ -20,33 +27,26 @@ import { startFlight, type MapFlightRef } from './mapFlight';
  *   back to the centre even when it is the point it was given before, and zooms in to `zoom`
  *   when it shows a wider area. It never zooms out a user who is closer already, also when
  *   the request brings a new `zoom`.
+ * - `answered` is the target a map made anew needs no move for: it starts at the user's own view.
  */
 export function Recenter({
   lat,
   lng,
   zoom,
   requestKey,
+  answered = null,
   flight,
-}: {
-  lat: number;
-  lng: number;
-  zoom?: number;
-  requestKey?: number;
+}: RecenterTarget & {
+  answered?: RecenterTarget | null;
   /** Shared with {@link CenterInUncovered}: the centre then lies in the part of the map left free. */
   flight?: MapFlightRef;
 }) {
   const { current: map } = useMap();
-  const appliedRef = useRef<{
-    map: unknown;
-    lat: number;
-    lng: number;
-    zoom?: number;
-    requestKey?: number;
-  } | null>(null);
+  const appliedRef = useRef<(RecenterTarget & { map: unknown }) | null>(null);
 
   useEffect(() => {
     if (!map) return;
-    const applied = appliedRef.current?.map === map ? appliedRef.current : null;
+    const applied = appliedRef.current?.map === map ? appliedRef.current : answered;
     // React runs effects twice on mount in development. A second move with nothing new would
     // read the zoom of the first one, which has only just begun, and cancel the closer view.
     if (
@@ -68,7 +68,7 @@ export function Recenter({
     startFlight(map, flight, (options) =>
       map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600, ...options }),
     );
-  }, [lat, lng, zoom, requestKey, map, flight]);
+  }, [lat, lng, zoom, requestKey, answered, map, flight]);
 
   return null;
 }

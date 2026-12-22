@@ -11,14 +11,17 @@ import { isUsableParkedCoordinate, type ParkedCarFocusRequest } from './parkedCa
  */
 export function ParkedCarFocus({
   request,
+  answered = null,
   flight,
 }: {
   request: ParkedCarFocusRequest | null;
+  /** The request a map made anew needs no move for, as in `Recenter`. */
+  answered?: ParkedCarFocusRequest | null;
   /** As in `Recenter`. */
   flight?: MapFlightRef;
 }) {
   const { current: map } = useMap();
-  const appliedTokenRef = useRef<number | null>(null);
+  const appliedTokenRef = useRef(answered?.token ?? null);
 
   useEffect(() => {
     if (!map || !request) return;
