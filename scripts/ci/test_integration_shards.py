@@ -462,6 +462,13 @@ class Wiring(unittest.TestCase):
         self.assertEqual(job["if"], "needs.detect.outputs.run == 'true'")
         self.assertIn("scripts/ci/integration_shards\\.py", detect["steps"][1]["env"]["PATH_REGEX"])
 
+    def test_a_change_to_any_script_the_workflow_runs_starts_the_shards(self):
+        scope = next(step for step in self.jobs["detect"]["steps"] if step.get("id") == "scope")["env"]["PATH_REGEX"]
+        commands = "\n".join(step.get("run", "") for job in self.jobs.values() for step in job["steps"])
+        scripts = sorted(set(re.findall(r"scripts/[\w./-]+\.(?:py|sh)", commands)))
+        self.assertIn("scripts/ci/junit_summary.py", scripts)
+        self.assertEqual([script for script in scripts if not re.match(scope, script)], [])
+
     def test_the_one_full_run_has_more_time_than_a_shard(self):
         # It does the work of all shards; a limit of 45 minutes cut it off on 2026-12-16 and 2026-12-22.
         self.assertEqual(self.jobs["integration-test"]["timeout-minutes"],
