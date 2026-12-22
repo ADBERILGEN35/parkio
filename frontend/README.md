@@ -544,7 +544,7 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   or refresh token. Tabs still refresh independently; rapid simultaneous refreshes
   in *different* tabs remain a (rare) possibility the backend rotation tolerates per
   request.
-- Profile includes **Log out of all devices**, which calls `POST /auth/logout-all`
+- Profile includes **Sign out of all devices**, which calls `POST /auth/logout-all`
   after confirmation, clears local auth state, and lands on `/login`.
 - Roles/status come from the backend `user` object only; the JWT is never decoded client-side.
 - **Real-stack E2E:** the `e2e-real` suite (`PARKIO_REAL_E2E=true pnpm e2e:real`) exercises

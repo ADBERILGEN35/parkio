@@ -125,7 +125,7 @@ describe('Turkish voice and glossary (#680)', () => {
     const retired =
       /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
-    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|[Ll]og(?:ging)? out/u;
+    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b/u;
     expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
   });
 
