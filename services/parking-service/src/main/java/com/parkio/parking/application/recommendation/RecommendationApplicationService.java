@@ -221,7 +221,7 @@ public class RecommendationApplicationService {
      * <p>Transaction timeouts are whole seconds, and Hibernate rounds the time that is left down where
      * Spring's JDBC support rounds it up. The transaction therefore gets one second more than the
      * timeout: a query that ends within the timeout is never cancelled, and one that does not is
-     * cancelled at most about a second after it.
+     * cancelled less than two seconds after it, counted from the moment the channel has its connection.
      */
     static TransactionOperations boundedReads(PlatformTransactionManager transactionManager, Duration queryTimeout) {
         if (queryTimeout == null || queryTimeout.isZero() || queryTimeout.isNegative()) {

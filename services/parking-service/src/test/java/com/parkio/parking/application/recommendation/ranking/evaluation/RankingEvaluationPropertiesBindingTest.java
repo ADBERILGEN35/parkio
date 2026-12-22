@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,8 +59,7 @@ class RankingEvaluationPropertiesBindingTest {
     void aCommaTooManyInTheListNamesNobody(String list) throws IOException {
         contextWith(Map.of(QA_USERS, list)).run(context -> assertThat(
                         snapshot(context.getBean(RankingEvaluationProperties.class)).controlledQaUserIds())
-                .contains(FIRST)
-                .isSubsetOf(FIRST, SECOND));
+                .isEqualTo(list.contains(SECOND_ID) ? Set.of(FIRST, SECOND) : Set.of(FIRST)));
     }
 
     @Test
