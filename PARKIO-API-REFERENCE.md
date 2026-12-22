@@ -34,8 +34,8 @@ Consequences:
 
 - **Access token:** RS256 JWT, **~15 min TTL**, sent as `Authorization: Bearer <token>` on every non-public call. Validated at the edge against the JWKS; claims include `roles` and a `session_epoch`.
 - **Refresh token:** opaque, rotated on every refresh (family revocation on reuse). Two transports, selected by the `X-Parkio-Client` header:
-  - **Web transport (default):** HttpOnly refresh cookie set on login/refresh; the SPA calls the auth endpoints with `credentials: 'include'` and never sees the refresh token. `AuthResponse.refreshToken` is omitted.
-  - **Token transport (`X-Parkio-Client: mobile`):** `AuthResponse` includes the rotated `refreshToken`; the client stores it securely and sends it in the body of `/auth/refresh-token` and `/auth/logout`. Works from any runtime (native, server, scripts) — this is the practical mode for prototypes.
+  - **Web transport (default):** HttpOnly refresh cookie set on login/refresh; the SPA calls the auth endpoints with `credentials: 'include'` and never sees the refresh token. `AuthResponse.refreshToken` is omitted. Refresh and logout also need the CSRF token in an `X-XSRF-TOKEN` header, or they answer `403 CSRF_TOKEN_REQUIRED`: take it from `csrfToken` in the login or refresh answer, or from `token` in `GET /auth/csrf`.
+  - **Token transport (`X-Parkio-Client: mobile`):** `AuthResponse` includes the rotated `refreshToken`; the client stores it securely and sends it in the body of `/auth/refresh-token` and `/auth/logout`. Works from native apps, servers and scripts — this is the practical mode for prototypes. It does not work from a web page: auth-service ignores the header on a request that carries `Origin` or `Referer`, and answers as for the web transport.
 - **Revocation is live, not just expiry:** after JWT validation the gateway checks (cached ~30 s) the account's **current status** (suspended/banned → `403 ACCOUNT_NOT_ACTIVE`) and the **session epoch** (logout-all / reuse detection / suspension bumps it → old access tokens die within ~30 s). Both checks fail closed with `503` if the backing service is down.
 - **Registration flow:** `register` → account is `PENDING_VERIFICATION` → user clicks emailed link → `verify-email` → `login`. Unverified accounts cannot log in. No OAuth/social login exists.
 
@@ -201,7 +201,7 @@ interface AuthResponse {
   tokenType: string;                     // "Bearer"
   accessTokenExpiresAt: string | null;   // ISO
   refreshTokenExpiresAt: string | null;
-  refreshToken?: string | null;          // ONLY in token mode (X-Parkio-Client: mobile)
+  refreshToken?: string | null;          // ONLY in token mode (X-Parkio-Client: mobile, no Origin or Referer)
   user: User;
 }
 
@@ -277,7 +277,7 @@ interface LeaderboardEntry { rank: number; userId: string; totalPoints: number; 
 
 ## 8. Ready-to-use standalone client (zero dependencies, fetch-based)
 
-Works in Node 18+, React Native, and browsers (browser origin must be CORS-allow-listed — §2). Uses the **token transport** (`X-Parkio-Client: mobile`) so refresh works from any runtime. Trade-off vs the cookie flow: the refresh token is held in client memory — acceptable for a beta prototype, not for the production SPA.
+Works in Node 18+ and React Native. Uses the **token transport** (`X-Parkio-Client: mobile`), so the client itself holds and refreshes the session. Not for web pages, even on an allowed origin: the browser adds `Origin`, so `login` returns no `refreshToken`, the session ends with the access token (~15 min) and `logout` is refused. A web app uses the web transport (§3). Trade-off vs the cookie flow: the refresh token is held in client memory — acceptable for a prototype, not for a production app.
 
 ```ts
 // parkio-api.ts — standalone client for the live Parkio API.
@@ -404,7 +404,7 @@ export class ParkioClient {
   mySpot = (spotId: string) => this.send<any>('GET', `/parking/my-spots/${spotId}`);
 
   // ---------- media ----------
-  /** file: browser File/Blob, or RN { uri, name, type } */
+  /** file: File/Blob, or RN { uri, name, type } */
   uploadPhoto = (file: any) => {
     const form = new FormData();
     form.append('file', file);
