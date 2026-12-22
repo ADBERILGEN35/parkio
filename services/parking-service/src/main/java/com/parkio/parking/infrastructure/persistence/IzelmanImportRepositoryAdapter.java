@@ -28,14 +28,21 @@ public class IzelmanImportRepositoryAdapter {
                         + "WHERE l.source_id=:source AND l.external_id=:external")
                 .param("source", sourceId).param("external", row.externalId())
                 .query((rs, n) -> new Existing(rs.getObject(1, UUID.class), rs.getString(2))).optional();
+        String publicationStatus = roadsidePublicationEnabled ? "PUBLISHED" : "UNPUBLISHED";
         if (existing.isPresent() && existing.get().hash().equals(row.rawRecordHash())) {
             jdbc.sql("UPDATE municipal_roadside_source_links SET last_seen_at=:now,active=true,updated_at=:now "
                     + "WHERE source_id=:source AND external_id=:external")
                     .param("now", Timestamp.from(now)).param("source", sourceId).param("external", row.externalId()).update();
-            return UpsertOutcome.UNCHANGED;
+            // The same content can belong to a segment that an earlier file left out, or that was imported
+            // while the publication switch stood the other way.
+            int changed = jdbc.sql("UPDATE municipal_roadside_segments SET active=true,publication_status=:publication,"
+                            + "updated_at=:now,version=version+1 "
+                            + "WHERE id=:id AND (active=false OR publication_status<>:publication)")
+                    .param("publication", publicationStatus).param("now", Timestamp.from(now))
+                    .param("id", existing.get().id()).update();
+            return changed == 0 ? UpsertOutcome.UNCHANGED : UpsertOutcome.UPDATED;
         }
         UUID id = existing.map(Existing::id).orElseGet(UUID::randomUUID);
-        String publicationStatus = roadsidePublicationEnabled ? "PUBLISHED" : "UNPUBLISHED";
         if (existing.isEmpty()) {
             jdbc.sql("INSERT INTO municipal_roadside_segments(id,display_name,district,neighborhood,"
                             + "address_or_description,opening_hours_json,latitude,longitude,capacity_total,geometry_kind,"

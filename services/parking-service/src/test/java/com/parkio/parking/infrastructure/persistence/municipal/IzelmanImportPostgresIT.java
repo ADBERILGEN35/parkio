@@ -10,13 +10,16 @@ import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.izelman.SourceAgeClassification;
 import com.parkio.parking.externalsource.izelman.TariffCurrentness;
+import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.persistence.IzelmanImportRepositoryAdapter;
+import com.parkio.parking.infrastructure.persistence.RoadsideDiscoveryQueryAdapter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +61,8 @@ class IzelmanImportPostgresIT {
     @Autowired IzelmanImportApplicationService importService;
     @Autowired JdbcTemplate jdbc;
     @Autowired Clock clock;
+    @Autowired IzelmanProperties izelman;
+    @Autowired RoadsideDiscoveryQueryAdapter roadsideDiscovery;
     @MockitoSpyBean IzelmanImportRepositoryAdapter repository;
 
     @DynamicPropertySource
@@ -89,6 +94,7 @@ class IzelmanImportPostgresIT {
 
     @BeforeEach
     void cleanIzelmanRows() {
+        izelman.setRoadsidePublicationEnabled(false);
         jdbc.update("DELETE FROM municipal_tariff_rate_bands");
         jdbc.update("DELETE FROM municipal_tariff_assignments");
         jdbc.update("DELETE FROM municipal_tariff_plans");
@@ -113,7 +119,7 @@ class IzelmanImportPostgresIT {
 
         var second = importService.importConfigured(IzelmanSourceKeys.OPEN, false);
         assertThat(second.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
-        assertThat(second.unchanged() + second.updated() + second.inserted()).isEqualTo(1);
+        assertThat(second.unchanged()).isEqualTo(1);
 
         Integer facilities = jdbc.queryForObject(
                 "SELECT count(*) FROM municipal_parking_facilities WHERE primary_source_key=?",
@@ -151,6 +157,38 @@ class IzelmanImportPostgresIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_facility_source_links l "
                         + "JOIN municipal_data_sources s ON s.id = l.source_id WHERE s.source_key=? AND l.active",
                 Integer.class, IzelmanSourceKeys.OPEN)).isEqualTo(1);
+    }
+
+    @Test
+    void theRightRoadsideFileBringsBackWhatAShortenedOneRemoved() throws Exception {
+        izelman.setRoadsidePublicationEnabled(true);
+        Path right = roadsideFile("right.csv", "Birinci Sokak", "Ikinci Sokak", "Ucuncu Sokak");
+        Path shortened = roadsideFile("shortened.csv", "Birinci Sokak", "Ikinci Sokak");
+        importService.importPath(IzelmanSourceKeys.ROADSIDE, right, false);
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, shortened, false).deactivated()).isEqualTo(1);
+        assertThat(listedRoadside()).containsExactlyInAnyOrder("Birinci Sokak", "Ikinci Sokak");
+
+        var repaired = importService.importPath(IzelmanSourceKeys.ROADSIDE, right, false);
+
+        assertThat(listedRoadside()).containsExactlyInAnyOrder("Birinci Sokak", "Ikinci Sokak", "Ucuncu Sokak");
+        assertThat(repaired.updated()).isEqualTo(1);
+        assertThat(repaired.unchanged()).isEqualTo(2);
+    }
+
+    @Test
+    void theSameRoadsideFileFollowsThePublicationSwitch() throws Exception {
+        Path file = roadsideFile("switch.csv", "Birinci Sokak");
+        importService.importPath(IzelmanSourceKeys.ROADSIDE, file, false);
+        assertThat(listedRoadside()).isEmpty();
+
+        izelman.setRoadsidePublicationEnabled(true);
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, file, false).updated()).isEqualTo(1);
+        assertThat(listedRoadside()).containsExactly("Birinci Sokak");
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, file, false).unchanged()).isEqualTo(1);
+
+        izelman.setRoadsidePublicationEnabled(false);
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, file, false).updated()).isEqualTo(1);
+        assertThat(listedRoadside()).isEmpty();
     }
 
     @Test
@@ -255,6 +293,20 @@ class IzelmanImportPostgresIT {
                 UUID.randomUUID(), sourceId, "lock-" + UUID.randomUUID());
         var skipped = importService.importConfigured(IzelmanSourceKeys.OPEN, false);
         assertThat(skipped.status()).isEqualTo(MunicipalSyncRunStatus.SKIPPED);
+    }
+
+    private List<String> listedRoadside() {
+        return roadsideDiscovery.nearby(38.435, 27.143, 5_000, 20).stream()
+                .map(segment -> segment.displayName()).toList();
+    }
+
+    private static Path roadsideFile(String name, String... streets) throws Exception {
+        StringBuilder csv = new StringBuilder(
+                "OTOPARK_ADI,ILCE,MAHALLE,ADRES_VEYA_TARIF,ACILIS_SAATI,KAPANIS_SAATI,KAPASITE,ENLEM,BOYLAM\n");
+        for (String street : streets) {
+            csv.append(street).append(",Konak,Alsancak,").append(street).append(",08:00,20:00,35,38.435000,27.143000\n");
+        }
+        return Files.writeString(INPUT_DIR.resolve(name), csv);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

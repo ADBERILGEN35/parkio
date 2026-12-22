@@ -47,6 +47,11 @@ Complete successful snapshots may deactivate missing rows. Dry runs, partial inp
 and failures never mass-deactivate. Publication must remain disabled until legal,
 freshness, and product review is complete.
 
+A row's record hash covers its cells whatever the order of the columns, so importing the same file again
+reports its rows as unchanged, also after a restart. A roadside segment that an earlier file left out, or
+that was imported while the publication switch stood the other way, is corrected by the same import and
+counts as updated.
+
 ## Publication filter note
 
 Publication decisions use stable `source_key` identity via `MunicipalSourcePublicationPolicy`.

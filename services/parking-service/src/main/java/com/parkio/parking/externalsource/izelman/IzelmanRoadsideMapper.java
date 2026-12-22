@@ -1,6 +1,5 @@
 package com.parkio.parking.externalsource.izelman;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
@@ -24,7 +23,7 @@ public class IzelmanRoadsideMapper {
                 hours, lat, lng, IzelmanFacilityMapper.nonNegativeInteger(row.get("KAPASITE")), kind,
                 null, Map.of("availableSpaces", "UNKNOWN",
                         "attribution", "İzmir Metropolitan Municipality / İZELMAN A.Ş."),
-                IzelmanCsvReader.sha256(row.toString().getBytes(StandardCharsets.UTF_8)));
+                IzelmanCsvReader.recordHash(row));
     }
 
     private static String safe(String value) {
