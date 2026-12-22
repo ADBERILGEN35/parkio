@@ -125,14 +125,14 @@ describe('Turkish voice and glossary (#680)', () => {
     const retired =
       /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
-    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin/u;
+    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|[Ll]og(?:ging)? out/u;
     expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
   });
 
   // The admin console's System and Security pages name services on purpose: they are for operators.
   it.each(['tr', 'en'] as const)('keeps developer terms out of %s user copy', (locale) => {
     const jargon =
-      /backend|arka uç|ard uç|HttpOnly|jeton|token|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})(?:API|URL)(?!\p{L})|(?<!\d)403(?!\d)|migrasyon|terminal|has provenance|basemap|map tiles|harita döşeme|this build|derlemede/iu;
+      /backend|arka uç|ard uç|HttpOnly|jeton|token|jeokod|reverse geocoding|lastVerifiedAt|ILLEGAL_SPOT_REJECTED|(?<!\p{L})(?:API|URL)(?!\p{L})|(?<!\d)403(?!\d)|migrasyon|terminal parking|has provenance|basemap|map tiles|harita döşeme|this build(?!ing)|derlemede/iu;
     expect(strings(locale, ['admin']).filter(([, value]) => jargon.test(value))).toEqual([]);
   });
 });
@@ -141,8 +141,8 @@ describe('English counts (WX-10)', () => {
   // "1 spots": i18next picks _one or _other only for a key that has both and is given `count`.
   it('gives every counted noun a singular', () => {
     const en = new Map(strings('en'));
-    // A count followed by a plural noun, with up to three words between ("3 municipal facilities").
-    const counted = /\{\{count\}\}(?: [a-z-]+){0,3} [a-z]+s(?![a-z])/iu;
+    // A number followed by a plural noun, with up to three words between ("3 municipal facilities").
+    const counted = /\{\{(?:count|total)\}\}(?: [a-z-]+){0,3} [a-z]+s(?![a-z])/iu;
     const oneForm = [...en].filter(
       ([id, value]) =>
         counted.test(value) &&

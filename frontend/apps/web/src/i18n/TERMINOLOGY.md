@@ -41,7 +41,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
   - from 10 km, in whole kilometres ("12 km").
 - Radii drop a zero decimal: "1 km", "1,5 km", "2,5 km".
 - Short units: m, km, dk (minutes) and sa (hours).
-- English counts have a singular ("1 spot", "2 spots"). A key with `{{count}}` before a noun has `_one` and `_other` forms, in both languages. Text with two numbers, or a number under another name, puts the noun first: "Free spaces: 1".
+- English counts have a singular ("1 spot", "2 spots"). On the web a key with `{{count}}` before a noun has `_one` and `_other` forms, in both languages. Text with two numbers, or a number under another name, puts the noun first: "Free spaces: 1".
 
 ## Product areas and navigation
 
