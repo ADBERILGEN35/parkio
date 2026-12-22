@@ -60,6 +60,10 @@ require_kv() {
   fi
 }
 
+# The one address release builds bake: the API on the web host (D-F4). The deploy guard
+# (scripts/lib/web_api_endpoint_guard.py) also starts an earlier image on the API host.
+WEB_API="https://app.parkio.dev/api/v1"
+
 echo "=== P01F hosted-beta web bake / pin guard ==="
 
 require_file "$BAKE"
@@ -69,18 +73,18 @@ require_file "$FILES"
 require_file "$AZURE_EX"
 
 require_kv "$BAKE" VITE_APP_ENV hosted-beta
-require_kv "$BAKE" VITE_API_BASE_URL 'https://api.parkio.dev/api/v1'
+require_kv "$BAKE" VITE_API_BASE_URL "$WEB_API"
 require_kv "$BAKE" VITE_PUBLIC_EXPLORE_ENABLED true
 require_kv "$BAKE" VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED true
 require_kv "$BAKE" PARKIO_PUBLIC_EXPLORE_ENABLED true
 
 require_kv "$MUNI_BAKE" VITE_PUBLIC_EXPLORE_ENABLED true
 require_kv "$MUNI_BAKE" VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED true
-require_kv "$MUNI_BAKE" VITE_API_BASE_URL 'https://api.parkio.dev/api/v1'
+require_kv "$MUNI_BAKE" VITE_API_BASE_URL "$WEB_API"
 
 # Example env stays fail-closed for municipal (omit/false); live release-bake is on.
 require_kv "$AZURE_EX" VITE_PUBLIC_EXPLORE_ENABLED true
-require_kv "$AZURE_EX" VITE_API_BASE_URL 'https://api.parkio.dev/api/v1'
+require_kv "$AZURE_EX" VITE_API_BASE_URL "$WEB_API"
 require_kv "$AZURE_EX" VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED false
 
 RELEASE_YML=".github/workflows/release.yml"

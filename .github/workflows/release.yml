@@ -343,7 +343,7 @@ jobs:
         env:
           WEB_APP_ENV: ${{ vars.WEB_APP_ENV || 'hosted-beta' }}
           WEB_MAPTILER_KEY: ${{ secrets.WEB_MAPTILER_KEY }}
-          WEB_API_BASE_URL: ${{ vars.WEB_API_BASE_URL || 'https://api.parkio.dev/api/v1' }}
+          WEB_API_BASE_URL: ${{ vars.WEB_API_BASE_URL || 'https://app.parkio.dev/api/v1' }}
         run: |
           set -euo pipefail
           missing=0
@@ -372,7 +372,7 @@ jobs:
         id: web_bake
         env:
           WEB_APP_ENV: ${{ vars.WEB_APP_ENV || 'hosted-beta' }}
-          WEB_API_BASE_URL: ${{ vars.WEB_API_BASE_URL || 'https://api.parkio.dev/api/v1' }}
+          WEB_API_BASE_URL: ${{ vars.WEB_API_BASE_URL || 'https://app.parkio.dev/api/v1' }}
         run: |
           set -euo pipefail
           BAKE="docker/web-hosted-beta.release-bake.env"
@@ -448,7 +448,7 @@ jobs:
             IMAGE_VERSION=${{ needs.version.outputs.version }}
             IMAGE_REVISION=${{ needs.version.outputs.sha }}
             IMAGE_CREATED=${{ needs.version.outputs.created }}
-            ${{ matrix.service == 'web' && format('VITE_API_BASE_URL={0}', steps.web_bake.outputs.vite_api_base_url || vars.WEB_API_BASE_URL || 'https://api.parkio.dev/api/v1') || '' }}
+            ${{ matrix.service == 'web' && format('VITE_API_BASE_URL={0}', steps.web_bake.outputs.vite_api_base_url || vars.WEB_API_BASE_URL || 'https://app.parkio.dev/api/v1') || '' }}
             ${{ matrix.service == 'web' && format('VITE_APP_ENV={0}', steps.web_bake.outputs.vite_app_env || vars.WEB_APP_ENV || 'hosted-beta') || '' }}
             ${{ matrix.service == 'web' && format('VITE_MAPTILER_KEY={0}', secrets.WEB_MAPTILER_KEY) || '' }}
             ${{ matrix.service == 'web' && format('VITE_PUBLIC_EXPLORE_ENABLED={0}', steps.web_bake.outputs.vite_public_explore_enabled || 'false') || '' }}

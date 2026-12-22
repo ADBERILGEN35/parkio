@@ -34,6 +34,9 @@ function readKv(relPath) {
   return out;
 }
 
+/** The API as a release build bakes it: on the web host, same origin as the page (D-F4). */
+const WEB_API = 'https://app.parkio.dev/api/v1';
+
 function productionComposeContents() {
   const listed = read('docker/compose.production.files')
     .split(/\r?\n/)
@@ -45,7 +48,7 @@ function productionComposeContents() {
 test('release bake keeps live API + Explore on + municipal on', () => {
   const bake = readKv('docker/web-hosted-beta.release-bake.env');
   assert.equal(bake.VITE_APP_ENV, 'hosted-beta');
-  assert.equal(bake.VITE_API_BASE_URL, 'https://api.parkio.dev/api/v1');
+  assert.equal(bake.VITE_API_BASE_URL, WEB_API);
   assert.equal(bake.VITE_PUBLIC_EXPLORE_ENABLED, 'true');
   assert.equal(bake.VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED, 'true');
   assert.equal(bake.PARKIO_PUBLIC_EXPLORE_ENABLED, 'true');
@@ -53,7 +56,7 @@ test('release bake keeps live API + Explore on + municipal on', () => {
 
 test('municipal-on bake prepares Explore+municipal without dropping API base', () => {
   const bake = readKv('docker/web-hosted-beta.municipal-on.bake.env');
-  assert.equal(bake.VITE_API_BASE_URL, 'https://api.parkio.dev/api/v1');
+  assert.equal(bake.VITE_API_BASE_URL, WEB_API);
   assert.equal(bake.VITE_PUBLIC_EXPLORE_ENABLED, 'true');
   assert.equal(bake.VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED, 'true');
 });
@@ -135,7 +138,7 @@ test('compose overlay precedence: last web.image wins', () => {
 
 test('azure hosted-beta example documents Explore on for live rebuilds', () => {
   const env = readKv('docker/.env.azure-hosted-beta.example');
-  assert.equal(env.VITE_API_BASE_URL, 'https://api.parkio.dev/api/v1');
+  assert.equal(env.VITE_API_BASE_URL, WEB_API);
   assert.equal(env.VITE_PUBLIC_EXPLORE_ENABLED, 'true');
   assert.equal(env.VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED, 'false');
 });
@@ -151,11 +154,29 @@ test('release.yml verifies compiled municipal using the bake municipal value', (
   assert.doesNotMatch(yml, /VERIFY_REQUIRE_MUNICIPAL=true'/);
 });
 
+test('every release and candidate builder expects the API address of the bake file (D-F4)', () => {
+  for (const [path, count] of [
+    ['.github/workflows/release.yml', 3],
+    ['.github/workflows/web-candidate-evidence.yml', 1],
+  ]) {
+    const fallbacks = [...read(path).matchAll(/vars\.WEB_API_BASE_URL \|\| '([^']+)'/g)].map((match) => match[1]);
+    assert.deepEqual(fallbacks, Array(count).fill(WEB_API), path);
+  }
+  for (const path of ['scripts/ci/candidate-web-build-args.sh', 'scripts/web-candidate-evidence.sh']) {
+    assert.equal(/WEB_API_BASE_URL="\$\{WEB_API_BASE_URL:-([^}]+)\}"/.exec(read(path))?.[1], WEB_API, path);
+  }
+  assert.equal(/^WEB_API="([^"]+)"/m.exec(read('scripts/guard-hosted-beta-web-bake.sh'))?.[1], WEB_API);
+  // The candidate page is on 127.0.0.1, where 'self' is not the web host, so its CSP has to name it.
+  const connectSrc = /PARKIO_WEB_CSP_CONNECT_SRC="([^"]+)"/.exec(read('scripts/web-candidate-evidence.sh'))?.[1] ?? '';
+  assert.ok(connectSrc.split(' ').includes(new URL(WEB_API).origin), connectSrc);
+});
+
 test('hosted-beta bake doc matches live municipal-on profile', () => {
   const doc = read('docs/releases/HOSTED-BETA-WEB-BAKE.md');
   assert.match(doc, /Explore ON, municipal ON/);
   assert.match(doc, /VERIFY_REQUIRE_MUNICIPAL/);
   assert.match(doc, /VITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=true/);
+  assert.ok(doc.includes(`VITE_API_BASE_URL=${WEB_API}`), 'the bake doc names the baked API address');
   assert.doesNotMatch(doc, /municipal OFF/);
   assert.doesNotMatch(doc, /Prepared next bake/);
 });
