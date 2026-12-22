@@ -1174,6 +1174,9 @@ function MapView({
 
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
+  // Only the last question counts, as in the share wizard: every search raises the number, except the
+  // page's own one around the default centre. A position asked for before that moves nothing any more.
+  const questionRef = useRef(0);
   const runSearch = useCallback(
     (
       values: NearbySearchParams,
@@ -1182,8 +1185,11 @@ function MapView({
       searchCommittedRef.current = true;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
-      // A notice about the position speaks of the search before this one, or of the default centre.
-      if (!defaultCenter) setGeoError(null);
+      if (!defaultCenter) {
+        questionRef.current += 1;
+        // A notice about the position speaks of the search before this one, or of the default centre.
+        setGeoError(null);
+      }
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1459,9 +1465,9 @@ function MapView({
   );
 
   /**
-   * Resolve the browser location, take the map there and search around it. `initial` marks
-   * the on-mount attempt: its answer is dropped when the user has searched somewhere in the
-   * meantime (a chosen place, a picked point), so a slow fix never overrides that choice.
+   * Resolve the browser location, take the map there and search around it. The answer, a failure
+   * too, is dropped when the user has searched somewhere in the meantime (a chosen place, a picked
+   * point), so a slow fix never overrides that choice. `initial` marks the on-mount attempt.
    */
   const runGeolocation = useCallback(
     ({ initial }: { initial: boolean }) => {
@@ -1471,6 +1477,7 @@ function MapView({
         searchWithoutPosition('unavailable', { initial });
         return;
       }
+      const question = ++questionRef.current;
       setGeoStatus('locating');
       setGeoError(null);
       if (initial) setFirstPositionPending(true);
@@ -1478,6 +1485,7 @@ function MapView({
         (position) => {
           if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
+          if (question !== questionRef.current) return;
           // A late position replaces the page's default-centre search, not a search the user made,
           // nor a map the user moved since, nor one with something selected: the new answer may not
           // hold it, and the fallback never clears a selection (B2 of #1012).
@@ -1504,6 +1512,10 @@ function MapView({
         },
         (error) => {
           if (initial) setFirstPositionPending(false);
+          if (question !== questionRef.current) {
+            setGeoStatus('idle');
+            return;
+          }
           // A fix slower than the timeout ends here too, with TIMEOUT.
           searchWithoutPosition(error.code === error.PERMISSION_DENIED ? 'denied' : 'failed', {
             initial,

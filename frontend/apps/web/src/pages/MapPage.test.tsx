@@ -755,9 +755,9 @@ describe('MapPage', () => {
 
     act(() => fail());
 
-    expect(
-      await screen.findByText('We could not determine your location. You can search manually.'),
-    ).toBeInTheDocument();
+    // The position is no longer what the page waits for: no notice about it, and the button is back.
+    expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
     expect(searched).toEqual(['41.5']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
   });
@@ -3813,6 +3813,60 @@ describe('MapPage searches where the user points the map', () => {
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
     expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+  });
+
+  describe('while "Use my location" waits for its answer (WM-2)', () => {
+    /** The page with a refused first position, then a pressed "Use my location" the test answers. */
+    async function pressLocateAndWait() {
+      const answer: { fix: () => void; fail: () => void } = { fix: () => undefined, fail: () => undefined };
+      let refuse = true;
+      stubGeolocation({
+        getCurrentPosition: (success, error) => {
+          if (refuse) {
+            refuse = false;
+            error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+            return;
+          }
+          answer.fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+          answer.fail = () => error?.({ code: 2, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+        },
+      });
+      serveSpotOnlyAt('38.46');
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await screen.findByText(/Location permission was not granted/);
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeDisabled();
+      return { answer, user };
+    }
+
+    it('keeps the place the user chose meanwhile, and the button works again', async () => {
+      const { answer, user } = await pressLocateAndWait();
+      await searchPlaceInKarsiyaka(user);
+
+      act(() => answer.fix());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+      expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+      // The next press is a new question.
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      act(() => answer.fix());
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    });
+
+    it('says nothing about a position that fails after a point picked on the map', async () => {
+      const { answer, user } = await pressLocateAndWait();
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      act(() => answer.fail());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
+    });
   });
 
   it('keeps a chosen place in the URL without a history entry, and never the device position', async () => {

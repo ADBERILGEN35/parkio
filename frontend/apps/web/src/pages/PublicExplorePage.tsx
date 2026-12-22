@@ -75,7 +75,8 @@ interface SelectedDestination {
  * and must never be treated as the visitor's position.
  * {@link selectedDestination} is the searched place and must never become userLocation.
  *
- * Locate rule: pressing locate clears selectedDestination and rediscovers around user.
+ * Locate rule: pressing locate clears selectedDestination and rediscovers around user, unless the
+ * visitor has searched elsewhere before the position came.
  *
  * Area rule: moving the map requests nothing. It offers "search this area", and only that button
  * moves the search, with the same limits, to the middle of the map; it clears selectedDestination too.
@@ -117,6 +118,11 @@ export function PublicExplorePage() {
   /** Remount search when locate clears destination so the field resets. */
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [locating, setLocating] = useState(false);
+  /**
+   * Only the last question counts, as on /map: a chosen destination, "search this area" and the next
+   * press of locate raise the number, and a position asked for before that moves nothing any more.
+   */
+  const questionRef = useRef(0);
   /** CL-F20: the map style has not loaded, so the facilities are listed instead. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
   /** Where the map shows its own notices and its "load again" button: below the search, not under it. */
@@ -320,6 +326,7 @@ export function PublicExplorePage() {
       lat: result.lat,
       lng: result.lng,
     };
+    questionRef.current += 1;
     // Never assign destination coordinates to userLocation.
     setSelectedDestination(next);
     setDiscoveryOrigin({ lat: next.lat, lng: next.lng });
@@ -335,6 +342,7 @@ export function PublicExplorePage() {
       lng: Number(searchableArea.lng.toFixed(6)),
     };
     areaSearchPendingRef.current = true;
+    questionRef.current += 1;
     // The results are for the area on the map now, not for the place searched before.
     setSelectedDestination(null);
     setSearchResetKey((key) => key + 1);
@@ -344,6 +352,7 @@ export function PublicExplorePage() {
   };
 
   const locate = useCallback(async () => {
+    const question = ++questionRef.current;
     setLocating(true);
     setLocationFeedback(null);
     const result = await acquireBrowserPosition({
@@ -352,6 +361,7 @@ export function PublicExplorePage() {
       maximumAge: 0,
     });
     setLocating(false);
+    if (question !== questionRef.current) return;
     if (!result.ok) {
       if (result.reason === 'denied') {
         setLocationFeedback(t('map:geoDenied'));

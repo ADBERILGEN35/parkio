@@ -722,6 +722,76 @@ describe('PublicExplorePage', () => {
     expect(Number(located.radiusMeters)).toBeLessThanOrEqual(5000);
   });
 
+  describe('while locate waits for its answer (WM-2)', () => {
+    async function pressLocateAndWait() {
+      const answer: { fix: () => Promise<void>; fail: () => Promise<void> } = {
+        fix: () => Promise.resolve(),
+        fail: () => Promise.resolve(),
+      };
+      getCurrentPosition.mockImplementation((success: PositionCallback, error?: PositionErrorCallback) => {
+        answer.fix = () => act(async () => success(grantedPosition(38.45, 27.2)));
+        answer.fail = () =>
+          act(async () =>
+            error?.({ code: 2, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+          );
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+        http.get(`${API_BASE}/public/geocoding/search`, () =>
+          HttpResponse.json({
+            results: [
+              {
+                id: 'dest-1',
+                displayName: 'Forum Bornova',
+                primary: 'Forum Bornova',
+                secondary: 'Bornova, İzmir',
+                lat: 38.46,
+                lng: 27.22,
+              },
+            ],
+          }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-map');
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      expect(screen.getByTestId('map-floating-locate')).toBeDisabled();
+      return answer;
+    }
+
+    it('keeps the destination the visitor chose meanwhile, and the button works again', async () => {
+      const answer = await pressLocateAndWait();
+      await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum');
+      await userEvent.click(await screen.findByRole('option', { name: /Forum Bornova/ }));
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
+
+      await answer.fix();
+
+      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
+      expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('Forum Bornova');
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
+
+      // The next press is a new question.
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+    });
+
+    it('says nothing about a position that fails after "Search this area"', async () => {
+      const answer = await pressLocateAndWait();
+      await userEvent.click(screen.getByTestId('user-drags-map'));
+      await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+
+      await answer.fail();
+
+      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
+    });
+  });
+
   it('sends the map back and frames it again when locate finds the position it already had', async () => {
     getCurrentPosition.mockImplementation((success: PositionCallback) => {
       success(grantedPosition(38.45, 27.2));
