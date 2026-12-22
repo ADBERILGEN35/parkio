@@ -171,3 +171,7 @@ updates:
       # The rule needs the `21-jdk`/`21-jre` tags that the Dockerfiles carry next to the digest.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+      # The web runtime stays on nginx's stable line (even minor, 1.30 today). 1.31 is the
+      # mainline line; #879 proposed it. The next stable line, 1.32, is still proposed.
+      - dependency-name: "nginx"
+        versions: [">= 1.31, < 1.32"]
