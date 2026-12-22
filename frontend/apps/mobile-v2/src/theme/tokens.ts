@@ -1,14 +1,17 @@
 /**
  * Parkio design tokens — the single source of truth for color, type, spacing,
  * radius and elevation. Mirrors the Pencil design file variables
- * (`untitled.pen`, PARKIO-DESIGN-BRIEF §4) exactly. Light is the brand
+ * (`untitled.pen`, PARKIO-DESIGN-BRIEF §4), except `outline`, `primaryInk` and
+ * `controlBorder`, which are set by contrast (WCAG AA). Light is the brand
  * identity; dark is a calm deep navy (never black, never neon).
  */
 export type ThemeMode = 'light' | 'dark';
 
 export interface ThemeColors {
-  /** Electric blue — CTAs, active nav, links, focus, active markers. */
+  /** Electric blue as a fill: CTAs, focus, active markers. For text and icons use `primaryInk`. */
   primary: string;
+  /** The blue of links, chosen labels and icons: at least 4.5:1 on every surface. */
+  primaryInk: string;
   /** Filled accent / celebration gradient partner. */
   primaryContainer: string;
   /** Soft blue fill, selected chips. */
@@ -32,8 +35,12 @@ export interface ThemeColors {
   surfaceContainer4: string;
   onSurface: string;
   onSurfaceVariant: string;
+  /** Quiet text and icons (times, ids, placeholders): at least 4.5:1 on every surface. */
   outline: string;
+  /** Decorative hairlines and handles only: it is too faint to show where a control is. */
   outlineVariant: string;
+  /** The edge of a field, an empty checkbox or a switch that is off: at least 3:1. */
+  controlBorder: string;
   inverseSurface: string;
   onInverseSurface: string;
   /** Glass fill for chrome floating over the map (pair with blur + hairline). */
@@ -47,6 +54,7 @@ export interface ThemeColors {
 
 export const lightColors: ThemeColors = {
   primary: '#0050CB',
+  primaryInk: '#0050CB',
   primaryContainer: '#0066FF',
   primaryFixed: '#DAE1FF',
   primaryFixedDim: '#B3C5FF',
@@ -65,8 +73,9 @@ export const lightColors: ThemeColors = {
   surfaceContainer4: '#D3E4FE',
   onSurface: '#0B1C30',
   onSurfaceVariant: '#424656',
-  outline: '#727687',
+  outline: '#5F6376',
   outlineVariant: '#C2C6D8',
+  controlBorder: '#7F8496',
   inverseSurface: '#213145',
   onInverseSurface: '#F8F9FF',
   glass: 'rgba(248,249,255,0.82)',
@@ -77,6 +86,7 @@ export const lightColors: ThemeColors = {
 
 export const darkColors: ThemeColors = {
   primary: '#0066FF',
+  primaryInk: '#B3C5FF',
   primaryContainer: '#0066FF',
   primaryFixed: '#1D3049',
   primaryFixedDim: '#B3C5FF',
@@ -95,8 +105,9 @@ export const darkColors: ThemeColors = {
   surfaceContainer4: '#1D3049',
   onSurface: '#E7ECF7',
   onSurfaceVariant: '#A7B0C4',
-  outline: '#727687',
+  outline: '#8E96AA',
   outlineVariant: 'rgba(255,255,255,0.08)',
+  controlBorder: '#707A8F',
   inverseSurface: '#E7ECF7',
   onInverseSurface: '#0B1626',
   glass: 'rgba(13,22,38,0.78)',

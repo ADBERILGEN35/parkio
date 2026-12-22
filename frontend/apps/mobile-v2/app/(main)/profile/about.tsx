@@ -72,7 +72,7 @@ export default function AboutScreen() {
         </Card>
 
         <Card tone={1} shadow={false} style={styles.privacyCard}>
-          <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.primary} />
+          <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.primaryInk} />
           <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.privacyText}>
             {t('profile.about.privacyNote')}
           </AppText>

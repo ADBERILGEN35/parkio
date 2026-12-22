@@ -186,7 +186,7 @@ function DestinationSearchBody({
       <View
         style={[
           styles.inputRow,
-          { backgroundColor: colors.surfaceContainer2, borderColor: colors.outlineVariant },
+          { backgroundColor: colors.surfaceContainer2, borderColor: colors.controlBorder },
         ]}
       >
         <MaterialCommunityIcons name="magnify" size={20} color={colors.onSurfaceVariant} />
@@ -276,7 +276,7 @@ function DestinationSearchBody({
                   { backgroundColor: pressed ? colors.surfaceContainer2 : 'transparent' },
                 ]}
               >
-                <MaterialCommunityIcons name={rowIcon(item)} size={22} color={colors.primary} />
+                <MaterialCommunityIcons name={rowIcon(item)} size={22} color={colors.primaryInk} />
                 <View style={styles.rowText}>
                   <AppText variant="bodyMd" numberOfLines={2}>
                     {item.destination.label}

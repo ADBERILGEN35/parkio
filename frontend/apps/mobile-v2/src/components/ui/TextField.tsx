@@ -27,7 +27,7 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
 }
 
 /**
- * Text input per the pen kit: 8px radius, outline-variant stroke,
+ * Text input per the pen kit: 8px radius, control-border stroke,
  * focus = 2px primary ring, error state with message + optional trace id.
  */
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
@@ -41,7 +41,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
   const [hidden, setHidden] = useState(Boolean(password));
   useAnnounceOnIos(error);
 
-  const borderColor = error ? colors.error : focused ? colors.primary : colors.outlineVariant;
+  const borderColor = error ? colors.error : focused ? colors.primary : colors.controlBorder;
 
   return (
     <View style={[styles.container, containerStyle]}>

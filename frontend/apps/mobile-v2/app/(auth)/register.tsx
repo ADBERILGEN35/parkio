@@ -243,7 +243,7 @@ export default function RegisterScreen() {
           {t('auth.register.haveAccount')}{' '}
         </AppText>
         <Link href="/(auth)/login" replace asChild>
-          <AppText variant="bodyMd" color={theme.colors.primary}>
+          <AppText variant="bodyMd" color={theme.colors.primaryInk}>
             {t('auth.register.loginLink')}
           </AppText>
         </Link>

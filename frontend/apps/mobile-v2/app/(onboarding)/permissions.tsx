@@ -108,7 +108,7 @@ export default function PermissionsScreen() {
             <View style={styles.iconWrap}>
               <PulseMotif size={120} rings={3} style={styles.pulse} />
               <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-                <MaterialCommunityIcons name={card.icon} size={30} color={colors.primary} />
+                <MaterialCommunityIcons name={card.icon} size={30} color={colors.primaryInk} />
               </View>
             </View>
             <AppText variant="headlineMd" align="center">

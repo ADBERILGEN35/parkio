@@ -210,12 +210,13 @@ function StandingCard({
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.metric} accessible accessibilityLabel={`${label}, ${value}`}>
       <AppText variant="titleMd" tabular numberOfLines={1}>
         {value}
       </AppText>
-      <AppText variant="labelSm" color="#8A93A6" numberOfLines={1}>
+      <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
         {label}
       </AppText>
     </View>
@@ -344,7 +345,7 @@ function HowToEarnCard() {
       <AppText variant="titleMd">{t('leaderboard.howTitle')}</AppText>
       {REWARD_HINTS.map((hint) => (
         <View key={hint.key} style={styles.howRow}>
-          <AppText variant="titleMd" tabular color={theme.colors.primary} style={styles.howPoints}>
+          <AppText variant="titleMd" tabular color={theme.colors.primaryInk} style={styles.howPoints}>
             {`+${hint.points}`}
           </AppText>
           <AppText variant="bodySm" style={styles.howLabel}>

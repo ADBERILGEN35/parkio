@@ -39,7 +39,7 @@ export function ListRow({
     <View style={styles.row}>
       {icon && (
         <View style={[styles.iconBubble, { backgroundColor: danger ? colors.errorContainer : colors.surfaceContainer1 }]}>
-          <MaterialCommunityIcons name={icon} size={18} color={danger ? colors.error : colors.primary} />
+          <MaterialCommunityIcons name={icon} size={18} color={danger ? colors.error : colors.primaryInk} />
         </View>
       )}
       <View style={styles.labels}>

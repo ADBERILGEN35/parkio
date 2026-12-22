@@ -134,10 +134,10 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       };
     }
     if (pinSource === 'manual') {
-      return { tone: colors.primary, icon: 'gesture-tap' as const, label: t('share.location.manualEdited') };
+      return { tone: colors.primaryInk, icon: 'gesture-tap' as const, label: t('share.location.manualEdited') };
     }
     if (pinSource === 'address') {
-      return { tone: colors.primary, icon: 'map-marker-check-outline' as const, label: t('share.location.addressPicked') };
+      return { tone: colors.primaryInk, icon: 'map-marker-check-outline' as const, label: t('share.location.addressPicked') };
     }
     return {
       tone: colors.secondary,

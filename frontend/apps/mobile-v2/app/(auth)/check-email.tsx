@@ -63,7 +63,7 @@ export default function CheckEmailScreen() {
       <View style={styles.hero}>
         <PulseMotif size={170} style={styles.pulse} />
         <View style={[styles.iconBubble, { backgroundColor: theme.colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="email-outline" size={30} color={theme.colors.primary} />
+          <MaterialCommunityIcons name="email-outline" size={30} color={theme.colors.primaryInk} />
         </View>
       </View>
       <AppText variant="bodyLg" align="center" color={theme.colors.onSurfaceVariant}>

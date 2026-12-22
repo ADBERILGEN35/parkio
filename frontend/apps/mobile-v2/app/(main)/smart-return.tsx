@@ -242,7 +242,7 @@ export default function SmartReturnScreen() {
 
           {/* Privacy — in context, plain language. */}
           <Card tone={1} shadow={false} style={styles.privacyCard}>
-            <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.primary} />
+            <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.primaryInk} />
             <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.privacyText}>
               {t('smartReturn.privacy')}
             </AppText>
@@ -336,7 +336,7 @@ function HomePickerModal({
             style={styles.pickerMap}
           />
           <View pointerEvents="none" style={styles.pickerPin}>
-            <MaterialCommunityIcons name="home-map-marker" size={42} color={colors.primary} />
+            <MaterialCommunityIcons name="home-map-marker" size={42} color={colors.primaryInk} />
           </View>
           <View style={styles.pickerLocate}>
             <IconButton

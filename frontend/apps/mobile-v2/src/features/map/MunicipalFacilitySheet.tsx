@@ -257,7 +257,7 @@ export function MunicipalFacilitySheet({
 
         {isLiveMetrics ? (
           <View style={[styles.metricCard, { backgroundColor: colors.surfaceContainer1 }]}>
-            <AppText variant="countdownLg" tabular color={colors.primary}>
+            <AppText variant="countdownLg" tabular color={colors.primaryInk}>
               {String(presented.availableSpaces)}
             </AppText>
             <AppText variant="bodySm" color={colors.onSurfaceVariant}>

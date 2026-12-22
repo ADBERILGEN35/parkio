@@ -230,7 +230,7 @@ function StatTile({
     <Card tone={1} padding={12} shadow={false} style={styles.statTile}>
       {/* One stop: "20 sonuç", not "20" then "sonuç" (MPROF-10). */}
       <View accessible accessibilityLabel={`${value} ${label}`} style={styles.statTileContent}>
-        <MaterialCommunityIcons name={icon} size={17} color={theme.colors.primary} />
+        <MaterialCommunityIcons name={icon} size={17} color={theme.colors.primaryInk} />
         <AppText variant="titleMd" tabular>
           {value}
         </AppText>

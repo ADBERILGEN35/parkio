@@ -73,7 +73,7 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
                   : t('share.gps.searching')}
               </AppText>
             </View>
-            <MaterialCommunityIcons name="pencil-outline" size={17} color={colors.primary} />
+            <MaterialCommunityIcons name="pencil-outline" size={17} color={colors.primaryInk} />
           </View>
         </Card>
       </Pressable>
@@ -118,7 +118,7 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
           accessibilityLabel={t('share.details.context')}
           style={[
             styles.selectField,
-            { borderColor: colors.outlineVariant, backgroundColor: colors.surface, borderRadius: radius.input },
+            { borderColor: colors.controlBorder, backgroundColor: colors.surface, borderRadius: radius.input },
           ]}
         >
           <MaterialCommunityIcons name={CONTEXT_ICONS[parkingContext]} size={18} color={colors.onSurfaceVariant} />

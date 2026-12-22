@@ -134,7 +134,7 @@ export function MapSearchOverlay({
           {radiusChip ? (
             <Pressable onPress={onRadiusChipPress} accessibilityRole="button" accessibilityLabel={radiusChip}>
               <Glass radius={999} contentStyle={styles.chipContent}>
-                <MaterialCommunityIcons name="radar" size={14} color={colors.primary} />
+                <MaterialCommunityIcons name="radar" size={14} color={colors.primaryInk} />
                 <AppText variant="labelSm" tabular color={colors.onSurface}>
                   {radiusChip}
                 </AppText>
@@ -144,7 +144,7 @@ export function MapSearchOverlay({
           {showSearchArea ? (
             <Pressable onPress={onSearchArea} accessibilityRole="button" accessibilityLabel={t('map.searchThisArea')}>
               <Glass radius={999} contentStyle={styles.chipContent}>
-                <MaterialCommunityIcons name="refresh" size={14} color={colors.primary} />
+                <MaterialCommunityIcons name="refresh" size={14} color={colors.primaryInk} />
                 <AppText variant="labelSm" color={theme.mode === 'dark' ? colors.primaryFixedDim : colors.primary}>
                   {t('map.searchThisArea')}
                 </AppText>

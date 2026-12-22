@@ -155,8 +155,8 @@ export function MunicipalFilterSheet({
             accessibilityLabel={t('map.municipal.filters.reset')}
             style={[styles.reset, { backgroundColor: colors.surfaceContainer1, borderRadius: radius.input + 4 }]}
           >
-            <MaterialCommunityIcons name="filter-off-outline" size={18} color={colors.primary} />
-            <AppText variant="bodyLg" color={colors.primary}>
+            <MaterialCommunityIcons name="filter-off-outline" size={18} color={colors.primaryInk} />
+            <AppText variant="bodyLg" color={colors.primaryInk}>
               {t('map.municipal.filters.reset')}
             </AppText>
           </PressableScale>
@@ -203,7 +203,7 @@ export function MunicipalFilterEntry({ filters, onPress }: MunicipalFilterEntryP
       <MaterialCommunityIcons
         name={filters.layerEnabled ? 'office-building-marker-outline' : 'eye-off-outline'}
         size={16}
-        color={colors.primary}
+        color={colors.primaryInk}
       />
       <AppText variant="labelSm" color={colors.onSurface} numberOfLines={1}>
         {active > 0 ? t('map.municipal.filters.entryCount', { count: active }) : t('map.municipal.filters.entryShort')}
