@@ -80,13 +80,9 @@
     "resultsOf": "{{visible}} / {{total}} park yeri",
     "resultsCount_one": "{{count}} park yeri",
     "resultsCount_other": "{{count}} park yeri",
-    "clearFilters": "Filtreleri temizle",
     "sortLabel": "Sırala",
-    "filterStatus": "Durum",
-    "filterVehicle": "Araç",
     "sortNearest": "En yakın",
     "sortNewest": "En yeni",
-    "sortExpiring": "Süresi dolmak üzere",
     "sortRecent": "Son güncellenen",
     "legalOnly": "Yalnızca yasal",
     "filterResultsAria": "Sonuçları filtrele",
@@ -170,7 +166,6 @@
     "previewAria": "Seçili belediye tesisi: {{name}}",
     "searchingAria": "Belediye otopark tesisleri aranıyor",
     "emptyTitle": "Yakında belediye tesisi yok",
-    "emptyDescription": "Bu alanda resmi otopark tesisi bulunamadı. Topluluk park yerleri aşağıda görünebilir.",
     "emptyDescriptionWithRadius": "{{radius}} içinde resmi otopark tesisi bulunamadı. Topluluk park yerleri aşağıda görünebilir.",
     "radiusLabel": "Arama yarıçapı",
     "radiusSelectAria": "Belediye tesisi arama yarıçapı",
@@ -192,10 +187,8 @@
     "clearFilters": "Temizle",
     "dataSource": "Veri kaynağı",
     "dataSources": "Veri kaynakları",
-    "source": "Veri kaynağı",
     "operator": "İşletmeci",
     "availability": "Müsaitlik",
-    "availabilityUnknown": "Canlı doluluk paylaşılmıyor",
     "availabilityStatic": "Canlı doluluk paylaşılmıyor",
     "availabilityStaleLive": "Güncel boş yer sayısı şu anda bilinmiyor",
     "availabilityInvalid": "Canlı doluluk doğrulanamadı",
@@ -208,11 +201,9 @@
     "summaryBreakdown": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi",
     "summaryBreakdownWithStale": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi · {{staleLive}} canlı veri güncel değil",
     "refreshFailed": "Belediye otoparkları yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
-    "provenance": "Alan kaynağı",
     "provenanceOnly": "Kaynak bilgisi var",
     "viewFacilityDetails": "Tesis detayını gör",
     "facilityTypeLabel": "Tesis türü",
-    "freshnessLabel": "Doluluk durumu",
     "access": {
       "PUBLIC": "Herkese açık",
       "CUSTOMERS": "Yalnızca müşteriler",
@@ -222,9 +213,6 @@
       "RESTRICTED": "Kısıtlı / abone",
       "UNKNOWN": "Erişim bilinmiyor"
     },
-    "capacity": "Kapasite",
-    "coordinates": "Koordinatlar",
-    "lastUpdated": "Son güncelleme",
     "availabilityFilter": {
       "all": "Tüm müsaitlik",
       "available": "Müsait",
@@ -265,9 +253,7 @@
     "freshness": {
       "live": "Canlı doluluk",
       "aging": "Canlı doluluk (eskiyor)",
-      "stale": "Canlı veri geçici olarak güncel değil",
       "staleLive": "Canlı veri geçici olarak güncel değil",
-      "unavailable": "Canlı doluluk paylaşılmıyor",
       "static": "Statik tesis bilgisi",
       "invalid": "Canlı doluluk doğrulanamadı"
     }
@@ -291,14 +277,12 @@
     "keepSession": "Oturumu koru",
     "stale": {
       "prompt": "Aracınız hâlâ burada park halinde mi?",
-      "confirmAria": "Aracınızın hâlâ park halinde olup olmadığını onaylayın",
       "stillParked": "Evet, hâlâ park halinde",
       "alreadyLeft": "Zaten ayrıldım",
       "confirmBusy": "Onaylanıyor…",
       "confirmSuccess": "Teşekkürler — park oturumunuz aktif kalmaya devam ediyor.",
       "leaveTitle": "Park yerinden ayrılıyor musunuz?",
       "leaveBody": "Ayrıldıktan sonra bu park konumuna geri navigasyon yapamazsınız.",
-      "leaveConfirmAria": "Hâlâ park halinde kontrolünden sonra ayrılmayı onaylayın",
       "leaveConfirmCta": "Park yerinden ayrıl",
       "leaveCancel": "İptal"
     },
@@ -321,7 +305,6 @@
     "complete": {
       "cta": "Parktan ayrılıyorum",
       "a11y": "Park oturumunu tamamla — parktan ayrılıyorum",
-      "confirmAria": "Parktan ayrılmayı onayla",
       "confirmBody": "Bu, park oturumunuzu tamamlar. İstediğiniz zaman yenisini başlatabilirsiniz.",
       "confirmCta": "Ayrılmayı onayla",
       "busy": "Tamamlanıyor…",
@@ -330,7 +313,6 @@
     "cancel": {
       "cta": "Park kaydını iptal et",
       "a11y": "Park kaydını iptal et: yanlışlıkla başlattığınız oturumu iptal edin",
-      "confirmAria": "Park oturumu iptalini onayla",
       "confirmBody": "Yalnızca bu park oturumunu yanlışlıkla başlattıysanız iptal edin. Kayıtlı park kaydı iptal edilir.",
       "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
       "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
@@ -376,10 +358,6 @@
     }
   },
   "parkedCar": {
-    "title": "Park ettiğim araç",
-    "return": "Araca dön",
-    "end": "Parkı bitir",
-    "unavailable": "Park konumu kullanılamıyor",
     "parkHere": {
       "cta": "Buraya park ettim",
       "a11y": "Buraya park ettim: bu otoparkı park konumunuz olarak kaydedin",
@@ -387,8 +365,7 @@
       "success": "Park konumunuz kaydedildi.",
       "alreadyActive": "Zaten park edilmiş bir aracınız var.",
       "failed": "Park kaydedilemedi. Tekrar deneyin."
-    },
-    "endFailed": "Park sonlandırılamadı. Tekrar deneyin."
+    }
   },
   "assistant": {
     "entryPrompt": "Nereye gidiyorsunuz?",

@@ -1,22 +1,15 @@
 {
   "actions": {
-    "save": "Save",
     "cancel": "Cancel",
-    "continue": "Continue",
     "back": "Back",
-    "delete": "Delete",
     "retry": "Try again",
     "retrying": "Trying again…",
     "close": "Close",
     "show": "Show",
     "hide": "Hide",
-    "dismiss": "Dismiss",
-    "search": "Search",
     "loading": "Loading…",
-    "saving": "Saving…",
     "saved": "Saved.",
-    "signOut": "Sign out",
-    "signIn": "Sign in"
+    "signOut": "Sign out"
   },
   "lazyMap": {
     "failed": "The map could not load. The rest of the page still works.",
@@ -47,10 +40,6 @@
     "englishUnavailable": "English could not be loaded, so the page is shown in Turkish. Check your connection and choose English again.",
     "newVersion": "A new version of Parkio is available, and English needs it. Reload the page to switch; anything typed on this page will be lost.",
     "reload": "Reload"
-  },
-  "status": {
-    "online": "Online",
-    "offline": "Offline"
   },
   "offline": {
     "banner": "You are offline. Parkio will reconnect when your network returns."

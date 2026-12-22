@@ -15,8 +15,6 @@
     "rejectedAt": "Reddedilme zamanı",
     "rejectedBy": "Reddeden",
     "policyVersion": "Politika sürümü",
-    "moderatorNoteLabel": "Moderatör notu",
-    "legacyMigrationNote": "Bu kayıt, eski doğrulama politikasından yeni politikaya geçiş sırasında kapatıldı. Bu işlem, fotoğrafın AI tarafından uygunsuz bulunduğu anlamına gelmez.",
     "source": {
       "AI_POLICY": "AI doğrulama",
       "MODERATOR": "Moderatör",
@@ -106,16 +104,10 @@
     "photoExpires": "Fotoğraf bağlantısının süresi {{time}} tarihinde doluyor. Görüntü yüklenmezse bu sayfayı yenileyin.",
     "updatedAgo": "{{time}} güncellendi",
     "submittedAgo": "{{time}} paylaşıldı",
-    "media": "Fotoğraf",
-    "signals": "Sinyaller",
     "actions": "İşlemler",
-    "verifying": "Doğrulanıyor…",
     "claiming": "Kaydediliyor…",
     "reporting": "Bildiriliyor…",
-    "verifySuccess": "Müsaitlik doğrulandı.",
     "claimSuccess": "Buraya park ettiniz. Yer herkes için dolu olarak işaretlendi.",
-    "reportSuccess": "Sorun bildirildi.",
-    "actionError": "Bu işlem tamamlanamadı.",
     "expiresAt": "bitiş {{time}}",
     "confidenceValue": "Güven {{score}}",
     "verifications_one": "{{count}} doğrulama",
@@ -191,7 +183,6 @@
   },
   "mySpots": {
     "title": "Yerlerim",
-    "description": "Toplulukla paylaştığınız park yerleri.",
     "emptyTitle": "Henüz park yeri yok",
     "emptyDescription": "Paylaştığınız park yerleri burada canlı durum ve doğrulama etkinliğiyle görünür.",
     "openSpot": "Park yerini aç",
@@ -212,13 +203,10 @@
   },
   "reports": {
     "title": "Raporlarım",
-    "description": "Park yerleri veya içerik hakkında bildirdiğiniz sorunlar.",
     "emptyTitle": "Henüz rapor yok",
     "emptyDescription": "Henüz bir şey bildirmediniz. Bir park yerinin detay sayfasından sorun bildirebilirsiniz.",
-    "appeal": "İtiraz",
     "appealSuccess": "İtiraz gönderildi.",
     "appealError": "İtiraz gönderilemedi.",
-    "status": "Durum",
     "cardTitle": "Gönderdiğiniz raporlar",
     "footnote": "Raporların kendi başına bir durumu yoktur — vaka açıldığında kimliği burada gösterilir.",
     "appealTitle": "Moderasyon kararına itiraz",
@@ -278,8 +266,6 @@
   "gamification": {
     "title": "Katkılarım",
     "description": "Katkılarınızı takip edin ve topluluğa daha fazla yardımcı olacak yollar açın.",
-    "history": "Puan geçmişi",
-    "emptyHistory": "Henüz puan geçmişi yok.",
     "loading": "Katkılarınız yükleniyor…",
     "eyebrow": "Topluluk",
     "loadingProgress": "İlerlemeniz yükleniyor…",
@@ -324,7 +310,6 @@
   "leaderboard": {
     "title": "Sıralama",
     "description": "Park yeri bulmaya yardımcı olan en aktif katkıcılar.",
-    "empty": "Henüz sıralama kaydı yok.",
     "rank": "Sıra",
     "points": "Puan",
     "loading": "Sıralama yükleniyor…",
@@ -348,10 +333,6 @@
     "emptyTitle": "Henüz bildirim yok",
     "emptyDescription": "Park yerlerinizdeki ve puanlarınızdaki etkinlik burada görünür.",
     "markAllRead": "Tümünü okundu işaretle",
-    "markRead": "Okundu işaretle",
-    "unread": "Okunmamış",
-    "read": "Okundu",
-    "loading": "Bildirimler yükleniyor…",
     "filters": {
       "all": "Tüm etkinlik",
       "unread": "Okunmamış",
@@ -490,12 +471,5 @@
       }
     },
     "viewDecision": "Kararı görüntüle"
-  },
-  "enums": {
-    "AVAILABLE": "Müsait",
-    "OCCUPIED": "Dolu",
-    "EXPIRED": "Süresi dolmuş",
-    "CLAIMED": "Üzerine alındı",
-    "REMOVED": "Kaldırıldı"
   }
 }

@@ -80,13 +80,9 @@
     "resultsOf": "Spots: {{visible}} of {{total}}",
     "resultsCount_one": "{{count}} spot",
     "resultsCount_other": "{{count}} spots",
-    "clearFilters": "Clear filters",
     "sortLabel": "Sort",
-    "filterStatus": "Status",
-    "filterVehicle": "Vehicle",
     "sortNearest": "Nearest",
     "sortNewest": "Newest",
-    "sortExpiring": "Expiring soon",
     "sortRecent": "Recently updated",
     "legalOnly": "Legal only",
     "filterResultsAria": "Filter results",
@@ -170,7 +166,6 @@
     "previewAria": "Selected municipal facility: {{name}}",
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",
-    "emptyDescription": "No official parking facilities found in this area. Community spots may still appear below.",
     "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}. Community spots may still appear below.",
     "radiusLabel": "Search radius",
     "radiusSelectAria": "Municipal facility search radius",
@@ -192,10 +187,8 @@
     "clearFilters": "Clear",
     "dataSource": "Data source",
     "dataSources": "Data sources",
-    "source": "Data source",
     "operator": "Operator",
     "availability": "Availability",
-    "availabilityUnknown": "Live occupancy is not shared",
     "availabilityStatic": "Live occupancy is not shared",
     "availabilityStaleLive": "The number of free spaces is not known right now",
     "availabilityInvalid": "Live occupancy could not be validated",
@@ -208,11 +201,9 @@
     "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only",
     "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
     "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
-    "provenance": "Field provenance",
     "provenanceOnly": "Has source information",
     "viewFacilityDetails": "View facility details",
     "facilityTypeLabel": "Facility type",
-    "freshnessLabel": "Occupancy status",
     "access": {
       "PUBLIC": "Public access",
       "CUSTOMERS": "Customers only",
@@ -222,9 +213,6 @@
       "RESTRICTED": "Restricted / subscribers",
       "UNKNOWN": "Access unknown"
     },
-    "capacity": "Capacity",
-    "coordinates": "Coordinates",
-    "lastUpdated": "Last updated",
     "availabilityFilter": {
       "all": "All availability",
       "available": "Available",
@@ -265,9 +253,7 @@
     "freshness": {
       "live": "Live occupancy",
       "aging": "Live occupancy (aging)",
-      "stale": "Live data temporarily out of date",
       "staleLive": "Live data temporarily out of date",
-      "unavailable": "Live occupancy is not shared",
       "static": "Static facility information",
       "invalid": "Live occupancy could not be validated"
     }
@@ -291,14 +277,12 @@
     "keepSession": "Keep session",
     "stale": {
       "prompt": "Is your vehicle still parked here?",
-      "confirmAria": "Confirm whether your vehicle is still parked",
       "stillParked": "Yes, still parked",
       "alreadyLeft": "I already left",
       "confirmBusy": "Confirming…",
       "confirmSuccess": "Thanks — your parking session stays active.",
       "leaveTitle": "Leave parking?",
       "leaveBody": "You won't be able to navigate back to this parking location after leaving.",
-      "leaveConfirmAria": "Confirm leaving parking after the still-parked check",
       "leaveConfirmCta": "Leave Parking",
       "leaveCancel": "Cancel"
     },
@@ -321,7 +305,6 @@
     "complete": {
       "cta": "I'm leaving",
       "a11y": "Complete parking session — I'm leaving",
-      "confirmAria": "Confirm leaving parking",
       "confirmBody": "This marks your parking session as finished. You can start a new one anytime.",
       "confirmCta": "Confirm leave",
       "busy": "Finishing…",
@@ -330,7 +313,6 @@
     "cancel": {
       "cta": "Cancel session",
       "a11y": "Cancel session: use this if you started it by mistake",
-      "confirmAria": "Confirm cancel parking session",
       "confirmBody": "Cancel only if you started this parking session by mistake. The saved parking record will be cancelled.",
       "confirmBodyUndo": "If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.",
       "confirmBodyStaysTaken": "Your parking record is cancelled; the spot stays taken and does not open again.",
@@ -376,10 +358,6 @@
     }
   },
   "parkedCar": {
-    "title": "My parked car",
-    "return": "Return to car",
-    "end": "End parking",
-    "unavailable": "Parked location unavailable",
     "parkHere": {
       "cta": "I parked here",
       "a11y": "I parked here: save this facility as your parked location",
@@ -387,8 +365,7 @@
       "success": "Parking location saved.",
       "alreadyActive": "You already have a parked car.",
       "failed": "Couldn't save parking. Try again."
-    },
-    "endFailed": "Couldn't end parking. Try again."
+    }
   },
   "assistant": {
     "entryPrompt": "Where are you going?",

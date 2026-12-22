@@ -2,7 +2,6 @@
   "shell": {
     "title": "Administration",
     "administratorFallback": "Administrator",
-    "superAdminBadge": "SUPER_ADMIN",
     "navAria": "Admin",
     "nav": {
       "dashboard": "Dashboard",

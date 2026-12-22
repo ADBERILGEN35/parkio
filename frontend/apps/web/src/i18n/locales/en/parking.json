@@ -15,8 +15,6 @@
     "rejectedAt": "Rejected at",
     "rejectedBy": "Rejected by",
     "policyVersion": "Policy version",
-    "moderatorNoteLabel": "Moderator note",
-    "legacyMigrationNote": "This record was closed during migration from the old validation policy to the new one. This does not mean the photo was judged inappropriate by AI.",
     "source": {
       "AI_POLICY": "AI validation",
       "MODERATOR": "Moderator",
@@ -106,16 +104,10 @@
     "photoExpires": "The photo link expires at {{time}}. If the image stops loading, refresh this page.",
     "updatedAgo": "updated {{time}}",
     "submittedAgo": "submitted {{time}}",
-    "media": "Photo",
-    "signals": "Signals",
     "actions": "Actions",
-    "verifying": "Verifying…",
     "claiming": "Saving…",
     "reporting": "Reporting…",
-    "verifySuccess": "Availability verified.",
     "claimSuccess": "You're parked here. Spot marked filled for everyone.",
-    "reportSuccess": "Issue reported.",
-    "actionError": "Could not complete that action.",
     "expiresAt": "expires {{time}}",
     "confidenceValue": "Confidence {{score}}",
     "verifications_one": "{{count}} verification",
@@ -191,7 +183,6 @@
   },
   "mySpots": {
     "title": "My spots",
-    "description": "Spots you shared with the community.",
     "emptyTitle": "No spots yet",
     "emptyDescription": "Spots you share will appear here, with their live status and verification activity.",
     "openSpot": "Open spot",
@@ -212,13 +203,10 @@
   },
   "reports": {
     "title": "My reports",
-    "description": "Issues you reported about spots or content.",
     "emptyTitle": "No reports yet",
     "emptyDescription": "You have not reported anything. You can report a spot from its detail page.",
-    "appeal": "Appeal",
     "appealSuccess": "Appeal submitted.",
     "appealError": "Could not submit appeal.",
-    "status": "Status",
     "cardTitle": "Reports you submitted",
     "footnote": "Reports do not carry a status of their own. When a case opens, its id is shown here.",
     "appealTitle": "Appeal a moderation decision",
@@ -278,8 +266,6 @@
   "gamification": {
     "title": "Your Impact",
     "description": "Track your contributions and unlock more ways to help the community.",
-    "history": "Points history",
-    "emptyHistory": "No points history yet.",
     "loading": "Loading impact…",
     "eyebrow": "Community",
     "loadingProgress": "Loading your progress…",
@@ -324,7 +310,6 @@
   "leaderboard": {
     "title": "Leaderboard",
     "description": "Top contributors helping the community find parking.",
-    "empty": "No leaderboard entries yet.",
     "rank": "Rank",
     "points": "Points",
     "loading": "Loading leaderboard…",
@@ -348,10 +333,6 @@
     "emptyTitle": "No notifications yet",
     "emptyDescription": "Activity on your spots and points will show up here.",
     "markAllRead": "Mark all as read",
-    "markRead": "Mark read",
-    "unread": "Unread",
-    "read": "Read",
-    "loading": "Loading notifications…",
     "filters": {
       "all": "All activity",
       "unread": "Unread",
@@ -490,12 +471,5 @@
       }
     },
     "viewDecision": "View the decision"
-  },
-  "enums": {
-    "AVAILABLE": "Available",
-    "OCCUPIED": "Occupied",
-    "EXPIRED": "Expired",
-    "CLAIMED": "Claimed",
-    "REMOVED": "Removed"
   }
 }

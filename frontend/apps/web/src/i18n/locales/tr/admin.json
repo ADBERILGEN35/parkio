@@ -2,7 +2,6 @@
   "shell": {
     "title": "Yönetim",
     "administratorFallback": "Yönetici",
-    "superAdminBadge": "SUPER_ADMIN",
     "navAria": "Yönetim",
     "nav": {
       "dashboard": "Kontrol paneli",

@@ -84,8 +84,6 @@
     "type": "Araç tipi",
     "noType": "Tip yok",
     "plate": "Plaka",
-    "platePlaceholder": "İsteğe bağlı",
-    "clearType": "Tipi temizle",
     "save": "Aracı kaydet",
     "saving": "Kaydediliyor…",
     "savedToast": "Araç kaydedildi.",

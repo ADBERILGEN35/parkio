@@ -84,8 +84,6 @@
     "type": "Vehicle type",
     "noType": "No type",
     "plate": "Plate",
-    "platePlaceholder": "Optional",
-    "clearType": "Clear type",
     "save": "Save vehicle",
     "saving": "Saving…",
     "savedToast": "Vehicle saved.",
