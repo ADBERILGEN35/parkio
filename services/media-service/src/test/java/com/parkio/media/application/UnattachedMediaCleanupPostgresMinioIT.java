@@ -120,7 +120,8 @@ class UnattachedMediaCleanupPostgresMinioIT {
         // Earlier tests' photos must not be candidates of this one.
         jdbc.update("UPDATE media_files SET attached_spot_id = ? WHERE attached_spot_id IS NULL", UUID.randomUUID());
         // ... and their withdrawn photos must not be removed by this one.
-        jdbc.update("UPDATE media_files SET unattached_expired_at = NULL WHERE unattached_expired_at IS NOT NULL");
+        jdbc.update("UPDATE media_files SET unattached_expired_at = NULL, spot_deleted_at = NULL"
+                + " WHERE unattached_expired_at IS NOT NULL OR spot_deleted_at IS NOT NULL");
         reset(usage);
         when(usage.inUse(any())).thenReturn(Set.of());
     }
@@ -297,6 +298,35 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(jdbc.queryForObject("SELECT unattached_expired_at FROM media_files WHERE id = ?", Instant.class,
                 id)).isNull();
         assertThat(versions(photo.objectKey)).isNotEmpty();
+
+        // It goes with that spot, a year later: withdrawn since the event, so after the grace.
+        reset(usage);
+        when(usage.inUse(any())).thenReturn(Set.of());
+        UUID spot = UUID.randomUUID();
+        attachments.attach(UUID.randomUUID(), id, spot, Instant.now().minus(Duration.ofDays(366)));
+        attachments.spotDeleted(UUID.randomUUID(), id, spot, Instant.now().minus(Duration.ofDays(2)));
+        assertThat(cleanup().run(true).removed()).isZero();
+        pastTheGrace();
+        assertThat(cleanup().run(true).removed()).isEqualTo(1);
+        assertThat(rowCount(id)).isZero();
+        assertThat(versions(photo.objectKey)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE owner_user_id = ? AND status = 'READY'",
+                Integer.class, owner)).isEqualTo(1);
+    }
+
+    /** Its files went when the owner deleted it; the row is the record of that and stays. */
+    @Test
+    void aPhotoTheOwnerDeletedAfterAFailedReviewIsNotTouchedWhenThatSpotIsDeleted() {
+        UUID owner = UUID.randomUUID();
+        Photo photo = oldPhoto(owner, Duration.ofDays(4));
+        media.delete(photo.id, owner);
+
+        attachments.spotDeleted(UUID.randomUUID(), photo.id, UUID.randomUUID(), Instant.now());
+        cleanup().run(true);
+        pastTheGrace();
+
+        assertThat(cleanup().run(true).removed()).isZero();
+        assertThat(rowCount(photo.id)).isEqualTo(1);
     }
 
     @Test
@@ -343,6 +373,63 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(report.removed()).isEqualTo(1);
         assertThat(rowCount(photo.id)).isZero();
         assertThat(versions(photo.smallKey)).isEmpty();
+    }
+
+    @Test
+    void aDeletedSpotsPhotoGoesWithEveryVersionWhileTheUnattachedCleanUpIsInDryRun() {
+        UUID spot = UUID.randomUUID();
+        Photo attached = oldPhoto(UUID.randomUUID(), Duration.ofHours(1));
+        attachments.attach(UUID.randomUUID(), attached.id, spot, Instant.now().minus(Duration.ofMinutes(50)));
+        Photo storedBeforeMarks = oldPhoto(UUID.randomUUID(), Duration.ofDays(400));
+        Photo unattached = oldPhoto(UUID.randomUUID(), Duration.ofDays(4));
+        UUID event = UUID.randomUUID();
+        assertThat(attachments.spotDeleted(event, attached.id, spot, Instant.now())).isTrue();
+        assertThat(attachments.spotDeleted(event, attached.id, spot, Instant.now())).isFalse();
+        attachments.spotDeleted(UUID.randomUUID(), storedBeforeMarks.id, UUID.randomUUID(), Instant.now());
+
+        assertThat(cleanup().run(true).ofDeletedSpots()).isEqualTo(2);
+        assertThat(versions(attached.objectKey)).isNotEmpty();
+        pastTheGrace();
+        assertThat(cleanup().run(true).removed()).isEqualTo(2);
+
+        assertThat(rowCount(attached.id) + rowCount(storedBeforeMarks.id)).isZero();
+        assertThat(versions(attached.objectKey)).isEmpty();
+        assertThat(versions(attached.smallKey)).isEmpty();
+        assertThat(versions(storedBeforeMarks.objectKey)).isEmpty();
+        assertReadyWithObjects(unattached);
+    }
+
+    @Test
+    void aPhotoAnotherSpotHoldsOrTookAfterwardsIsNotTakenWithADeletedSpot() {
+        UUID deletedSpot = UUID.randomUUID();
+        Photo heldByAnother = oldPhoto(UUID.randomUUID(), Duration.ofDays(10));
+        attachments.attach(UUID.randomUUID(), heldByAnother.id, UUID.randomUUID(), Instant.now());
+        attachments.spotDeleted(UUID.randomUUID(), heldByAnother.id, deletedSpot, Instant.now());
+        Photo takenAfterwards = oldPhoto(UUID.randomUUID(), Duration.ofDays(10));
+        attachments.spotDeleted(UUID.randomUUID(), takenAfterwards.id, deletedSpot, Instant.now().minusSeconds(60));
+        attachments.attach(UUID.randomUUID(), takenAfterwards.id, UUID.randomUUID(), Instant.now());
+
+        assertThat(cleanup().run(true).ofDeletedSpots()).isZero();
+
+        assertReadyWithObjects(heldByAnother);
+        assertReadyWithObjects(takenAfterwards);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE spot_deleted_at IS NOT NULL",
+                Integer.class)).isZero();
+    }
+
+    @Test
+    void aWithdrawnPhotoOfADeletedSpotThatIsUsedAfterAllIsServedAgainAndNotTakenTwice() {
+        Photo photo = oldPhoto(UUID.randomUUID(), Duration.ofHours(1));
+        attachments.spotDeleted(UUID.randomUUID(), photo.id, UUID.randomUUID(), Instant.now());
+        cleanup().run(true);
+        pastTheGrace();
+        when(usage.inUse(any())).thenReturn(Set.of(photo.id));
+
+        assertThat(cleanup().run(true).restored()).isEqualTo(1);
+        when(usage.inUse(any())).thenReturn(Set.of());
+        assertThat(cleanup().run(true).ofDeletedSpots()).isZero();
+
+        assertReadyWithObjects(photo);
     }
 
     private record Photo(UUID id, String objectKey, String smallKey) {

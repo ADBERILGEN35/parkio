@@ -87,6 +87,11 @@ parkio:
       base-url: http://localhost:0
       connect-timeout: 1s
       read-timeout: 1s
+  moderation:
+    client:
+      base-url: http://localhost:0
+      connect-timeout: 1s
+      read-timeout: 1s
   user:
     client:
       # No user-service in tests: fail-open favourite lookup uses unroutable port.
@@ -98,6 +103,9 @@ parkio:
     ranking:
       enabled: false
   parking:
+    # Runs only where a test drives it.
+    retention:
+      ended-spots-enabled: false
     outcome:
       max-processing-attempts: 3
     search:

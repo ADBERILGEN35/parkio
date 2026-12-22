@@ -378,6 +378,12 @@ steps:
    finished, never restored, so a crash or a storage failure cannot leave a ready row without
    its files.
 
+**Photos of deleted spots.** `ParkingSpotDeleted` (parking's ended-spot retention, D-C4) frees the
+spot's photo and sets `spot_deleted_at`, unless another spot holds the photo. The next run takes
+such a photo through the same two steps, with the same questions and the same `removal-grace`,
+whatever its age and **also in dry run**: parking-service sends the event only once its own dry
+run is off, so that is the switch. `enabled=false` stops these too; they wait and are taken later.
+
 No answer, an unclear answer, an erased owner or a parking-service without the endpoint keeps
 the photo. On by default in **dry run** (`parkio.media.unattached-cleanup.dry-run=true`): it
 counts and logs and deletes nothing. Gauges:
@@ -396,7 +402,7 @@ counts and logs and deletes nothing. Gauges:
 restored nor removed, until the job runs with dry run off again (or the owner's account is
 erased). A photo whose owner stored the same file again while it was withdrawn and that a spot
 turns out to use stays deleted with its files (counter
-`parkio_media_unattached_cleanup_restore_conflicts_total`).
+`parkio_media_unattached_cleanup_restore_conflicts_total`) until that spot is deleted.
 
 | Setting (`parkio.media.unattached-cleanup.*`) | Env | Default |
 |---|---|---|
