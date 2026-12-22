@@ -257,12 +257,11 @@ public class AuthController {
     @Operation(summary = "Reset password with a reset token")
     @PostMapping("/reset-password")
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request,
-                                              HttpServletRequest httpRequest,
-                                              HttpServletResponse httpResponse) {
+                                              HttpServletRequest httpRequest) {
         validateOriginIfPresent(httpRequest);
         authService.resetPassword(new ResetPasswordCommand(
                 request.token(), request.newPassword(), clientIdentity.clientKey(httpRequest)));
-        clearRefreshCookies(httpResponse);
+        // The refresh cookie stays: see clearRefreshCookies.
         return ResponseEntity.noContent().build();
     }
 
@@ -271,13 +270,12 @@ public class AuthController {
     @PostMapping("/change-password")
     public ResponseEntity<Void> changePassword(@AuthenticationPrincipal AuthPrincipal principal,
                                                @Valid @RequestBody ChangePasswordRequest request,
-                                               HttpServletRequest httpRequest,
-                                               HttpServletResponse httpResponse) {
+                                               HttpServletRequest httpRequest) {
         validateOriginIfPresent(httpRequest);
         authService.changePassword(new ChangePasswordCommand(
                 principal.userId(), request.currentPassword(), request.newPassword(),
                 clientIdentity.clientKey(httpRequest)));
-        clearRefreshCookies(httpResponse);
+        // The refresh cookie stays: see clearRefreshCookies.
         return ResponseEntity.noContent().build();
     }
 
@@ -309,22 +307,12 @@ public class AuthController {
     @SecurityRequirement(name = "bearerAuth")
     @PostMapping("/logout-all")
     public ResponseEntity<Void> logoutAll(@AuthenticationPrincipal AuthPrincipal principal,
-                                          HttpServletRequest request,
-                                          HttpServletResponse response) {
-        boolean mobile = isMobileClient(request);
-        if (!mobile) {
+                                          HttpServletRequest request) {
+        if (!isMobileClient(request)) {
             validateOrigin(request);
         }
-        // C27: a refresh cookie of another account (the browser has signed in to it since) is that account's
-        // session, and stays.
-        boolean othersCookie = !mobile && presentedRefreshCookie(request)
-                .map(cookie -> authService.isLiveSessionOfAnotherAccount(cookie, principal.userId()))
-                .orElse(false);
         authService.logoutAll(principal.userId());
-        if (mobile || othersCookie) {
-            return ResponseEntity.noContent().build();
-        }
-        clearRefreshCookies(response);
+        // The refresh cookie stays: see clearRefreshCookies.
         return ResponseEntity.noContent().build();
     }
 
@@ -346,6 +334,13 @@ public class AuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie(result, refreshCookie.getLogoutPath()).toString());
     }
 
+    /**
+     * Only for an endpoint that the browser sends the refresh cookie to (refresh-token and logout): the web app
+     * lets those take turns with its sign-ins, and logout sees whose cookie it is. Any other answer can arrive
+     * after another account has signed in on the browser, and would expire that account's cookie. So the answers
+     * that end every session of an account (password change and reset, logout-all) leave the cookie: its token is
+     * revoked, and the next refresh or sign-out drops it.
+     */
     private void clearRefreshCookies(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, expiredCookie(refreshCookie.getPath()).toString());
         response.addHeader(HttpHeaders.SET_COOKIE, expiredCookie(refreshCookie.getLogoutPath()).toString());

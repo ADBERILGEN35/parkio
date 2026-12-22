@@ -1,10 +1,11 @@
 import type { AuthRoleName } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLocaleStore } from '@/i18n/localeStore';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { ResetPasswordPage } from './ResetPasswordPage';
@@ -14,6 +15,7 @@ function renderPage(authRoles?: AuthRoleName[], entry = '/reset-password?token=r
     <Routes>
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/login" element={<div>Login page</div>} />
+      <Route path="/map" element={<div>Map page</div>} />
     </Routes>,
     { authRoles, initialEntries: [entry] },
   );
@@ -83,6 +85,7 @@ describe('ResetPasswordPage', () => {
         body = (await request.json()) as { token: string; newPassword: string };
         return new HttpResponse(null, { status: 204 });
       }),
+      http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 204 })),
     );
 
     const { runtime } = renderPage(['USER']);
@@ -167,6 +170,105 @@ describe('ResetPasswordPage', () => {
     expect(screen.getByLabelText(/^New password/)).toHaveFocus();
     expect(screen.queryByText('Trace: trace-reset-3')).not.toBeInTheDocument();
     expect(screen.queryByText(/no longer valid/)).not.toBeInTheDocument();
+  });
+
+  // The visitor can leave the page while the server is still at it.
+  describe('answered late', () => {
+    const nextUser = {
+      id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+      email: 'other@parkio.dev',
+      status: 'ACTIVE',
+      roles: ['USER'],
+    };
+    let signOutsAsked: number;
+    let toldOtherTabs: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      signOutsAsked = 0;
+      toldOtherTabs = vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => undefined);
+      vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+      vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+      server.use(
+        http.post(`${API_BASE}/auth/logout`, () => {
+          signOutsAsked += 1;
+          return HttpResponse.json({ revoked: true });
+        }),
+      );
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const done = () => new HttpResponse(null, { status: 204 });
+    const failed = () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 503 });
+
+    /** Sends the reset from a tab that holds no session, as a link opens it. `answer` waits for the returned function. */
+    async function sendReset(answer: () => Response) {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const sent = vi.fn();
+      server.use(
+        http.post(`${API_BASE}/auth/reset-password`, async () => {
+          sent();
+          await released;
+          return answer();
+        }),
+      );
+      const { runtime } = renderPage();
+      await act(async () => {
+        await runtime.authSession.bootstrap('public');
+      });
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText('New password'), 'FreshStrong123');
+      await user.type(screen.getByLabelText('Confirm password'), 'FreshStrong123');
+      await user.click(screen.getByRole('button', { name: /Reset password/ }));
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+      const answerNow = async () => {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      };
+      return { runtime, answerNow };
+    }
+
+    it.each([
+      ['done', done],
+      ['failed', failed],
+    ])('leaves an account that has signed in here since where it is, and says nothing: %s', async (_answered, answer) => {
+      const { runtime, answerNow } = await sendReset(answer);
+      await act(async () => {
+        await runtime.authSession.signIn(async () => ({ accessToken: 'other-access-token', user: nextUser }) as never);
+        await runtime.router.navigate('/map');
+      });
+
+      await answerNow();
+
+      expect.soft(runtime.authStore.getState().user?.id).toBe(nextUser.id);
+      expect.soft(runtime.authStore.getState().accessToken).toBe('other-access-token');
+      expect.soft(runtime.router.state.location.pathname).toBe('/map');
+      expect.soft(toldOtherTabs).not.toHaveBeenCalled();
+      expect.soft(signOutsAsked).toBe(0);
+      expect.soft(toast.showSuccess).not.toHaveBeenCalled();
+      expect.soft(toast.showError).not.toHaveBeenCalled();
+    });
+
+    // This tab cannot know whose link it was, nor who is signed in in the others.
+    it('goes to sign-in and says so when nobody is signed in here, and leaves the other tabs alone', async () => {
+      const { runtime, answerNow } = await sendReset(done);
+      await act(async () => {
+        await runtime.router.navigate('/map');
+      });
+
+      await answerNow();
+
+      expect(toast.showSuccess).toHaveBeenCalledTimes(1);
+      expect(`${runtime.router.state.location.pathname}${runtime.router.state.location.search}`).toBe(
+        '/login?passwordReset=success',
+      );
+      expect(toldOtherTabs).not.toHaveBeenCalled();
+      expect(signOutsAsked).toBe(0);
+    });
   });
 
   describe('checks the link before the form (C12)', () => {

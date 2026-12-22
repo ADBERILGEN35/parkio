@@ -1819,6 +1819,7 @@ describe('ProfilePage', () => {
         called = true;
         return new HttpResponse(null, { status: 204 });
       }),
+      http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 204 })),
     );
     renderProfile();
     const user = userEvent.setup();
@@ -1839,6 +1840,7 @@ describe('ProfilePage', () => {
         body = (await request.json()) as { currentPassword: string; newPassword: string };
         return new HttpResponse(null, { status: 204 });
       }),
+      http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 204 })),
     );
     renderProfile();
     const user = userEvent.setup();

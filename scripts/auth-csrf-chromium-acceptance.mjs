@@ -27,6 +27,7 @@
  *   PARKIO_CSRF_APP_ORIGIN=http://localhost:<appPort>
  *   PARKIO_CSRF_EVIL_ORIGIN=http://127.0.0.1:<evilPort>
  *   PARKIO_CSRF_EMAIL / PARKIO_CSRF_PASSWORD
+ *   PARKIO_CSRF_LATE_EMAIL / PARKIO_CSRF_NEXT_EMAIL (two more accounts with that password)
  *   PARKIO_CSRF_RESULT_FILE=<json path>
  */
 
@@ -67,6 +68,8 @@ async function main() {
   const appOrigin = required('PARKIO_CSRF_APP_ORIGIN');
   const evilOrigin = required('PARKIO_CSRF_EVIL_ORIGIN');
   const email = required('PARKIO_CSRF_EMAIL');
+  const lateEmail = required('PARKIO_CSRF_LATE_EMAIL');
+  const nextEmail = required('PARKIO_CSRF_NEXT_EMAIL');
   const password = required('PARKIO_CSRF_PASSWORD');
 
   if (!authBase.startsWith('http://localhost:')) {
@@ -282,6 +285,49 @@ async function main() {
     if (logoutOk.status !== 204) {
       throw new Error(`allowed-origin logout failed: ${JSON.stringify(logoutOk)}`);
     }
+
+    // One browser, two accounts: the first one's requests that end all of its sessions are answered
+    // after the second one has signed in. The second one's refresh cookie stays, and still works.
+    const sharedContext = await browser.newContext();
+    const sharedPage = await sharedContext.newPage();
+    await sharedPage.goto(appOrigin);
+    const call = (path, options) =>
+      sharedPage.evaluate(({ path, options }) => window.__parkio.call(path, options), { path, options });
+    const refreshCookiesHeld = async () =>
+      (await sharedContext.cookies([`${authBase}/api/v1/auth/refresh-token`, `${authBase}/api/v1/auth/logout`]))
+        .filter((c) => c.name === 'parkio_refresh')
+        .map((c) => `${c.path} ${c.value}`)
+        .sort();
+    const lateLogin = await call('/api/v1/auth/login', { body: { email: lateEmail, password } });
+    const nextLogin = await call('/api/v1/auth/login', { body: { email: nextEmail, password } });
+    if (lateLogin.status !== 200 || nextLogin.status !== 200) {
+      throw new Error(`late-answer logins failed HTTP ${lateLogin.status}/${nextLogin.status}`);
+    }
+    const nextCookies = await refreshCookiesHeld();
+    if (nextCookies.length !== 2) {
+      throw new Error(`expected the refresh cookie on two paths, got ${nextCookies.length}`);
+    }
+    const asLate = { Authorization: `Bearer ${lateLogin.json?.accessToken}` };
+    const lateLogoutAll = await call('/api/v1/auth/logout-all', { body: {}, headers: asLate });
+    const latePasswordChange = await call('/api/v1/auth/change-password', {
+      body: { currentPassword: password, newPassword: `${password}4` },
+      headers: asLate,
+    });
+    outcome.checks.lateLogoutAll = lateLogoutAll.status;
+    outcome.checks.latePasswordChange = latePasswordChange.status;
+    if (lateLogoutAll.status !== 204 || latePasswordChange.status !== 204) {
+      throw new Error(`session-ending calls failed: ${JSON.stringify([lateLogoutAll, latePasswordChange])}`);
+    }
+    outcome.checks.nextAccountCookieKept =
+      JSON.stringify(await refreshCookiesHeld()) === JSON.stringify(nextCookies);
+    // Spring Security drops the CSRF cookie with the answer to any bearer request. The web client fetches
+    // a new token when a refresh is refused for that, so this does too.
+    const nextCsrf = await call('/api/v1/auth/csrf', { method: 'GET' });
+    const nextRefresh = await call('/api/v1/auth/refresh-token', {
+      body: {},
+      headers: { 'X-XSRF-TOKEN': nextCsrf.json?.token },
+    });
+    outcome.checks.nextAccountRefresh = nextRefresh.status;
 
     outcome.status = 'passed';
     writeResult(outcome);

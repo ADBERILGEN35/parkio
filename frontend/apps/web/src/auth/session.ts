@@ -61,7 +61,14 @@ export interface AuthSession {
   refreshThroughSdk(): Promise<string | null>;
   handleSdkUnauthorized(): void;
   handleAccountNotActive(): void;
-  destroyLocalSession(): boolean;
+  /**
+   * Ends this tab's session once the server has ended every session of its account (a password change
+   * or reset, a sign-out of all devices). It is a sign-out like {@link logout}, in its turn: it drops
+   * the cookie those answers leave in the browser and tells the account's other tabs, unless another
+   * account has signed in on this browser since, whose cookie and tabs it leaves alone. A tab that
+   * holds no session cannot tell whose the browser's is: it asks the server nothing and tells no tab.
+   */
+  destroyLocalSession(): void;
   logout(): Promise<LogoutResult>;
   dispose(): void;
 }
@@ -817,7 +824,12 @@ export function createAuthSession({
     },
 
     destroyLocalSession() {
-      return teardown(true);
+      const { accessToken, user } = authStore.getState();
+      if (accessToken || user) {
+        void session.logout();
+      } else {
+        teardown(false);
+      }
     },
 
     logout() {

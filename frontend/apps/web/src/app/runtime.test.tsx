@@ -271,6 +271,7 @@ describe('Web application composition', () => {
   it('exposes the identity-transition boundary without coupling it to query cache behavior', () => {
     const runtime = createRuntime();
     const listener = vi.fn();
+    vi.spyOn(runtime.sdk.authApi, 'logout').mockResolvedValue({ revoked: true });
     runtime.authStore.subscribeIdentityChanges(listener);
 
     runtime.authStore.getState().setSession('scoped-token', user);

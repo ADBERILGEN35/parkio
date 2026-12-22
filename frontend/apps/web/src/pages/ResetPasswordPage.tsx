@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import {
   createResetPasswordSchema,
@@ -31,6 +32,8 @@ export function ResetPasswordPage() {
   const { t } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  // The reset can be answered after an account has signed in here: the page then leaves it alone.
+  const { isAnotherSignedIn } = useSignedInAccount();
   const token = searchParams.get('token') ?? '';
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -85,10 +88,12 @@ export function ResetPasswordPage() {
     setTraceId(undefined);
     try {
       await authApi.resetPassword({ token, newPassword: values.password });
+      if (isAnotherSignedIn()) return;
       authSession.destroyLocalSession();
       showSuccess(t('auth:resetPassword.success'));
       navigate('/login?passwordReset=success', { replace: true });
     } catch (error) {
+      if (isAnotherSignedIn()) return;
       if (isParkioApiError(error) && error.code === 'INVALID_RESET_TOKEN') {
         setLinkRefused(true);
         return;
