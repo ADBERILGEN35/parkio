@@ -3,7 +3,7 @@ import { failedFileState, isChunkLoadError } from '@/lib/chunkReload';
 import { showErrorWithReload } from '@/lib/toast';
 import { reportFrontendError } from '@/observability/errorReporting';
 
-/** Per failure, whether the server said that the file is gone. Asked once, so all who tell the user agree. */
+/** Per failure, whether the server said that the file is gone; kept so that the caller's message fits the offer. */
 const goneFiles = new WeakMap<Error, Promise<boolean>>();
 
 /**
