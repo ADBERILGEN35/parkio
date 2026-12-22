@@ -621,6 +621,8 @@ export const tr = {
     'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {minutes} dakika sonra yeniden yükleyebilirsiniz.',
   'share.upload.chooseAnother': 'Başka fotoğraf seç',
   'share.review.changePhoto': 'Fotoğrafı değiştir',
+  'share.upload.uploadingAgain':
+    'Fotoğrafınız artık sunucuda değil. Yeniden yüklüyoruz; yükleme bitince tekrar “Paylaş”a dokunun.',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
   'share.upload.queued': 'Sırada',
   'share.upload.cancel': 'Yüklemeyi iptal et',
@@ -1938,6 +1940,8 @@ export const en: Record<TranslationKey, string> = {
     'You have reached the daily photo upload limit. You can upload again in about {minutes} minutes.',
   'share.upload.chooseAnother': 'Choose another photo',
   'share.review.changePhoto': 'Change photo',
+  'share.upload.uploadingAgain':
+    'Your photo is no longer on the server. We are uploading it again; tap “Share” again when it is done.',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
   'share.upload.queued': 'Queued',
   'share.upload.cancel': 'Cancel upload',

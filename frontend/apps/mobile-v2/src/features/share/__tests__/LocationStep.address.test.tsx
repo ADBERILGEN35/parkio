@@ -26,6 +26,7 @@ jest.mock('@/features/map/hooks', () => ({
     getCanAskAgain: () => true,
     position: null,
     accuracy: null,
+    getAccuracy: () => null,
     request: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
     refresh: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
   }),
@@ -41,8 +42,7 @@ async function flush() {
 describe('LocationStep address search', () => {
   beforeEach(() => {
     useShareDraftStore.getState().reset();
-    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 });
-    useShareDraftStore.getState().setGpsAccuracy(7);
+    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 }, { source: 'gps', accuracy: 7 });
   });
 
   it('asks the wizard to keep the field and its suggestions above the keyboard', async () => {

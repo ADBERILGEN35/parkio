@@ -21,6 +21,7 @@ import { ReviewStep } from '@/features/share/steps/ReviewStep';
 import { SuccessStep } from '@/features/share/steps/SuccessStep';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
+import { prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
 import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
@@ -106,7 +107,7 @@ export default function ShareWizardScreen() {
       useShareDraftStore.getState().setPhoto(prepared);
     } catch (error) {
       console.warn('[share] prepare gallery image failed', error);
-      toast.show(t('common.error.generic'), 'error');
+      toast.show(prepareFailureMessage(error, t), 'error');
     }
   };
 

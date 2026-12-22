@@ -60,7 +60,6 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const setLocation = useShareDraftStore((s) => s.setLocation);
   const setAddressText = useShareDraftStore((s) => s.setAddressText);
   const pickAddress = useShareDraftStore((s) => s.pickAddress);
-  const setGpsAccuracy = useShareDraftStore((s) => s.setGpsAccuracy);
 
   const [searchQuery, setSearchQuery] = useState('');
   const places = usePlaceSearch(searchQuery);
@@ -70,9 +69,6 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
   // by hand. A draft saved before the source was stored falls back to that flag.
   const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
-  // A stored pin keeps its stored accuracy; only a fix taken for the pin may replace it.
-  const followDeviceRef = useRef(location === null);
-  const deviceAccuracyRef = useRef(device.accuracy);
   const [addressFocused, setAddressFocused] = useState(false);
   const addressYRef = useRef(0);
 
@@ -93,33 +89,26 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
     void (async () => {
       const position = device.status === 'granted' ? await device.refresh() : await device.request();
       // The user may have dragged the map or picked an address while the fix was on its way.
-      if (seededRef.current || !followDeviceRef.current || useShareDraftStore.getState().location) {
+      if (seededRef.current || useShareDraftStore.getState().location) {
         return;
       }
       if (position) {
         seededRef.current = true;
-        setLocation({ latitude: position.lat, longitude: position.lng });
-        setGpsAccuracy(device.accuracy);
+        // The accuracy goes with the pin: a later re-read in the background does not move the pin.
+        setLocation({ latitude: position.lat, longitude: position.lng }, { accuracy: device.getAccuracy() });
         mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.status]);
 
-  useEffect(() => {
-    deviceAccuracyRef.current = device.accuracy;
-    if (followDeviceRef.current) {
-      setGpsAccuracy(device.accuracy);
-    }
-  }, [device.accuracy, setGpsAccuracy]);
-
   const goToMyLocation = async () => {
-    followDeviceRef.current = true;
     const position = device.status === 'granted' ? await device.refresh() : await device.request();
     if (position) {
-      setLocation({ latitude: position.lat, longitude: position.lng }, { source: 'gps' });
-      // An unchanged accuracy does not run the effect above; a changed one corrects this there.
-      setGpsAccuracy(deviceAccuracyRef.current);
+      setLocation(
+        { latitude: position.lat, longitude: position.lng },
+        { source: 'gps', accuracy: device.getAccuracy() },
+      );
       mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM, silent: true });
     }
   };
@@ -127,7 +116,6 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const pickPlace = (place: GeocodeResult) => {
     setSearchQuery('');
     seededRef.current = true;
-    followDeviceRef.current = false;
     pickAddress(placeFullText(place), { latitude: place.lat, longitude: place.lng });
     Keyboard.dismiss();
     mapRef.current?.flyTo({ lat: place.lat, lng: place.lng, zoom: LOCATED_ZOOM, silent: true });
@@ -213,7 +201,6 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
           onMoveEnd={(event) => {
             if (event.byGesture) {
               seededRef.current = true;
-              followDeviceRef.current = false;
               setLocation({ latitude: event.lat, longitude: event.lng }, { manual: true });
             }
           }}

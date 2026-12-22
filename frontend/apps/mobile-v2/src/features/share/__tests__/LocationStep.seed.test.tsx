@@ -32,6 +32,7 @@ jest.mock('@/features/map/hooks', () => ({
       getCanAskAgain: () => true,
       position: null,
       accuracy: mockDevice.accuracy,
+      getAccuracy: () => mockDevice.accuracy,
       request: nextFix,
       refresh: nextFix,
     };
@@ -96,13 +97,34 @@ describe('LocationStep when the first GPS fix arrives late', () => {
   });
 
   it('shows the accuracy again after "Konumuma git" when it did not change', async () => {
-    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 });
-    useShareDraftStore.getState().setGpsAccuracy(30);
+    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 }, { source: 'gps', accuracy: 30 });
     renderWithProviders(<LocationStep />);
     await flush();
     expect(screen.getByText('Konum hassasiyeti iyi (±30 m)')).toBeTruthy();
     fireEvent.press(screen.getByText('Konumuma git'));
     await act(async () => mockDevice.pending[mockDevice.pending.length - 1]?.(GPS_FIX));
+    expect(screen.getByText('Konum hassasiyeti iyi (±12 m)')).toBeTruthy();
+  });
+
+  it('shows the accuracy the seeding fix came with, not the one from before it', async () => {
+    mockDevice.accuracy = null;
+    renderWithProviders(<LocationStep />);
+    await flush();
+    mockDevice.accuracy = 80;
+    await act(async () => mockDevice.pending[0]?.(GPS_FIX));
+    expect(screen.getByText('Konum hassasiyeti düşük (±80 m)')).toBeTruthy();
+  });
+
+  it('keeps the accuracy of the fix that placed the pin when a later one is better or worse', async () => {
+    const view = renderWithProviders(<LocationStep />);
+    await flush();
+    await act(async () => mockDevice.pending[0]?.(GPS_FIX));
+    expect(screen.getByText('Konum hassasiyeti iyi (±12 m)')).toBeTruthy();
+    // Back in the app the position is read again; the pin stays where it is.
+    mockDevice.accuracy = 90;
+    view.rerender(<LocationStep />);
+    await flush();
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
     expect(screen.getByText('Konum hassasiyeti iyi (±12 m)')).toBeTruthy();
   });
 });

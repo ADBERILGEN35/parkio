@@ -15,6 +15,7 @@ jest.mock('@/features/map/hooks', () => ({
     getCanAskAgain: () => mockCanAskAgain.current,
     position: null,
     accuracy: null,
+    getAccuracy: () => null,
     request: mockRequest,
     refresh: jest.fn(async () => null),
   }),

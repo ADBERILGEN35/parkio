@@ -159,10 +159,15 @@ describe('useLocation keeps the position and the permission current', () => {
     expect(result.current.accuracy).toBe(80);
 
     let refreshed: unknown = null;
+    let accuracyOfFix: number | null = null;
+    const { refresh, getAccuracy } = result.current;
     await act(async () => {
-      refreshed = await result.current.refresh();
+      refreshed = await refresh();
+      // Read before React renders again, as the share step does to store it with the pin.
+      accuracyOfFix = getAccuracy();
     });
     expect(refreshed).toEqual({ lat: 38.42018, lng: 27.14 });
+    expect(accuracyOfFix).toBe(12);
     expect(result.current.position).toEqual({ lat: 38.42018, lng: 27.14 });
     expect(result.current.accuracy).toBe(12);
   });

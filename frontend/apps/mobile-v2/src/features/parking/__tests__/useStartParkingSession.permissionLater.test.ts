@@ -29,6 +29,7 @@ function locationState(overrides: Partial<LocationState>): LocationState {
     getCanAskAgain: () => false,
     position: null,
     accuracy: null,
+    getAccuracy: () => null,
     request: jest.fn(async () => null),
     refresh: jest.fn(async () => null),
     ...overrides,
