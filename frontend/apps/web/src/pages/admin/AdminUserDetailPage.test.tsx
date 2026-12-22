@@ -11,6 +11,7 @@ import { AdminUserDetailPage } from './AdminUserDetailPage';
 const getUser = vi.fn();
 const suspendUser = vi.fn();
 const revokeAllSessions = vi.fn();
+const resendVerification = vi.fn();
 
 vi.mock('@/app/AppRuntimeContext', async () => {
   const actual = await vi.importActual<typeof import('@/app/AppRuntimeContext')>(
@@ -19,7 +20,7 @@ vi.mock('@/app/AppRuntimeContext', async () => {
   return {
     ...actual,
     useParkioSdk: () => ({
-      adminApi: { getUser, suspendUser, revokeAllSessions },
+      adminApi: { getUser, suspendUser, revokeAllSessions, resendVerification },
     }),
   };
 });
@@ -493,6 +494,85 @@ describe('AdminUserDetailPage after an action', () => {
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+  });
+});
+
+// One verification mail per address and cooldown: the refusal must not read like a failure.
+describe('AdminUserDetailPage verification mail too soon', () => {
+  const pending: AdminUserDetail = {
+    ...detail,
+    user: { ...detail.user, status: 'PENDING_VERIFICATION', emailVerified: false },
+  };
+
+  beforeEach(() => {
+    getUser.mockReset().mockResolvedValue(pending);
+    resendVerification.mockReset();
+  });
+
+  function tooSoon(retryAfterMs?: number) {
+    return toParkioError(
+      429,
+      {
+        code: 'RATE_LIMITED',
+        message: 'Backend text that is never shown.',
+        traceId: 'trace-429',
+        timestamp: '2026-12-22T10:00:00Z',
+      },
+      { retryAfterMs },
+    );
+  }
+
+  async function resend() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Resend verification' }));
+    const dialog = await screen.findByRole('dialog');
+    const reason = within(dialog).queryByRole('textbox');
+    if (reason) await user.type(reason, 'asked by phone');
+    await user.click(within(dialog).getByRole('button', { name: 'Resend' }));
+    return within(await screen.findByRole('dialog')).findByRole('alert');
+  }
+
+  it('says that a mail was just sent, and when to try again', async () => {
+    resendVerification.mockRejectedValue(tooSoon(42_000));
+    renderPage();
+
+    const alert = await resend();
+    expect(alert).toHaveTextContent('A verification email was just sent to this account');
+    expect(alert).toHaveTextContent(/42 seconds/);
+    expect(alert).not.toHaveTextContent('Backend text that is never shown.');
+  });
+
+  it('asks to wait when the server names no time', async () => {
+    resendVerification.mockRejectedValue(tooSoon());
+    renderPage();
+
+    expect(await resend()).toHaveTextContent('Please wait a moment and try again.');
+  });
+});
+
+describe('AdminUserDetailPage recent actions', () => {
+  it('says what an action on the account changed', async () => {
+    getUser.mockReset().mockResolvedValue({
+      ...detail,
+      recentAuditEvents: [
+        {
+          id: 'event-1',
+          occurredAt: '2026-12-20T09:00:00Z',
+          actorUserId: SIGNED_IN_USER_ID,
+          actorRoles: 'SUPER_ADMIN',
+          actionType: 'ADMIN_USER_ROLE_GRANTED',
+          targetResourceType: 'AuthUser',
+          targetResourceId: USER_ID,
+          result: 'SUCCESS',
+          reason: 'new moderator',
+          correlationId: 'corr-1',
+          details: { role: 'MODERATOR' },
+        },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByText('Role: Moderator')).toBeInTheDocument();
   });
 });
 

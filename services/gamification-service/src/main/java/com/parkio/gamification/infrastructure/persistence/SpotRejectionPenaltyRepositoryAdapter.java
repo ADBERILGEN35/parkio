@@ -28,7 +28,8 @@ public class SpotRejectionPenaltyRepositoryAdapter implements SpotRejectionPenal
                 ON CONFLICT (parking_spot_id) DO NOTHING
                 """, parkingSpotId, Timestamp.from(now));
         return jdbc.queryForObject("""
-                SELECT parking_spot_id, owner_user_id, moderator_rejected_at, applied_at, penalised_at
+                SELECT parking_spot_id, owner_user_id, moderator_rejected_at, applied_at, applied_event_id,
+                       penalised_at
                 FROM spot_rejection_penalties
                 WHERE parking_spot_id = ?
                 FOR UPDATE
@@ -39,11 +40,12 @@ public class SpotRejectionPenaltyRepositoryAdapter implements SpotRejectionPenal
     public void save(SpotRejection rejection) {
         jdbc.update("""
                 UPDATE spot_rejection_penalties
-                SET owner_user_id = ?, moderator_rejected_at = ?, applied_at = ?, penalised_at = ?
+                SET owner_user_id = ?, moderator_rejected_at = ?, applied_at = ?, applied_event_id = ?,
+                    penalised_at = ?
                 WHERE parking_spot_id = ?
                 """,
                 rejection.ownerUserId(), timestamp(rejection.moderatorRejectedAt()),
-                timestamp(rejection.appliedAt()), timestamp(rejection.penalisedAt()),
+                timestamp(rejection.appliedAt()), rejection.appliedEventId(), timestamp(rejection.penalisedAt()),
                 rejection.parkingSpotId());
     }
 
@@ -74,6 +76,7 @@ public class SpotRejectionPenaltyRepositoryAdapter implements SpotRejectionPenal
                 rs.getObject("owner_user_id", UUID.class),
                 instant(rs.getTimestamp("moderator_rejected_at")),
                 instant(rs.getTimestamp("applied_at")),
+                rs.getObject("applied_event_id", UUID.class),
                 instant(rs.getTimestamp("penalised_at")));
     }
 

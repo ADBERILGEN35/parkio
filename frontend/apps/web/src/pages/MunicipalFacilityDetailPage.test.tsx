@@ -196,6 +196,35 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
   });
 
+  it('calls a full car park full (E2E-WB-29)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      availableSpaces: 0,
+      capacityTotal: 60,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    const { unmount } = renderDetail(`/facilities/${FACILITY_ID}`);
+    const badge = await screen.findByTestId('municipal-full');
+    expect(badge).toHaveTextContent('Full');
+
+    // An ageing "full" is no longer certain, and does not look as if it were.
+    unmount();
+    stubFacility({
+      availableSpaces: 0,
+      capacityTotal: 60,
+      freshness: 'AGING',
+      availabilityFreshness: 'AGING',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect((await screen.findByTestId('municipal-full')).className).not.toBe(badge.className);
+    expect(screen.getByTestId('municipal-occupancy-available')).toHaveTextContent('0');
+  });
+
   it('downgrades live occupancy older than the freshness bound and shows its age (#669)', async () => {
     stubFacility({
       contributingSourceKeys: ['istanbul-ispark-parks'],

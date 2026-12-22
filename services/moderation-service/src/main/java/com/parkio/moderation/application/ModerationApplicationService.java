@@ -433,7 +433,8 @@ public class ModerationApplicationService {
      * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
      * whatever the action, before parking-service is asked anything. An erased moderator's decision is
      * refused: {@code FORBIDDEN}. An account action on a case about an erased account is refused:
-     * {@code INVALID_CASE_STATE}.
+     * {@code INVALID_CASE_STATE}. Nobody decides a case about their own account except a super admin, who may
+     * not suspend themselves either: {@code OWN_CASE_DECISION}.
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
@@ -464,6 +465,12 @@ public class ModerationApplicationService {
             refuseIfSpotReviewEnded(moderationCase.targetId());
         }
         refuseOwnAccountCase(moderationCase, command.moderatorId(), command.callerIsSuperAdmin());
+        if (action == ModerationAction.SUSPEND_USER && moderationCase.targetsUser(command.moderatorId())) {
+            // As in the admin panel, not even a super admin suspends their own account: they could not sign in to
+            // undo it. auth-service would refuse the last one, and the case would say something else happened.
+            throw new ModerationException(ModerationErrorCode.OWN_CASE_DECISION,
+                    "Nobody can suspend their own account; another super admin decides.");
+        }
         refuseOwnSpotDecision(moderationCase, command.moderatorId());
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             // The spot's review may have failed while parking-service answered. Under the spot's
@@ -720,8 +727,10 @@ public class ModerationApplicationService {
      * The id an event names for a user (D-P7): the sentinel when the user was erased, never their id. A row an
      * earlier erasure left behind can still name an erased user (an id written back before erasure raised the
      * version, which the erasure backfill moves), and nothing this service sends names them again. The tombstones
-     * are read without the fence's lock: an erasure that commits after this read raised the version of the case or
-     * appeal the id came from, so the decision fails its version check and sends nothing.
+     * are read without the fence's lock. An erasure that commits after this read and before the decision raised
+     * the version of the case or appeal the id came from, so the decision fails its version check and sends
+     * nothing. One that commits after the decision finds the event already ordered before it, like that of any
+     * decision made a moment earlier.
      */
     private UUID publishedUserId(UUID userId) {
         return isErasedUser(userId) ? AccountErasureHandler.ERASED_USER_SENTINEL : userId;

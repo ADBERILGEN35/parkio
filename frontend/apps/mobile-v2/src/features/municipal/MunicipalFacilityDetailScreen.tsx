@@ -465,7 +465,7 @@ function Metric({
       <AppText
         variant={emphasis ? 'countdownLg' : 'titleLg'}
         tabular
-        color={emphasis ? colors.primary : colors.onSurface}
+        color={emphasis ? colors.primaryInk : colors.onSurface}
       >
         {value}
       </AppText>

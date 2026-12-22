@@ -140,7 +140,7 @@ export default function ProfileScreen() {
           {appConfig.features.smartParkingAssistant && (
             <ListRow icon="bookmark-outline" label={t('profile.menu.savedPlaces')} onPress={() => router.push('/(main)/profile/saved-places')} />
           )}
-          <ListRow icon="bell-outline" label={t('profile.menu.notifications')} onPress={() => router.push('/(main)/profile/preferences')} />
+          <ListRow icon="tune-variant" label={t('profile.menu.notifications')} onPress={() => router.push('/(main)/profile/preferences')} />
           {appConfig.features.smartReturn && (
             <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={t('smartReturn.beta')} onPress={() => router.push('/(main)/smart-return')} />
           )}
@@ -168,7 +168,7 @@ export default function ProfileScreen() {
           <ListRow
             icon="translate"
             label={t('profile.menu.language')}
-            sublabel={locale === 'tr' ? 'Türkçe' : 'English'}
+            sublabel={t(`onboarding.language.${locale}`)}
             onPress={() => setLanguageSheet(true)}
           />
           <ListRow

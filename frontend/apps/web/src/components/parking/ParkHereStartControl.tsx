@@ -1,3 +1,4 @@
+import type { LatLng } from '@parkio/geo';
 import {
   NetworkError,
   TimeoutError,
@@ -11,18 +12,23 @@ import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
-import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
+import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
-import {
-  acquireBrowserPosition,
-  type BrowserGeolocationFailure,
-} from './acquireBrowserPosition';
+import { acquireBrowserPosition } from './acquireBrowserPosition';
+import type { PinQuestion } from './ParkHerePinDialog';
+import { loadParkingParts, loadedParkingParts, offerReloadAfterRetry, preloadParkingParts } from './parkingParts';
 
-export type ParkHerePhase = 'idle' | 'locating' | 'saving';
+export type ParkHerePhase = 'idle' | 'locating' | 'loading' | 'saving';
+
+/**
+ * Above this the car could be shown in another street: a desktop without GPS is often located by its
+ * network, kilometres off.
+ */
+const MAX_ACCURACY_METERS = 100;
 
 export interface ParkHereStartControlProps {
   className?: string;
@@ -44,46 +50,60 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const queryClient = useQueryClient();
   const startMutation = useStartParkingSessionMutation();
   const [phase, setPhase] = useState<ParkHerePhase>('idle');
+  const [question, setQuestion] = useState<PinQuestion | null>(null);
   const inFlightRef = useRef(false);
+  const missedDialogRef = useRef(false);
+  const regionRef = useRef<HTMLDivElement>(null);
 
-  const busy = phase === 'locating' || phase === 'saving';
+  const busy = phase !== 'idle';
 
-  const geoMessage = useCallback(
-    (reason: BrowserGeolocationFailure): string => {
-      switch (reason) {
-        case 'unsupported':
-          return t('parkingSession.start.geoUnsupported');
-        case 'denied':
-          return t('parkingSession.start.geoDenied');
-        case 'timeout':
-          return t('parkingSession.start.geoTimeout');
-        case 'unavailable':
-        default:
-          return t('parkingSession.start.geoUnavailable');
-      }
-    },
-    [t],
-  );
-
-  const start = useCallback(async () => {
+  const start = useCallback(async (marked?: LatLng) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
 
-    try {
-      setPhase('locating');
-      const position = await acquireBrowserPosition();
-      // Geolocation can resolve after logout — never write private session data then.
-      if (!authStore.getState().isAuthenticated) {
-        setPhase('idle');
+    // The button stays busy until the dialog is there, so the dialog takes the focus from the button.
+    const ask = async (next: PinQuestion) => {
+      if (!loadedParkingParts()) setPhase('loading');
+      const failure = await loadParkingParts().then(
+        () => null,
+        (error: unknown) => ({ error }),
+      );
+      setPhase('idle');
+      // Signed out, or on another page by now.
+      if (!authStore.getState().isAuthenticated || !regionRef.current) return;
+      if (!failure) {
+        setQuestion(next);
         return;
       }
-      if (!position.ok) {
-        showError(geoMessage(position.reason));
-        setPhase('idle');
-        return;
+      showError(t('parkingSession.start.pinFailed'));
+      if (missedDialogRef.current) void offerReloadAfterRetry(failure.error);
+      missedDialogRef.current = true;
+    };
+
+    try {
+      let place = marked;
+      if (!place) {
+        setPhase('locating');
+        // What the press may need next, asked for now: a car park under ground may have no connection later.
+        preloadParkingParts();
+        const position = await acquireBrowserPosition();
+        // Geolocation can resolve after logout — never write private session data then.
+        if (!authStore.getState().isAuthenticated) {
+          setPhase('idle');
+          return;
+        }
+        if (!position.ok) {
+          await ask({ reason: position.reason });
+          return;
+        }
+        place = { lat: position.latitude, lng: position.longitude };
+        if (isUsableParkedCoordinate(place.lat, place.lng) && position.accuracy > MAX_ACCURACY_METERS) {
+          await ask({ found: place, accuracy: position.accuracy });
+          return;
+        }
       }
 
-      if (!isUsableParkedCoordinate(position.latitude, position.longitude)) {
+      if (!isUsableParkedCoordinate(place.lat, place.lng)) {
         showError(t('parkingSession.start.invalidCoordinates'));
         setPhase('idle');
         return;
@@ -96,10 +116,8 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
 
       setPhase('saving');
       try {
-        await startMutation.mutateAsync({
-          latitude: position.latitude,
-          longitude: position.longitude,
-        });
+        await startMutation.mutateAsync({ latitude: place.lat, longitude: place.lng });
+        setQuestion(null);
         trackParkingSessionStarted('map_location');
         showSuccess(t('parkingSession.start.success'));
         setPhase('idle');
@@ -110,57 +128,49 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
           } catch {
             // Cache may still be empty; toast still explains the conflict.
           }
+          setQuestion(null);
           trackParkHereFailed('conflict', 'map_location');
           showInfo(t('parkingSession.start.alreadyActive'));
-          setPhase('idle');
-          return;
-        }
-
-        if (error instanceof UnauthorizedError) {
+        } else if (error instanceof UnauthorizedError) {
           trackParkHereFailed('error', 'map_location');
           showError(t('parkingSession.start.unauthorized'));
-          setPhase('idle');
-          return;
-        }
-
-        if (error instanceof NetworkError || error instanceof TimeoutError) {
+        } else if (error instanceof NetworkError || error instanceof TimeoutError) {
           trackParkHereFailed('error', 'map_location');
           showError(t('parkingSession.start.networkError'));
-          setPhase('idle');
-          return;
-        }
-
-        if (isParkioApiError(error) && error.status >= 500) {
+        } else if (isParkioApiError(error) && error.status >= 500) {
           showError(t('parkingSession.start.serverError'));
-          setPhase('idle');
-          return;
+        } else {
+          // The shared catalogue's message for the code (#674), never the backend's English text.
+          showError(
+            isParkioApiError(error)
+              ? describeLocalizedApiError(error, t).message
+              : t('parkingSession.start.networkError'),
+          );
         }
-
-        // The shared catalogue's message for the code (#674), never the backend's English text.
-        showError(
-          isParkioApiError(error)
-            ? describeLocalizedApiError(error, t).message
-            : t('parkingSession.start.networkError'),
-        );
         setPhase('idle');
       }
     } finally {
       inFlightRef.current = false;
     }
-  }, [authStore, geoMessage, queryClient, sdk, startMutation, t]);
+  }, [authStore, queryClient, sdk, startMutation, t]);
 
   const label =
     phase === 'locating'
       ? t('parkingSession.start.locating')
-      : phase === 'saving'
-        ? t('parkingSession.start.saving')
-        : t('parkingSession.start.cta');
+      : phase === 'loading'
+        ? t('common:actions.loading')
+        : phase === 'saving'
+          ? t('parkingSession.start.saving')
+          : t('parkingSession.start.cta');
 
+  const PinDialog = loadedParkingParts()?.ParkHerePinDialog;
   const button = (
     <Button
       type="button"
-      className={compact ? 'shrink-0' : 'mt-md w-full'}
-      disabled={busy}
+      className={cn('aria-disabled:opacity-60', compact ? 'shrink-0' : 'mt-md w-full')}
+      // Not `disabled`: a focused button that becomes disabled drops the focus, and the dialog could not
+      // give it back. A press while it is busy does nothing (`inFlightRef`).
+      aria-disabled={busy}
       aria-busy={busy}
       aria-label={t('parkingSession.start.a11y')}
       data-testid="park-here-cta"
@@ -176,6 +186,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
 
   return (
     <div
+      ref={regionRef}
       role="region"
       aria-label={t('parkingSession.start.regionAria')}
       data-testid="park-here-start"
@@ -209,6 +220,14 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       </div>
 
       {button}
+      {question && PinDialog ? (
+        <PinDialog
+          question={question}
+          saving={phase === 'saving'}
+          onSave={(place) => void start(place)}
+          onClose={() => setQuestion(null)}
+        />
+      ) : null}
     </div>
   );
 }

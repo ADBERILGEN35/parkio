@@ -86,7 +86,7 @@ function DecisionItem({
           accessibilityLabel={t('reports.viewSpot')}
           style={styles.spotLink}
         >
-          <AppText variant="labelMd" color={colors.primary}>
+          <AppText variant="labelMd" color={colors.primaryInk}>
             {t('reports.viewSpot')}
           </AppText>
         </PressableScale>

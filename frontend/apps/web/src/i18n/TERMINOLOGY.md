@@ -163,7 +163,7 @@ The forms add a second line or a hint so each option can be matched to the other
 | Web profile, under `SMALL_CAR` | Hatchback | Hatchback |
 | Web share form, under `HATCHBACK` | Küçük araç | Small car |
 | Web share form, under `ANY` | Kamyonet dahil | Trucks included |
-| Web share form, field hint | Uyanların tümünü seçin. | Select all that fit. |
+| Web share form, field hint | Uyanların tümünü seçin. “Tüm araçlar” tek başına seçilir. | Select all that fit. “All vehicles” is chosen on its own. |
 | Mobile share step, field hint | Uyanların tümünü seçin. Hatchback, profildeki küçük araçtır; kamyonete yalnızca “Tüm araçlar” uyar. | Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck. |
 | Mobile "+N" size chip, read by screen readers | {count} boyut daha | and {count} more |
 | Mobile profile, under the chips | Küçük araç, park yeri paylaşırken “Hatchback” olarak geçer. | When you share a spot, a small car is listed as “Hatchback”. |

@@ -51,7 +51,7 @@
     "accounts": "Accounts",
     "platformActivity": "Platform activity (analytics)",
     "analyticsUnavailable": "Platform analytics unavailable. Account KPIs above still reflect auth-service data.",
-    "verificationCountsNote": "Verified and unverified counts leave out deleted accounts and accounts being deleted.",
+    "verificationCountsNote": "Verified and unverified counts leave out deleted accounts and accounts being deleted. The verification rate is the verified share of the two counts together.",
     "metrics": {
       "totalUsers": "Total users",
       "verified": "Verified",
@@ -112,12 +112,13 @@
     "resendVerification": {
       "confirmationTitle": "Resend verification",
       "confirmationDescription": "Send a new verification email if the account is pending.",
+      "tooSoon": "A verification email was just sent to this account, or too many requests were made. Please wait a moment and try again.",
       "confirmLabel": "Resend",
       "button": "Resend verification"
     },
     "revokeSession": {
       "confirmationTitle": "Revoke session",
-      "confirmationDescription": "Revoke a single refresh-token session.",
+      "confirmationDescription": "This session ends at once on its device. The account stays signed in on its other devices.",
       "confirmLabel": "Revoke",
       "button": "Revoke"
     },
@@ -204,6 +205,15 @@
     },
     "targets": {
       "AuthUser": "account"
+    },
+    "details": {
+      "role": "Role: {{role}}",
+      "revokedCount": "Sessions ended: {{count}}",
+      "session": "Session: {{id}}",
+      "moderation": "Decided on a moderation case",
+      "moderationReason": "Decided on a moderation case (opened for: {{reason}})",
+      "case": "Case: {{id}}",
+      "errorCode": "Error code: {{code}}"
     }
   },
   "waitlist": {

@@ -35,7 +35,7 @@ export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnB
         style={styles.row}
       >
         <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="home-clock-outline" size={18} color={colors.primary} />
+          <MaterialCommunityIcons name="home-clock-outline" size={18} color={colors.primaryInk} />
         </View>
         <View style={styles.labels}>
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
@@ -83,7 +83,7 @@ export function SmartReturnOutcomeBanner({ onPress, onDismiss }: SmartReturnOutc
         testID="smart-return-outcome"
       >
         <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="home-map-marker" size={18} color={colors.primary} />
+          <MaterialCommunityIcons name="home-map-marker" size={18} color={colors.primaryInk} />
         </View>
         <View style={styles.labels}>
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>

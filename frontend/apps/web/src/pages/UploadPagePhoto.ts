@@ -1,3 +1,5 @@
+import { MEDIA_MIN_SHORT_SIDE_PX } from '@parkio/validation';
+
 /** Longest edge of a shared spot photo; larger camera images are reduced in the browser. */
 export const SPOT_PHOTO_MAX_EDGE = 2048;
 const JPEG_QUALITY = 0.85;
@@ -16,7 +18,11 @@ export class UnreadablePhotoError extends Error {
   }
 }
 
-/** Size that fits `maxEdge` on the longer side, keeping the aspect ratio; never enlarges. */
+/**
+ * Size that fits `maxEdge` on the longer side, keeping the aspect ratio; never enlarges. A long
+ * photo (a panorama) is reduced only until its shorter side is {@link MEDIA_MIN_SHORT_SIDE_PX}:
+ * media-service refuses a smaller one, so the reduction must not make a good photo too small.
+ */
 export function fitWithinEdge(
   width: number,
   height: number,
@@ -24,7 +30,7 @@ export function fitWithinEdge(
 ): { width: number; height: number } {
   const longest = Math.max(width, height);
   if (longest <= maxEdge) return { width, height };
-  const scale = maxEdge / longest;
+  const scale = Math.max(maxEdge / longest, Math.min(1, MEDIA_MIN_SHORT_SIDE_PX / Math.min(width, height)));
   return {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),
@@ -51,10 +57,9 @@ async function decodeOriented(file: File): Promise<ImageBitmap> {
 }
 
 /**
- * Decodes the photo with its orientation applied, reduces it to at most
- * {@link SPOT_PHOTO_MAX_EDGE} px on the longer side and re-encodes it as JPEG. Large camera
- * and panorama images then upload quickly and stay inside the server's pixel limits, and a
- * file the browser cannot read is refused before anything is sent.
+ * Decodes the photo with its orientation applied, reduces it ({@link fitWithinEdge}) and re-encodes
+ * it as JPEG. Large camera and panorama images then upload quickly and stay inside the server's
+ * pixel limits, and a file the browser cannot read is refused before anything is sent.
  */
 export async function prepareSpotPhoto(file: File): Promise<PreparedSpotPhoto> {
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {

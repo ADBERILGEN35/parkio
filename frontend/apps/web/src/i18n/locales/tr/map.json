@@ -166,7 +166,7 @@
     "sectionSubtitle": "Resmi envanter — topluluk park yerlerinden ayrı",
     "sectionAria": "Belediye otopark tesisleri",
     "unnamedFacility": "Belediye otopark tesisi",
-    "markerAria": "Belediye otopark tesisi: {{name}}",
+    "markerAria": "Belediye otopark tesisi: {{name}}, {{occupancy}}",
     "previewAria": "Seçili belediye tesisi: {{name}}",
     "searchingAria": "Belediye otopark tesisleri aranıyor",
     "emptyTitle": "Yakında belediye tesisi yok",
@@ -185,7 +185,7 @@
     "resultsCapped": "En yakın {{limit}} tesis gösteriliyor — gösterilmeyen tesislere ulaşmak için arama yarıçapını değiştirin (veya Daralt). Harita yakınlaştırması tek başına aramayı değiştirmez.",
     "roadsideCapped": "En yakın {{limit}} cadde üzeri park alanı gösteriliyor. Diğerlerini görmek için onlara daha yakın bir yerde arayın.",
     "roadsideRadius": "Cadde üzeri park alanları yalnızca {{radius}} içinde gösterilir.",
-    "resultAria": "{{inventory}}: {{name}}, {{distance}}",
+    "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
     "filterResultsAria": "Belediye tesislerini filtrele",
     "filterStateAria_one": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
     "filterStateAria_other": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
@@ -201,6 +201,10 @@
     "availabilityInvalid": "Canlı doluluk doğrulanamadı",
     "spacesAvailable": "{{available}} boş / {{capacity}} kapasite",
     "capacityOnly": "{{capacity}} kapasite",
+    "spacesOnly": "{{available}} boş",
+    "full": "Dolu",
+    "occupancyStale": "Doluluk güncel değil",
+    "occupancyUnknown": "Doluluk bilinmiyor",
     "summaryBreakdown": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi",
     "summaryBreakdownWithStale": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi · {{staleLive}} canlı veri güncel değil",
     "refreshFailed": "Belediye otoparkları yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
@@ -292,7 +296,6 @@
       "alreadyLeft": "Zaten ayrıldım",
       "confirmBusy": "Onaylanıyor…",
       "confirmSuccess": "Teşekkürler — park oturumunuz aktif kalmaya devam ediyor.",
-      "requiredBeforeFind": "Arabanızı bulmadan önce hâlâ park halinde olup olmadığınızı onaylayın.",
       "leaveTitle": "Park yerinden ayrılıyor musunuz?",
       "leaveBody": "Ayrıldıktan sonra bu park konumuna geri navigasyon yapamazsınız.",
       "leaveConfirmAria": "Hâlâ park halinde kontrolünden sonra ayrılmayı onaylayın",
@@ -329,9 +332,14 @@
       "a11y": "Park kaydını iptal et: yanlışlıkla başlattığınız oturumu iptal edin",
       "confirmAria": "Park oturumu iptalini onayla",
       "confirmBody": "Yalnızca bu park oturumunu yanlışlıkla başlattıysanız iptal edin. Kayıtlı park kaydı iptal edilir.",
+      "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+      "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
+      "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
       "confirmCta": "İptali onayla",
       "busy": "İptal ediliyor…",
-      "success": "Park oturumu iptal edildi."
+      "success": "Park oturumu iptal edildi.",
+      "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
+      "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı."
     },
     "terminal": {
       "stillActive": "Park oturumunuz hâlâ aktif.",
@@ -352,13 +360,19 @@
       "success": "Park konumu kaydedildi.",
       "alreadyActive": "Zaten aktif bir park oturumunuz var.",
       "geoUnsupported": "Bu tarayıcıda konum desteklenmiyor.",
-      "geoDenied": "Park etmek için konum izni gerekli.",
       "geoTimeout": "Konum isteği zaman aşımına uğradı. Tekrar deneyin.",
       "geoUnavailable": "Konumunuz alınamadı. Tekrar deneyin.",
       "invalidCoordinates": "Bu konum kullanılamadı. Tekrar deneyin.",
       "unauthorized": "Park oturumu başlatmak için tekrar giriş yapın.",
       "serverError": "Park oturumu başlatılamadı. Tekrar deneyin.",
-      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin."
+      "networkError": "Ağ hatası. Bağlantınızı kontrol edip tekrar deneyin.",
+      "pinTitle": "Arabanız nerede?",
+      "pinDenied": "Parkio’nun konum izni kapalı. Açmak için tarayıcınızın adres çubuğundaki site ayarlarından konuma izin verin ve “Park ettim”e yeniden basın.",
+      "pinInaccurate": "Konumunuz ancak yaklaşık {{accuracy}} hata payıyla bulundu; arabanız haritada yanlış yerde görünebilir. Doğru noktayı işaretleyin ya da bu konumu olduğu gibi kaydedin.",
+      "pinHint": "Arabanızın yerini aratabilir ya da haritada işaretleyebilirsiniz.",
+      "pinSet": "Arabanızın yeri işaretlendi.",
+      "pinSave": "Bu yeri kaydet",
+      "pinFailed": "Arabanızın yerini işaretleyeceğiniz pencere açılamadı. Bağlantınızı kontrol edip “Park ettim”e yeniden basın."
     }
   },
   "parkedCar": {
@@ -407,6 +421,7 @@
     "candidateCount_other": "{{count}} seçenek",
     "partialInventory": "Bazı park kaynakları şu anda kullanılamıyor.",
     "recommendationsError": "Park önerileri yüklenemedi. Tekrar deneyin.",
+    "recommendationsLoading": "Park önerileri yükleniyor",
     "retry": "Tekrar dene",
     "emptyTitle": "Bu hedefin yakınında uygun park seçeneği bulunamadı.",
     "emptyDescription": "Farklı bir hedef deneyin veya haritada yakındaki keşfe dönün.",
@@ -421,6 +436,17 @@
     "freshnessAging": "Güncellenen doluluk",
     "freshnessStale": "Eski doluluk verisi",
     "freshnessStatic": "Canlı doluluk paylaşılmıyor",
+    "titleFallback": {
+      "community": "Topluluk park yeri",
+      "municipal": "Belediye otoparkı",
+      "onStreet": "Cadde üzeri otopark",
+      "offStreet": "Otopark"
+    },
+    "communityStatus": {
+      "active": "Aktif",
+      "verified": "Doğrulandı",
+      "suspicious": "Topluluk uyarısı var"
+    },
     "reasonsAria": "Öneri nedenleri",
     "reasons": {
       "closeToDestination": "Hedefe yakın",
@@ -448,6 +474,7 @@
       "empty": "Henüz yok",
       "loading": "Yükleniyor…",
       "parkingFallback": "Favori otopark",
+      "closeList": "Kapat: {{title}}",
       "pickHome": "Ev adresinizi seçin",
       "pickWork": "İş adresinizi seçin",
       "homeSaved": "Ev adresiniz kaydedildi.",

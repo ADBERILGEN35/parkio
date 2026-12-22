@@ -73,8 +73,11 @@ today (owner decision "align with web", 2026-11-30, applied in #679).
 | Mobile build profile | Mirrors web build | API |
 | --- | --- | --- |
 | `development` | development: `frontend/apps/web/.env.example` | local gateway: `localhost:8080` on web, `10.0.2.2:8080` from the Android emulator |
-| `preview`, `hosted-beta` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` |
-| `production` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` |
+| `preview`, `hosted-beta` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` on mobile, `https://app.parkio.dev/api/v1` on web |
+| `production` | hosted-beta: `docker/web-hosted-beta.release-bake.env` | `https://api.parkio.dev/api/v1` on mobile, `https://app.parkio.dev/api/v1` on web |
+
+Both addresses are the same API: Caddy proxies them to the same gateway with the same rules
+(`web-same-origin-api.md`). Mobile builds stay on the API host.
 
 `api.parkio.dev` runs the hosted-beta compose set today, so the `production` store build
 (`EXPO_PUBLIC_APP_ENV=production`) uses the hosted-beta flags.

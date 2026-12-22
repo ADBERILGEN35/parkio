@@ -1,3 +1,4 @@
+import { toParkioError } from '@parkio/api-client';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -118,7 +119,41 @@ describe('AdminWaitlistPage confirmed export', () => {
     expect(exportConfirmedCsv).toHaveBeenCalledWith({
       confirmedFrom: new Date('2026-09-01T00:00').toISOString(),
       confirmedTo: undefined,
+      lang: 'en',
     });
+  });
+
+  // Excel in Turkish separates columns with a semicolon: the server decides by the language asked for.
+  it('asks for the file in the language of the page', async () => {
+    exportConfirmedCsv.mockResolvedValue({ csv: 'email\n', truncated: false, matchingRows: 1, rowLimit: 50000 });
+    await withLocale('tr');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /CSV/ }));
+
+    await waitFor(() =>
+      expect(exportConfirmedCsv).toHaveBeenCalledWith(expect.objectContaining({ lang: 'tr' })),
+    );
+  });
+
+  it('names the code and the trace id when the export is refused', async () => {
+    exportConfirmedCsv.mockRejectedValue(
+      toParkioError(503, {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Backend text that is never shown.',
+        traceId: 'trace-export',
+        timestamp: '2026-12-09T10:00:00Z',
+      }),
+    );
+    await withLocale('en');
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export confirmed CSV' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('SERVICE_UNAVAILABLE');
+    expect(alert).toHaveTextContent('trace-export');
+    expect(alert).not.toHaveTextContent('Backend text that is never shown.');
   });
 
   it('saves the CSV with exactly one UTF-8 BOM', async () => {

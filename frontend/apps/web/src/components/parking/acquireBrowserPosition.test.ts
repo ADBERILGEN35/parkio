@@ -17,7 +17,7 @@ describe('acquireBrowserPosition', () => {
       value: {
         getCurrentPosition: (success: PositionCallback) => {
           success({
-            coords: { latitude: 38.42, longitude: 27.14 },
+            coords: { latitude: 38.42, longitude: 27.14, accuracy: 25 },
           } as GeolocationPosition);
         },
       },
@@ -27,6 +27,7 @@ describe('acquireBrowserPosition', () => {
       ok: true,
       latitude: 38.42,
       longitude: 27.14,
+      accuracy: 25,
     });
   });
 

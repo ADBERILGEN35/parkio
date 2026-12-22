@@ -1,5 +1,6 @@
 package com.parkio.auth.application;
 
+import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.DurableErasurePutResult;
 import com.parkio.auth.application.port.DurableErasureReceipt;
@@ -96,6 +97,7 @@ public class AccountErasureApplicationService {
      * comparison.
      */
     private LoginFailureTracker loginFailures;
+    private AdminAuditEventRepository adminAuditEvents;
 
     public AccountErasureApplicationService(
             AuthUserRepository users,
@@ -199,6 +201,18 @@ public class AccountErasureApplicationService {
     @Autowired(required = false)
     void setLoginFailureTracker(LoginFailureTracker loginFailures) {
         this.loginFailures = loginFailures;
+    }
+
+    @Autowired
+    void setAdminAuditEvents(AdminAuditEventRepository adminAuditEvents) {
+        this.adminAuditEvents = adminAuditEvents;
+    }
+
+    /** The audit log keeps that and by whom an account was suspended or restored, not on which case. */
+    private void forgetModerationCases(UUID userId) {
+        if (adminAuditEvents != null) {
+            adminAuditEvents.forgetModerationCases(userId);
+        }
     }
 
     @Transactional
@@ -381,7 +395,8 @@ public class AccountErasureApplicationService {
 
     /**
      * Completes the request once the ACK has committed, if the evidence store holds its record. A store failure
-     * means "not ready": the ACK is kept, and the durable worker's reconcile completes the request later.
+     * means "not ready": the ACK is kept, and the durable worker completes the request later, with its persist
+     * retry when the record was never stored or with its reconcile when it was.
      */
     private void completeAfterCommitWhenRecorded(UUID requestId) {
         Runnable attempt = () -> {
@@ -506,6 +521,7 @@ public class AccountErasureApplicationService {
         user.finishErasure(tombstoneEmail, passwordHasher.hash(UUID.randomUUID().toString()), now);
         users.save(user);
         outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
+        forgetModerationCases(user.id());
         log.info("erasure restore replay service=auth status=ERASED");
     }
 
@@ -633,6 +649,7 @@ public class AccountErasureApplicationService {
                 user.finishErasure(tombstoneEmail, replacementHash, mutationTime);
                 users.save(user);
                 outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
+                forgetModerationCases(user.id());
             }
             metrics.completed(Duration.between(requestedAt, mutationTime));
             log.info("erasure completed requestId={} service=auth status=COMPLETE", claim.requestId());
@@ -820,6 +837,7 @@ public class AccountErasureApplicationService {
             users.save(user);
             // AUTHINF-11: the stored registration event keeps no address or name either.
             outbox.forgetRegistrationDetails(user.id(), tombstoneEmail);
+            forgetModerationCases(user.id());
         }
         request.markComplete(now);
         requests.save(request);

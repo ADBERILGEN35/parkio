@@ -62,7 +62,6 @@ class RefundsAndTrustLedgerPostgresIT {
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM spot_rejection_penalties");
-        jdbc.update("DELETE FROM event_producer_milestones");
         jdbc.update("DELETE FROM point_transactions");
         jdbc.update("DELETE FROM trust_adjustments");
         jdbc.update("DELETE FROM trust_scores");
@@ -78,7 +77,7 @@ class RefundsAndTrustLedgerPostgresIT {
         UUID spot = UUID.randomUUID();
         UUID caseId = UUID.randomUUID();
         jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 60)", owner);
-        service.handleParkingSpotRejectedByModerator(decision(spot, owner));
+        rejectedByModerator(spot, owner);
         assertThat(total(owner)).isEqualTo(35);
         assertThat(trust(owner)).isEqualTo(90);
 
@@ -173,8 +172,6 @@ class RefundsAndTrustLedgerPostgresIT {
         UUID owner = UUID.randomUUID();
         UUID spot = UUID.randomUUID();
         jdbc.update("INSERT INTO user_level_progress (user_id, total_points) VALUES (?, 60)", owner);
-        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
-                UUID.randomUUID(), UUID.randomUUID(), "AI", "UNUSABLE_IMAGE", null, T0.minusSeconds(86_400)));
 
         service.handleParkingSpotRejectedByModerator(decision(spot, owner));
         service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
@@ -338,7 +335,7 @@ class RefundsAndTrustLedgerPostgresIT {
                 UUID.randomUUID(), user);
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
                 UUID.randomUUID(), T0));
-        service.handleParkingSpotRejectedByModerator(decision(spot, user));
+        rejectedByModerator(spot, user);
         service.handleModerationDecisionReversed(reversal(caseId, user, "PARKING_SPOT", spot, "REJECT"));
         service.handleModerationCaseResolved(new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(),
                 "USER", user, "REDUCE_TRUST", "ABUSE_REPORT", UUID.randomUUID(), T0));
@@ -384,6 +381,13 @@ class RefundsAndTrustLedgerPostgresIT {
                                                 reverses_transaction_id)
                 VALUES (?, ?, ?, 'PENALTY_ILLEGAL_RISK', 'EARNED', 25, ?)
                 """, id, user, key, reverses);
+    }
+
+    /** A moderator's rejection that parking-service applied. */
+    private void rejectedByModerator(UUID spot, UUID owner) {
+        service.handleParkingSpotRejectedByModerator(decision(spot, owner));
+        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot,
+                owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", null, T0.plusSeconds(1)));
     }
 
     private static ParkingSpotRejectedByModeratorEvent decision(UUID spot, UUID owner) {

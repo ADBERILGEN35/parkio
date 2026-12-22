@@ -12,12 +12,30 @@
   },
   "daily": {
     "title": "Günlük anlık görüntüler",
-    "emptyTitle": "Henüz günlük anlık görüntü yok",
+    "from": "Başlangıç günü (UTC)",
+    "to": "Bitiş günü (UTC)",
+    "show": "Göster",
+    "problem": {
+      "missing": "Başlangıç ve bitiş gününü girin.",
+      "reversed": "Başlangıç günü bitiş gününden sonra olamaz.",
+      "tooLong": "En fazla {{days}} günlük bir aralık seçin."
+    },
+    "emptyTitle": "Bu aralıkta günlük anlık görüntü yok",
     "headers": {
       "date": "Tarih (UTC)",
       "metric": "Metrik",
       "events": "Olaylar",
       "sum": "Toplam"
+    }
+  },
+  "refunds": {
+    "title": "Geri verilen cezalar ve geri alınan ödüller",
+    "empty": "Bu aralıkta geri verilen ceza veya geri alınan ödül yok.",
+    "headers": {
+      "penaltyRefunds": "Geri verilen ceza",
+      "penaltyRefundPoints": "Geri verilen puan",
+      "rewardReversals": "Geri alınan ödül",
+      "rewardReversalPoints": "Geri alınan puan"
     }
   },
   "parking": {

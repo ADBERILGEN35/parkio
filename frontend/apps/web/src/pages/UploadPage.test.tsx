@@ -56,15 +56,23 @@ function StubPicker({
   onPick,
   latitude,
   longitude,
+  view,
 }: {
   onPick: (lat: number, lng: number) => void;
   latitude: number | null;
   longitude: number | null;
+  view?: { lat: number; lng: number; approximate?: boolean } | null;
 }) {
   // The real map throws during render for a latitude outside ±90.
   if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
   return (
-    <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
+    <button
+      type="button"
+      onClick={() => onPick(41.5, 29.5)}
+      data-testid="picker"
+      data-pin={`${latitude},${longitude}`}
+      data-view={view ? `${view.lat},${view.lng}${view.approximate ? ' (area)' : ''}` : ''}
+    >
       stub-pick-location
     </button>
   );
@@ -141,6 +149,7 @@ function renderUpload({ strict = false }: { strict?: boolean } = {}) {
       <Route path="/spots/:spotId" element={<div>Spot detail</div>} />
       <Route path="/map" element={<div>Map stub</div>} />
       <Route path="/my-spots" element={<div>My spots stub</div>} />
+      <Route path="/login" element={<div>Login stub</div>} />
     </Routes>,
     { initialEntries: ['/upload'], runtime, strict },
   );
@@ -324,6 +333,621 @@ describe('UploadPage', () => {
     expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
   });
 
+  describe('what a screen reader and the keyboard get (E2E-WE-22)', () => {
+    it('describes each step heading, which takes the focus, with its place in the four steps', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+
+      await completePhotoStep(user);
+      const heading = screen.getByRole('heading', { level: 1, name: 'Location' });
+      expect(heading).toHaveFocus();
+      expect(heading).toHaveAccessibleDescription('Step 2 of 4');
+      await completeLocationStep(user);
+      expect(screen.getByRole('heading', { level: 1, name: 'Details' })).toHaveAccessibleDescription('Step 3 of 4');
+    });
+
+    it('names the option groups and ties each refused field to its message', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+
+      const vehicles = screen.getByRole('group', { name: 'Suitable vehicle types' });
+      const legal = screen.getByRole('radiogroup', { name: 'Legal status' });
+      expect(within(vehicles).getAllByRole('checkbox')).toHaveLength(6);
+      expect(within(legal).getAllByRole('radio')).toHaveLength(3);
+      expect(legal).toHaveAccessibleDescription('Spots marked illegal or risky cannot be shared.');
+      expect(legal).not.toHaveAttribute('aria-invalid');
+
+      await clickNext(user);
+
+      const vehicleError = await screen.findByText('Select at least one vehicle type');
+      expect(vehicleError).toHaveAttribute('role', 'alert');
+      const sedan = within(vehicles).getByRole('checkbox', { name: 'Sedan' });
+      expect(sedan).toHaveAttribute('aria-invalid', 'true');
+      expect(sedan).toHaveAccessibleDescription('Select at least one vehicle type');
+      const context = screen.getByRole('combobox', { name: 'Parking context' });
+      expect(context).toHaveAttribute('aria-invalid', 'true');
+      expect(context).toHaveAccessibleDescription('Parking context is required');
+      expect(legal).toHaveAttribute('aria-invalid', 'true');
+      expect(legal).toHaveAccessibleDescription(
+        'Spots marked illegal or risky cannot be shared. Legal status is required',
+      );
+    });
+
+    it('moves the focus to the first refused field of the details, in the order of the page', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+
+      await clickNext(user);
+      const vehicles = screen.getByRole('group', { name: 'Suitable vehicle types' });
+      await vi.waitFor(() => expect(within(vehicles).getAllByRole('checkbox')[0]).toHaveFocus());
+
+      await user.click(screen.getByText('Sedan'));
+      await clickNext(user);
+      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Parking context' })).toHaveFocus());
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await clickNext(user);
+      await vi.waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
+
+      // The first field of the step is refused last here: the order of the page decides.
+      await user.click(screen.getByText('Looks legal'));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Description (optional)' }), {
+        target: { value: 'a'.repeat(1001) },
+      });
+      await clickNext(user);
+      await vi.waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Description (optional)' })).toHaveFocus(),
+      );
+      expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+    });
+
+    it('drops a message as soon as its field is right, not on the next "Continue"', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await completeLocationStep(user);
+      await clickNext(user);
+      await screen.findByText('Select at least one vehicle type');
+
+      await user.click(screen.getByText('Sedan'));
+      await waitFor(() => expect(screen.queryByText('Select at least one vehicle type')).not.toBeInTheDocument());
+      expect(screen.getByRole('checkbox', { name: 'Sedan' })).not.toHaveAttribute('aria-invalid');
+      // The other two are still missing, and still said.
+      expect(screen.getByText('Parking context is required')).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await waitFor(() => expect(screen.queryByText('Parking context is required')).not.toBeInTheDocument());
+      await user.click(screen.getByText('Looks legal'));
+      await waitFor(() => expect(screen.queryByText('Legal status is required')).not.toBeInTheDocument());
+      expect(screen.getByRole('radiogroup', { name: 'Legal status' })).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('opens the coordinate fields and focuses the wrong one, instead of asking for a location', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      const summary = screen.getByText('Advanced coordinates');
+      await user.click(summary);
+      await user.type(screen.getByLabelText('Latitude'), '41.01');
+      await user.type(screen.getByLabelText('Longitude'), '290');
+      await user.click(summary);
+      const panel = summary.closest('details')!;
+      expect(panel.open).toBe(false);
+
+      await clickNext(user);
+
+      const longitude = screen.getByRole('textbox', { name: /^Longitude/ });
+      await vi.waitFor(() => expect(longitude).toHaveFocus());
+      expect(panel.open).toBe(true);
+      expect(longitude).toHaveAccessibleDescription('Longitude must be between -180 and 180');
+      expect(screen.queryByText(/Choose the location: search/)).not.toBeInTheDocument();
+
+      // Right again: the message goes while the user types.
+      await user.clear(longitude);
+      await user.type(longitude, '29.02');
+      await waitFor(() => expect(screen.queryByText(/Longitude must be between/)).not.toBeInTheDocument());
+    });
+
+    it('focuses the address when only the address is refused', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      const address = screen.getByRole('textbox', { name: /^Address/ });
+      fireEvent.change(address, { target: { value: 'a'.repeat(513) } });
+
+      await clickNext(user);
+
+      await vi.waitFor(() => expect(address).toHaveFocus());
+      expect(address).toHaveAttribute('aria-invalid', 'true');
+      expect(address).toHaveAccessibleDescription('Address must be at most 512 characters 513 / 512 characters');
+      expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    });
+  });
+
+  describe('a session that ends while sharing (E2E-WC-41, D-P19)', () => {
+    const DRAFT_KEY = 'parkio.shareDraft';
+    const RESTORED =
+      'The details you entered before your session ended are still here. Only the photo needs to be chosen again.';
+    const signInOther = () =>
+      runtime.authStore.getState().setSession('test-access-token', {
+        id: '6f9619ff-8b86-4d01-b42d-00cf4fc96400',
+        email: 'other@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      });
+
+    beforeEach(() => {
+      window.sessionStorage.clear();
+    });
+    afterEach(() => {
+      window.sessionStorage.clear();
+    });
+
+    /** What the wizard keeps of the form that `advanceToReview` fills in, plus two texts. */
+    const KEPT = {
+      values: {
+        latitude: '41.01',
+        longitude: '29.02',
+        addressText: 'Gate 4',
+        description: 'Near the gate',
+        manualLocationEdited: true,
+        suitableVehicleTypes: ['SEDAN'],
+        parkingContext: 'STREET_PARKING',
+        legalStatus: 'LEGAL',
+        violationReasons: [],
+      },
+      locationLabel: null,
+      autoAddress: null,
+      place: null,
+    };
+    const keptBy = (owner: string) => JSON.stringify({ owner, draft: KEPT });
+    const me = () => runtime.authStore.getState().user!.id;
+
+    it('keeps the details, and nothing of the photo, when the server ends the session under the create', async () => {
+      const owner = me();
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, () =>
+          HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'Unauthorized'), { status: 401 }),
+        ),
+        http.post(`${API_BASE}/auth/refresh-token`, () =>
+          HttpResponse.json(apiErrorBody('INVALID_REFRESH_TOKEN', 'Refused'), { status: 401 }),
+        ),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      fireEvent.change(screen.getByLabelText('Address (optional)'), { target: { value: 'Gate 4' } });
+      await completeLocationStep(user);
+      fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'Near the gate' } });
+      await completeDetailsStep(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await waitFor(() => expect(runtime.authStore.getState().user).toBeNull());
+      // The sign-in page says that the session ended; no toast blames the details.
+      expect(runtime.authStore.getState().sessionEndedElsewhere).toBe(true);
+      expect(showError).not.toHaveBeenCalled();
+      // The whole of what is stored: no photo, no name of its file, no id of the uploaded one.
+      expect(JSON.parse(window.sessionStorage.getItem(DRAFT_KEY)!)).toEqual({ owner, draft: KEPT });
+      expect(window.sessionStorage).toHaveLength(1);
+    });
+
+    it('gives them back to the same account, asks for the photo again, and leaves no copy behind', async () => {
+      window.sessionStorage.setItem(DRAFT_KEY, keptBy(me()));
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(RESTORED)).toHaveAttribute('role', 'status');
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+      await clickNext(user);
+      expect(await screen.findByText('Choose a photo to upload')).toBeInTheDocument();
+      await completePhotoStep(user);
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      expect(screen.getByText('41.010000, 29.020000')).toBeInTheDocument();
+      await clickNext(user);
+      expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeChecked();
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await screen.findByRole('heading', { name: 'Spot created' });
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.lastCall![0]).toMatchObject({
+        ...KEPT.values,
+        latitude: 41.01,
+        longitude: 29.02,
+        violationReasons: undefined,
+      });
+    });
+
+    it('never shows them to another account, and forgets them when one signs in', async () => {
+      const owner = me();
+      const { router } = renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      fireEvent.change(screen.getByLabelText('Address (optional)'), { target: { value: 'Gate 4' } });
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      await act(async () => void (await router.navigate('/login')));
+      expect(screen.getByText('Login stub')).toBeInTheDocument();
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toContain(owner);
+
+      act(signInOther);
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+      await act(async () => void (await router.navigate('/upload')));
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      await completePhotoStep(user);
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+    });
+
+    it("does not read another account's details even where they were left in the storage", async () => {
+      window.sessionStorage.setItem(DRAFT_KEY, keptBy('another-account'));
+      renderUpload();
+
+      expect(await screen.findByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it.each([
+      ['the user signs out', {}],
+      ['another account takes over this browser', { forAnotherAccount: true }],
+    ])('keeps nothing when %s', async (_case, how) => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Address (optional)'), 'Gate 4');
+
+      act(() => void runtime.authStore.getState().clearSession(how));
+
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it('keeps nothing when only a photo was chosen and the location was left empty', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it('keeps nothing of a form nobody filled in, or of a spot that was created', async () => {
+      renderUpload();
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+
+      act(() => void signInAs(runtime, ['USER']));
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it('keeps the place a pin stands for, so moving the pin still clears the address the search filled', async () => {
+      server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+      // StrictMode, as the dev app: its second run of each effect must not lose the details.
+      const { router } = renderUpload({ strict: true });
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      act(() => void runtime.authStore.getState().clearSession({ renewalRefused: true }));
+      await act(async () => void (await router.navigate('/login')));
+
+      act(() => void signInAs(runtime, ['USER']));
+      await act(async () => void (await router.navigate('/upload')));
+      await screen.findByText(RESTORED);
+      await completePhotoStep(user);
+      expect(screen.getByText(/Selected location: Karşıyaka, İzmir/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Nevzat Ayaz Lisesi, Karşıyaka, İzmir');
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+    });
+
+    it('starts empty where a stored field is not what the form knows, and keeps the others', async () => {
+      window.sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          owner: runtime.authStore.getState().user!.id,
+          draft: { values: { addressText: 'Gate 4', suitableVehicleTypes: ['HOVERCRAFT'], latitude: { a: 1 } }, place: 'x' },
+        }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await screen.findByText(RESTORED);
+      await completePhotoStep(user);
+
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('Gate 4');
+      expect(screen.getByText('Not set yet')).toBeInTheDocument();
+    });
+  });
+
+  describe('the browser position on the Location step (E2E-WC-05)', () => {
+    type Request = {
+      found: (accuracy: number, latitude?: number, longitude?: number) => void;
+      refused: (code: number) => void;
+    };
+    let requests: Request[];
+
+    beforeEach(() => {
+      requests = [];
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: {
+          getCurrentPosition: (success: PositionCallback, failure: PositionErrorCallback) => {
+            requests.push({
+              found: (accuracy, latitude = 38.4192, longitude = 27.1287) =>
+                act(() => success({ coords: { latitude, longitude, accuracy } } as GeolocationPosition)),
+              refused: (code) =>
+                act(() =>
+                  failure({ code, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+                ),
+            });
+          },
+        },
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'geolocation');
+    });
+
+    const locateButton = () => screen.getByRole('button', { name: 'Use my location' });
+    const locatedStatus = () => locateButton().parentElement!.querySelector('[role="status"]');
+    const map = () => screen.getByTestId('picker');
+
+    it('asks for the position once on the step, and only shows the map there: the pin is for the user to set', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      expect(requests).toHaveLength(0);
+      await completePhotoStep(user);
+
+      expect(requests).toHaveLength(1);
+      await act(async () => requests[0]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-view', '38.4192,27.1287'));
+      expect(map()).toHaveAttribute('data-pin', 'null,null');
+      expect(screen.getByText('Not set yet')).toBeInTheDocument();
+      expect(locatedStatus()).toBeEmptyDOMElement();
+
+      await clickBack(user);
+      await clickNext(user);
+      expect(requests).toHaveLength(1);
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+    });
+
+    it('shows only the area when the step\'s own answer is rough, as a computer without GPS gives it', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await act(async () => requests[0]!.found(8000));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-view', '38.4192,27.1287 (area)'));
+    });
+
+    it('sends a pin put back on the position as not moved by hand', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      const byHand = screen.getByLabelText('I adjusted the location manually');
+      expect(byHand).toBeChecked();
+
+      await user.click(locateButton());
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(byHand).not.toBeChecked();
+      await clickNext(user);
+      await completeDetailsStep(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({ manualLocationEdited: false });
+    });
+
+    it('stays quiet when the step\'s own question is refused', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await act(async () => requests[0]!.refused(1));
+
+      expect(locatedStatus()).toBeEmptyDOMElement();
+      expect(map()).toHaveAttribute('data-view', '');
+    });
+
+    it('puts the pin at the position on "Use my location", and says so', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(locateButton());
+      expect(locatedStatus()).toHaveTextContent('Locating...');
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+      expect(screen.getByText('38.419200, 27.128700')).toBeInTheDocument();
+      expect(locatedStatus()).toHaveTextContent('The pin is at your location. Click the map to fine-tune it.');
+
+      await clickNext(user);
+      await completeDetailsStep(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      // Nothing was moved by hand.
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({
+        latitude: 38.4192,
+        longitude: 27.1287,
+        manualLocationEdited: false,
+      });
+    });
+
+    it('only shows the area of a position that is too rough for a pin, and asks for a click', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(locateButton());
+      await act(async () => requests[1]!.found(1500));
+
+      await waitFor(() =>
+        expect(locatedStatus()).toHaveTextContent('Your location is only approximate. Click the map to mark the exact place.'),
+      );
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287 (area)');
+      expect(map()).toHaveAttribute('data-pin', 'null,null');
+    });
+
+    it('says why there is no position after a press, and still takes a pin from the map', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(locateButton());
+      await act(async () => requests[1]!.refused(1));
+      await waitFor(() =>
+        expect(locatedStatus()).toHaveTextContent('Location permission was not granted. You can search manually.'),
+      );
+      await user.click(locateButton());
+      await act(async () => requests[2]!.refused(3));
+      await waitFor(() => expect(locatedStatus()).toHaveTextContent('We could not determine your location.'));
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      expect(locatedStatus()).toBeEmptyDOMElement();
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+    });
+
+    it('says so where the browser has no location service', async () => {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(locateButton());
+
+      await waitFor(() => expect(locatedStatus()).toHaveTextContent(/not available in this browser/));
+    });
+
+    it('drops an answer that comes after the user chose a point', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(locateButton());
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+
+      await act(async () => {
+        requests[0]!.found(20);
+        requests[1]!.found(20);
+      });
+
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+      expect(map()).toHaveAttribute('data-view', '');
+      expect(locatedStatus()).toBeEmptyDOMElement();
+    });
+
+    it('drops an answer that comes after the user left the step, so a pin never moves unseen', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      await user.click(locateButton());
+      await clickNext(user);
+      expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+
+      await act(async () => requests[1]!.found(20));
+      await clickBack(user);
+
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+    });
+
+    it('replaces a searched place and the address it filled', async () => {
+      server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      // A chosen place is shown close up too.
+      expect(map()).toHaveAttribute('data-view', '38.46,27.1');
+
+      await user.click(locateButton());
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+      expect(screen.queryByText(/Selected location/)).not.toBeInTheDocument();
+    });
+  });
+
+  it('counts the characters of the address and the description, and cuts nothing off (E2E-WC-36)', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+
+    await completePhotoStep(user);
+    const address = screen.getByLabelText('Address (optional)');
+    expect(address).toHaveAccessibleDescription('0 / 512 characters');
+    await user.type(address, 'Gate 4');
+    expect(address).toHaveAccessibleDescription('6 / 512 characters');
+    await completeLocationStep(user);
+
+    const description = screen.getByLabelText('Description (optional)');
+    expect(description).toHaveAccessibleDescription('0 / 1000 characters');
+    // A pasted text over the limit stays whole, and the page says how much is too much.
+    fireEvent.change(description, { target: { value: 'a'.repeat(1003) } });
+    expect(description).toHaveValue('a'.repeat(1003));
+    expect(description).toHaveAccessibleDescription('1003 / 1000 characters');
+    // Spaces around the text are not sent, so they do not count.
+    fireEvent.change(description, { target: { value: `  ${'a'.repeat(1000)} ` } });
+    expect(description).toHaveAccessibleDescription('1000 / 1000 characters');
+  });
+
+  it('takes "All vehicles" alone: it clears the sizes, and a size clears it (E2E-WC-36)', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+    await completePhotoStep(user);
+    await completeLocationStep(user);
+
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+    expect(screen.getByRole('group', { name: 'Suitable vehicle types' })).toHaveAccessibleDescription(
+      'Select all that fit. “All vehicles” is chosen on its own.',
+    );
+    await user.click(box(/^Sedan/));
+    await user.click(box(/^SUV/));
+    await user.click(box(/^All vehicles/));
+    expect(box(/^Sedan/)).not.toBeChecked();
+    expect(box(/^SUV/)).not.toBeChecked();
+    expect(box(/^All vehicles/)).toBeChecked();
+
+    await user.click(box(/^Van/));
+    expect(box(/^All vehicles/)).not.toBeChecked();
+    expect(box(/^Van/)).toBeChecked();
+
+    await user.click(box(/^All vehicles/));
+    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.click(screen.getByText('Looks legal'));
+    await clickNext(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await screen.findByRole('heading', { name: 'Spot created' });
+    expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0].suitableVehicleTypes).toEqual(['ANY']);
+  });
+
   // #811: the suitable sizes name the profile vehicle they serve on a second line, so a sharer can
   // match the two lists: a hatchback is the profile's small car, and only "All vehicles" takes a
   // truck. The option names stay short so the two-column grid fits a phone.
@@ -453,6 +1077,122 @@ describe('UploadPage', () => {
     await clickNext(user);
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
     expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('refuses a photo smaller than 480 px on its shorter side before any upload, and says what to choose', async () => {
+    vi.mocked(prepareSpotPhoto).mockImplementationOnce(async (file) => ({ file, width: 1200, height: 479 }));
+    renderUpload();
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Spot photo'), imageFile('small.jpg'));
+
+    const refusal = await screen.findByText(
+      'The photo is too small. Choose a photo whose shorter side is at least 480 pixels.',
+    );
+    expect(refusal).toHaveAttribute('role', 'alert');
+    expect(screen.queryByText('Ready to upload')).not.toBeInTheDocument();
+    await clickNext(user);
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(refusal).toHaveFocus());
+
+    // A photo of exactly 480 px goes on.
+    vi.mocked(prepareSpotPhoto).mockImplementationOnce(async (file) => ({ file, width: 480, height: 640 }));
+    await completePhotoStep(user, imageFile('large-enough.jpg'));
+    expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it('leads back to the photo step, without blaming the details, when the server finds the photo too small', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
+      new ParkioApiError(422, apiErrorBody('IMAGE_TOO_SMALL', 'Image is too small')),
+    );
+    renderUpload();
+    const user = userEvent.setup();
+
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByText(/Choose a photo whose shorter side is at least 480 pixels/)).toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
+    expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+  });
+
+  describe('a photo the server no longer has (MEDIA_UNAVAILABLE, D-E1)', () => {
+    const gone = () => new ParkioApiError(422, apiErrorBody('MEDIA_UNAVAILABLE', 'Media is unavailable'));
+    const mediaIds = () => vi.mocked(parkingApi.createParkingSpot).mock.calls.map(([body]) => body.mediaId);
+
+    it('uploads the kept photo again and creates the spot, without a word about a failure', async () => {
+      vi.mocked(mediaApi.uploadMedia)
+        .mockResolvedValueOnce(uploadedMedia())
+        .mockResolvedValueOnce({ ...uploadedMedia(), mediaId: 'media-again' });
+      vi.mocked(parkingApi.createParkingSpot)
+        .mockRejectedValueOnce(new ParkioApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Service unavailable')))
+        .mockRejectedValueOnce(gone())
+        .mockResolvedValueOnce(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      // The first try keeps the uploaded photo; it is gone when the user comes back to try again.
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByText(/Your photo was uploaded successfully and is kept/);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(mediaIds()).toEqual([createdSpot.mediaId, createdSpot.mediaId, 'media-again']);
+      const uploads = vi.mocked(mediaApi.uploadMedia).mock.calls;
+      expect(uploads).toHaveLength(2);
+      expect(uploads[1]![0]).toBe(uploads[0]![0]);
+      // A new key: under the old one media-service would replay its answer, the photo that is gone.
+      expect(uploads[1]![1]).not.toBe(uploads[0]![1]);
+      expect(showError).not.toHaveBeenCalled();
+    });
+
+    it('does so once per press; the next press uploads the photo again', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockRejectedValue(gone());
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      expect(await screen.findByText(/The photo is no longer available/)).toBeInTheDocument();
+      expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+      expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(2);
+      // The details are fine and the photo is not kept on the server: nothing says otherwise.
+      expect(showError).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Your photo was uploaded successfully/)).not.toBeInTheDocument();
+
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(3);
+      expect(new Set(vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1])).size).toBe(3);
+    });
+
+    it('lets the user cancel the second upload like the first', async () => {
+      vi.mocked(mediaApi.uploadMedia)
+        .mockResolvedValueOnce(uploadedMedia())
+        .mockImplementationOnce(
+          (_file, _key, options) =>
+            new Promise((_resolve, reject) => {
+              options?.signal?.addEventListener?.('abort', () => reject(new CancellationError()));
+            }),
+        );
+      vi.mocked(parkingApi.createParkingSpot).mockRejectedValueOnce(gone());
+      renderUpload();
+      const user = userEvent.setup();
+      await advanceToReview(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+
+      expect(await screen.findByText('Upload cancelled. Your photo and details are kept.')).toBeInTheDocument();
+      expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('upload-submit-error')).not.toBeInTheDocument();
+    });
   });
 
   it('explains a photo the account already uploaded and leads back to the photo step', async () => {
@@ -608,7 +1348,7 @@ describe('UploadPage', () => {
 
     it('keeps the toast, and scrolls nothing, for a 422 that refuses the photo on the upload', async () => {
       vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
-        new ParkioApiError(422, apiErrorBody('IMAGE_TOO_SMALL', 'Image is too small')),
+        new ParkioApiError(422, apiErrorBody('INVALID_IMAGE', 'Image could not be read')),
       );
       renderUpload();
       const user = userEvent.setup();

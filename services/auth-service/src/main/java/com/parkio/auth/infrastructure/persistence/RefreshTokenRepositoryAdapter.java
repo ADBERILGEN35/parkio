@@ -7,9 +7,12 @@ import com.parkio.auth.infrastructure.persistence.entity.RefreshTokenEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RefreshTokenJpaRepository;
 import com.parkio.auth.infrastructure.persistence.mapper.AuthPersistenceMapper;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Adapts the {@link RefreshTokenRepository} port to Spring Data JPA. */
@@ -67,6 +70,13 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     }
 
     @Override
+    public Map<UUID, Long> countActiveForUsers(Collection<UUID> userIds, Instant now) {
+        return userIds.isEmpty() ? Map.of() : jpa.countActiveForUsers(userIds, now).stream()
+                .collect(Collectors.toMap(RefreshTokenJpaRepository.ActiveSessionsOfUser::getUserId,
+                        RefreshTokenJpaRepository.ActiveSessionsOfUser::getActiveSessions));
+    }
+
+    @Override
     public long countAllActive(Instant now) {
         return jpa.countAllActive(now);
     }
@@ -79,14 +89,5 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     @Override
     public Optional<RefreshToken> findByIdAndUserId(UUID sessionId, UUID userId) {
         return jpa.findByIdAndUserId(sessionId, userId).map(AuthPersistenceMapper::toDomain);
-    }
-
-    @Override
-    public boolean revokeById(
-            UUID sessionId,
-            UUID userId,
-            RefreshTokenRevocationReason reason,
-            Instant revokedAt) {
-        return jpa.revokeById(sessionId, userId, reason, revokedAt) > 0;
     }
 }

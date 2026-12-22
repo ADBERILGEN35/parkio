@@ -366,7 +366,7 @@ describe('RegisterPage', () => {
 
     const { runtime } = await fillAndSubmit({ displayName: 'New Driver' });
 
-    expect(await screen.findByText('Verify your address before signing in.')).toBeInTheDocument();
+    expect(await screen.findByText('One more step before you sign in.')).toBeInTheDocument();
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
@@ -382,7 +382,7 @@ describe('RegisterPage', () => {
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(
-        screen.getByText(/If the address already has an account, the email says how to sign in instead\./),
+        screen.getByText('We sent an email to the address you entered. Follow the instructions in it to continue.'),
       ).toBeInTheDocument();
       expect(success).toHaveBeenCalledExactlyOnceWith('Check your email to finish registering.');
       expect(screen.queryByText(/Account created|We sent a verification link/)).not.toBeInTheDocument();
@@ -710,7 +710,7 @@ describe('RegisterPage', () => {
     await fillAndSubmit();
 
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Resend verification' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resend the email' }));
 
     await waitFor(() => expect(resendBody).toEqual({ email: 'newcomer@parkio.dev', locale: 'en' }));
     expect(

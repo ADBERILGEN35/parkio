@@ -19,7 +19,7 @@ import {
   useDeleteParkingSessionHistoryMutation,
   useDeleteParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
-import { parkingKeys } from '@/data/keys';
+import { removeFromParkingSessionHistory } from '@/data/parking/sessionCache';
 import { isStaleParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { formatInstant, humanizeEnum } from '@/lib/format';
 import {
@@ -409,7 +409,7 @@ function ParkingHistoryRow({
       onDeletedFocus(neighborId);
     } catch (error) {
       if (isStaleParkingSessionConflict(error)) {
-        await queryClient.invalidateQueries({ queryKey: parkingKeys.sessionHistoryRoot() });
+        removeFromParkingSessionHistory(queryClient, session.id);
         showInfo(t('parkingHistory.deleteAlreadyGone'));
         setPhase('idle');
         onDeletedFocus(neighborId);

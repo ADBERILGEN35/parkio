@@ -6,6 +6,7 @@ import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
+import i18n from '@/i18n';
 import {
   createTestAppRuntime,
   createTestQueryClient,
@@ -15,12 +16,13 @@ import {
 import { SpotDetailPage } from './SpotDetailPage';
 import { failNextRead, pressRetry } from '@/test/failedRead';
 
-const spotMap = vi.hoisted(() => ({ fails: false }));
+const spotMap = vi.hoisted(() => ({ fails: false, ariaLabel: undefined as string | undefined }));
 
 // Leaflet needs real DOM sizing/canvas that jsdom lacks; the map is not under test here.
 // `spotMap.fails` makes the map fail (a failed file load ends in the same boundary: lazyMaps.test).
 vi.mock('@/components/map/SpotMap', () => ({
-  SpotMap: () => {
+  SpotMap: ({ ariaLabel }: { ariaLabel?: string }) => {
+    spotMap.ariaLabel = ariaLabel;
     if (spotMap.fails) throw new Error('WebGL context lost');
     return <div data-testid="spot-map" />;
   },
@@ -94,12 +96,15 @@ function useSpotHandlers() {
   );
 }
 
-function renderSpotDetail() {
+function renderSpotDetail(queryClient = createTestQueryClient()) {
+  const initialEntries = [`/spots/${SPOT_ID}`];
+  const runtime = createTestAppRuntime(queryClient, initialEntries);
+  signInAs(runtime, ['USER']);
   return renderWithProviders(
     <Routes>
       <Route path="/spots/:spotId" element={<SpotDetailPage />} />
     </Routes>,
-    { authRoles: ['USER'], initialEntries: [`/spots/${SPOT_ID}`] },
+    { runtime, initialEntries },
   );
 }
 
@@ -204,7 +209,9 @@ describe('SpotDetailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Submit verification' }));
 
     expect(await screen.findByText('You have already verified this spot.')).toBeInTheDocument();
-    expect(screen.getByText('Code: ALREADY_VERIFIED')).toBeInTheDocument();
+    // An expected refusal is a plain sentence: no code, no trace id.
+    expect(screen.queryByText(/ALREADY_VERIFIED/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Trace/i)).not.toBeInTheDocument();
   });
 
   it('tells the owner they cannot verify or claim their own spot instead of offering the form (#810)', async () => {
@@ -275,18 +282,39 @@ describe('SpotDetailPage', () => {
     expect(screen.queryByText('You shared this spot')).not.toBeInTheDocument();
   });
 
-  it('asks whose spot it is together with the spot, not after it', async () => {
-    const mySpots = useMySpots();
+  it.each([
+    ['someone else’s', false],
+    ['the viewer’s own', true],
+  ])('takes the answer’s word that the spot is %s, without asking again', async (_, viewerOwnsSpot) => {
+    useSpotHandlers();
+    // The list would say the opposite: only the spot's own answer may decide.
+    const mySpots = useMySpots(viewerOwnsSpot ? [] : [ownSpot(spot)]);
     server.use(
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, async () => {
-        await delay('infinite');
-        return HttpResponse.json(spot);
-      }),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, viewerOwnsSpot })),
     );
 
     renderSpotDetail();
 
-    await waitFor(() => expect(mySpots.calls()).toBe(1));
+    if (viewerOwnsSpot) {
+      expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('button', { name: 'Submit verification' })).toBeInTheDocument();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mySpots.calls()).toBe(0);
+  });
+
+  it('asks whose spot it is when the answer does not say (null, as an older server without the field)', async () => {
+    useSpotHandlers();
+    const mySpots = useMySpots([ownSpot(spot)]);
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, viewerOwnsSpot: null })),
+    );
+
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(mySpots.calls()).toBe(1);
   });
 
   it('offers the forms when the ownership read fails', async () => {
@@ -688,6 +716,37 @@ describe('SpotDetailPage', () => {
     await waitFor(() => expect(spotReads).toBeGreaterThan(readsBefore));
   });
 
+  it('asks for the observation in Turkish and ties the message to the field', async () => {
+    await i18n.changeLanguage('tr');
+    try {
+      useSpotHandlers();
+      renderSpotDetail();
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: 'Doğrulamayı gönder' }));
+
+      const field = await screen.findByLabelText('Doğrula — ne gördünüz?');
+      await waitFor(() => expect(field).toHaveAccessibleDescription(/Ne gördüğünüzü seçin\./));
+      expect(field).toBeInvalid();
+      expect(document.body).not.toHaveTextContent(/Select a result/i);
+
+      await user.click(screen.getByRole('button', { name: 'Bu yeri bildir' }));
+      const reason = screen.getByRole('combobox', { name: 'Bu park yerinde ne yanlış?' });
+      await waitFor(() => expect(reason).toHaveAccessibleDescription('Bir neden seçin…'));
+      expect(reason).toBeInvalid();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('names the map after the spot', async () => {
+    useSpotHandlers();
+    renderSpotDetail();
+
+    expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
+    expect(spotMap.ariaLabel).toBe('Map of Test Street 1');
+  });
+
   it('limits a report description to what the server stores and shows the count', async () => {
     useSpotHandlers();
 
@@ -721,6 +780,358 @@ describe('SpotDetailPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Refresh photo link' }));
 
     await waitFor(() => expect(mediaCalls).toBe(2));
+  });
+});
+
+/** Serves the spot page's spot with these fields changed. */
+function serveSpotWith(change: Partial<PublicSpot>) {
+  server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...change })));
+}
+
+describe('SpotDetailPage with a rejection that came after the listing ended (D-B6)', () => {
+  function serveDecision() {
+    const reads = { decisions: 0 };
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/me`, () => {
+        reads.decisions += 1;
+        return HttpResponse.json([
+          {
+            id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+            reason: 'WRONG_LOCATION',
+            resolutionAction: 'REJECT',
+            resolvedAt: '2026-06-13T13:00:00Z',
+            appealable: true,
+            appealStatus: null,
+            targetType: 'PARKING_SPOT',
+            spotId: SPOT_ID,
+            appealDeadline: '2026-07-13T13:00:00Z',
+          },
+        ]);
+      }),
+    );
+    return reads;
+  }
+
+  it('tells the owner why', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: true });
+    serveDecision();
+    renderSpotDetail();
+
+    expect(
+      await screen.findByText('A moderator rejected this spot after its listing ended. Reason: Wrong location.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute(
+      'href',
+      '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
+    );
+  });
+
+  it('neither asks nor tells anybody else', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: false });
+    const reads = serveDecision();
+    const { queryClient } = renderSpotDetail();
+
+    expect(await screen.findByText(/can no longer be verified or claimed/)).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText(/moderator rejected/)).not.toBeInTheDocument();
+    expect(reads.decisions).toBe(0);
+  });
+});
+
+describe('SpotDetailPage with a community warning (D-B1)', () => {
+  it('says what a report does before the first one', async () => {
+    useSpotHandlers();
+    renderSpotDetail();
+
+    const field = await screen.findByLabelText('Verify — what did you observe?');
+    expect(field).toHaveAccessibleDescription(
+      'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+    );
+    expect(screen.queryByText(/A driver reported/)).not.toBeInTheDocument();
+  });
+
+  it('shows the warning, keeps the actions and the countdown, and says what the next report does', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'SUSPICIOUS', communityWarning: 'MAYBE_TAKEN' });
+    renderSpotDetail();
+
+    expect(await screen.findByText('A driver reported that this spot may be taken.')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Verify — what did you observe?')).toHaveAccessibleDescription(
+      'A driver has already reported this spot. If you report "Filled" or a problem, it leaves the map; "Available" confirms it again.',
+    );
+    expect(screen.getByRole('button', { name: 'I parked here' })).toBeEnabled();
+    expect(screen.getAllByText(/left/).length).toBeGreaterThan(0);
+  });
+
+  it('shows no countdown on a suspicious spot that left the map', async () => {
+    useMySpots([ownSpot({ ...spot, status: 'SUSPICIOUS' })]);
+    serveSpotWith({ status: 'SUSPICIOUS', viewerOwnsSpot: true, communityWarning: null });
+    renderSpotDetail();
+
+    expect(await screen.findAllByText(/^Not shown on the map/)).not.toHaveLength(0);
+    expect(screen.queryByText(/hours? left|h left|m left/)).not.toBeInTheDocument();
+  });
+});
+
+const PARKED_SESSION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const claimedByMe = { status: 'FILLED', viewerOwnsSpot: false, parkingSessionId: PARKED_SESSION_ID } as const;
+
+function serveActiveSession(session: Record<string, unknown> | null, delayMs = 0) {
+  let calls = 0;
+  server.use(
+    http.get(`${API_BASE}/parking/sessions/active`, async () => {
+      calls += 1;
+      if (delayMs) await delay(delayMs);
+      return session === null
+        ? new HttpResponse(null, { status: 204 })
+        : HttpResponse.json({
+            id: PARKED_SESSION_ID,
+            status: 'ACTIVE',
+            parkingSource: 'COMMUNITY',
+            startedAt: new Date(Date.now() - 60_000).toISOString(),
+            endedAt: null,
+            latitude: spot.latitude,
+            longitude: spot.longitude,
+            estimatedFee: null,
+            lastConfirmedAt: new Date(Date.now() - 60_000).toISOString(),
+            completionType: null,
+            ...session,
+          });
+    }),
+  );
+  return { calls: () => calls };
+}
+
+describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
+  it('shows the running record with a link to it, no forms to verify or claim, and no countdown', async () => {
+    useSpotHandlers();
+    serveSpotWith(claimedByMe);
+    serveActiveSession({ claimUndoableUntil: new Date(Date.now() + 4 * 60_000).toISOString() });
+    renderSpotDetail();
+
+    expect(await screen.findByText('You parked here.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toHaveAttribute(
+      'href',
+      '/map',
+    );
+    expect(screen.getByText(/^Marked it by mistake\? Cancel before .+ and the spot opens again\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I parked here' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/can no longer be verified or claimed/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Report this spot' })).toBeEnabled();
+    expect(screen.getAllByText(/^Ended/)).not.toHaveLength(0);
+    // The stored expiry stays in the answer; the page must not print it as an end still to come.
+    expect(document.body).not.toHaveTextContent(new Date(spot.expiresAt!).toLocaleString('en-US'));
+  });
+
+  it('links to the history once the record is over', async () => {
+    useSpotHandlers();
+    serveSpotWith(claimedByMe);
+    serveActiveSession(null);
+    renderSpotDetail();
+
+    expect(
+      await screen.findByText('This parking record of yours has ended; you can see it in your parking history.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Parking history' })).toHaveAttribute(
+      'href',
+      '/profile?section=parking-history',
+    );
+  });
+
+  it('offers a retry when the record cannot be read', async () => {
+    useSpotHandlers();
+    serveSpotWith(claimedByMe);
+    serveActiveSession({});
+    failNextRead('/parking/sessions/active');
+    renderSpotDetail();
+
+    expect(await screen.findByText("Couldn't check your parking record.")).toBeInTheDocument();
+    await pressRetry();
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+  });
+
+  // A driver who comes from the map: it has read that no record was running.
+  async function claimAfterTheMap() {
+    serveSpotWith({ viewerOwnsSpot: false });
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        serveSpotWith(claimedByMe);
+        return HttpResponse.json({ ...spot, ...claimedByMe });
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(parkingKeys.activeSession(), null);
+    const saidEnded = vi.fn();
+    const watcher = new MutationObserver(() => {
+      if (document.body.textContent?.includes('record of yours has ended')) saidEnded();
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderSpotDetail(queryClient);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, I parked here' }));
+    return { saidEnded, stop: () => watcher.disconnect() };
+  }
+
+  it('never calls a record ended that was only read before the claim', async () => {
+    useSpotHandlers();
+    serveActiveSession({}, 300);
+    const { saidEnded, stop } = await claimAfterTheMap();
+
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+    expect(saidEnded).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('offers a retry when the record cannot be read after the claim', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 }),
+      ),
+    );
+    const { saidEnded, stop } = await claimAfterTheMap();
+
+    expect(await screen.findByText("Couldn't check your parking record.")).toBeInTheDocument();
+    serveActiveSession({});
+    await pressRetry();
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+    // The button that held the focus is gone: the keyboard goes on from the page, not from its start.
+    expect(document.body).not.toHaveFocus();
+    expect(saidEnded).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('goes from the claim straight to the record', async () => {
+    useSpotHandlers();
+    serveSpotWith({ viewerOwnsSpot: false });
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        serveSpotWith(claimedByMe);
+        return HttpResponse.json({ ...spot, ...claimedByMe });
+      }),
+    );
+    serveActiveSession({});
+    renderSpotDetail();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+
+    expect(await screen.findByText('You parked here.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+  });
+});
+
+describe('SpotDetailPage after an expected refusal', () => {
+  it('links to the running record when it stops the claim', async () => {
+    useSpotHandlers();
+    serveActiveSession({ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' });
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () =>
+        HttpResponse.json(apiErrorBody('ACTIVE_PARKING_SESSION_EXISTS', 'Active session exists'), { status: 409 }),
+      ),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toHaveAttribute(
+      'href',
+      '/map',
+    );
+    expect(document.body).not.toHaveTextContent('ACTIVE_PARKING_SESSION_EXISTS');
+  });
+});
+
+describe('SpotDetailPage report of an ended spot (D-P6)', () => {
+  it('says that the spot ended and still takes the report', async () => {
+    useSpotHandlers();
+    serveSpotWith({ status: 'EXPIRED', viewerOwnsSpot: false });
+    let reports = 0;
+    server.use(
+      http.post(`${API_BASE}/moderation/reports`, () => {
+        reports += 1;
+        return HttpResponse.json(apiErrorBody('SPOT_REPORT_WINDOW_CLOSED', 'Too late'), { status: 409 });
+      }),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText(
+        'This spot has ended. If something was wrong, you can still report it within 24 hours after it ended.',
+      ),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('What is wrong with this spot?'), 'WRONG_LOCATION');
+    await user.click(screen.getByRole('button', { name: 'Report this spot' }));
+
+    expect(await screen.findByText('This spot ended too long ago to be reported.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('SPOT_REPORT_WINDOW_CLOSED');
+    expect(reports).toBe(1);
+  });
+
+  it('starts an empty report for another spot opened from this page', async () => {
+    const other = `${SPOT_ID.slice(0, -1)}7`;
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/spots/:id`, ({ params }) =>
+        HttpResponse.json({ ...spot, id: params.id, viewerOwnsSpot: false }),
+      ),
+    );
+    const { router } = renderSpotDetail();
+    fireEvent.change(await screen.findByLabelText('Details (optional)'), { target: { value: 'Wrong street' } });
+
+    await act(() => router.navigate(`/spots/${other}`));
+
+    expect(await screen.findByLabelText('Details (optional)')).toHaveValue('');
+  });
+
+  it('keeps the report form when the spot ends while the page is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      useSpotHandlers();
+      let reads = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => {
+          reads += 1;
+          return reads === 1
+            ? HttpResponse.json({ ...spot, viewerOwnsSpot: false })
+            : HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 });
+        }),
+      );
+      renderSpotDetail();
+      fireEvent.change(await screen.findByLabelText('Details (optional)'), { target: { value: 'Wrong street' } });
+
+      await act(async () => {
+        vi.advanceTimersByTime(31_000);
+      });
+
+      expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Report this spot' })).toBeEnabled();
+      expect(screen.getByText(/^This spot has ended\. If something was wrong/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Details (optional)')).toHaveValue('Wrong street');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers no report on a spot that was never loaded, or that is the viewer’s own', async () => {
+    useMySpots([ownSpot(spot)]);
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        HttpResponse.json(apiErrorBody('SPOT_NOT_FOUND', 'Spot not found'), { status: 404 }),
+      ),
+    );
+    renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Report this spot' })).not.toBeInTheDocument();
   });
 });
 

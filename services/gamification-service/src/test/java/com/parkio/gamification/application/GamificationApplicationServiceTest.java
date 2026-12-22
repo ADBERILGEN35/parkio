@@ -17,7 +17,6 @@ import com.parkio.gamification.application.port.LevelRuleRepository;
 import com.parkio.gamification.application.port.OutboxEventAppender;
 import com.parkio.gamification.application.port.PenaltyRuleRepository;
 import com.parkio.gamification.application.port.PointTransactionRepository;
-import com.parkio.gamification.application.port.ProducerMilestoneRepository;
 import com.parkio.gamification.application.port.RewardRuleRepository;
 import com.parkio.gamification.application.port.SpotRejectionPenaltyRepository;
 import com.parkio.gamification.application.port.ReversalMarkRepository;
@@ -53,6 +52,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Behavioural unit tests for {@link GamificationApplicationService} using in-memory
@@ -76,7 +77,6 @@ class GamificationApplicationServiceTest {
     private FakeInboxRepository inbox;
     private FakeOutbox outbox;
     private FakeSpotRejections spotRejections;
-    private FakeMilestones milestones;
     private final java.util.Set<UUID> erased = new java.util.HashSet<>();
     /** Fence and row-lock calls in order, to check the lock order erasure relies on. */
     private final List<String> lockOrder = new ArrayList<>();
@@ -96,7 +96,6 @@ class GamificationApplicationServiceTest {
         inbox = new FakeInboxRepository();
         outbox = new FakeOutbox();
         spotRejections = new FakeSpotRejections(lockOrder);
-        milestones = new FakeMilestones();
         service = new GamificationApplicationService(progress, transactions, levelRules, rewardRules,
                 penaltyRules, trustScores, trustRules, trustAdjustments, reversalMarks, inbox, outbox,
                 new GamificationOwnerFence() {
@@ -106,7 +105,7 @@ class GamificationApplicationServiceTest {
                     }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
-                spotRejections, milestones,
+                spotRejections,
                 new LeaderboardSettings(20, 100), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -270,19 +269,9 @@ class GamificationApplicationServiceTest {
                 "ILLEGAL_OR_RISKY", NOW);
         service.handleParkingSpotRejectedByModerator(event);
         service.handleParkingSpotRejectedByModerator(event); // redelivery — inbox no-op
+        service.handleParkingSpotRejectionApplied(applied(event.parkingSpotId(), owner, "MODERATOR", NOW));
 
         assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(5); // 30 - 25, applied once
-    }
-
-    @Test
-    void moderatorRejectionWithoutOwnerAppliesNoPenalty() {
-        ParkingSpotRejectedByModeratorEvent event = new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), null, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW);
-
-        service.handleParkingSpotRejectedByModerator(event);
-
-        assertThat(transactions.all).isEmpty();
     }
 
     @Test
@@ -323,9 +312,7 @@ class GamificationApplicationServiceTest {
     @Test
     void trustEventsCarryTheTrustScoreVersionOfTheirChange() {
         UUID owner = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 100 -> 90
+        rejectedByModerator(UUID.randomUUID(), owner); // 100 -> 90
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), NOW)); // +1 -> 91
 
@@ -362,9 +349,7 @@ class GamificationApplicationServiceTest {
     @Test
     void moderatorRejectionReducesOwnerTrustAndEmitsEvent() {
         UUID owner = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW));
+        rejectedByModerator(UUID.randomUUID(), owner);
 
         assertThat(trustScores.byUser.get(owner).score()).isEqualTo(90); // 100 - 10
         List<GamificationEvent> updates = outbox.eventsOfType("TrustScoreUpdated");
@@ -389,9 +374,7 @@ class GamificationApplicationServiceTest {
     @Test
     void trustRecoversAfterLoss() {
         UUID owner = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 100 -> 90
+        rejectedByModerator(UUID.randomUUID(), owner); // 100 -> 90
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), NOW)); // +1 -> 91
 
@@ -446,9 +429,7 @@ class GamificationApplicationServiceTest {
         }
         outbox.events.clear();
 
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // 120 - 25 = 95, below the level-2 threshold
+        rejectedByModerator(UUID.randomUUID(), owner); // 120 - 25 = 95, below the level-2 threshold
 
         assertThat(progress.byUser.get(owner).currentLevel()).isEqualTo(1);
         // Projections (user-service profile) follow the level down; consumers tell the direction apart.
@@ -467,9 +448,7 @@ class GamificationApplicationServiceTest {
         service.handleParkingSpotActivated(new ParkingSpotActivatedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, NOW)); // +5
 
-        service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW)); // rule says 25, only 5 left
+        rejectedByModerator(UUID.randomUUID(), owner); // rule says 25, only 5 left
 
         assertThat(progress.byUser.get(owner).totalPoints()).isZero();
         PointTransaction deduction = transactions.all.get(1);
@@ -482,11 +461,8 @@ class GamificationApplicationServiceTest {
     @Test
     void penaltyOnAnEmptyBalanceIsRecordedButNotAnnounced() {
         UUID owner = UUID.randomUUID();
-        ParkingSpotRejectedByModeratorEvent rejection = new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW);
 
-        service.handleParkingSpotRejectedByModerator(rejection);
+        rejectedByModerator(UUID.randomUUID(), owner);
 
         assertThat(progress.byUser.get(owner).totalPoints()).isZero();
         assertThat(transactions.all).singleElement()
@@ -508,9 +484,10 @@ class GamificationApplicationServiceTest {
                 "MANUAL_MODERATOR_REJECTION", null, at);
     }
 
-    /** Another spot's applied rejection: from {@code at} on, parking-service publishes the event. */
-    private void producerSeenAt(Instant at) {
-        service.handleParkingSpotRejectionApplied(applied(UUID.randomUUID(), UUID.randomUUID(), "AI", at));
+    /** A moderator's rejection that parking-service applied: the decision, then the applied rejection. */
+    private void rejectedByModerator(UUID spot, UUID owner) {
+        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1)));
     }
 
     private UUID ownerWithPoints(long points) {
@@ -533,28 +510,7 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void moderatorRejectionAloneIsPenalisedAtOnceWhileNoAppliedRejectionWasSeen() {
-        UUID owner = ownerWithPoints(60);
-
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(UUID.randomUUID(), owner, DECIDED));
-
-        assertPenalisedOnce(owner, 35);
-    }
-
-    @Test
-    void appliedRejectionAfterALegacyPenaltyTakesNothingMore() {
-        UUID owner = ownerWithPoints(60);
-        UUID spot = UUID.randomUUID();
-
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
-        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1)));
-
-        assertPenalisedOnce(owner, 35);
-    }
-
-    @Test
-    void onceTheProducerIsSeenTheModeratorDecisionWaitsForTheAppliedRejection() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
+    void theModeratorDecisionWaitsForTheAppliedRejection() {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
 
@@ -575,6 +531,67 @@ class GamificationApplicationServiceTest {
 
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
         assertPenalisedOnce(owner, 35);
+    }
+
+    /**
+     * notification-service folds a penalty into the notice of the decision it names, which is the applied
+     * rejection's {@code eventId} (D-B8). A penalty that names anything else becomes a second notice.
+     */
+    @ParameterizedTest(name = "applied rejection first: {0}")
+    @ValueSource(booleans = {true, false})
+    void thePenaltyNamesTheAppliedRejectionWhicheverEventComesFirstAndOnRedelivery(boolean appliedFirst) {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        ParkingSpotRejectedByModeratorEvent decision = moderatorRejection(spot, owner, DECIDED);
+        ParkingSpotRejectionAppliedEvent rejection = applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1));
+        List<Runnable> events = appliedFirst
+                ? List.of(() -> service.handleParkingSpotRejectionApplied(rejection),
+                        () -> service.handleParkingSpotRejectedByModerator(decision))
+                : List.of(() -> service.handleParkingSpotRejectedByModerator(decision),
+                        () -> service.handleParkingSpotRejectionApplied(rejection));
+
+        events.get(0).run();
+        assertNotPenalised(owner, 60);
+        events.get(0).run(); // redelivered before the other event
+        inbox.expireAll();
+        events.get(0).run();
+        events.get(1).run();
+        inbox.expireAll();
+        events.forEach(Runnable::run);
+
+        assertPenalisedOnce(owner, 35);
+        assertThat(outbox.events).extracting(GamificationApplicationServiceTest::relatedEventId)
+                .containsExactly(rejection.eventId(), rejection.eventId()); // points and trust, one decision
+    }
+
+    /** Handled by the image before V22, which kept the time of the applied rejection and not its id. */
+    @Test
+    void anAppliedRejectionWithoutAKnownIdIsStillPenalisedOnce() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        spotRejections.save(new SpotRejectionPenaltyRepository.SpotRejection(
+                spot, null, null, DECIDED.plusSeconds(1), null, null));
+        ParkingSpotRejectedByModeratorEvent decision = moderatorRejection(spot, owner, DECIDED);
+
+        service.handleParkingSpotRejectedByModerator(decision);
+
+        assertPenalisedOnce(owner, 35);
+        assertThat(outbox.events).extracting(GamificationApplicationServiceTest::relatedEventId)
+                .containsExactly(decision.eventId(), decision.eventId());
+    }
+
+    /** The image before V22 charged a decision at once while it had seen no applied rejection. */
+    @Test
+    void anAppliedRejectionAfterAPenaltyTakenAtOnceTakesNothingMore() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        spotRejections.save(new SpotRejectionPenaltyRepository.SpotRejection(
+                spot, owner, DECIDED, null, null, DECIDED.plusSeconds(1)));
+
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(2)));
+
+        assertNotPenalised(owner, 60);
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test
@@ -601,8 +618,7 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void ignoredModeratorDecisionCostsNothingOnceTheProducerIsSeen() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
+    void aDecisionParkingIgnoredCostsNothing() {
         UUID owner = ownerWithPoints(60);
 
         service.handleParkingSpotRejectedByModerator(moderatorRejection(UUID.randomUUID(), owner, DECIDED));
@@ -612,21 +628,11 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void decisionMadeBeforeTheProducerWasSeenIsStillPenalisedAtOnce() {
-        producerSeenAt(DECIDED.plusSeconds(10));
-        UUID owner = ownerWithPoints(60);
-
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(UUID.randomUUID(), owner, DECIDED));
-
-        assertPenalisedOnce(owner, 35);
-    }
-
-    @Test
     void twoOwnerNamingDecisionsOnOneSpotArePenalisedOnce() {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
 
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        rejectedByModerator(spot, owner);
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED.plusSeconds(5)));
 
         assertPenalisedOnce(owner, 35);
@@ -634,7 +640,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void redeliveriesAfterTheInboxExpiredTakeNothingMore() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         ParkingSpotRejectedByModeratorEvent decision = moderatorRejection(spot, owner, DECIDED);
@@ -662,6 +667,7 @@ class GamificationApplicationServiceTest {
                 25, decision.eventId(), spot, DECIDED));
 
         service.handleParkingSpotRejectedByModerator(decision); // inbox row already expired
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1)));
 
         assertThat(progress.byUser.get(owner).totalPoints()).isEqualTo(35);
         assertThat(transactions.all).hasSize(1);
@@ -683,7 +689,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void bothHandlersTakeTheOwnerFenceBeforeTheSpotRowLikeErasureDoes() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
 
@@ -786,7 +791,7 @@ class GamificationApplicationServiceTest {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         UUID caseId = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        rejectedByModerator(spot, owner);
         assertPenalisedOnce(owner, 35);
         PointTransaction penalty = transactions.all.get(0);
         outbox.events.clear();
@@ -829,7 +834,7 @@ class GamificationApplicationServiceTest {
         UUID owner = ownerWithPoints(5);
         UUID spot = UUID.randomUUID();
         trustScores.save(new TrustScore(owner, 4, NOW, NOW, null));
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED)); // 5 -> 0, 4 -> 0
+        rejectedByModerator(spot, owner); // 5 -> 0, 4 -> 0
 
         service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
 
@@ -1021,7 +1026,7 @@ class GamificationApplicationServiceTest {
     void erasedAppellantGetsNothingWritten() {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        rejectedByModerator(spot, owner);
         erased.add(owner);
 
         service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
@@ -1034,7 +1039,7 @@ class GamificationApplicationServiceTest {
     void pointsHistoryMarksRefundEntries() {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        rejectedByModerator(spot, owner);
         service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
 
         com.parkio.gamification.presentation.dto.PointsResponse response =
@@ -1162,7 +1167,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void spotRejectionPenaltyAndItsReversalEndTheSameInEitherOrderAndOnRedelivery() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         // Order A: decision, applied rejection, then the accepted appeal.
         UUID ownerA = ownerWithPoints(60);
         trustScores.save(new TrustScore(ownerA, 80, NOW, NOW, null));
@@ -1206,15 +1210,17 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void reversalBeforeALegacyModeratorPenaltyTakesNothingEither() {
-        // No applied rejection seen yet: the decision alone would charge at once.
+    void reversalBeforeTheDecisionAndTheAppliedRejectionTakesNothingEither() {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         service.handleModerationDecisionReversed(reversal(UUID.randomUUID(), owner, "PARKING_SPOT", spot, "REJECT"));
         ParkingSpotRejectedByModeratorEvent decision = moderatorRejection(spot, owner, DECIDED);
+        ParkingSpotRejectionAppliedEvent rejection = applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1));
         service.handleParkingSpotRejectedByModerator(decision);
+        service.handleParkingSpotRejectionApplied(rejection);
         forgetInboxAndRejectionRows();
         service.handleParkingSpotRejectedByModerator(decision);
+        service.handleParkingSpotRejectionApplied(rejection);
 
         assertNotPenalised(owner, 60);
         assertThat(outbox.events).isEmpty();
@@ -1403,7 +1409,7 @@ class GamificationApplicationServiceTest {
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         trustScores.save(new TrustScore(owner, 80, NOW, NOW, null));
-        service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
+        rejectedByModerator(spot, owner);
         UUID claimer = UUID.randomUUID();
         UUID claimSpot = UUID.randomUUID();
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(UUID.randomUUID(), claimSpot, owner, claimer,
@@ -1459,7 +1465,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void aRejectionBeforePublicationChargesNothingAndALaterPublishedDuplicateNeither() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
@@ -1474,7 +1479,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void aRejectionOfAPublishedSpotOrWithoutTheFieldChargesOnce() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         for (Boolean wasPublished : new Boolean[] {true, null}) {
             UUID owner = ownerWithPoints(60);
             UUID spot = UUID.randomUUID();
@@ -1495,7 +1499,6 @@ class GamificationApplicationServiceTest {
      */
     @Test
     void anAppealWaitingForTheSpotLockWhileThePenaltyIsChargedGivesItBack() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         trustScores.save(new TrustScore(owner, 80, NOW, NOW, null));
@@ -1532,7 +1535,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void anAppealOfAnUnchargedRejectionIsACleanNoOp() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
@@ -1553,7 +1555,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void moderatorRejectionOfAReportOpenedCaseThatNamesTheOwnerCharges() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
 
@@ -1566,7 +1567,6 @@ class GamificationApplicationServiceTest {
 
     @Test
     void rejectionConfirmedLongAfterThePublishedSpotEndedChargesLikeALiveOneOncePerSpot() {
-        producerSeenAt(DECIDED.minusSeconds(3600));
         UUID owner = ownerWithPoints(60);
         UUID spot = UUID.randomUUID();
         Instant decidedDaysLater = NOW.plusSeconds(3 * 24 * 3600);
@@ -1692,26 +1692,12 @@ class GamificationApplicationServiceTest {
             if (other != null) {
                 other.run();
             }
-            return bySpot.computeIfAbsent(parkingSpotId, id -> new SpotRejection(id, null, null, null, null));
+            return bySpot.computeIfAbsent(parkingSpotId, id -> new SpotRejection(id, null, null, null, null, null));
         }
 
         @Override
         public void save(SpotRejection rejection) {
             bySpot.put(rejection.parkingSpotId(), rejection);
-        }
-    }
-
-    private static final class FakeMilestones implements ProducerMilestoneRepository {
-        private final Map<String, Instant> first = new HashMap<>();
-
-        @Override
-        public Optional<Instant> firstSeen(String milestone) {
-            return Optional.ofNullable(first.get(milestone));
-        }
-
-        @Override
-        public void recordSeen(String milestone, Instant occurredAt, Instant now) {
-            first.merge(milestone, occurredAt, (a, b) -> a.isBefore(b) ? a : b);
         }
     }
 

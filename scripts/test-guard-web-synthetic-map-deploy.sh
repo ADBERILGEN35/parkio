@@ -175,6 +175,8 @@ bundle() {
   local env_pre='const e={BASE_URL:"/",DEV:!1,MODE:"production",PROD:!0,SSR:!1,VITE_API_BASE_URL:"https://api.parkio.dev/api/v1",VITE_APP_ENV:"hosted-beta",'
   case "$kind" in
     good) echo "${env_pre}VITE_MAPTILER_KEY:\"${GOOD_KEY}\",VITE_MAPTILER_STYLE:\"streets-v2\"};export{e};" >"$html/assets/index-a1.js" ;;
+    # D-F4: the same valid bundle, built for the API on the web host.
+    good-web-host) echo "${env_pre//api.parkio.dev/app.parkio.dev}VITE_MAPTILER_KEY:\"${GOOD_KEY}\",VITE_MAPTILER_STYLE:\"streets-v2\"};export{e};" >"$html/assets/index-a1.js" ;;
     # H2: the same valid bundle, built for the beta API.
     good-beta-api) echo "${env_pre//api.parkio.dev/api.beta.example.com}VITE_MAPTILER_KEY:\"${GOOD_KEY}\",VITE_MAPTILER_STYLE:\"streets-v2\"};export{e};" >"$html/assets/index-a1.js" ;;
     synthetic) echo "${env_pre}VITE_MAPTILER_KEY:\"ci-web-build-security-synthetic\"};" >"$html/assets/index-a1.js" ;;
@@ -242,6 +244,7 @@ dig() { printf 'sha256:%s' "$(printf '%s' "$1" | sha256sum | cut -c1-64)"; }
 # (hosted-beta.yml requires it). The fixture bundles bake this one (H2 API endpoint check).
 PROD_API="https://api.parkio.dev/api/v1"
 BETA_API="https://api.beta.example.com/api/v1"
+PROD_WEB_API="https://app.parkio.dev/api/v1"
 
 # compose_model_conf_d IMAGE: a web service with a tmpfs at /etc/nginx/conf.d (B8b)
 compose_model_conf_d() {
@@ -735,18 +738,22 @@ done
 # ---------------------------------------------------------------------------
 echo "--- web API endpoint check (scripts/lib/web_api_endpoint_guard.py) ---"
 fake_image "$REPO:beta-api" "$(cfg_id 90)" linux/amd64 "" good-beta-api
-# compose_model_api IMAGE [INTENDED_URL|-] [DOMAIN]: web with that VITE_API_BASE_URL build argument
-# (- = none), plus Caddy with PARKIO_DOMAIN when a domain is given.
+fake_image "$REPO:web-host-api" "$(cfg_id 91)" linux/amd64 "" good-web-host
+# compose_model_api IMAGE [INTENDED_URL|-] [DOMAIN] [WEB_DOMAIN]: web with that VITE_API_BASE_URL build
+# argument (- = none), plus Caddy with PARKIO_DOMAIN and PARKIO_WEB_DOMAIN when they are given.
 compose_model_api() {
-  python3 - "$FAKE/compose-config.json" "$1" "${2:-$PROD_API}" "${3:-}" <<'PY'
+  python3 - "$FAKE/compose-config.json" "$1" "${2:-$PROD_API}" "${3:-}" "${4:-}" <<'PY'
 import json, sys
-out, image, intended, domain = sys.argv[1:5]
+out, image, intended, domain, web_domain = sys.argv[1:6]
 web = {"image": image}
 if intended != "-":
     web["build"] = {"args": {"VITE_API_BASE_URL": intended}}
 services = {"gateway-service": {"image": "gw:1"}, "web": web}
 if domain:
-    services["caddy"] = {"image": "caddy:2", "environment": {"PARKIO_DOMAIN": domain}}
+    environment = {"PARKIO_DOMAIN": domain}
+    if web_domain:
+        environment["PARKIO_WEB_DOMAIN"] = web_domain
+    services["caddy"] = {"image": "caddy:2", "environment": environment}
 json.dump({"services": services}, open(out, "w"))
 PY
 }
@@ -774,6 +781,23 @@ api_reason "wrapper: env omitted" "sets no VITE_API_BASE_URL"
 fake_reset; compose_model_api "$REPO:good-tag" "$PROD_API" api.beta.example.com
 wrapper 1 no "wrapper: VITE_API_BASE_URL on another host than PARKIO_DOMAIN is refused" up -d --no-build --no-deps web
 api_reason "wrapper: endpoint off PARKIO_DOMAIN" "does not point at its PARKIO_DOMAIN"
+# D-F4: the web app moves to the API on the web host. The present image and the new one start with the
+# env file as it is and with one that names the web host, so the scripts can be deployed first and a
+# rollback needs no env change. The other environment stays refused.
+for env_api in "$PROD_API" "$PROD_WEB_API"; do
+  for own_image in good-tag web-host-api; do
+    fake_reset; compose_model_api "$REPO:$own_image" "$env_api" api.parkio.dev app.parkio.dev
+    wrapper 0 yes "wrapper: $own_image starts with VITE_API_BASE_URL=$env_api" up -d --no-build --no-deps web
+  done
+  fake_reset; compose_model_api "$REPO:beta-api" "$env_api" api.parkio.dev app.parkio.dev
+  wrapper 1 no "wrapper: a beta image is refused with VITE_API_BASE_URL=$env_api" up -d --no-build --no-deps web
+  api_reason "wrapper: beta image, two production addresses" "built to call $BETA_API, but this deploy's env intends $env_api"
+done
+fake_reset; compose_model_api "$REPO:web-host-api" "$BETA_API" api.beta.example.com app.beta.example.com
+wrapper 1 no "wrapper: production's web-host image with a beta env is refused" up -d --no-build --no-deps web
+api_reason "wrapper: production web-host image, beta env" "built to call $PROD_WEB_API, but this deploy's env intends $BETA_API"
+fake_reset; compose_model_api "$REPO:web-host-api" "$PROD_API" api.parkio.dev
+wrapper 1 no "wrapper: without PARKIO_WEB_DOMAIN in the model, the web-host image is refused" up -d --no-build --no-deps web
 fake_reset; compose_model_api "$REPO:no-html" "$PROD_API"
 PARKIO_SKIP_WEB_MAP_GUARD="$SKIP_MAP" wrapper 1 no "wrapper: an unreadable bundle is refused, also with the map guard skipped" up -d --no-build --no-deps web
 api_reason "wrapper: unreadable bundle" "cannot copy /usr/share/nginx/html out of"
@@ -794,6 +818,10 @@ fake_reset; compose_model_api "$REPO:beta-api" "$PROD_API" api.parkio.dev
 PARKIO_DEPLOYMENT_PROFILE=hosted-beta compose_up 1 no "hosted-beta deploy/rollback: beta web image with the production env is refused" web
 fake_reset; compose_model_api "$REPO:beta-api" "$BETA_API" api.beta.example.com
 PARKIO_DEPLOYMENT_PROFILE=hosted-beta compose_up 0 yes "hosted-beta deploy/rollback: a web image built for the env's API starts" web
+for own_image in good-tag web-host-api; do
+  fake_reset; compose_model_api "$REPO:$own_image" "$PROD_API" api.parkio.dev app.parkio.dev
+  PARKIO_DEPLOYMENT_PROFILE=hosted-beta compose_up 0 yes "hosted-beta deploy/rollback: $own_image starts (either address of the environment, D-F4)" web
+done
 fake_reset; compose_model_api "$REPO:good-tag" -
 PARKIO_DEPLOYMENT_PROFILE=hosted-beta compose_up 1 no "hosted-beta deploy/rollback: a model without VITE_API_BASE_URL is refused" web
 fake_reset; compose_model_api "$REPO:no-html" "$PROD_API"

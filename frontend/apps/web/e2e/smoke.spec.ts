@@ -357,11 +357,12 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Search nearby' }).click();
 
-  await expect(page.getByRole('complementary', { name: 'Search results' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '1 spot', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Search results' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^1 spots?$/ })).toBeVisible();
   if (mobile) {
     await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible();
   }
+  await expect(page.getByRole('heading', { name: '1 spot', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: '12 Curb Lane' })).toHaveAttribute(
     'href',
     `/spots/${SPOT_ID}`,

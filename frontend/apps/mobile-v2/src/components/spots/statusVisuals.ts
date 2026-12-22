@@ -23,7 +23,7 @@ export function statusVisual(status: ParkingStatus, theme: Theme): StatusVisual 
   const c = theme.colors;
   switch (status) {
     case 'ACTIVE':
-      return { icon: 'check-circle-outline', fg: c.primary, bg: dark ? '#0066FF29' : '#0050CB1A' };
+      return { icon: 'check-circle-outline', fg: c.primaryInk, bg: dark ? '#0066FF29' : '#0050CB1A' };
     case 'VERIFIED':
       return { icon: 'check-decagram-outline', fg: c.secondary, bg: dark ? '#0F2A1F' : '#006C491A' };
     case 'PENDING_REVIEW':

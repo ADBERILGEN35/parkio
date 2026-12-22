@@ -1,16 +1,10 @@
-import {
-  NetworkError,
-  TimeoutError,
-  UnauthorizedError,
-  isParkioApiError,
-} from '@parkio/api-client';
 import type { ParkedCarTargetRef, ParkingSessionResponse } from '@parkio/types';
 import { isUsableParkedCarCoordinate } from '@parkio/validation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
-import { useStartParkingSessionMutation } from '@/data/hooks/useParkingSessionMutations';
+import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import {
   recentParkingAttemptKey,
@@ -122,18 +116,6 @@ export function useParkHereAtTarget(): ParkHereAtTargetControls {
           trackParkHereFailed('conflict', originSurface);
           setPhase('conflict');
           return { status: 'conflict' };
-        }
-
-        void error;
-        if (
-          error instanceof UnauthorizedError ||
-          error instanceof NetworkError ||
-          error instanceof TimeoutError ||
-          isParkioApiError(error)
-        ) {
-          trackParkHereFailed('error', originSurface);
-          setPhase('error');
-          return { status: 'error' };
         }
 
         trackParkHereFailed('error', originSurface);

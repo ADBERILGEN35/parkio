@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { SPOT_VEHICLE_TYPES } from '@parkio/types';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
-import { enumLabel, formatRemaining, humanizeEnum } from './format';
+import { enumLabel, formatFileSize, formatRemaining, humanizeEnum, vehicleFitCaption } from './format';
 
 describe('enumLabel', () => {
   beforeAll(async () => {
@@ -37,6 +38,44 @@ describe('enumLabel Turkish', () => {
     expect(enumLabel('FILLED', i18n.t.bind(i18n), ['spotStatus'])).toBe('Dolu');
     expect(enumLabel('fresh', i18n.t.bind(i18n), ['freshness'])).toBe('Yeni');
     await i18n.changeLanguage('en');
+  });
+});
+
+describe('vehicleFitCaption', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('captions the sizes that have another name, and logs no missing key for the ones that have none', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const captions = Object.fromEntries(
+      SPOT_VEHICLE_TYPES.map((type) => [type, vehicleFitCaption(type, i18n.t.bind(i18n))]),
+    );
+
+    expect(captions).toMatchObject({ HATCHBACK: 'Small car', ANY: 'Trucks included' });
+    expect(captions.SEDAN).toBeUndefined();
+    expect(captions.MOTORCYCLE).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('formatFileSize', () => {
+  it("writes the size with the app language's decimal mark", () => {
+    expect(formatFileSize(1_572_864, 'tr')).toBe('1,5 MB');
+    expect(formatFileSize(1_572_864, 'en')).toBe('1.5 MB');
+    expect(formatFileSize(2048, 'tr')).toBe('2,0 KB');
+    expect(formatFileSize(512, 'tr')).toBe('512 B');
+  });
+
+  it('goes to the next unit instead of rounding up to 1,024 of the smaller one', () => {
+    expect(formatFileSize(1_048_570, 'en')).toBe('1.0 MB');
+  });
+
+  it('follows a language change', async () => {
+    await i18n.changeLanguage('tr');
+    expect(formatFileSize(1_572_864)).toBe('1,5 MB');
+    await i18n.changeLanguage('en');
+    expect(formatFileSize(1_572_864)).toBe('1.5 MB');
   });
 });
 

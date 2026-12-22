@@ -33,7 +33,7 @@ export default function SessionRestoreScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.center}>
         <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>
-          <MaterialCommunityIcons name="cloud-sync-outline" size={34} color={colors.primary} />
+          <MaterialCommunityIcons name="cloud-sync-outline" size={34} color={colors.primaryInk} />
         </View>
         <AppText variant="headlineMd" align="center">
           {t('auth.restorePending.title')}

@@ -166,7 +166,7 @@
     "sectionSubtitle": "Official inventory — separate from community spots",
     "sectionAria": "Municipal parking facilities",
     "unnamedFacility": "Municipal parking facility",
-    "markerAria": "Municipal parking facility: {{name}}",
+    "markerAria": "Municipal parking facility: {{name}}, {{occupancy}}",
     "previewAria": "Selected municipal facility: {{name}}",
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",
@@ -185,7 +185,7 @@
     "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
     "roadsideCapped": "Showing the nearest {{limit}} roadside parking areas. Search closer to the others to see them.",
     "roadsideRadius": "Roadside parking areas are shown within {{radius}} only.",
-    "resultAria": "{{inventory}}: {{name}}, {{distance}}",
+    "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
     "filterResultsAria": "Filter municipal facilities",
     "filterStateAria_one": "{{count}} municipal facility shown after filters",
     "filterStateAria_other": "{{count}} municipal facilities shown after filters",
@@ -201,6 +201,10 @@
     "availabilityInvalid": "Live occupancy could not be validated",
     "spacesAvailable": "{{available}} open / {{capacity}} spaces",
     "capacityOnly": "Capacity: {{capacity}}",
+    "spacesOnly": "{{available}} open",
+    "full": "Full",
+    "occupancyStale": "Occupancy out of date",
+    "occupancyUnknown": "Occupancy unknown",
     "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only",
     "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
     "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
@@ -292,7 +296,6 @@
       "alreadyLeft": "I already left",
       "confirmBusy": "Confirming…",
       "confirmSuccess": "Thanks — your parking session stays active.",
-      "requiredBeforeFind": "Confirm whether you're still parked before finding your car.",
       "leaveTitle": "Leave parking?",
       "leaveBody": "You won't be able to navigate back to this parking location after leaving.",
       "leaveConfirmAria": "Confirm leaving parking after the still-parked check",
@@ -329,9 +332,14 @@
       "a11y": "Cancel session: use this if you started it by mistake",
       "confirmAria": "Confirm cancel parking session",
       "confirmBody": "Cancel only if you started this parking session by mistake. The saved parking record will be cancelled.",
+      "confirmBodyUndo": "If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.",
+      "confirmBodyStaysTaken": "Your parking record is cancelled; the spot stays taken and does not open again.",
+      "undoUntil": "Marked it by mistake? Cancel before {{time}} and the spot opens again.",
       "confirmCta": "Confirm cancellation",
       "busy": "Cancelling…",
-      "success": "Parking session cancelled."
+      "success": "Parking session cancelled.",
+      "spotReopened": "Parking record cancelled. The spot is open again.",
+      "spotStaysTaken": "Parking record cancelled. The spot stays taken."
     },
     "terminal": {
       "stillActive": "Your parking session is still active.",
@@ -352,13 +360,19 @@
       "success": "Parking location saved.",
       "alreadyActive": "You already have an active parking session.",
       "geoUnsupported": "Location is not supported in this browser.",
-      "geoDenied": "Location permission is required to park here.",
       "geoTimeout": "Location request timed out. Try again.",
       "geoUnavailable": "Couldn't get your location. Try again.",
       "invalidCoordinates": "Couldn't use that location. Try again.",
       "unauthorized": "Sign in again to start a parking session.",
       "serverError": "Couldn't start your parking session. Try again.",
-      "networkError": "Network error. Check your connection and try again."
+      "networkError": "Network error. Check your connection and try again.",
+      "pinTitle": "Where is your car?",
+      "pinDenied": "Location is blocked for Parkio. To turn it on, open the site settings in your browser's address bar, allow Location and press “I parked” again.",
+      "pinInaccurate": "Your location is only accurate to about {{accuracy}}, so your car could show in the wrong place. Mark the right spot, or save this location as it is.",
+      "pinHint": "You can search for your car's place, or mark it on the map.",
+      "pinSet": "Your car's place is marked.",
+      "pinSave": "Save this place",
+      "pinFailed": "Couldn't open the window for marking your car's place. Check your connection and press “I parked” again."
     }
   },
   "parkedCar": {
@@ -407,6 +421,7 @@
     "candidateCount_other": "{{count}} options",
     "partialInventory": "Some parking sources are temporarily unavailable.",
     "recommendationsError": "Could not load parking recommendations. Try again.",
+    "recommendationsLoading": "Loading parking options",
     "retry": "Retry",
     "emptyTitle": "No suitable parking options near this destination.",
     "emptyDescription": "Try another destination or return to nearby map discovery.",
@@ -421,6 +436,17 @@
     "freshnessAging": "Recently updated availability",
     "freshnessStale": "Stale availability data",
     "freshnessStatic": "Live availability not shared",
+    "titleFallback": {
+      "community": "Community parking spot",
+      "municipal": "Municipal facility",
+      "onStreet": "On-street car park",
+      "offStreet": "Car park"
+    },
+    "communityStatus": {
+      "active": "Active",
+      "verified": "Verified",
+      "suspicious": "Community warning"
+    },
     "reasonsAria": "Recommendation reasons",
     "reasons": {
       "closeToDestination": "Close to destination",
@@ -448,6 +474,7 @@
       "empty": "None yet",
       "loading": "Loading…",
       "parkingFallback": "Favourite parking",
+      "closeList": "Close {{title}}",
       "pickHome": "Choose your home address",
       "pickWork": "Choose your work address",
       "homeSaved": "Your home address is saved.",

@@ -116,6 +116,7 @@ async function installLocaleMockApi(page: Page) {
       });
     }
     if (method === 'GET' && path === '/analytics/daily') return json([]);
+    if (method === 'GET' && path === '/analytics/points-refunds') return json([]);
     if (method === 'GET' && path === '/analytics/parking') return json([]);
     if (method === 'GET' && path === '/analytics/metrics') return json([]);
     if (method === 'GET' && path === '/moderation/cases') return json([]);

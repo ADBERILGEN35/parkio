@@ -44,7 +44,7 @@ describe('MorningPromptModal (#682)', () => {
     const onYes = jest.fn(async () => undefined);
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes })} />);
 
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     await flush();
 
     expect(onYes).toHaveBeenCalledWith(18, 30);
@@ -66,7 +66,7 @@ describe('MorningPromptModal (#682)', () => {
     fireEvent.press(view.getByLabelText('15 dakika erken'));
     expect(view.getByText('Tahmini dönüş 19:06')).toBeTruthy();
 
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     await flush();
     expect(onYes).toHaveBeenCalledWith(19, 6);
   });
@@ -81,7 +81,7 @@ describe('MorningPromptModal (#682)', () => {
     act(() => {
       jest.setSystemTime(at(19, 20));
     });
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     await flush();
 
     expect(onYes).not.toHaveBeenCalled();
@@ -104,12 +104,12 @@ describe('MorningPromptModal (#682)', () => {
     const onDismiss = jest.fn();
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes, onDismiss })} />);
 
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     await flush();
 
     expect(view.getByText('Seçtiğiniz saat geçti. İleri bir saat seçin.')).toBeTruthy();
     expect(view.queryByText(/expectedReturnAt/)).toBeNull();
-    expect(view.getByText('Evet, arabayla')).toBeTruthy();
+    expect(view.getByText('Evet, araçla')).toBeTruthy();
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
@@ -120,12 +120,12 @@ describe('MorningPromptModal (#682)', () => {
     const onDismiss = jest.fn();
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes, onDismiss })} />);
 
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
     expect(onDismiss).not.toHaveBeenCalled();
 
     await act(async () => fail(new NetworkError()));
-    expect(view.getByText('Evet, arabayla')).toBeTruthy();
+    expect(view.getByText('Evet, araçla')).toBeTruthy();
     act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
@@ -149,7 +149,7 @@ describe('MorningPromptModal (#682)', () => {
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes, onNo })} />);
 
     expect(view.getByText('Bugün için ileri bir dönüş saati kalmadı.')).toBeTruthy();
-    fireEvent.press(view.getByText('Evet, arabayla'));
+    fireEvent.press(view.getByText('Evet, araçla'));
     fireEvent.press(view.getByText('Hayır'));
     await flush();
 

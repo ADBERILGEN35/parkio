@@ -260,6 +260,11 @@ export interface ModerationCase {
    * An open string: show a value this build does not know as a generic "the spot has ended".
    */
   spotEndReason?: string | null;
+  /**
+   * True for a spot case whose approval came too late: the spot's time to publish had run out, so it
+   * was not published. Absent from an older server.
+   */
+  approvalTooLate?: boolean;
 }
 
 /** Backend DTO name alias. */

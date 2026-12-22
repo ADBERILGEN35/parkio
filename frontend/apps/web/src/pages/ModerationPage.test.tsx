@@ -704,6 +704,85 @@ describe('ModerationPage spot review queue', () => {
     expect(decisions).toBe(0);
   });
 
+  // The server names the time left by its own clock: the computer's clock decides nothing.
+  describe('with the time left named by the server', () => {
+    let monotonicOffset = 0;
+
+    /** Moves `performance.now()`, the clock the countdown runs on, without touching `Date`. */
+    function useMonotonicClock() {
+      monotonicOffset = 0;
+      const real = performance.now.bind(performance);
+      vi.spyOn(performance, 'now').mockImplementation(() => real() + monotonicOffset);
+    }
+
+    function timedSpot(reviewSecondsLeft: number, approvalTooLate = false): SpotReviewQueueItem {
+      return { ...spotDueIn(OLDER_SPOT_ID, reviewSecondsLeft * 1000), approvalTooLate, reviewSecondsLeft };
+    }
+
+    it.each([
+      ['an hour fast', 60 * MINUTE_MS],
+      ['an hour slow', -60 * MINUTE_MS],
+    ])('shows the time left and offers a decision on a computer whose clock is %s', async (_, skew) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(QUEUE_NOW);
+      useModerationHandlers([timedSpot(10 * 60 + 30)]);
+      vi.setSystemTime(QUEUE_NOW.getTime() + skew);
+      renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+      const [item] = await reviewQueueItems();
+      expect(within(item).getByText(/Can be published until .*10m left/)).toBeInTheDocument();
+      expect(within(item).getByRole('button', { name: 'Publish' })).toBeEnabled();
+    });
+
+    it('closes a row the server calls too late, although the clock here says there is time', async () => {
+      useModerationHandlers([
+        { ...waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5), approvalTooLate: true, reviewSecondsLeft: 0 },
+      ]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+      const [item] = await reviewQueueItems();
+      expect(within(item).getByText(/Too late to publish/)).toBeInTheDocument();
+      expect(within(item).getByRole('button', { name: 'Publish' })).toBeDisabled();
+      expect(within(item).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    });
+
+    it('counts down from the answer on, and closes the row when the time is up', async () => {
+      useMonotonicClock();
+      useModerationHandlers([timedSpot(45)]);
+      renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+      const [item] = await reviewQueueItems();
+      const publish = within(item).getByRole('button', { name: 'Publish' });
+      expect(within(item).getByText(/less than a minute left/)).toBeInTheDocument();
+      expect(publish).toBeEnabled();
+
+      monotonicOffset = 45_000;
+      await waitFor(() => expect(publish).toBeDisabled(), { timeout: 2_500 });
+      expect(within(item).getByText(/Too late to publish/)).toBeInTheDocument();
+    });
+
+    it('checks the time again when a decision is clicked', async () => {
+      useMonotonicClock();
+      useModerationHandlers([timedSpot(10 * 60)]);
+      let decisions = 0;
+      server.use(
+        http.post(SPOT_DECISION_URL, () => {
+          decisions += 1;
+          return HttpResponse.json(spotReviewCase(OLDER_SPOT_ID, 'APPROVE'));
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+      const [item] = await reviewQueueItems();
+      monotonicOffset = 10 * MINUTE_MS;
+      await user.click(within(item).getByRole('button', { name: 'Publish' }));
+
+      expect(await within(item).findByText(/Too late to publish/)).toBeInTheDocument();
+      expect(decisions).toBe(0);
+    });
+  });
+
   it('sends one decision for two quick clicks', async () => {
     useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
     let decisions = 0;
@@ -837,7 +916,7 @@ describe('ModerationPage spot review queue', () => {
       'Someone else already decided this spot; your decision and note were not saved.',
     );
     await waitFor(() =>
-      expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toEqual([]),
+      expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toMatchObject({ items: [] }),
     );
     const [kept] = await reviewQueueItems();
     expect(within(kept).getByLabelText(/Internal note/)).toHaveValue('Blocks the ramp');
@@ -1765,7 +1844,7 @@ describe('ModerationPage appeal decisions', () => {
       'SUSPEND_USER',
       'USER',
       'Appealed decision: Suspend user (case opened for: Spam)',
-      'The suspension from this decision is lifted.',
+      'The suspension from this decision is lifted. If the account was suspended again later, that suspension stays in force.',
     ],
     [
       'REDUCE_TRUST',
@@ -1806,7 +1885,7 @@ describe('ModerationPage appeal decisions', () => {
     expect(
       await screen.findByText('Appealed decision: Suspend user (case opened for: Abuse or harassment)'),
     ).toBeInTheDocument();
-    expect(screen.getByText('The suspension from this decision is lifted.')).toBeInTheDocument();
+    expect(screen.getByText(/^The suspension from this decision is lifted\. If the account/)).toBeInTheDocument();
     expect(calls.caseReads).toBeGreaterThan(0);
   });
 
@@ -1871,13 +1950,16 @@ describe('ModerationPage appeal decisions', () => {
     expect(within(dialog).getByRole('button', { name: 'İtirazı kabul et' })).toBeInTheDocument();
   });
 
-  // Only what every server lifts: whether a newer suspension stays depends on auth-service.
-  it('says in Turkish that accepting lifts the suspension from the decision', async () => {
+  it('says in Turkish that accepting lifts the suspension from the decision, and not a later one', async () => {
     await withLocale('tr');
     useAppealHandlers([{ ...pointsAppeal, caseResolutionAction: 'SUSPEND_USER' }]);
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
-    expect(await screen.findByText('Bu kararın getirdiği askı kaldırılır.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Bu kararın getirdiği askı kaldırılır. Hesap daha sonra yeniden askıya alındıysa o askı sürer.',
+      ),
+    ).toBeInTheDocument();
   });
 });
 
@@ -2149,5 +2231,239 @@ describe('ModerationPage round 3 (small photos, Turkish form messages, retries)'
     await user.click(retries[0]);
 
     expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+  });
+});
+
+describe('ModerationPage case and appeal lists', () => {
+  /** Rows of a list, each with an id that ends in its number. */
+  function rowsOf<T extends { id: string }>(row: T, from: number, count: number): T[] {
+    return Array.from({ length: count }, (_, index) => ({
+      ...row,
+      id: `0b8f6c3a-0000-0000-0001-${String(from + index).padStart(12, '0')}`,
+    }));
+  }
+
+  /** Answers a list as the server does, by `status`, `page` and `size`, and keeps every query asked. */
+  function usePagedList<T extends { id: string; status: string }>(path: string, all: T[]) {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API_BASE}${path}`, ({ request }) => {
+        const { search, searchParams } = new URL(request.url);
+        asked.push(search);
+        const status = searchParams.get('status');
+        const page = Number(searchParams.get('page') ?? 0);
+        const size = Number(searchParams.get('size') ?? 200);
+        const rows = all.filter((row) => status === null || row.status === status);
+        return HttpResponse.json(rows.slice(page * size, (page + 1) * size));
+      }),
+    );
+    return asked;
+  }
+
+  const spamCase: ModerationCase = { ...openCase, reason: 'SPAM_BEHAVIOR' };
+
+  it('opens with every undecided case, a taken one too, and asks for one status on request', async () => {
+    useModerationHandlers();
+    const asked = usePagedList<ModerationCase>('/moderation/cases', [
+      openCase,
+      { ...spamCase, id: '0b8f6c3a-0000-0000-0000-0000000000c7', status: 'IN_REVIEW' },
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    // "Assign to me" puts a case in review: it must not leave the list its moderator comes back to.
+    expect(screen.getByRole('button', { name: /Spam/ })).toBeInTheDocument();
+    expect(asked).toEqual(['?page=0&size=50']);
+
+    const caseFilter = screen.getByLabelText('Filter by status');
+    expect(caseFilter).toHaveDisplayValue('All (undecided first)');
+    await user.selectOptions(caseFilter, 'Open');
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Spam/ })).not.toBeInTheDocument());
+    expect(asked.at(-1)).toBe('?status=OPEN&page=0&size=50');
+  });
+
+  it('reads older cases page by page, lists each once and moves the keyboard to the first new one', async () => {
+    useModerationHandlers();
+    const all = [...rowsOf(openCase, 0, 50), ...rowsOf(spamCase, 50, 3)];
+    const asked = usePagedList('/moderation/cases', all);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findAllByRole('button', { name: /Fake photo/ })).toHaveLength(50);
+    // A case opened meanwhile moves every row down by one: the last row of page one comes again.
+    all.unshift(...rowsOf({ ...openCase, reason: 'OLD_PHOTO' as const }, 90, 1));
+    await user.click(screen.getByRole('button', { name: 'Older' }));
+
+    const older = await screen.findAllByRole('button', { name: /Spam/ });
+    expect(older).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /Fake photo/ })).toHaveLength(50);
+    expect(older[0]).toHaveFocus();
+    expect(asked.at(-1)).toBe('?page=1&size=50');
+    // The second page was not full, so there is no third.
+    expect(screen.queryByRole('button', { name: 'Older' })).not.toBeInTheDocument();
+  });
+
+  it('moves the keyboard to the last case when the last page brings nothing new', async () => {
+    useModerationHandlers();
+    const all = rowsOf(openCase, 0, 50);
+    usePagedList('/moderation/cases', all);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Older' })).not.toBeInTheDocument());
+    const cases = screen.getAllByRole('button', { name: /Fake photo/ });
+    expect(cases).toHaveLength(50);
+    expect(cases.at(-1)).toHaveFocus();
+  });
+
+  it('keeps the cases it has when an older page fails, and asks for that page again', async () => {
+    useModerationHandlers();
+    const rows = [...rowsOf(openCase, 0, 50), ...rowsOf(spamCase, 50, 1)];
+    let failures = 1;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page'));
+        if (page === 1 && failures > 0) {
+          failures -= 1;
+          return HttpResponse.json(apiErrorBody('INVALID_REQUEST', 'No.'), { status: 400 });
+        }
+        return HttpResponse.json(rows.slice(page * 50, (page + 1) * 50));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getAllByRole('button', { name: /Fake photo/ })).toHaveLength(50);
+    // The pressed button is still there, so the keyboard keeps its place.
+    expect(screen.getByRole('button', { name: 'Older' })).toHaveFocus();
+    await user.click(retry);
+
+    expect(await screen.findByRole('button', { name: /Spam/ })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the keyboard in another field that was used while older cases loaded', async () => {
+    useModerationHandlers();
+    let arrive = () => {};
+    const underway = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') !== '1') return HttpResponse.json(rowsOf(openCase, 0, 50));
+        await underway;
+        return HttpResponse.json(rowsOf(spamCase, 50, 1));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+    const appealFilter = screen.getByLabelText('Filter appeals by status');
+    await user.click(appealFilter);
+    arrive();
+
+    expect(await screen.findByRole('button', { name: /Spam/ })).toBeInTheDocument();
+    expect(appealFilter).toHaveFocus();
+  });
+
+  it('leaves the keyboard on the filter when another list is chosen while older cases load', async () => {
+    useModerationHandlers();
+    const resolved = rowsOf({ ...spamCase, status: 'RESOLVED' as const, resolutionAction: 'REJECT' as const }, 500, 4);
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        if (searchParams.get('status') === 'RESOLVED') return HttpResponse.json(resolved);
+        // Older cases stay on their way until the test is over.
+        if (searchParams.get('page') === '1') await delay('infinite');
+        return HttpResponse.json(rowsOf(openCase, 0, 50));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+    const caseFilter = await screen.findByLabelText('Filter by status');
+    // Read once before, so choosing it again shows its rows at once.
+    await user.selectOptions(caseFilter, 'Resolved');
+    await screen.findAllByRole('button', { name: /Spam/ });
+    await user.selectOptions(caseFilter, 'All (undecided first)');
+
+    await user.click(await screen.findByRole('button', { name: 'Older' }));
+    await user.selectOptions(caseFilter, 'Resolved');
+
+    expect(await screen.findAllByRole('button', { name: /Spam/ })).toHaveLength(4);
+    expect(caseFilter).toHaveFocus();
+  });
+
+  it('opens with the open appeals, and filters them by status', async () => {
+    useModerationHandlers();
+    const asked = usePagedList<ModerationAppeal>('/moderation/appeals', [
+      openAppeal,
+      { ...openAppeal, id: '0b8f6c3a-0000-0000-0000-0000000000a7', status: 'REJECTED', note: 'Second try.' },
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    expect(await screen.findByText('Please reconsider.')).toBeInTheDocument();
+    expect(screen.queryByText('Second try.')).not.toBeInTheDocument();
+    expect(asked).toEqual(['?status=OPEN&page=0&size=50']);
+
+    const appealFilter = screen.getByLabelText('Filter appeals by status');
+    await user.selectOptions(appealFilter, 'Rejected');
+    expect(await screen.findByText('Second try.')).toBeInTheDocument();
+    expect(screen.queryByText('Please reconsider.')).not.toBeInTheDocument();
+
+    await user.selectOptions(appealFilter, 'Accepted');
+    expect(await screen.findByText('No appeals with status Accepted')).toBeInTheDocument();
+  });
+
+  it('offers older appeals when a page is full', async () => {
+    useModerationHandlers();
+    usePagedList<ModerationAppeal>('/moderation/appeals', [
+      ...rowsOf(openAppeal, 0, 50),
+      ...rowsOf({ ...openAppeal, note: 'The oldest one.' }, 50, 1),
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await screen.findAllByText('Please reconsider.');
+    await user.click(screen.getByRole('button', { name: 'Older' }));
+
+    expect(await screen.findByText('The oldest one.')).toBeInTheDocument();
+  });
+
+  // Approved after the time to publish ran out: without the mark it reads like a published spot.
+  it('marks a case whose approval came too late, in the list and on the case', async () => {
+    useModerationHandlers();
+    const late: ModerationCase = {
+      ...openCase,
+      status: 'REJECTED',
+      resolutionAction: 'APPROVE',
+      resolvedAt: '2026-06-11T09:40:00Z',
+      approvalTooLate: true,
+    };
+    const inTime = { ...late, id: '0b8f6c3a-0000-0000-0000-0000000000c7', reason: 'OLD_PHOTO' as const, approvalTooLate: false };
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([late, inTime])),
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(late)),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const lateRow = await screen.findByRole('button', { name: /Fake photo/ });
+    expect(lateRow).toHaveTextContent('Approved too late');
+    expect(screen.getByRole('button', { name: /Old photo/ })).not.toHaveTextContent('Approved too late');
+
+    await user.click(lateRow);
+    expect(
+      await screen.findByText(
+        'The approval came after the time to publish had run out: the spot was not published.',
+      ),
+    ).toBeInTheDocument();
   });
 });

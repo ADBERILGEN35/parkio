@@ -10,7 +10,7 @@ import { useAuthStore, type AuthStatus } from '@/state/authStore';
 
 /**
  * The signed-in user's unread notification count (#686). notification-service counts all of them
- * (`GET /notifications/me/unread-count`); the notifications list holds only the 50 most recent.
+ * (`GET /notifications/me/unread-count`); the notifications list holds only the pages loaded so far.
  * It is fetched again each time the app comes back to the foreground, even within the default
  * 15-second stale time, and after a mark-as-read or "mark all read".
  * `withList`: the notifications screen shows the list, so the count is fetched with it, when the

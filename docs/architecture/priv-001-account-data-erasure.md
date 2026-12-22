@@ -64,6 +64,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Area | Policy |
 |------|--------|
 | Auth credentials / refresh / reset tokens | Hard delete / revoke; user row retained as ERASED tombstone without recoverable email |
+| Admin audit log (`admin_audit_events`) | Retain: who acted on which account id, when, and the reason an administrator typed. When the erasure completes, the moderation case id and its reason code are cleared from the decisions about the account and from those it made, so the log no longer names the case |
 | User profile, Saved Places, favourites, recents, preferences, vehicle | Hard delete |
 | ParkingSession | Hard delete (including active) |
 | Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |

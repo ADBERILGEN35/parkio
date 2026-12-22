@@ -146,6 +146,16 @@
       "source": "./parking"
     },
     {
+      "name": "NOTIFICATIONS_PAGE_LIMIT",
+      "kind": "value",
+      "source": "./notification-pages"
+    },
+    {
+      "name": "NOTIFICATIONS_PAGE_SIZE",
+      "kind": "value",
+      "source": "./notification-pages"
+    },
+    {
       "name": "NetworkError",
       "kind": "value",
       "source": "./errors"
@@ -154,6 +164,16 @@
       "name": "NotFoundError",
       "kind": "value",
       "source": "./errors"
+    },
+    {
+      "name": "NotificationCursor",
+      "kind": "type",
+      "source": "./notification-pages"
+    },
+    {
+      "name": "NotificationListOptions",
+      "kind": "type",
+      "source": "./notifications"
     },
     {
       "name": "NotificationsApi",
@@ -546,6 +566,21 @@
       "source": "./waitlist"
     },
     {
+      "name": "joinNotificationPages",
+      "kind": "value",
+      "source": "./notification-pages"
+    },
+    {
+      "name": "keepNotificationsRead",
+      "kind": "value",
+      "source": "./notification-pages"
+    },
+    {
+      "name": "nextNotificationCursor",
+      "kind": "value",
+      "source": "./notification-pages"
+    },
+    {
       "name": "parseApiError",
       "kind": "value",
       "source": "./errors"
@@ -559,6 +594,11 @@
       "name": "refreshSession",
       "kind": "value",
       "source": "./client"
+    },
+    {
+      "name": "replaceNotification",
+      "kind": "value",
+      "source": "./notification-pages"
     },
     {
       "name": "serializeParkioError",

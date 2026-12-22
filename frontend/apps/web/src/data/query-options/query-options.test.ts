@@ -1,5 +1,5 @@
 import { NetworkError, ParkioApiError } from '@parkio/api-client';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiErrorBody } from '@/test/server';
 import type { ParkioSdk } from '@/app/sdk';
@@ -25,6 +25,10 @@ function createSdkMock(): ParkioSdk {
     parkingApi: {
       getMySpots: vi.fn(async () => []),
       getNearbySpots: vi.fn(async () => []),
+      getNearbyMunicipalFacilitiesWithRoadsideFlag: vi.fn(async () => ({
+        facilities: [],
+        roadsidePublished: null,
+      })),
       getNearbyRoadsideSegments: vi.fn(async () => []),
       getSpot: vi.fn(async () => ({ id: 's1' })),
       getSpotMediaAccessUrl: vi.fn(async () => ({ accessUrl: 'https://img.test/a' })),
@@ -176,11 +180,12 @@ describe('roadside "not published" in the session', () => {
    */
   async function freshPage() {
     vi.resetModules();
-    const { nearbyRoadsideSegmentsQueryOptions: options } = await import('./parking');
+    const { nearbyRoadsideSegmentsQueryOptions: options, nearbyMunicipalFacilitiesQueryOptions: facilities } =
+      await import('./parking');
     const { ParkioApiError: PageApiError } = await import('@parkio/api-client');
     const notPublished = () => new PageApiError(404, apiErrorBody('NOT_FOUND', 'Not found'));
     const serverError = () => new PageApiError(503, apiErrorBody('SERVICE_UNAVAILABLE', 'Down'));
-    return { options, notPublished, serverError };
+    return { options, facilities, notPublished, serverError };
   }
   const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -235,6 +240,53 @@ describe('roadside "not published" in the session', () => {
     vi.mocked(reloaded.parkingApi.getNearbyRoadsideSegments).mockResolvedValue([]);
     await expect(client().fetchQuery((await freshPage()).options(reloaded, viewport))).resolves.toEqual([]);
     expect(reloaded.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again at once when a facilities answer says that roadside parking is published now', async () => {
+    const page = await freshPage();
+    const sdk = createSdkMock();
+    const queries = client();
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValueOnce(page.notPublished());
+    // The map shows this viewport: its answer is the 404 of a server that did not publish yet.
+    const observer = new QueryObserver(queries, page.options(sdk, viewport));
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+
+    vi.mocked(sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).mockResolvedValue({
+      facilities: [],
+      roadsidePublished: true,
+    });
+    await queries.fetchQuery(page.facilities(sdk, viewport));
+
+    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true));
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(2);
+    expect(sessionStorage.getItem('parkio.roadsideUnavailableUntil')).toBeNull();
+    stop();
+  });
+
+  // A server that says "published" and still answers 404 must not be asked again on every poll.
+  it('keeps the "not published" answer while the flag stays the same', async () => {
+    const page = await freshPage();
+    const sdk = createSdkMock();
+    const queries = client();
+    vi.mocked(sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).mockResolvedValue({
+      facilities: [],
+      roadsidePublished: true,
+    });
+    await queries.fetchQuery(page.facilities(sdk, viewport));
+    vi.mocked(sdk.parkingApi.getNearbyRoadsideSegments).mockRejectedValue(page.notPublished());
+    const observer = new QueryObserver(queries, page.options(sdk, viewport));
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+
+    await queries.fetchQuery({ ...page.facilities(sdk, viewport), staleTime: 0 });
+    await expect(
+      queries.fetchQuery(page.options(sdk, { ...(viewport as object), lat: 38.61 } as never)),
+    ).rejects.toMatchObject({ status: 404 });
+
+    expect(sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).toHaveBeenCalledTimes(2);
+    expect(sdk.parkingApi.getNearbyRoadsideSegments).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('works as before when the storage is blocked', async () => {

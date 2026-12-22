@@ -162,6 +162,44 @@ describe('DiscoveryResults', () => {
     expect(screen.getByRole('group', { name: 'Filter results' })).toHaveClass('shrink-0');
   });
 
+  it('shows every filter chip instead of scrolling some out of sight (E2E-WE-39)', () => {
+    renderWithProviders(<Harness />);
+    const filters = screen.getByRole('group', { name: 'Filter results' });
+    expect(filters).toHaveClass('flex-wrap');
+    expect(filters.className).not.toMatch(/overflow-x|hide-scrollbar/);
+  });
+
+  it('offers to ask again when the first load fails (E2E-WB-38)', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    const search = {
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      error: new Error('boom'),
+      data: undefined,
+      refetch,
+    } as unknown as UseQueryResult<PublicSpot[], Error>;
+    renderWithProviders(
+      <DiscoveryResults
+        search={search}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={[]}
+        totalCount={0}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={[]}
+        sort="nearest"
+        onSortChange={() => undefined}
+        sortOptions={['nearest']}
+        selectedId={null}
+        onSelect={() => undefined}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('defaults to nearest sort (closest spot first)', () => {
     renderWithProviders(<Harness />);
     expect(listAddresses()[0]).toBe('Near Avenue');

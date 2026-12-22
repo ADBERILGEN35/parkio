@@ -33,7 +33,7 @@ export function WizardProgress({ steps, activeIndex }: WizardProgressProps) {
             key={step}
             variant="labelSm"
             numberOfLines={1}
-            color={index === activeIndex ? colors.primary : colors.onSurfaceVariant}
+            color={index === activeIndex ? colors.primaryInk : colors.onSurfaceVariant}
             style={[styles.label, index === activeIndex ? styles.activeLabel : null]}
           >
             {step}

@@ -18,7 +18,46 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-/** The badges' count, which the backend counts in full: the list stops at its 50 most recent. */
+/** The list: installed apps ask for it without parameters, the paged lists with them. */
+describe('getMyNotifications', () => {
+  const LIST = `${BASE}/notifications/me`;
+
+  function recordQueries() {
+    const queries: string[] = [];
+    server.use(
+      http.get(LIST, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json([]);
+      }),
+    );
+    return queries;
+  }
+
+  it('sends no parameter unless asked to', async () => {
+    const queries = recordQueries();
+
+    await notificationsApi().getMyNotifications();
+    await notificationsApi().getMyNotifications({ signal: new AbortController().signal });
+
+    expect(queries).toEqual(['', '']);
+  });
+
+  it('asks for the page after a notification by its exact time and its id', async () => {
+    const queries = recordQueries();
+
+    // Microseconds: read as a Date they would be lost, and the notifications of that millisecond with them.
+    const last = { createdAt: '2026-11-30T09:00:00.123456Z', id: 'n-50', title: 'not sent' };
+    await notificationsApi().getMyNotifications({ limit: 51, before: last });
+
+    expect(Object.fromEntries(new URLSearchParams(queries[0]))).toEqual({
+      limit: '51',
+      before: '2026-11-30T09:00:00.123456Z',
+      beforeId: 'n-50',
+    });
+  });
+});
+
+/** The badges' count, which the backend counts in full, whatever pages a list has loaded. */
 describe('getMyUnreadCount', () => {
   it('reads the count past 50 from GET /notifications/me/unread-count', async () => {
     const requests: string[] = [];
@@ -66,7 +105,7 @@ describe('getMyUnreadCount', () => {
   });
 });
 
-/** "Mark all read" in one request, for every unread notification, not only the 50 the list returns. */
+/** "Mark all read" in one request, for every unread notification, not only a page of the list. */
 describe('markAllRead', () => {
   const READ_ALL = `${BASE}/notifications/me/read-all`;
 

@@ -1,4 +1,4 @@
-import type { AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
+import type { AdminAuditDetails, AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
@@ -220,6 +220,55 @@ describe('AdminAuditPage rows', () => {
       '/admin/users/aaaaaaaa-0000-0000-0000-000000000001',
     );
     expect(screen.getByRole('link', { name: targetId })).toHaveAttribute('href', `/admin/users/${targetId}`);
+  });
+
+  it('names the accounts by address when the server does, with the id on the link', async () => {
+    const targetId = 'bbbbbbbb-0000-0000-0000-000000000002';
+    listAuditEvents.mockResolvedValue(
+      pageOf([
+        {
+          ...auditEvent('event-named', 'ADMIN_USER_SUSPENDED', 'corr-named'),
+          actorEmail: 'admin@example.test',
+          targetResourceId: targetId,
+          targetEmail: 'driver@example.test',
+        },
+      ]),
+    );
+    renderPage('/admin/audit');
+
+    const target = await screen.findByRole('link', { name: 'driver@example.test' });
+    expect(target).toHaveAttribute('href', `/admin/users/${targetId}`);
+    expect(target).toHaveAttribute('title', targetId);
+    expect(screen.getByRole('link', { name: 'admin@example.test' })).toHaveAttribute(
+      'href',
+      '/admin/users/aaaaaaaa-0000-0000-0000-000000000001',
+    );
+  });
+
+  it.each<[string, AdminAuditEvent['actionType'], AdminAuditDetails, string]>([
+    ['the role', 'ADMIN_USER_ROLE_GRANTED', { role: 'MODERATOR' }, 'Role: Moderator'],
+    ['a role it does not know', 'ADMIN_USER_ROLE_GRANTED', { role: 'AUDITOR' }, 'Role: AUDITOR'],
+    ['how many sessions ended', 'ADMIN_USER_SESSIONS_REVOKED', { revokedCount: 3 }, 'Sessions ended: 3'],
+    ['that no session ended', 'ADMIN_USER_SESSIONS_REVOKED', { revokedCount: 0 }, 'Sessions ended: 0'],
+    ['which session ended', 'ADMIN_SESSION_REVOKED', { sessionId: 'session-7' }, 'Session: session-7'],
+    ['why it was refused', 'ADMIN_USER_SUSPENDED', { errorCode: 'LAST_SUPER_ADMIN' }, 'Error code: LAST_SUPER_ADMIN'],
+    [
+      'the moderation case behind it',
+      'ADMIN_USER_SUSPENDED',
+      { origin: 'MODERATION', caseId: 'case-9', caseReason: 'ABUSE_REPORT' },
+      'Decided on a moderation case (opened for: Abuse or harassment) · Case: case-9',
+    ],
+    [
+      'a moderation case opened for a reason it does not know',
+      'ADMIN_USER_SUSPENDED',
+      { origin: 'MODERATION', caseId: 'case-9', caseReason: '__proto__' },
+      'Decided on a moderation case · Case: case-9',
+    ],
+  ])('says %s', async (_, actionType, details, text) => {
+    listAuditEvents.mockResolvedValue(pageOf([{ ...auditEvent('event-details', actionType, 'corr'), details }]));
+    renderPage('/admin/audit');
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('calls a result this build does not know unknown, not a failure', async () => {

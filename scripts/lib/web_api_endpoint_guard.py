@@ -6,16 +6,25 @@
 
 The intended endpoint comes from the rendered Compose model, so from the env file it was rendered
 with: web's VITE_API_BASE_URL build argument. When the model also carries PARKIO_DOMAIN (Caddy's
-environment), the endpoint's host must be that domain. The web image is the one the map guard bound
-(the binding override), or the model's web image when there is no binding. Its bundle is copied out
-with `docker create --pull never --network none` and `docker cp`, never run, and the
-VITE_API_BASE_URL that Vite inlined into it is read without executing anything.
+environment), the endpoint must be on that domain, or be exactly the API route of the web host,
+https://<PARKIO_WEB_DOMAIN>/api/v1. The web image is the one the map guard bound (the binding
+override), or the model's web image when there is no binding. Its bundle is copied out with
+`docker create --pull never --network none` and `docker cp`, never run, and the VITE_API_BASE_URL that
+Vite inlined into it is read without executing anything.
 
-The guard passes only when the bundle bakes exactly one API base URL and it equals the intended one,
-compared by scheme, host, port and path (case of scheme and host, default ports and a trailing slash
-ignored). It refuses, fail-closed, when the endpoints differ, when the model sets no endpoint, when
-PARKIO_DOMAIN disagrees with it, and when the bundle, its inlined env or its API base URL cannot be
-read or is ambiguous. A model without a web service passes: there is nothing to start.
+One environment has two addresses for the same API: https://<PARKIO_DOMAIN>/api/v1 and
+https://<PARKIO_WEB_DOMAIN>/api/v1 (owner decision D-F4, docs/operations/web-same-origin-api.md). Caddy
+proxies both to the same gateway with the same rules, so an image built for either one starts when the
+env names either one. The web app can then move to the web host, and back in a rollback, without an env
+change that has to land at the same moment as the image. The release build is stricter: it bakes only the
+address of docker/web-hosted-beta.release-bake.env.
+
+The guard passes only when the bundle bakes exactly one API base URL and it is the intended one or the
+other address of the same environment, compared by scheme, host, port and path (case of scheme and host,
+default ports and a trailing slash ignored). It refuses, fail-closed, any other endpoint, a model that
+sets no endpoint or one that disagrees with PARKIO_DOMAIN and PARKIO_WEB_DOMAIN, and a bundle whose
+inlined env or API base URL cannot be read or is ambiguous. Without both domains in the model there is no
+second address. A model without a web service passes: there is nothing to start.
 
 There is no break-glass for this check. Exit codes: 0 = pass, 1 = refused, 2 = usage.
 """
@@ -40,6 +49,7 @@ import web_bundle_map_config as bundle_config  # noqa: E402
 PREFIX = "web-api-endpoint-guard"
 WEB_ROOT_IN_IMAGE = "/usr/share/nginx/html"
 DEFAULT_PORTS = {"https": 443, "http": 80}
+API_PATH = "/api/v1"
 
 Runner = Callable[[list], subprocess.CompletedProcess]
 
@@ -81,6 +91,22 @@ def web_service(model: dict) -> Optional[dict]:
     return web if isinstance(web, dict) else None
 
 
+def domain_endpoints(model: dict) -> tuple:
+    """(PARKIO_DOMAIN's API base URL, PARKIO_WEB_DOMAIN's) from the model's Caddy; None where one is not set."""
+    caddy = _mapping(((model.get("services") or {}).get("caddy") or {}).get("environment"))
+    return tuple(normalise(f"https://{host}{API_PATH}") if host else None
+                 for host in (caddy.get(key, "").strip() for key in ("PARKIO_DOMAIN", "PARKIO_WEB_DOMAIN")))
+
+
+def accepted_endpoints(model: dict, intended: str) -> list:
+    """The API base URLs an image may call here: the intended one, and the environment's other address of
+    the same API when the model names both domains and the intended one is one of the two."""
+    pair = domain_endpoints(model)
+    if None in pair or intended not in pair:
+        return [intended]
+    return [intended] + [url for url in pair if url != intended]
+
+
 def intended_endpoint(model: dict) -> str:
     """The normalised API base URL this model's env intends for web; raises Refused if it cannot tell."""
     web = web_service(model) or {}
@@ -94,7 +120,10 @@ def intended_endpoint(model: dict) -> str:
         raise Refused(f"the env's VITE_API_BASE_URL {raw!r} is not an http(s) URL with a host")
     domain = _mapping(((model.get("services") or {}).get("caddy") or {}).get("environment")).get("PARKIO_DOMAIN", "")
     if domain.strip() and urlsplit(intended).hostname != domain.strip().lower():
-        raise Refused(f"the env's VITE_API_BASE_URL {raw} does not point at its PARKIO_DOMAIN {domain.strip()}")
+        web_route = domain_endpoints(model)[1]
+        if web_route is None or intended != web_route:
+            raise Refused(f"the env's VITE_API_BASE_URL {raw} does not point at its PARKIO_DOMAIN {domain.strip()}"
+                          + (f", and is not the web host's API route {web_route}" if web_route else ""))
     return intended
 
 
@@ -178,10 +207,14 @@ def check(model: dict, binding_override: Optional[Path], run: Runner = run_docke
     if None in baked or len(baked) != 1:
         raise Refused(f"the bundle of {image} inlines an ambiguous API base URL: {sorted(values)}")
     actual = baked.pop()
-    if actual != intended:
+    accepted = accepted_endpoints(model, intended)
+    if actual not in accepted:
         raise Refused(f"{image} was built to call {actual}, but this deploy's env intends {intended}. A web image "
                       f"built for another environment would send this deploy's users to that API. "
-                      f"Start a web image built for {intended}.")
+                      f"Start a web image built for {' or '.join(accepted)}.")
+    if actual != intended:
+        return (f"{PREFIX}: PASS: {image} calls {actual}, this environment's other address of the same API "
+                f"(the env names {intended})")
     return f"{PREFIX}: PASS: {image} calls {actual}, the API this deploy intends"
 
 

@@ -152,7 +152,9 @@ transaction state bound to its thread.
 - `ErasureDurableRecordingWorker` is scheduled only when
   `parkio.privacy.account-erasure.durable-recording-retry-worker-enabled`
   is true **and** durable recording is enabled with a store bean present.
-  Otherwise the tick is a no-op and performs zero external puts.
+  Otherwise the tick is a no-op and performs zero external puts. auth-service refuses to
+  start with durable recording on and the worker off: a request whose first put failed
+  would stay open for good. The first tick comes one period after the start.
 - Retry metadata lives in PostgreSQL (`durable_retry_*`, worker lease
   columns via Flyway V25). Claims use `FOR UPDATE SKIP LOCKED` with a
   lease token; store I/O (reads and writes) runs outside database

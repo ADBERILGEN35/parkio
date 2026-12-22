@@ -1,6 +1,7 @@
 import type { PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
 import type { AxiosInstance } from 'axios';
 import { wrapLongitude } from './coordinates';
+import { DISCOVERY_TIMEOUT_MS } from './parking';
 import { discoveryEnvelope } from './response-contract';
 
 /** R6A-bounded anonymous list query (server caps: limit ≤ 6, radius ≤ 5000). */
@@ -40,6 +41,7 @@ export function createPublicExploreApi(client: AxiosInstance) {
         .get<unknown>('/public/explore/facilities', {
           params,
           signal: query.signal,
+          timeout: DISCOVERY_TIMEOUT_MS,
         })
         .then((response) => discoveryEnvelope<PublicExploreDiscovery>(response.data));
     },

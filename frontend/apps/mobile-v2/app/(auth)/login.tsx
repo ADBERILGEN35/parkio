@@ -164,7 +164,7 @@ export default function LoginScreen() {
       )}
       <View style={styles.forgotRow}>
         <Link href="/(auth)/forgot-password" asChild>
-          <AppText variant="bodyMd" color={theme.colors.primary}>
+          <AppText variant="bodyMd" color={theme.colors.primaryInk}>
             {t('auth.login.forgot')}
           </AppText>
         </Link>
@@ -183,7 +183,7 @@ export default function LoginScreen() {
             {t('auth.login.noAccount')}{' '}
           </AppText>
           <Link href="/(auth)/register" replace asChild>
-            <AppText variant="bodyMd" color={theme.colors.primary}>
+            <AppText variant="bodyMd" color={theme.colors.primaryInk}>
               {t('auth.login.registerLink')}
             </AppText>
           </Link>

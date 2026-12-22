@@ -56,6 +56,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -72,6 +73,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
+import org.springframework.scheduling.config.IntervalTask;
+import org.springframework.scheduling.config.ScheduledTask;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -149,10 +153,11 @@ class ObjectLockRetryAfterPartialPublicationPostgresMinioIT {
         registry.add("parkio.privacy.account-erasure.enabled", () -> "true");
         registry.add("parkio.privacy.account-erasure.durable-recording-enabled", () -> "true");
         registry.add("parkio.privacy.account-erasure.participants", () -> "user");
-        // The scheduled worker bean stays disabled. A fixed-delay @Scheduled method also runs once right
-        // after the context starts, whatever the delay, and that run could claim a request between this
-        // class's assertions (it did in CI). The worker test runs the real worker on its own thread.
-        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "false");
+        // Durable recording needs the retry worker, but its scheduled run must not claim a request between this
+        // class's assertions (one right after the context start did in CI). It first comes one period after the
+        // start, here an hour. The worker test runs the real worker on its own thread.
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "true");
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms", () -> "3600000");
         try {
             ObjectLockTestBuckets.createLockedBucket(minioClient(), BUCKET);
         } catch (Exception ex) {
@@ -194,8 +199,8 @@ class ObjectLockRetryAfterPartialPublicationPostgresMinioIT {
     @MockitoBean private EmailVerificationSender emailVerificationSender;
 
     @Autowired private AccountErasureApplicationService service;
-    /** The scheduled Spring bean: disabled in this context, so its ticks change nothing. */
-    @Autowired private ErasureDurableRecordingWorker scheduledWorker;
+    /** Knows when the retry worker's Spring bean is to run. */
+    @Autowired private ScheduledAnnotationBeanPostProcessor scheduling;
     @Autowired private ErasureDurableWorkerRepository workerRepository;
     @Autowired private ObjectProvider<DurableErasureRecordStore> stores;
     @Autowired private DurableErasureRecordStore store;
@@ -231,7 +236,18 @@ class ObjectLockRetryAfterPartialPublicationPostgresMinioIT {
     }
 
     @Test
-    void theScheduledWorkerBeanChangesNothingInThisContext() throws Exception {
+    void theScheduledWorkerDoesNotRunDuringThisClass() throws Exception {
+        // The bean's own runs start an hour after the context, so none claims a request between the assertions.
+        List<IntervalTask> runs = scheduling.getScheduledTasks().stream()
+                .map(ScheduledTask::getTask)
+                .filter(task -> task.toString().startsWith(ErasureDurableRecordingWorker.class.getName()))
+                .map(IntervalTask.class::cast)
+                .toList();
+        assertThat(runs).singleElement().satisfies(run -> {
+            assertThat(run.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(run.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+        });
+
         AuthUser user = newUser();
         failingClient.failTheFrontierWriteAfterTheNextRecord();
         UUID requestId = service.requestDeletion(user.id(), PASSWORD).erasureRequestId();
@@ -239,12 +255,6 @@ class ObjectLockRetryAfterPartialPublicationPostgresMinioIT {
         assertThat(failingClient.injectedFailures()).isEqualTo(1);
         CLOCK.advance(Duration.ofHours(1));
 
-        // A tick of the Spring bean from another thread, as the scheduler would run it.
-        Thread scheduler = new Thread(scheduledWorker::tick, "scheduling-guard");
-        scheduler.start();
-        scheduler.join(Duration.ofSeconds(30).toMillis());
-
-        assertThat(scheduler.isAlive()).isFalse();
         assertThat(recordingStatus(requestId)).isEqualTo("PENDING_DURABLE");
         assertThat(store.findByRequestId(requestId)).as("still not covered by a frontier").isEmpty();
         retryWorker().tick();

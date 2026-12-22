@@ -20,7 +20,7 @@
 
 1. Fresh release commit is clean; unrelated current frontend/Hostinger work is resolved by its owner.
 2. Azure CLI/Cloud Shell account, quota, region availability, portal price, credit balance, and expiry are verified.
-3. Mobile/web artifact checks continue to enforce `https://api.parkio.dev/api/v1`.
+3. Artifact checks continue to enforce `https://api.parkio.dev/api/v1` for mobile and `https://app.parkio.dev/api/v1` for web.
 4. The `azure-hosted-beta` profile renders with 32 runtime and four disabled services.
 5. Preflight and Compose render pass on Docker Compose v2.24.4+ with real secrets.
 6. AMD64 image builds and all pinned third-party manifests pass.

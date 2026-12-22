@@ -224,6 +224,16 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
   });
 
+  it('does not promise a rejected spot a lifetime after the review', async () => {
+    serveSpot(pendingSpot('REJECTED'));
+
+    renderDetail();
+
+    expect(await screen.findAllByText('Not published')).not.toHaveLength(0);
+    expect(screen.queryByText('Starts after review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
+  });
+
   it('shows a review-failed spot with the age of its submission, not as fresh', async () => {
     // The failure moved `updatedAt`, but nobody ever confirmed the spot.
     serveSpot({ ...pendingSpot('REVIEW_FAILED'), ...agedInReview() });

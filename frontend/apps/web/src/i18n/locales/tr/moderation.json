@@ -34,7 +34,7 @@
   "cases": {
     "title": "Vakalar",
     "filterByStatus": "Duruma göre filtrele",
-    "allRecent": "Tümü (son)",
+    "allOpenFirst": "Tümü (önce sonuçlanmamış olanlar)",
     "emptyTitle": "Vaka yok",
     "emptyClear": "Moderasyon kuyruğu boş.",
     "emptyFiltered": "{{status}} durumunda vaka yok.",
@@ -43,7 +43,8 @@
     "reportCount_one": "{{count}} rapor",
     "reportCount_other": "{{count}} rapor",
     "opened": "Açıldı {{when}}",
-    "spotEnded": "Park yeri sona erdi"
+    "spotEnded": "Park yeri sona erdi",
+    "approvalTooLate": "Onay geç kaldı"
   },
   "detail": {
     "title": "Vaka detayı",
@@ -62,6 +63,7 @@
     "expiredOwnerErased": "Karar verilmeden kapandı · {{when}}. Yerin sahibinin hesabı silindi ve Parkio yeri kaldırdı; bu yüzden bir karar hiçbir şeyi değiştirmez.",
     "spotEnded": "Park yeri sona erdi · {{when}} ({{reason}}).",
     "spotEndedNoReason": "Park yeri sona erdi · {{when}}.",
+    "approvalTooLate": "Onay, yayınlanma süresi dolduktan sonra verildi: yer yayınlanmadı.",
     "spotEndedDecision": "Vaka açık kalır ve karar yine sayılır: yayınlanmış bu yerin reddi, sahibine aynı cezayı getirir ve sahibi buna itiraz edebilir. Yerin kendisi değişmez.",
     "closedNote": "Bu vaka kapatıldı — artık atanamaz veya çözülemez.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkındaki bir vakayı çözemezsiniz; kararı başka bir moderatör verir.",
@@ -109,7 +111,8 @@
   "appeals": {
     "title": "İtirazlar",
     "emptyTitle": "Henüz itiraz yok",
-    "footerNote": "Her durumdaki son itirazlar gösterilir; itirazlar duruma göre filtrelenemez.",
+    "emptyFiltered": "{{status}} durumunda itiraz yok",
+    "filterByStatus": "İtirazları duruma göre filtrele",
     "caseLabel": "Vaka:",
     "appellantLabel": "İtiraz eden:",
     "accept": "Kabul et",
@@ -128,7 +131,7 @@
     "decidedAt": "Karar verildi {{when}}",
     "ifAccepted": "Kabul edilirse:",
     "givesBack": {
-      "SUSPEND_USER": "Bu kararın getirdiği askı kaldırılır.",
+      "SUSPEND_USER": "Bu kararın getirdiği askı kaldırılır. Hesap daha sonra yeniden askıya alındıysa o askı sürer.",
       "DEDUCT_POINTS": "Bu kararla düşülen puan geri verilir.",
       "REDUCE_TRUST": "Bu kararla düşürülen güven puanı geri verilir; güven puanı 100'ü geçmez.",
       "spotRejection": "Bu ret yüzünden yerin sahibinden puan ve güven puanı düşüldüyse bunlar geri verilir (hiç yayınlanmamış bir yerin reddi hiçbir şey düşürmez). Park yeri geri gelmez.",

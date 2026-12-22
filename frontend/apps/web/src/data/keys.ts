@@ -120,7 +120,8 @@ export const moderationKeys = {
   cases: (statusFilter: string) => [...moderationKeys.all, 'cases', statusFilter] as const,
   casesRoot: () => [...moderationKeys.all, 'cases'] as const,
   caseDetail: (caseId: string) => [...moderationKeys.all, 'case', caseId] as const,
-  appeals: () => [...moderationKeys.all, 'appeals'] as const,
+  appeals: (statusFilter: string) => [...moderationKeys.appealsRoot(), statusFilter] as const,
+  appealsRoot: () => [...moderationKeys.all, 'appeals'] as const,
   /**
    * Spots waiting for a review decision (#808). Served by parking-service, but a moderator
    * surface: under `all`, so logout clears it with the rest of moderation.
@@ -136,7 +137,9 @@ export const moderationKeys = {
 export const analyticsKeys = {
   all: ['analytics'] as const,
   overview: () => [...analyticsKeys.all, 'overview'] as const,
-  daily: () => [...analyticsKeys.all, 'daily'] as const,
+  daily: (from: string, to: string) => [...analyticsKeys.all, 'daily', from, to] as const,
+  pointsRefunds: (from: string, to: string) =>
+    [...analyticsKeys.all, 'points-refunds', from, to] as const,
   parking: () => [...analyticsKeys.all, 'parking'] as const,
   metrics: () => [...analyticsKeys.all, 'metrics'] as const,
   user: (userId: string) => [...analyticsKeys.all, 'user', userId] as const,

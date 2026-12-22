@@ -52,6 +52,27 @@ export interface AdminSession {
   expiresAt: string;
 }
 
+/**
+ * Mirrors `AdminAuditDetailsResponse`: what an audited action changed, or why it was refused. The
+ * server leaves out what an action does not have. `role`, `errorCode`, `origin` and `caseReason` are
+ * open strings: show a value this build does not know generically.
+ */
+export interface AdminAuditDetails {
+  /** The role a role change gave or took. */
+  role?: string | null;
+  /** How many sessions a suspension or "end all sessions" ended. */
+  revokedCount?: number | null;
+  /** The one session that was ended. */
+  sessionId?: string | null;
+  /** The error code a refused action was answered with. */
+  errorCode?: string | null;
+  /** `MODERATION` for a decision made on a moderation case; absent for the admin panel. */
+  origin?: string | null;
+  caseId?: string | null;
+  /** Why that case was opened: read it with `isModerationCaseReason`. */
+  caseReason?: string | null;
+}
+
 export interface AdminAuditEvent {
   id: string;
   occurredAt: string;
@@ -63,6 +84,13 @@ export interface AdminAuditEvent {
   result: AdminAuditResult;
   reason: string | null;
   correlationId: string | null;
+  /**
+   * The accounts' current addresses. Null for an account that is erased, being erased or unknown;
+   * these and `details` are absent from an older server.
+   */
+  actorEmail?: string | null;
+  targetEmail?: string | null;
+  details?: AdminAuditDetails | null;
 }
 
 export interface AdminUserDetail {
@@ -121,5 +149,6 @@ export interface AdminReasonBody {
 export interface AdminRoleChangeBody {
   role: AdminRoleName;
   action: 'GRANT' | 'REVOKE';
-  reason?: string | null;
+  /** Required since the audit log keeps it: a blank one is refused with 400. */
+  reason: string;
 }

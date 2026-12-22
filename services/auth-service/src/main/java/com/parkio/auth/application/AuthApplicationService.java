@@ -1,5 +1,7 @@
 package com.parkio.auth.application;
 
+import com.parkio.auth.application.admin.AdminAuditDetails;
+import com.parkio.auth.application.admin.AdminAuditRecorder;
 import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.ForgotPasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
@@ -39,12 +41,15 @@ import com.parkio.auth.domain.RefreshToken;
 import com.parkio.auth.domain.RefreshTokenRevocationReason;
 import com.parkio.auth.domain.Role;
 import com.parkio.auth.domain.RoleName;
+import com.parkio.auth.domain.admin.AdminAuditAction;
+import com.parkio.auth.domain.admin.AdminAuditResult;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.event.UserRegistrationRestartedEvent;
 import com.parkio.auth.domain.event.UserSessionsRevokedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.RateLimitedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +57,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.micrometer.core.instrument.Counter;
@@ -201,6 +207,14 @@ public class AuthApplicationService {
     /** S5: where registration mail goes after the commit; the caller's thread in tests built without Spring. */
     private Executor registrationMailDispatch = Runnable::run;
 
+    /** Where a moderation decision on an account is recorded. */
+    private AdminAuditRecorder adminAudit;
+
+    @Autowired
+    public void useAdminAudit(AdminAuditRecorder adminAudit) {
+        this.adminAudit = adminAudit;
+    }
+
     @Autowired
     public void configureResetLinks(
             @Value("${parkio.security.password-reset.max-unchanged-answers:3}") int maxUnchangedPasswordAnswers) {
@@ -244,10 +258,10 @@ public class AuthApplicationService {
      *
      * <p>D-D4, INVITE mode: the invite is checked first and reserved for the account that was created or taken
      * over; it is spent when that account verifies its address. Every registration with an invite also takes
-     * it from the unverified account that held it before, so whichever path ran, the invite ends up unspent and
-     * not reserved for an existing account, and the caller's own earlier registration with it cannot tell them
-     * which path that was. With {@code parkio.auth.registration.enumeration-safe=false} an existing address is
-     * answered 409 EMAIL_ALREADY_EXISTS as before (a takeover still happens).
+     * it from the unverified account that held it before, so whichever path ran, the invite ends up unspent,
+     * and the caller's own earlier registration with it cannot tell them which path that was. With
+     * {@code parkio.auth.registration.enumeration-safe=false} an existing address is answered 409
+     * EMAIL_ALREADY_EXISTS as before (a takeover still happens).
      *
      * <p>The mail goes out after the commit; a failed delivery does not undo the registration (the link can be
      * requested again).
@@ -760,14 +774,17 @@ public class AuthApplicationService {
 
     /**
      * Admin-triggered resend for a known user. Throws when already verified; still
-     * respects the per-email cooldown. Uses the locale stored at registration.
+     * respects the per-email cooldown, and says how long it lasts ({@link RateLimitedException}): an admin
+     * may know that the account exists, unlike a caller of the public resend, which stays silent about it.
+     * Uses the locale stored at registration.
      */
     public void resendVerificationForUser(AuthUser user) {
         if (user.emailVerified()) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already verified.");
         }
         if (!verificationResendLimiter.tryAcquire(user.email())) {
-            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "Verification resend is on cooldown.");
+            throw new RateLimitedException("Verification resend is on cooldown.",
+                    verificationResendLimiter.retryAfter(user.email()));
         }
         releasingWhenRefused(() -> verificationResendLimiter.release(user.email()), () -> {
             if (!sendThenStoreVerificationToken(user)) {
@@ -1300,12 +1317,17 @@ public class AuthApplicationService {
         if (!claimEvent(event.eventId(), UserSuspendedEvent.TYPE)) {
             return;
         }
+        // The lock every change of the SUPER_ADMIN population takes, before the account's own, as an admin-panel
+        // suspension does: this one may take the last SUPER_ADMIN who can sign in.
+        roles.findByNameForUpdate(RoleName.SUPER_ADMIN);
         authUsers.findByIdForUpdate(event.userId()).ifPresentOrElse(user -> {
-            if (user.hasRole(RoleName.SUPER_ADMIN) && !actsAsSuperAdmin(event.moderatorId())) {
-                // The admin API lets only a SUPER_ADMIN act on a SUPER_ADMIN; a moderation decision may not
-                // go around that rule.
-                log.warn("Ignoring UserSuspended event {} for a SUPER_ADMIN account {}: the moderator is not one",
-                        event.eventId(), user.id());
+            AuthErrorCode refusal = refusalOfSuperAdminChange(user, event.moderatorId(), true);
+            if (refusal != null) {
+                log.warn("Ignoring UserSuspended event {} for a SUPER_ADMIN account {}: {}",
+                        event.eventId(), user.id(), refusal);
+                auditDecision(AdminAuditAction.ADMIN_USER_SUSPENDED, AdminAuditResult.FAILURE, event.moderatorId(),
+                        user.id(), AdminAuditDetails.ofModerationCase(event.caseId(), event.caseReason())
+                                .withErrorCode(refusal.name()));
                 return;
             }
             if (user.suspend(event.occurredAt(), event.caseId())) {
@@ -1315,6 +1337,9 @@ public class AuthApplicationService {
                 authUsers.save(user);
                 int revoked = refreshTokens.revokeAllActiveForUser(
                         user.id(), RefreshTokenRevocationReason.ADMIN_REVOKED, clock.instant());
+                auditDecision(AdminAuditAction.ADMIN_USER_SUSPENDED, AdminAuditResult.SUCCESS, event.moderatorId(),
+                        user.id(), AdminAuditDetails.ofModerationCase(event.caseId(), event.caseReason())
+                                .withRevokedCount(revoked));
                 log.info("User {} suspended by moderation event {}; activeRefreshTokensRevoked={}, sessionEpoch={}",
                         user.id(), event.eventId(), revoked, user.sessionEpoch());
             } else {
@@ -1336,14 +1361,31 @@ public class AuthApplicationService {
             return;
         }
         authUsers.findById(event.userId()).ifPresentOrElse(user -> {
+            AuthErrorCode refusal = user.status() == AuthUserStatus.SUSPENDED
+                    ? refusalOfSuperAdminChange(user, event.moderatorId(), false) : null;
+            if (refusal != null) {
+                log.warn("Ignoring UserRestored event {} for a SUPER_ADMIN account {}: {}",
+                        event.eventId(), user.id(), refusal);
+                auditDecision(AdminAuditAction.ADMIN_USER_REACTIVATED, AdminAuditResult.FAILURE, event.moderatorId(),
+                        user.id(), AdminAuditDetails.ofModerationCase(namedCase(event), event.caseReason())
+                                .withErrorCode(refusal.name()));
+                return;
+            }
             if (!user.suspensionLiftableBy(event.caseId())) {
                 // D-A5: the restore lifts another decision than the one behind this suspension.
                 log.info("Ignoring UserRestored event {} for user {}: it names case {}, the suspension is case {}",
                         event.eventId(), user.id(), event.caseId(), user.suspensionCaseId());
                 return;
             }
+            boolean wasSuspended = user.status() == AuthUserStatus.SUSPENDED;
             if (user.restore(event.occurredAt())) {
                 authUsers.save(user);
+                if (wasSuspended) {
+                    // A restore of an account that is already active changes nothing worth a row.
+                    auditDecision(AdminAuditAction.ADMIN_USER_REACTIVATED, AdminAuditResult.SUCCESS,
+                            event.moderatorId(), user.id(),
+                            AdminAuditDetails.ofModerationCase(namedCase(event), event.caseReason()));
+                }
                 log.info("User {} restored by moderation event {}", user.id(), event.eventId());
             } else {
                 log.info("Ignoring stale UserRestored event {} for user {} (occurredAt {} < statusChangedAt {})",
@@ -1353,9 +1395,54 @@ public class AuthApplicationService {
                 event.eventId(), event.userId()));
     }
 
+    /**
+     * The admin API lets only a SUPER_ADMIN act on a SUPER_ADMIN, and never on the last one who can sign in; a
+     * moderation decision may not go around either rule. Null when the change is allowed, and for an account
+     * being erased, which ignores every decision: a refusal would leave a row that names the case.
+     */
+    private AuthErrorCode refusalOfSuperAdminChange(AuthUser user, UUID moderatorId, boolean suspends) {
+        if (!user.hasRole(RoleName.SUPER_ADMIN) || user.status().isErasureLocked()) {
+            return null;
+        }
+        if (!actsAsSuperAdmin(moderatorId)) {
+            return AuthErrorCode.FORBIDDEN;
+        }
+        boolean lastActive = suspends && user.status() == AuthUserStatus.ACTIVE
+                && authUsers.countByRoleAndStatus(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE) <= 1;
+        return lastActive ? AuthErrorCode.LAST_SUPER_ADMIN : null;
+    }
+
+    /** The all-zero id of an explicit restore names no case. */
+    private static UUID namedCase(UserRestoredEvent event) {
+        return UserRestoredEvent.NO_CASE.equals(event.caseId()) ? null : event.caseId();
+    }
+
+    /**
+     * An account status decided on a moderation case is an administrative action like one from the admin panel, so
+     * it is in the same audit log, under the moderator who decided it and the roles their account has now. A
+     * decision that names nobody (none is sent today) cannot be attributed and is only logged. When the moderator's
+     * own account is being erased meanwhile, the row leaves the case out, as erasure does with the earlier ones.
+     */
+    private void auditDecision(AdminAuditAction action, AdminAuditResult result, UUID moderatorId, UUID targetId,
+                               AdminAuditDetails details) {
+        if (moderatorId == null) {
+            log.warn("A moderation decision names no moderator and is not in the audit log; action={}, targetId={}",
+                    action, targetId);
+            return;
+        }
+        Optional<AuthUser> moderator = authUsers.findById(moderatorId);
+        Set<String> moderatorRoles = moderator
+                .map(account -> account.roles().stream().map(role -> role.name().name())
+                        .collect(Collectors.toSet()))
+                .orElse(Set.of());
+        AdminAuditDetails kept = moderator.filter(account -> account.status().isErasureLocked()).isPresent()
+                ? details.withoutCase() : details;
+        adminAudit.record(action, result, moderatorId, moderatorRoles, targetId, kept.caseReason(), kept);
+    }
+
     private boolean actsAsSuperAdmin(UUID moderatorId) {
         return moderatorId != null && authUsers.findById(moderatorId)
-                .filter(moderator -> moderator.status() == com.parkio.auth.domain.AuthUserStatus.ACTIVE)
+                .filter(moderator -> moderator.status() == AuthUserStatus.ACTIVE)
                 .map(moderator -> moderator.hasRole(RoleName.SUPER_ADMIN))
                 .orElse(false);
     }

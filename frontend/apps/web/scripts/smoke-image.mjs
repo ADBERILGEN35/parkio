@@ -25,7 +25,8 @@
  *
  * Usage:
  *   node scripts/smoke-image.mjs --image <ref> [--app-env hosted-beta] [--port 18080]
- *                               [--docker docker] [--csp-api-domain api.parkio.dev]
+ *                               [--docker docker] [--csp-web-domain app.parkio.dev]
+ *                               [--csp-api-domain api.parkio.dev]
  *                               [--csp-media-domain media.parkio.dev]
  *                               [--csp-map-connect-src https://api.maptiler.com]
  *                               [--service-worker-mode on|off|unregister]
@@ -44,8 +45,11 @@ function parseArgs(argv) {
     appEnv: 'hosted-beta',
     port: '18080',
     docker: 'docker',
-    // The image renders its CSP connect-src from these at start (B9) and refuses to start without
-    // them. Defaults are the production origins the bundle and the mocks below use.
+    // The image takes its CSP connect-src from the container's environment at start (B9) and refuses
+    // to start without it. Defaults are the production origins the bundle and the mocks below use.
+    // In production the bundle's API is on the page's own origin ('self'); the page is on 127.0.0.1
+    // here, so the web host is named as well (D-F4).
+    cspWebDomain: 'app.parkio.dev',
     cspApiDomain: 'api.parkio.dev',
     cspMediaDomain: 'media.parkio.dev',
     cspMapConnectSrc: 'https://api.maptiler.com',
@@ -57,6 +61,7 @@ function parseArgs(argv) {
     else if (argv[i] === '--app-env') out.appEnv = argv[++i];
     else if (argv[i] === '--port') out.port = argv[++i];
     else if (argv[i] === '--docker') out.docker = argv[++i];
+    else if (argv[i] === '--csp-web-domain') out.cspWebDomain = argv[++i];
     else if (argv[i] === '--csp-api-domain') out.cspApiDomain = argv[++i];
     else if (argv[i] === '--csp-media-domain') out.cspMediaDomain = argv[++i];
     else if (argv[i] === '--csp-map-connect-src') out.cspMapConnectSrc = argv[++i];
@@ -70,8 +75,12 @@ function parseArgs(argv) {
   return out;
 }
 
-const { image, appEnv, port, docker, cspApiDomain, cspMediaDomain, cspMapConnectSrc, serviceWorkerMode } =
-  parseArgs(process.argv.slice(2));
+const {
+  image, appEnv, port, docker, cspWebDomain, cspApiDomain, cspMediaDomain, cspMapConnectSrc, serviceWorkerMode,
+} = parseArgs(process.argv.slice(2));
+/** The production connect-src (docker/docker-compose.hosted-beta.yml) plus the web host by name. */
+const cspConnectSrc =
+  `'self' https://${cspWebDomain} https://${cspApiDomain} https://${cspMediaDomain} ${cspMapConnectSrc}`;
 const containerName = `parkio-web-smoke-${process.pid}`;
 const baseUrl = `http://127.0.0.1:${port}`;
 const failures = [];
@@ -332,7 +341,7 @@ async function checkMount() {
       await page.route('**/*', (route) => {
         const url = new URL(route.request().url());
         if (url.origin === baseUrl) return route.continue();
-        if (url.hostname === 'api.parkio.dev') {
+        if (url.hostname === cspWebDomain || url.hostname === cspApiDomain) {
           if (url.pathname.endsWith('/public/explore/facilities')) {
             return route.fulfill({
               status: 200,
@@ -439,9 +448,7 @@ async function main() {
   stopContainer();
   sh(docker, [
     'run', '-d', '--name', containerName, '-p', `127.0.0.1:${port}:80`,
-    '-e', `PARKIO_DOMAIN=${cspApiDomain}`,
-    '-e', `PARKIO_MEDIA_DOMAIN=${cspMediaDomain}`,
-    '-e', `PARKIO_MAP_CONNECT_SRC=${cspMapConnectSrc}`,
+    '-e', `PARKIO_WEB_CSP_CONNECT_SRC=${cspConnectSrc}`,
     image,
   ]);
 

@@ -1,5 +1,6 @@
 import { assertMapSupported } from './maplibreSetup';
 import { Icon, cn } from '@parkio/ui';
+import { useState } from 'react';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import { DETAIL_ZOOM, getMapStyle } from './mapConfig';
 import { useMapLibreLocale } from './useMapLibreLocale';
@@ -15,7 +16,10 @@ export interface SpotMapProps {
    * without forking the map stack; default keeps the community SpotMap pin.
    */
   markerPresentation?: 'default' | 'municipal';
-  /** Called when MapLibre reports a map error (tiles/style). Does not retry. */
+  /**
+   * Called when MapLibre reports a map error (tiles/style). Does not retry. Without it, a style that
+   * cannot be loaded ends in the map's own "could not load" box (`lazyMaps`), which offers a retry.
+   */
   onError?: () => void;
 }
 
@@ -32,6 +36,10 @@ export function SpotMap({
   // (D-F3a).
   assertMapSupported();
   const mapLibreLocale = useMapLibreLocale();
+  const [styleReady, setStyleReady] = useState(false);
+  const [styleError, setStyleError] = useState<Error | null>(null);
+  // Thrown while rendering, where the box's boundary catches it: without its style the map stays empty.
+  if (styleError) throw styleError;
   return (
     <div
       role="region"
@@ -47,8 +55,16 @@ export function SpotMap({
         dragRotate={false}
         pitchWithRotate={false}
         style={{ height: '100%', width: '100%', borderRadius: '0.5rem' }}
-        onError={() => {
-          onError?.();
+        onStyleData={() => setStyleReady(true)}
+        onError={(event) => {
+          if (onError) {
+            onError();
+            return;
+          }
+          // A tile or source that fails names itself; the rest of the map still shows.
+          if (!styleReady && !('sourceId' in event) && !('tile' in event)) {
+            setStyleError(event.error instanceof Error ? event.error : new Error('The map style failed to load'));
+          }
         }}
       >
         {markerPresentation === 'municipal' ? (

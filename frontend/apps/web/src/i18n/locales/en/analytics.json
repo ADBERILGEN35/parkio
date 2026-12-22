@@ -12,12 +12,30 @@
   },
   "daily": {
     "title": "Daily snapshots",
-    "emptyTitle": "No daily snapshots yet",
+    "from": "First day (UTC)",
+    "to": "Last day (UTC)",
+    "show": "Show",
+    "problem": {
+      "missing": "Enter the first and the last day.",
+      "reversed": "The first day cannot be after the last day.",
+      "tooLong": "Choose a range of at most {{days}} days."
+    },
+    "emptyTitle": "No daily snapshots in this range",
     "headers": {
       "date": "Date (UTC)",
       "metric": "Metric",
       "events": "Events",
       "sum": "Sum"
+    }
+  },
+  "refunds": {
+    "title": "Penalties given back and rewards taken back",
+    "empty": "No penalty was given back and no reward taken back in this range.",
+    "headers": {
+      "penaltyRefunds": "Penalties given back",
+      "penaltyRefundPoints": "Points given back",
+      "rewardReversals": "Rewards taken back",
+      "rewardReversalPoints": "Points taken back"
     }
   },
   "parking": {

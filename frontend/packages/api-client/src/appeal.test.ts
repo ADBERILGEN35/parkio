@@ -135,6 +135,39 @@ describe('appeal session', () => {
   });
 });
 
+describe('staff case and appeal lists', () => {
+  it('asks for one page of a status, and for everything without a filter', async () => {
+    const { client } = setup();
+    const moderation = createModerationApi(client);
+    server.use(
+      http.get(`${BASE}/moderation/cases`, () => HttpResponse.json([])),
+      http.get(`${BASE}/moderation/appeals`, () => HttpResponse.json([])),
+    );
+
+    await moderation.getModerationCases('OPEN', { page: 1, size: 50 });
+    await moderation.getModerationCases();
+    await moderation.getModerationAppeals({ status: 'REJECTED', page: 2, size: 50 });
+    await moderation.getModerationAppeals();
+
+    expect(seen.map((request) => request.path + request.search)).toEqual([
+      '/api/v1/moderation/cases?status=OPEN&page=1&size=50',
+      '/api/v1/moderation/cases',
+      '/api/v1/moderation/appeals?status=REJECTED&page=2&size=50',
+      '/api/v1/moderation/appeals',
+    ]);
+  });
+
+  it('stops a list that is no longer wanted', async () => {
+    const { client } = setup();
+    const moderation = createModerationApi(client);
+    const stopped = AbortSignal.abort();
+
+    await expect(moderation.getModerationCases('OPEN', undefined, { signal: stopped })).rejects.toBeDefined();
+    await expect(moderation.getModerationAppeals(undefined, { signal: stopped })).rejects.toBeDefined();
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('decisions and appeals with the appeal token', () => {
   it('sends the appeal token for exactly that call, never the stored one, and stores nothing', async () => {
     const { storage, setTokens, clearTokens, client } = setup();

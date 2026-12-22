@@ -82,7 +82,7 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
       />
       <Card tone={1} padding={12}>
         <View style={styles.hintRow}>
-          <MaterialCommunityIcons name="timer-outline" size={18} color={colors.primary} />
+          <MaterialCommunityIcons name="timer-outline" size={18} color={colors.primaryInk} />
           <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hintText}>
             {t('share.review.hint')}
           </AppText>

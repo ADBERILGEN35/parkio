@@ -3,7 +3,9 @@ package com.parkio.auth.application.port;
 import com.parkio.auth.domain.RefreshToken;
 import com.parkio.auth.domain.RefreshTokenRevocationReason;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,11 +32,12 @@ public interface RefreshTokenRepository {
 
     long countActiveForUser(UUID userId, Instant now);
 
+    /** Active sessions of each of these users, read at once; a user without any is absent. */
+    Map<UUID, Long> countActiveForUsers(Collection<UUID> userIds, Instant now);
+
     long countAllActive(Instant now);
 
     long countReuseDetected();
 
     Optional<RefreshToken> findByIdAndUserId(UUID sessionId, UUID userId);
-
-    boolean revokeById(UUID sessionId, UUID userId, RefreshTokenRevocationReason reason, Instant revokedAt);
 }

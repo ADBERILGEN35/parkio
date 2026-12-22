@@ -84,6 +84,12 @@ public class AdminAuditEventEntity {
         this.metadataJson = metadataJson;
     }
 
+    /** The one change a stored row can take: account erasure drops its reason and part of its details. */
+    public void forgetReason(String remainingMetadataJson) {
+        this.reason = null;
+        this.metadataJson = remainingMetadataJson;
+    }
+
     public UUID getId() {
         return id;
     }

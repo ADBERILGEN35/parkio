@@ -292,7 +292,7 @@ test('map search finds the real uploaded spot, marker selection works, and detai
   await page.getByLabel('Radius (m, default 1000)').fill('500');
   await page.getByRole('button', { name: 'Search nearby' }).click();
 
-  await expect(page.getByRole('complementary', { name: 'Search results' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Search results' })).toBeVisible();
 
   const publicHit = page.getByRole('link', { name: uploadedSpotAddress as string });
   if (await publicHit.isVisible().catch(() => false)) {

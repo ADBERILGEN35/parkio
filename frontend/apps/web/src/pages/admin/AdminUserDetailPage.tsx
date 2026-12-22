@@ -10,11 +10,13 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
+import { withRetryWait } from '@/i18n/map-api-error';
 import { formatInstant } from '@/lib/format';
 import { isValidRouteParameter } from '@/routing/route-manifest';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
-import { auditActionLabel, auditResultLabel, usersListSearch } from './adminPageHelpers';
+import { AuditEventDetails } from './AuditEventDetails';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, usersListSearch } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 type PendingAction =
@@ -24,12 +26,6 @@ type PendingAction =
   | { type: 'resend' }
   | { type: 'revoke-session'; sessionId: string }
   | { type: 'role'; role: AdminRoleName; action: 'GRANT' | 'REVOKE' };
-
-function roleLabel(t: (key: string) => string, role: string): string {
-  const key = `roles.${role}`;
-  const translated = t(key);
-  return translated === key ? role : translated;
-}
 
 export function AdminUserDetailPage() {
   const { adminApi } = useParkioSdk();
@@ -199,7 +195,7 @@ export function AdminUserDetailPage() {
           confirmLabel: t('users.revokeSession.confirmLabel'),
         };
       case 'role': {
-        const displayRole = roleLabel(t, pending.role);
+        const displayRole = auditRoleLabel(t, pending.role);
         const actionVerb =
           pending.action === 'GRANT'
             ? t('users.roleChange.actionGrant')
@@ -303,7 +299,7 @@ export function AdminUserDetailPage() {
           <div className="flex flex-wrap gap-xs">
             {user.roles.map((role) => (
               <SoftBadge key={role} tone="primary">
-                {roleLabel(t, role)}
+                {auditRoleLabel(t, role)}
               </SoftBadge>
             ))}
           </div>
@@ -317,7 +313,7 @@ export function AdminUserDetailPage() {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
-              const label = roleLabel(t, role);
+              const label = auditRoleLabel(t, role);
               return (
                 <Button
                   key={role}
@@ -399,6 +395,7 @@ export function AdminUserDetailPage() {
                     {formatInstant(event.occurredAt)} · {auditResultLabel(t, event.result)}
                     {event.reason ? ` · ${event.reason}` : ''}
                   </div>
+                  <AuditEventDetails event={event} />
                 </li>
               ))}
             </ul>
@@ -416,7 +413,16 @@ export function AdminUserDetailPage() {
         busy={mutate.isPending}
         error={
           mutate.isError ? (
-            <FriendlyApiErrorMessage error={mutate.error} fallback={t('users.toast.actionFailed')} />
+            <FriendlyApiErrorMessage
+              error={mutate.error}
+              mapper={(error) =>
+                // One verification mail per address and cooldown: say when the next one can go out.
+                pending?.type === 'resend' && error.code === 'RATE_LIMITED'
+                  ? withRetryWait(t('users.resendVerification.tooSoon'), error, t)
+                  : null
+              }
+              fallback={t('users.toast.actionFailed')}
+            />
           ) : undefined
         }
         onCancel={() => setPending(null)}

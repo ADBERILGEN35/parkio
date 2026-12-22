@@ -20,7 +20,7 @@ const WIDTH = 48;
 const HEIGHT = 28;
 const KNOB = 22;
 
-/** Animated switch matching the pen kit (off = outline-variant track). */
+/** Animated switch matching the pen kit (off = control-border track, so the white knob shows). */
 export function Toggle({ value, onValueChange, disabled, accessibilityLabel, testID }: ToggleProps) {
   const theme = useTheme();
   const progress = useSharedValue(value ? 1 : 0);
@@ -33,7 +33,7 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel, tes
     backgroundColor: interpolateColor(
       progress.value,
       [0, 1],
-      [theme.colors.outlineVariant, theme.colors.primary],
+      [theme.colors.controlBorder, theme.colors.primary],
     ),
   }));
 

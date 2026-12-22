@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { NotificationsPage } from './NotificationsPage';
 import { ReportsPage } from './ReportsPage';
 import { failNextRead, pressRetry } from '@/test/failedRead';
@@ -103,6 +103,25 @@ describe('ReportsPage', () => {
       `/spots/${SPOT_ID}`,
     );
     expect(screen.queryByText(SPOT_ID)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a closed case', { caseState: 'CLOSED' }, 'Case closed', 'Vaka kapandı'],
+    ['an open case', { caseState: 'OPEN' }, 'Case opened', 'Vaka açıldı'],
+    ['a state this build does not know', { caseState: 'REOPENED' }, 'Case opened', 'Vaka açıldı'],
+    ['an older server that sends no state', {}, 'Case opened', 'Vaka açıldı'],
+    ['no case', { caseId: null, caseState: null }, 'Recorded', 'Kaydedildi'],
+  ] as const)('labels a report by its case: %s', async (_name, fields, en, tr) => {
+    useReportsHandlers([{ ...report, ...fields }]);
+    const labels = ['Case closed', 'Case opened', 'Recorded', 'Vaka kapandı', 'Vaka açıldı', 'Kaydedildi'];
+    const shown = () => labels.filter((label) => screen.queryByText(label) !== null);
+    const { unmount } = renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+    await waitFor(() => expect(shown()).toEqual([en]));
+    unmount();
+
+    await withLocale('tr');
+    renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: ['/reports'] });
+    await waitFor(() => expect(shown()).toEqual([tr]));
   });
 
   it('does not show the raw id of a reported user', async () => {

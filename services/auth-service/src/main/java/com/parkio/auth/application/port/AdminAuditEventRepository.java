@@ -13,4 +13,10 @@ public interface AdminAuditEventRepository {
     PageResult<AdminAuditEvent> search(AdminAuditSearchQuery query);
 
     List<AdminAuditEvent> findRecentForTarget(String targetResourceType, UUID targetResourceId, int limit);
+
+    /**
+     * Account erasure: rows of a moderation decision about this account, or made by it, no longer name the case or
+     * why it was opened. The rows themselves stay, with who decided what and when.
+     */
+    void forgetModerationCases(UUID accountId);
 }

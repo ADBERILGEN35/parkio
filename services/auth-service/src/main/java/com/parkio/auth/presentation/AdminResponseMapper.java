@@ -1,5 +1,6 @@
 package com.parkio.auth.presentation;
 
+import com.parkio.auth.application.admin.AdminAuditDetails;
 import com.parkio.auth.application.result.AdminAuditSummary;
 import com.parkio.auth.application.result.AdminDashboardSummary;
 import com.parkio.auth.application.result.AdminSecuritySummary;
@@ -7,6 +8,7 @@ import com.parkio.auth.application.result.AdminSessionSummary;
 import com.parkio.auth.application.result.AdminUserDetail;
 import com.parkio.auth.application.result.AdminUserSummary;
 import com.parkio.auth.application.result.PageResult;
+import com.parkio.auth.presentation.dto.admin.AdminAuditDetailsResponse;
 import com.parkio.auth.presentation.dto.admin.AdminAuditEventResponse;
 import com.parkio.auth.presentation.dto.admin.AdminDashboardResponse;
 import com.parkio.auth.presentation.dto.admin.AdminPageResponse;
@@ -64,7 +66,21 @@ final class AdminResponseMapper {
                 audit.targetResourceId(),
                 audit.result(),
                 audit.reason(),
-                audit.correlationId());
+                audit.correlationId(),
+                audit.actorEmail(),
+                audit.targetEmail(),
+                toAuditDetails(audit.details()));
+    }
+
+    private static AdminAuditDetailsResponse toAuditDetails(AdminAuditDetails details) {
+        return details == null ? null : new AdminAuditDetailsResponse(
+                details.role(),
+                details.revokedCount(),
+                details.sessionId(),
+                details.errorCode(),
+                details.origin(),
+                details.caseId(),
+                details.caseReason());
     }
 
     static AdminUserDetailResponse toUserDetail(AdminUserDetail detail) {

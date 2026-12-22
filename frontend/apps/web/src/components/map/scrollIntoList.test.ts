@@ -55,6 +55,15 @@ describe('scrollIntoList', () => {
     expect(scrollBy).toHaveBeenCalledWith({ top: 50, behavior: 'smooth' });
   });
 
+  it("keeps clear of the list's lower part that lies below the screen, as its scroll padding says", () => {
+    const { list, item, scrollBy } = mount(rect(100, 700), rect(450, 520));
+    list.style.scrollPaddingBottom = '300px';
+
+    scrollIntoList(item);
+
+    expect(scrollBy).toHaveBeenCalledWith({ top: 120, behavior: 'smooth' });
+  });
+
   it('leaves an item that is already in view where it is', () => {
     const { item, scrollBy } = mount(rect(100, 400), rect(200, 260));
 

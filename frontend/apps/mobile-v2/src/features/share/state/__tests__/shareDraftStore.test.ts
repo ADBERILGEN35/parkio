@@ -1,5 +1,5 @@
 import { File, Paths } from 'expo-file-system';
-import { removeJson, writeJson } from '@/services/jsonStore';
+import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 import { useShareDraftStore } from '../shareDraftStore';
 
 describe('shareDraftStore', () => {
@@ -44,6 +44,21 @@ describe('shareDraftStore', () => {
 
     store.setLocation({ latitude: 38.6, longitude: 27.3 });
     expect(useShareDraftStore.getState().manualLocationEdited).toBe(true);
+  });
+
+  it('saves the accuracy of the fix with the pin it placed, and drops it when the pin is moved', async () => {
+    const store = useShareDraftStore.getState();
+    store.setDescription('corner spot');
+    store.setLocation({ latitude: 38.4, longitude: 27.1 }, { source: 'gps', accuracy: 14 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await readJson<{ gpsAccuracy: number | null }>('share-draft'))?.gpsAccuracy).toBe(14);
+
+    store.setLocation({ latitude: 38.5, longitude: 27.2 }, { manual: true });
+    expect(useShareDraftStore.getState().gpsAccuracy).toBeNull();
+
+    store.setLocation({ latitude: 38.4, longitude: 27.1 }, { source: 'gps', accuracy: 14 });
+    store.pickAddress('Synthetic Gar', { latitude: 38.6, longitude: 27.3 });
+    expect(useShareDraftStore.getState().gpsAccuracy).toBeNull();
   });
 
   it('reset returns to the empty draft and clears in-memory resume state', () => {

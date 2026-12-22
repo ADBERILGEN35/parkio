@@ -52,6 +52,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -120,18 +121,8 @@ public class AuthController {
                                               HttpServletRequest httpRequest,
                                               HttpServletResponse httpResponse) {
         validateOriginIfPresent(httpRequest);
-        AuthResult result;
-        try {
-            result = authService.login(new LoginCommand(
-                    request.email(), request.password(), clientIdentity.clientKey(httpRequest)));
-        } catch (RuntimeException ex) {
-            authMetrics.loginFailed();
-            if (ex instanceof LoginLockedException) {
-                authMetrics.loginLockedOut();
-            }
-            throw ex;
-        }
-        authMetrics.loginSucceeded();
+        AuthResult result = counted(() -> authService.login(new LoginCommand(
+                request.email(), request.password(), clientIdentity.clientKey(httpRequest))));
         if (isMobileClient(httpRequest)) {
             // Native client: refresh token returned in the body for SecureStore; no cookie.
             return ResponseEntity.ok(AuthResponse.fromMobile(result));
@@ -149,9 +140,28 @@ public class AuthController {
     public ResponseEntity<AuthResponse> appealSession(@Valid @RequestBody LoginRequest request,
                                                       HttpServletRequest httpRequest) {
         validateOriginIfPresent(httpRequest);
-        AuthResult result = authService.appealSession(new LoginCommand(
-                request.email(), request.password(), clientIdentity.clientKey(httpRequest)));
+        AuthResult result = counted(() -> authService.appealSession(new LoginCommand(
+                request.email(), request.password(), clientIdentity.clientKey(httpRequest))));
         return ResponseEntity.ok(AuthResponse.from(result));
+    }
+
+    /**
+     * Counts one password sign-in. An appeal session checks the same password on the same throttle budget, so
+     * guesses made there show in the login metrics too.
+     */
+    private AuthResult counted(Supplier<AuthResult> signIn) {
+        AuthResult result;
+        try {
+            result = signIn.get();
+        } catch (RuntimeException ex) {
+            authMetrics.loginFailed();
+            if (ex instanceof LoginLockedException) {
+                authMetrics.loginLockedOut();
+            }
+            throw ex;
+        }
+        authMetrics.loginSucceeded();
+        return result;
     }
 
     @Operation(summary = "Rotate refresh token")
