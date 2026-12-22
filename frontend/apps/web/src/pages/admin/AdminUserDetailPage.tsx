@@ -155,6 +155,8 @@ export function AdminUserDetailPage() {
   // Suspending the signed-in account or changing its roles would lock this admin out, with no way
   // back from the panel.
   const ownAccount = signedInUserId === user.id;
+  // auth-service refuses every action of a plain admin on a super admin's account.
+  const superAdminOnly = hasSuperAdminRole(user.roles) && !isSuper;
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
       case 'suspend':
@@ -267,7 +269,11 @@ export function AdminUserDetailPage() {
               <dd className="m-0 mt-xs">{user.activeSessionCount}</dd>
             </div>
           </dl>
-          {erasureLocked ? (
+          {superAdminOnly ? (
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
+              {t('users.detail.superAdminOnlyNote')}
+            </p>
+          ) : erasureLocked ? (
             <p className="mt-md mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.erasureLockedNote')}
             </p>
@@ -277,26 +283,28 @@ export function AdminUserDetailPage() {
               {t('users.detail.ownAccountNote')}
             </p>
           ) : null}
-          <div className="mt-md flex flex-wrap gap-sm">
-            {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
-              <Button type="button" onClick={() => openAction({ type: 'suspend' })}>
-                {t('users.suspend.button')}
+          {superAdminOnly ? null : (
+            <div className="mt-md flex flex-wrap gap-sm">
+              {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
+                <Button type="button" onClick={() => openAction({ type: 'suspend' })}>
+                  {t('users.suspend.button')}
+                </Button>
+              ) : null}
+              {!erasureLocked && user.status === 'SUSPENDED' ? (
+                <Button type="button" onClick={() => openAction({ type: 'reactivate' })}>
+                  {t('users.reactivate.button')}
+                </Button>
+              ) : null}
+              <Button type="button" variant="secondary" onClick={() => openAction({ type: 'revoke-sessions' })}>
+                {t('users.revokeSessions.button')}
               </Button>
-            ) : null}
-            {!erasureLocked && user.status === 'SUSPENDED' ? (
-              <Button type="button" onClick={() => openAction({ type: 'reactivate' })}>
-                {t('users.reactivate.button')}
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={() => openAction({ type: 'revoke-sessions' })}>
-              {t('users.revokeSessions.button')}
-            </Button>
-            {!user.emailVerified && !erasureLocked ? (
-              <Button type="button" variant="ghost" onClick={() => openAction({ type: 'resend' })}>
-                {t('users.resendVerification.button')}
-              </Button>
-            ) : null}
-          </div>
+              {!user.emailVerified && !erasureLocked ? (
+                <Button type="button" variant="ghost" onClick={() => openAction({ type: 'resend' })}>
+                  {t('users.resendVerification.button')}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </Card>
 
         <Card title={t('users.detail.rolesTitle')}>
@@ -313,7 +321,7 @@ export function AdminUserDetailPage() {
             </p>
           ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {(ownAccount ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
+            {(ownAccount || superAdminOnly ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
@@ -335,7 +343,7 @@ export function AdminUserDetailPage() {
               );
             })}
           </div>
-          {!isSuper ? (
+          {!isSuper && !superAdminOnly ? (
             <p className="mt-sm mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.rolesSuperAdminRequired')}
             </p>
@@ -369,7 +377,7 @@ export function AdminUserDetailPage() {
                       })}
                     </div>
                   </div>
-                  {!session.revoked ? (
+                  {!session.revoked && !superAdminOnly ? (
                     <Button
                       type="button"
                       variant="ghost"

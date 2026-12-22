@@ -651,3 +651,53 @@ describe('AdminUserDetailPage after a refresh that fails', () => {
     expect(screen.queryByText(/The page now shows the account as it is now/)).not.toBeInTheDocument();
   });
 });
+
+// auth-service refuses every action of a plain admin on a super admin's account (RVP-11).
+describe("AdminUserDetailPage on a super admin's account", () => {
+  const superAdmin: AdminUserDetail = {
+    ...detail,
+    user: { ...detail.user, roles: ['USER', 'ADMIN', 'SUPER_ADMIN'], emailVerified: false },
+    sessions: [
+      {
+        sessionId: '33333333-0000-0000-0000-000000000001',
+        createdAt: '2026-12-20T09:00:00Z',
+        expiresAt: '2027-01-20T09:00:00Z',
+        revoked: false,
+        revokedReason: null,
+      } as AdminUserDetail['sessions'][number],
+    ],
+  };
+  const note = "This is a super admin's account. Only a super admin can act on it.";
+
+  it.each<[string, AdminUserDetail['user']['status']]>([
+    ['an active', 'ACTIVE'],
+    ['a suspended', 'SUSPENDED'],
+    ['an erased', 'ERASED'],
+  ])('offers a plain admin nothing on %s one, and says why once', async (_name, status) => {
+    getUser.mockReset().mockResolvedValue({ ...superAdmin, user: { ...superAdmin.user, status } });
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    const page = screen.getByText(note).closest('main') ?? document.body;
+    expect(within(page).queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByText(/requires the Super admin role/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Only actions that take access away/)).not.toBeInTheDocument();
+  });
+
+  it('offers a super admin the actions', async () => {
+    getUser.mockReset().mockResolvedValue(superAdmin);
+    renderPage(['SUPER_ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it('offers a plain admin the actions on any other account', async () => {
+    getUser.mockReset().mockResolvedValue({ ...detail, user: { ...detail.user, roles: ['USER', 'ADMIN'] } });
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+});
