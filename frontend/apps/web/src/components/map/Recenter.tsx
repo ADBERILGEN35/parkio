@@ -5,6 +5,7 @@
 import './maplibreSetup';
 import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
+import { startFlight, type MapFlightRef } from './mapFlight';
 
 /**
  * Imperatively recenters the map when the target coordinates change — the map is
@@ -25,11 +26,14 @@ export function Recenter({
   lng,
   zoom,
   requestKey,
+  flight,
 }: {
   lat: number;
   lng: number;
   zoom?: number;
   requestKey?: number;
+  /** Shared with {@link CenterInUncovered}: the centre then lies in the part of the map left free. */
+  flight?: MapFlightRef;
 }) {
   const { current: map } = useMap();
   const appliedRef = useRef<{
@@ -61,8 +65,10 @@ export function Recenter({
       else if (requestKey !== applied.requestKey) nextZoom = Math.max(nextZoom, zoom);
       else if (zoom !== applied.zoom) nextZoom = zoom;
     }
-    map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600 });
-  }, [lat, lng, zoom, requestKey, map]);
+    startFlight(map, flight, (options) =>
+      map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600, ...options }),
+    );
+  }, [lat, lng, zoom, requestKey, map, flight]);
 
   return null;
 }

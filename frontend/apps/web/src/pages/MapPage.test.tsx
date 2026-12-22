@@ -2,13 +2,13 @@ import type { GeocodeResult, PublicSpot, SmartReturnSettings } from '@parkio/typ
 import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
 import { resetRoadsidePublicationForTests } from '@/lib/roadsideInventory';
-import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
@@ -49,6 +49,8 @@ const fanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
 const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined>);
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
+// What the page told the map about its panels in the last render.
+const stubMapProps = vi.hoisted(() => ({ last: {} as { centerInUncovered?: boolean }, tileNotice: false }));
 
 // Leaflet can't render in jsdom; stub the map. It exposes the resolved center so
 // the fallback viewport can be asserted, plus a button that simulates clicking
@@ -75,7 +77,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onStyleRecovered,
     recenterRequest = 0,
     resultFocusRequest,
+    parkedCarFocusRequest,
+    centerInUncovered,
+    tileNoticeTarget,
   }: {
+    parkedCarFocusRequest?: { latitude: number; longitude: number } | null;
+    centerInUncovered?: boolean;
+    tileNoticeTarget?: HTMLElement | null;
     onStyleUnavailable?: () => void;
     onStyleRecovered?: () => void;
     recenterRequest?: number;
@@ -97,6 +105,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
+    stubMapProps.last = { centerInUncovered };
     fanOutRequests.push(fanOutMunicipalMarkers);
     communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
@@ -106,6 +115,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         {selectionSummary}
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
+      {/* The map's notice about its tiles, which it draws in the page's top overlay. */}
+      {stubMapProps.tileNotice && tileNoticeTarget
+        ? createPortal(<button type="button">stub-tile-retry</button>, tileNoticeTarget)
+        : null}
       <span data-testid="stub-recenter-request">{recenterRequest}</span>
       <span data-testid="stub-result-focus">
         {resultFocusRequest
@@ -185,6 +198,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
             data-lng={parkedCar.longitude}
             data-selected={parkedCarSelected ? 'true' : 'false'}
           />
+          <span data-testid="stub-parked-car-focus">
+            {parkedCarFocusRequest ? `${parkedCarFocusRequest.latitude},${parkedCarFocusRequest.longitude}` : ''}
+          </span>
           <button type="button" onClick={() => onSelectParkedCar?.()}>
             stub-select-parked-car
           </button>
@@ -238,10 +254,20 @@ const originalGeolocation = navigator.geolocation;
  */
 const UNANSWERED_GEOLOCATION: Partial<Geolocation> = { getCurrentPosition: () => undefined };
 
-/** A `window.matchMedia` whose desktop query can be flipped, as when a tablet rotates. */
-function stubDesktopQuery(initial: boolean) {
-  let desktop = initial;
-  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+/** A window whose `matchMedia` answers the page's width and height conditions from the given size. */
+function stubWindowSize(width: number, height: number) {
+  let size = { width, height };
+  const matches = (query: string) => {
+    const conditions = [...query.matchAll(/\((min|max)-(width|height): (\d+)px\)/g)];
+    return (
+      conditions.length > 0 &&
+      conditions.every(([, bound, side, px]) => {
+        const actual = size[side as 'width' | 'height'];
+        return bound === 'min' ? actual >= Number(px) : actual <= Number(px);
+      })
+    );
+  };
+  const listeners = new Map<(event: MediaQueryListEvent) => void, string>();
   const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -249,11 +275,11 @@ function stubDesktopQuery(initial: boolean) {
     value: (query: string) => ({
       media: query,
       get matches() {
-        return query === DESKTOP_QUERY && desktop;
+        return matches(query);
       },
       onchange: null,
       addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-        if (query === DESKTOP_QUERY) listeners.add(listener);
+        listeners.set(listener, query);
       },
       removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
         listeners.delete(listener);
@@ -264,9 +290,11 @@ function stubDesktopQuery(initial: boolean) {
     }),
   });
   return {
-    set(next: boolean) {
-      desktop = next;
-      listeners.forEach((listener) => listener({ matches: next, media: DESKTOP_QUERY } as MediaQueryListEvent));
+    resize(nextWidth: number, nextHeight: number) {
+      size = { width: nextWidth, height: nextHeight };
+      [...listeners].forEach(([listener, query]) =>
+        listener({ matches: matches(query), media: query } as MediaQueryListEvent),
+      );
     },
     restore() {
       if (previous) {
@@ -275,6 +303,16 @@ function stubDesktopQuery(initial: boolean) {
         delete (window as { matchMedia?: unknown }).matchMedia;
       }
     },
+  };
+}
+
+/** A window that is a phone or a desktop, and can change between the two. */
+function stubDesktopQuery(initial: boolean) {
+  const size = (desktop: boolean): [number, number] => (desktop ? [1280, 800] : [390, 844]);
+  const stub = stubWindowSize(...size(initial));
+  return {
+    set: (next: boolean) => stub.resize(...size(next)),
+    restore: stub.restore,
   };
 }
 
@@ -744,7 +782,7 @@ describe('MapPage', () => {
     await openSearchOptions(user);
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
-    expect(await screen.findByRole('complementary', { name: 'Search results' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Search results' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
     expect(await screen.findByText('Fits your Sedan')).toBeInTheDocument();
   });
@@ -1420,6 +1458,24 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'false');
     await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
     expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+  });
+
+  it('takes the driver to the car while the question after 24 hours is open', async () => {
+    const parkedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () =>
+        HttpResponse.json({ ...activeParkingSession, startedAt: parkedAt, lastConfirmedAt: parkedAt }),
+      ),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    expect(await screen.findByTestId('active-parking-stale-confirm')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-recenter-parked-car' }));
+
+    expect(screen.getByTestId('stub-parked-car')).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('stub-parked-car-focus')).toHaveTextContent('38.42,27.14');
+    expect(screen.getByTestId('active-parking-stale-confirm')).toBeInTheDocument();
   });
 
   it('does not open Spot Detail from the parked-car marker', async () => {
@@ -3079,8 +3135,9 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
 
     expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+    // The search around the saved home writes its own radius.
     await waitFor(() => {
-      expect(router.state.location.search).toBe('?smartReturn=1');
+      expect(router.state.location.search).toBe('?smartReturn=1&radius=1000');
     });
     expect(screen.queryByTestId('map-layer-visibility-controls')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-filters')).not.toBeInTheDocument();
@@ -3277,7 +3334,7 @@ describe('MapPage keeps discovery results current (#669)', () => {
     await advance(30_000);
     // Selecting the marker collapsed the sheet, so its content is aria-hidden and inert. The phone
     // notice sits above the sheet: role queries, which skip aria-hidden subtrees, still find it.
-    expect(screen.getByRole('complementary', { name: 'Search results' })).toHaveAttribute(
+    expect(screen.getByRole('region', { name: 'Search results' })).toHaveAttribute(
       'data-state',
       'collapsed',
     );
@@ -4518,5 +4575,208 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     expect(searched).toEqual([]);
     setTimer.mockRestore();
     clearTimer.mockRestore();
+  });
+});
+
+describe('MapPage panels, order and keyboard', () => {
+  let screenSize: ReturnType<typeof stubWindowSize> | null = null;
+
+  beforeEach(() => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    stubGeolocation(UNANSWERED_GEOLOCATION);
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/users/me/vehicle`, () => HttpResponse.json({ vehicleType: 'SEDAN', plate: '35PK123' })),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([facility])),
+    );
+  });
+  afterEach(() => {
+    screenSize?.restore();
+    screenSize = null;
+    stubMapProps.tileNotice = false;
+    restoreGeolocation();
+    resetAuth(runtime);
+  });
+
+  const facility = makeMunicipalFacility({ id: 'fac-1', displayName: 'Municipal Lot', latitude: 41.5, longitude: 29.5 });
+  const AT_A_PLACE = { initialEntries: ['/map?lat=41.5&lng=29.5'] };
+  const renderAt = (width: number, height: number) => {
+    screenSize = stubWindowSize(width, height);
+    return renderWithProviders(<MapPage municipalDiscoveryEnabled />, AT_A_PLACE);
+  };
+  const results = () => screen.findByRole('region', { name: 'Search results' });
+  const follows = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it.each([
+    ['a phone', 390, 844, true],
+    ['a phone held sideways', 844, 390, true],
+    ['a tablet held upright', 768, 1024, true],
+    ['a small laptop', 1024, 768, false],
+  ])('shows the results on %s in a sheet or in the sidebar', async (_, width, height, sheet) => {
+    renderAt(width, height);
+
+    // The sheet has its position; the sidebar has none.
+    if (sheet) expect(await results()).toHaveAttribute('data-state');
+    else expect(await results()).not.toHaveAttribute('data-state');
+    expect(stubMapProps.last).toMatchObject({ centerInUncovered: sheet });
+  });
+
+  it.each([
+    ['phone', 390, 844],
+    ['desktop', 1280, 800],
+  ])('puts the search and the results before the map in the tab order: %s', async (_, width, height) => {
+    renderAt(width, height);
+    await screen.findByText('Stub Address 7');
+
+    const search = screen.getAllByRole('combobox')[0];
+    const list = await results();
+    const map = screen.getByRole('button', { name: 'stub-pick-center' });
+    expect(follows(search, list)).toBe(true);
+    expect(follows(list, map)).toBe(true);
+  });
+
+  it("lists the drivers' own spots before the municipal car parks", async () => {
+    renderAt(390, 844);
+
+    expect(follows(await screen.findByText('Stub Address 7'), await screen.findByText('Municipal Lot'))).toBe(true);
+  });
+
+  it('lists the municipal car parks first where the drivers have shared nothing', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    renderAt(390, 844);
+
+    const municipal = await screen.findByText('Municipal Lot');
+    // The words that point up to that list.
+    expect(follows(municipal, await screen.findByText(/Municipal facilities above/))).toBe(true);
+  });
+
+  it('keeps the order of the lists when a later answer to the same search is empty', async () => {
+    let answer: PublicSpot[] = [spot];
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json(answer)));
+    const { queryClient } = renderAt(390, 844);
+    await screen.findByText('Stub Address 7');
+    const municipal = await screen.findByText('Municipal Lot');
+
+    answer = [];
+    await act(() => queryClient.invalidateQueries());
+
+    const empty = await screen.findByText(/No spots found in this area/);
+    expect(follows(empty, municipal)).toBe(true);
+  });
+
+  it('shows no list below one that may still come above it, unless that one fails', async () => {
+    let fail = false;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, async () => {
+        if (!fail) await delay('infinite');
+        return HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+    const waiting = renderAt(390, 844);
+    await waitFor(() => expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1'));
+    expect(screen.queryByText('Municipal Lot')).not.toBeInTheDocument();
+    // Not for long, though: a slow answer about the one list does not hide the other.
+    expect(await screen.findByText('Municipal Lot', undefined, { timeout: 3_000 })).toBeInTheDocument();
+    waiting.unmount();
+
+    fail = true;
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, AT_A_PLACE);
+    expect(await screen.findByText('Municipal Lot')).toBeInTheDocument();
+  });
+
+  it('keeps the municipal list while a failed spot search is asked again', async () => {
+    let asked = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, async () => {
+        asked += 1;
+        if (asked > 1) await delay('infinite');
+        return HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+    renderAt(390, 844);
+    const row = await screen.findByText('Municipal Lot');
+
+    act(() => void runtime.queryClient.refetchQueries({ queryKey: parkingKeys.all }));
+    await waitFor(() => expect(asked).toBe(2));
+
+    expect(row).toBeInTheDocument();
+  });
+
+  it.each([
+    ['closes the search options over the map when the keyboard reaches a marker', 'stub-select-first-spot', 'false'],
+    ["leaves them open on the map's notice above them", 'stub-tile-retry', 'true'],
+  ])('%s', async (_, control, open) => {
+    stubMapProps.tileNotice = true;
+    renderAt(720, 450);
+    const options = await screen.findByRole('button', { name: 'Filters and search options' });
+    await userEvent.setup().click(options);
+    expect(options).toHaveAttribute('aria-expanded', 'true');
+
+    const target = await screen.findByRole('button', { name: control });
+    act(() => target.focus());
+
+    expect(options).toHaveAttribute('aria-expanded', open);
+  });
+
+  it('takes the keyboard from a marker to its card, and back when Escape closes it', async () => {
+    renderAt(1280, 800);
+    const user = userEvent.setup();
+    const marker = await screen.findByRole('button', { name: 'stub-select-first-spot' });
+
+    act(() => marker.focus());
+    await user.keyboard('{Enter}');
+    const card = await screen.findByTestId('selected-spot-preview');
+    expect(card.contains(document.activeElement) || document.activeElement?.contains(card)).toBe(true);
+    await user.tab();
+    expect(card).toContainElement(document.activeElement as HTMLElement);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+    expect(marker).toHaveFocus();
+  });
+
+  it('goes back to the results of a collapsed sheet when the card chosen from its list closes', async () => {
+    renderAt(390, 844);
+    const user = userEvent.setup();
+    const showOnMap = await screen.findByRole('button', { name: /show .*on (the )?map/i });
+
+    act(() => showOnMap.focus());
+    await user.keyboard('{Enter}');
+    const card = await screen.findByTestId('selected-spot-preview');
+    const close = within(card).getByRole('button', { name: /close/i });
+    act(() => close.focus());
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toHaveFocus();
+  });
+
+  it('leaves the focus alone when a marker is clicked', async () => {
+    renderAt(1280, 800);
+    const user = userEvent.setup();
+    const marker = await screen.findByRole('button', { name: 'stub-select-first-spot' });
+
+    await user.click(marker);
+
+    expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+    expect(marker).toHaveFocus();
+  });
+
+  it('keeps the card when Escape is pressed in the search field', async () => {
+    renderAt(1280, 800);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    await screen.findByTestId('selected-spot-preview');
+
+    await user.click(screen.getAllByRole('combobox')[0]);
+    await user.keyboard('{Escape}');
+
+    expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
   });
 });

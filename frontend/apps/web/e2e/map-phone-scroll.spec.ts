@@ -131,10 +131,11 @@ test.describe('/map on a phone', () => {
     await expect(showLast).toBeFocused();
     expect(await settledPlacement(page), 'with the focus on the last result').toEqual(atRest);
 
-    // Selecting it collapses the sheet, which hands the focus to its handle while it still slides.
+    // Selecting it collapses the sheet, and the focus goes to its card while the sheet still slides.
     await page.keyboard.press('Enter');
     const collapsedHandle = page.getByRole('button', { name: /Search results, collapsed/ });
-    await expect(collapsedHandle).toBeFocused();
+    await expect(collapsedHandle).toBeVisible();
+    await expect(page.getByRole('group', { name: `Selected spot: ${LAST_ADDRESS}`, exact: true })).toBeFocused();
     await expect(page.getByRole('link', { name: 'View spot details' })).toBeVisible();
     expect(await settledPlacement(page), 'after a result was selected in the sheet').toEqual(atRest);
     await expect(collapsedHandle).toBeInViewport();

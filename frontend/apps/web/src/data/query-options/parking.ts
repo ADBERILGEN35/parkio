@@ -7,6 +7,7 @@ import type {
 } from '@parkio/types';
 import { MY_SPOTS_MAX_LIMIT, ParkioApiError, isParkioApiError } from '@parkio/api-client';
 import type { ParkioSdk } from '@/app/sdk';
+import { rememberRoadsidePublished, roadsidePublication } from '@/lib/roadsideInventory';
 import { parkingKeys, type NearbyParkingFilters } from '../keys';
 
 /** Default page size for ParkingSession history (backend allows 1–100). */
@@ -65,14 +66,26 @@ export function nearbySpotsQueryOptions(sdk: ParkioSdk, filters: NearbyParkingFi
   });
 }
 
-/** Municipal facility nearby — separate query key from community spots. */
+/**
+ * Municipal facility nearby — separate query key from community spots. Each answer also says whether
+ * roadside rows are published. When that turns to "yes", a remembered "not published" is out of date:
+ * it is dropped, and the roadside rows on screen are asked for again. Only on that change, so a server
+ * that says "yes" and still answers 404 is not asked again with every poll.
+ */
 export function nearbyMunicipalFacilitiesQueryOptions(
   sdk: ParkioSdk,
   filters: MunicipalFacilityNearbyParams,
 ) {
   return queryOptions({
     queryKey: parkingKeys.municipalNearby(filters),
-    queryFn: ({ signal }) => sdk.parkingApi.getNearbyMunicipalFacilities(filters, signal),
+    queryFn: async ({ client, signal }) => {
+      const answer = await sdk.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag(filters, signal);
+      const publishedNow = answer.roadsidePublished === true && roadsidePublication() !== true;
+      if (publishedNow) forgetRoadsideUnavailable();
+      rememberRoadsidePublished(answer.roadsidePublished);
+      if (publishedNow) void client.invalidateQueries({ queryKey: parkingKeys.roadsideNearbyRoot() });
+      return answer.facilities;
+    },
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchInterval: DISCOVERY_REFETCH_INTERVAL_MS,
@@ -110,6 +123,15 @@ function rememberRoadsideUnavailable(error: unknown) {
     sessionStorage.setItem(ROADSIDE_UNAVAILABLE_KEY, String(roadsideUnavailable.until));
   } catch {
     // Storage blocked or full: this page still remembers it.
+  }
+}
+
+function forgetRoadsideUnavailable() {
+  roadsideUnavailable = null;
+  try {
+    sessionStorage.removeItem(ROADSIDE_UNAVAILABLE_KEY);
+  } catch {
+    // Storage blocked: nothing was stored.
   }
 }
 

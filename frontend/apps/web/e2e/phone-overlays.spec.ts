@@ -148,12 +148,24 @@ async function coveredParts(page: Page, scopes: string[]) {
   }, scopes);
 }
 
-/** Controls and text of the page whose box meets the offline banner's box. */
+/**
+ * Controls and text of the page whose box meets the offline banner's box. What is scrolled out of its
+ * scrolling box (the results in the collapsed sheet) does not show, wherever its box would lie.
+ */
 async function controlsUnderBanner(page: Page) {
   return page.evaluate(() => {
     const banner = document.querySelector('[data-testid="offline-banner"]');
     if (!banner) return ['no banner'];
     const shown = banner.firstElementChild?.getBoundingClientRect() ?? banner.getBoundingClientRect();
+    const scrolledOut = (control: Element, box: DOMRect) => {
+      for (let parent = control.parentElement; parent; parent = parent.parentElement) {
+        const { overflowY } = getComputedStyle(parent);
+        if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+        const view = parent.getBoundingClientRect();
+        if (box.bottom <= view.top || box.top >= view.bottom) return true;
+      }
+      return false;
+    };
     return [...document.querySelectorAll('a, button, input, select, textarea, [role="combobox"], h1, h2, p')]
       .filter((control) => !banner.contains(control))
       .filter((control) => {
@@ -162,6 +174,7 @@ async function controlsUnderBanner(page: Page) {
         if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || control.closest('.sr-only')) {
           return false;
         }
+        if (scrolledOut(control, box)) return false;
         return box.left < shown.right && box.right > shown.left && box.top < shown.bottom && box.bottom > shown.top;
       })
       .map((control) => `${control.tagName.toLowerCase()} "${(control.getAttribute('aria-label') ?? control.textContent ?? '').trim().slice(0, 40)}"`);

@@ -23,6 +23,10 @@ const ORDER: SheetState[] = ['collapsed', 'half', 'expanded'];
 export const COLLAPSED_PEEK = 88;
 /** Viewport-based revealed height for the half state. */
 const HALF_VIEWPORT_FRACTION = 0.48;
+/** Room in px the half state leaves above it on a short screen: the map's controls, or a few markers. */
+const MIN_ROOM_ABOVE_HALF = 144;
+/** The least the half state shows, however short the screen: the peek and the first rows below it. */
+const MIN_HALF = COLLAPSED_PEEK + 80;
 /** Drag distance (px) past which a flick advances one snap point. */
 const FLICK_THRESHOLD = 44;
 /** Pointer travel (px) that counts as a drag rather than a tap. */
@@ -63,6 +67,10 @@ export interface BottomSheetProps {
    * is expanded. 0 (the default) lets the sheet use the whole container.
    */
   topInset?: number;
+  /** The content above the sheet does not need room: the page shows it beside the sheet instead. */
+  contentBeside?: boolean;
+  /** How much of the sheet shows, in px, and in which state: each time one changes, not during a drag. */
+  onRevealedHeightChange?: (height: number, state: SheetState) => void;
   children: ReactNode;
   className?: string;
 }
@@ -87,13 +95,16 @@ export function BottomSheet({
   summary,
   peekFooter,
   topInset = 0,
+  contentBeside = false,
+  onRevealedHeightChange,
   children,
   className,
 }: BottomSheetProps) {
-  const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
+  // The sheet's own box and the container it lies in; 0 until measured.
+  const [{ height, room }, setSize] = useState({ height: 0, room: 0 });
   const [viewportHeight, setViewportHeight] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight : 720,
   );
@@ -107,11 +118,16 @@ export function BottomSheet({
   useLayoutEffect(() => {
     const node = sheetRef.current;
     if (!node) return;
-    const measure = () => setHeight(node.getBoundingClientRect().height);
+    const container = node.parentElement;
+    const measure = () => {
+      const next = { height: node.offsetHeight, room: container?.clientHeight ?? node.offsetHeight };
+      setSize((size) => (size.height === next.height && size.room === next.room ? size : next));
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
+    if (container) observer.observe(container);
     return () => observer.disconnect();
   }, []);
 
@@ -144,24 +160,30 @@ export function BottomSheet({
     node.removeAttribute('inert');
   }, [state]);
 
+  // The box keeps its height whatever the state and the top inset are, and only moves: a box that
+  // changed height would jump before it slides, which counts as a layout shift.
   const offsetFor = useCallback(
     (target: SheetState): number => {
-      const h = height || (typeof window !== 'undefined' ? window.innerHeight * 0.85 : 640);
-      switch (target) {
-        case 'expanded':
-          return 0;
-        case 'half':
-          return Math.max(
-            0,
-            h - clamp(viewportHeight * HALF_VIEWPORT_FRACTION, COLLAPSED_PEEK + 220, 480),
-          );
-        case 'collapsed':
-        default:
-          return Math.max(0, h - COLLAPSED_PEEK);
+      const box = height || (typeof window !== 'undefined' ? window.innerHeight * 0.85 : 640);
+      const available = Math.max(COLLAPSED_PEEK, Math.min(box, (room || box) - topInset));
+      let revealed = available;
+      if (target === 'collapsed') revealed = COLLAPSED_PEEK;
+      else if (target === 'half') {
+        revealed = clamp(viewportHeight * HALF_VIEWPORT_FRACTION, COLLAPSED_PEEK + 220, 480);
+        if (!contentBeside) {
+          revealed = Math.min(revealed, Math.max(MIN_HALF, (room || box) - topInset - MIN_ROOM_ABOVE_HALF));
+        }
+        revealed = Math.min(revealed, available);
       }
+      return Math.max(0, box - revealed);
     },
-    [height, viewportHeight],
+    [contentBeside, height, room, topInset, viewportHeight],
   );
+  const offset = offsetFor(state);
+  const revealedHeight = height > 0 ? height - offset : 0;
+  useLayoutEffect(() => {
+    if (revealedHeight > 0) onRevealedHeightChange?.(revealedHeight, state);
+  }, [onRevealedHeightChange, revealedHeight, state]);
 
   const goTo = useCallback(
     (target: SheetState) => {
@@ -247,9 +269,10 @@ export function BottomSheet({
   };
 
   return (
-    <aside
+    <section
       ref={sheetRef}
       aria-label={ariaLabel}
+      data-map-results
       data-state={state}
       className={cn(
         'pointer-events-auto absolute inset-x-0 bottom-0 z-[1050] flex flex-col overflow-hidden rounded-t-3xl glass-panel shadow-sheet-up',
@@ -257,37 +280,45 @@ export function BottomSheet({
       )}
       style={{
         height: 'min(88dvh, 100%)',
-        maxHeight: topInset > 0 ? `calc(100% - ${topInset}px)` : undefined,
-        transform: `translateY(${offsetFor(state)}px)`,
+        transform: `translateY(${offset}px)`,
         transition: sheetTransition,
       }}
     >
-      <button
-        ref={handleRef}
-        type="button"
-        aria-label={handleAriaLabel}
-        aria-expanded={state !== 'collapsed'}
-        onClick={onHandleClick}
-        onKeyDown={onHandleKeyDown}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        className="flex shrink-0 cursor-grab touch-none flex-col items-stretch gap-xs px-md pb-xs pt-sm text-left active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-        style={{ touchAction: 'none' }}
-      >
-        <span aria-hidden className="mx-auto h-1.5 w-12 shrink-0 rounded-full bg-outline-variant" />
-        {summary ? <span className="block">{summary}</span> : null}
-      </button>
-      {peekFooter ? <div className="shrink-0 px-md pb-xs">{peekFooter}</div> : null}
+      {/* As tall as the peek, however much its lines hold: the content starts below it, and does not
+          move when the footer fills. */}
+      <div className="flex shrink-0 flex-col" style={{ minHeight: COLLAPSED_PEEK }}>
+        <button
+          ref={handleRef}
+          type="button"
+          aria-label={handleAriaLabel}
+          aria-expanded={state !== 'collapsed'}
+          onClick={onHandleClick}
+          onKeyDown={onHandleKeyDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          className="flex shrink-0 cursor-grab touch-none flex-col items-stretch gap-xs px-md pb-xs pt-sm text-left active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          style={{ touchAction: 'none' }}
+        >
+          <span aria-hidden className="mx-auto h-1.5 w-12 shrink-0 rounded-full bg-outline-variant" />
+          {summary ? <span className="block">{summary}</span> : null}
+        </button>
+        {peekFooter ? <div className="shrink-0 px-md pb-xs">{peekFooter}</div> : null}
+      </div>
 
       <div
         ref={contentRef}
-        className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pb-safe pt-xs hide-scrollbar"
+        className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto px-md pt-xs hide-scrollbar"
+        // The part of the box below the screen: the last row, or a focused one, scrolls to above it.
+        style={{
+          paddingBottom: `calc(${offset}px + env(safe-area-inset-bottom, 0px))`,
+          scrollPaddingBottom: offset,
+        }}
       >
         {children}
       </div>
-    </aside>
+    </section>
   );
 }
 

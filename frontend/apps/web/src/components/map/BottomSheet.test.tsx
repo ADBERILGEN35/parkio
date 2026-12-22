@@ -1,8 +1,8 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { BottomSheet, type SheetState } from './BottomSheet';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BottomSheet, COLLAPSED_PEEK, type BottomSheetProps, type SheetState } from './BottomSheet';
 
 function Harness({ initial = 'collapsed' as SheetState }) {
   const [state, setState] = useState<SheetState>(initial);
@@ -43,7 +43,32 @@ function dispatchPointer(
   fireEvent(element, event);
 }
 
+/** jsdom lays nothing out: gives the sheet and its container the heights a phone would. */
+function stubHeights({ sheet, container }: { sheet: number; container: number }) {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(sheet);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(container);
+}
+
+function sheetElement(state: SheetState, props: Partial<BottomSheetProps> = {}) {
+  return (
+    <BottomSheet
+      state={state}
+      onStateChange={() => {}}
+      ariaLabel="Results"
+      handleAriaLabel={`Results, ${state}.`}
+      {...props}
+    >
+      <p>Sheet body</p>
+    </BottomSheet>
+  );
+}
+
 describe('BottomSheet', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('shows the peek footer outside the handle and outside the hidden content', () => {
     render(
       <BottomSheet
@@ -63,26 +88,58 @@ describe('BottomSheet', () => {
   });
 
   it('leaves a given top inset free and otherwise uses the whole container', () => {
-    const { rerender } = render(
-      <BottomSheet state="expanded" onStateChange={() => {}} ariaLabel="Results" handleAriaLabel="Results, expanded.">
-        <p>Sheet body</p>
-      </BottomSheet>,
-    );
-    const sheet = screen.getByRole('complementary', { name: 'Results' });
-    expect(sheet.style.maxHeight).toBe('');
+    stubHeights({ sheet: 640, container: 676 });
+    const { rerender } = render(sheetElement('expanded'));
+    const sheet = screen.getByRole('region', { name: 'Results' });
+    expect(sheet.style.transform).toBe('translateY(0px)');
 
-    rerender(
-      <BottomSheet
-        state="expanded"
-        onStateChange={() => {}}
-        ariaLabel="Results"
-        handleAriaLabel="Results, expanded."
-        topInset={140}
-      >
-        <p>Sheet body</p>
-      </BottomSheet>,
-    );
-    expect(sheet.style.maxHeight).toBe('calc(100% - 140px)');
+    // It moves down by what is missing and keeps its box: a new height would shift the layout.
+    const { height, maxHeight } = sheet.style;
+    rerender(sheetElement('expanded', { topInset: 140 }));
+    expect(sheet.style.transform).toBe('translateY(104px)');
+    expect(sheet.style.height).toBe(height);
+    expect(sheet.style.maxHeight).toBe(maxHeight);
+  });
+
+  it('covers less of a short screen when half open, and never less than its first rows', () => {
+    vi.stubGlobal('innerHeight', 740);
+    stubHeights({ sheet: 651, container: 676 });
+    const onRevealedHeightChange = vi.fn();
+    const props = { topInset: 104, onRevealedHeightChange };
+    const { rerender, unmount } = render(sheetElement('half', props));
+    expect(onRevealedHeightChange).toHaveBeenLastCalledWith(expect.closeTo(740 * 0.48), 'half');
+    rerender(sheetElement('collapsed', props));
+    expect(onRevealedHeightChange).toHaveBeenLastCalledWith(COLLAPSED_PEEK, 'collapsed');
+    unmount();
+
+    // 360x520: the old half state left 44 px between the top overlay and the sheet.
+    vi.stubGlobal('innerHeight', 520);
+    stubHeights({ sheet: 456, container: 456 });
+    const short = render(sheetElement('half', props));
+    expect(onRevealedHeightChange).toHaveBeenLastCalledWith(456 - 104 - 144, 'half');
+    short.unmount();
+
+    // 320x480, and a taller overlay: the rows the sheet must show win.
+    vi.stubGlobal('innerHeight', 480);
+    stubHeights({ sheet: 416, container: 416 });
+    const shortest = render(sheetElement('half', { ...props, topInset: 150 }));
+    expect(onRevealedHeightChange).toHaveBeenLastCalledWith(COLLAPSED_PEEK + 80, 'half');
+    // With the map beside it, the sheet takes what there is.
+    shortest.rerender(sheetElement('half', { ...props, topInset: 150, contentBeside: true }));
+    expect(onRevealedHeightChange).toHaveBeenLastCalledWith(416 - 150, 'half');
+  });
+
+  it('lets the last row scroll above the part of the sheet that lies below the screen', () => {
+    stubHeights({ sheet: 640, container: 640 });
+    const { rerender } = render(sheetElement('expanded'));
+    const content = screen.getByText('Sheet body').parentElement!;
+    expect(Number.parseFloat(content.style.scrollPaddingBottom)).toBe(0);
+
+    rerender(sheetElement('half'));
+    const hidden = Number(/translateY\((.+)px\)/.exec(screen.getByRole('region').style.transform)![1]);
+    expect(hidden).toBeGreaterThan(0);
+    expect(content.style.scrollPaddingBottom).toBe(`${hidden}px`);
+    expect(content.style.paddingBottom).toContain(`${hidden}px`);
   });
 
   it('keeps its content mounted but hidden from the accessibility tree while collapsed', () => {

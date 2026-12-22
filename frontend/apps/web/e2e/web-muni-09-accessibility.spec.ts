@@ -417,6 +417,29 @@ test.describe('WEB-MUNI-09 accessibility hardening', () => {
     ).toBeVisible();
   });
 
+  test('every control in the results is at least 24 px high', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/map');
+    await login(page);
+    await searchNearby(page);
+    await ensureResultsReachable(page);
+
+    const controls = page
+      .getByRole('region', { name: 'Search results', exact: true })
+      .locator('button, select');
+    // The layer switches, the filters, the sort order and the results.
+    expect(await controls.count()).toBeGreaterThan(5);
+    const small = await controls.evaluateAll((elements) =>
+      elements
+        .map((element) => ({
+          name: element.getAttribute('aria-label') ?? element.textContent,
+          height: element.getBoundingClientRect().height,
+        }))
+        .filter(({ height }) => height < 24),
+    );
+    expect(small).toEqual([]);
+  });
+
   test('keyboard detail navigation returns to an accessible map state', async ({ page }) => {
     await installMocks(page);
     await page.goto('/map');
