@@ -394,6 +394,9 @@ def main() -> int:
         )
     else:
         first_id = next(iter(sid1_set))
+        # Used right before, so the gateway holds the account's epoch: one that keeps it fails the check below.
+        used1, u1 = expect_admin(access1, 200)
+        used2, u2 = expect_admin(access2, 200)
         revoke_session(super_token, sess_id, first_id)
         # Ending one session raises the account's epoch and the gateway that relays it drops the cached one:
         # both access tokens stop at once. Only the ended session cannot renew.
@@ -413,8 +416,8 @@ def main() -> int:
         refresh2_ok = r2status == 200 and isinstance(r2body, dict) and bool(r2body.get("accessToken"))
         record(
             "single-session-revoke-relayed-access-tokens-revoked-at-once",
-            ok1 and ok2,
-            {"access1": d1, "access2": d2, "revokedSession": first_id},
+            used1 and used2 and ok1 and ok2,
+            {"before1": u1, "before2": u2, "access1": d1, "access2": d2, "revokedSession": first_id},
         )
         record(
             "single-session-revoke-kills-that-refresh-family-only",
