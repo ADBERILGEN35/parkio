@@ -32,7 +32,7 @@ export interface LocationStepProps {
 function distinctPlaces(places: GeocodeResult[]): GeocodeResult[] {
   const seen = new Set<string>();
   return places.filter((place) => {
-    const key = `${place.primary}|${place.secondary ?? ''}`;
+    const key = `${place.primary}|${placeSecondaryLine(place)}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

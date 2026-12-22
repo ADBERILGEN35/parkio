@@ -8,6 +8,8 @@ const mockPlaces = {
     { id: 'p1', primary: 'Synthetic Gar', secondary: 'North Quarter', lat: 38.43, lng: 27.14 },
     { id: 'p2', primary: 'Synthetic Gar', secondary: 'North Quarter', lat: 38.431, lng: 27.141 },
     { id: 'p3', primary: 'Synthetic Gar', secondary: 'South Quarter', lat: 38.42, lng: 27.13 },
+    { id: 'p4', primary: 'Synthetic Gar', secondary: 'Merkez', province: 'Manisa', lat: 38.61, lng: 27.43 },
+    { id: 'p5', primary: 'Synthetic Gar', secondary: 'Merkez', province: 'Balıkesir', lat: 39.65, lng: 27.88 },
   ],
   isFetching: false,
 };
@@ -62,6 +64,15 @@ describe('LocationStep address search', () => {
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
     expect(screen.getAllByText('North Quarter')).toHaveLength(1);
     expect(screen.getAllByText('South Quarter')).toHaveLength(1);
+  });
+
+  it('tells the same name in two provinces apart, and stores the province with the address', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
+    expect(screen.getByText('Merkez, Manisa')).toBeTruthy();
+    fireEvent.press(screen.getByText('Merkez, Balıkesir'));
+    expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, Merkez, Balıkesir');
   });
 
   it('says the pin follows the picked address, and the GPS again after "Konumuma git"', async () => {
