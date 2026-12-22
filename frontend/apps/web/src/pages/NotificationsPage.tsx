@@ -1,3 +1,4 @@
+import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification } from '@parkio/types';
 import {
   Button,
@@ -7,8 +8,8 @@ import {
   Surface,
   cn,
 } from '@parkio/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -18,6 +19,7 @@ import { notificationsKeys } from '@/data/keys';
 import {
   myNotificationsQueryOptions,
   unreadNotificationCountQueryOptions,
+  type NotificationPages,
 } from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
 import { isModerationNotification } from '@/lib/localizeNotification';
@@ -26,7 +28,7 @@ import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
 import { useAuthStore } from '@/auth/store';
 
 /**
- * Filter chips are a frontend-only view over the already-fetched list — they
+ * Filter chips are a frontend-only view over the notifications loaded so far — they
  * group the real backend `NotificationType`s, they do not introduce new
  * categories or call new endpoints. "Moderation" = WARNING and the SYSTEM rows about a decision on
  * the user's own share or account; "Gamification" =
@@ -53,9 +55,11 @@ export function NotificationsPage() {
   const sdk = useParkioSdk();
   const { t } = useTranslation('parking');
   const queryClient = useQueryClient();
-  const query = useQuery(myNotificationsQueryOptions(sdk));
+  const query = useInfiniteQuery(myNotificationsQueryOptions(sdk));
+  const pages = query.data?.pages;
+  const notifications = useMemo(() => pages && joinNotificationPages(pages), [pages]);
   // The nav badge's count, fetched again whenever the page opens, so the badge agrees with the list
-  // it shows. It also covers notifications older than the list's 50.
+  // it shows. It also covers older notifications the list has not loaded.
   const unreadCount = useQuery({
     ...unreadNotificationCountQueryOptions(sdk),
     refetchOnMount: 'always',
@@ -65,9 +69,9 @@ export function NotificationsPage() {
     // The list and the count both changed: fetch them again before the button settles.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
-  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  // Offered while anything is unread, the ones shown or older ones the server still counts.
   const canMarkAllRead =
-    (unreadCount.data ?? 0) > 0 || (query.data?.some(isUnreadNotification) ?? false);
+    (unreadCount.data ?? 0) > 0 || (notifications?.some(isUnreadNotification) ?? false);
 
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-md py-lg text-on-background md:px-xl">
@@ -100,11 +104,11 @@ export function NotificationsPage() {
 
       {query.isPending ? (
         <NotificationSkeleton />
-      ) : query.data === undefined ? (
+      ) : notifications === undefined ? (
         <Surface level="card" className="p-lg">
           <FriendlyApiErrorMessage error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         </Surface>
-      ) : query.data.length === 0 ? (
+      ) : notifications.length === 0 ? (
         <Surface level="card" className="p-lg">
           <EmptyState
             icon="notifications_off"
@@ -113,15 +117,47 @@ export function NotificationsPage() {
           />
         </Surface>
       ) : (
-        <NotificationsBoard notifications={query.data} />
+        <NotificationsBoard
+          notifications={notifications}
+          older={
+            query.hasNextPage
+              ? {
+                  load: query.fetchNextPage,
+                  loading: query.isFetchingNextPage,
+                  error: query.isFetchNextPageError ? query.error : null,
+                }
+              : null
+          }
+        />
       )}
     </div>
   );
 }
 
-function NotificationsBoard({ notifications }: { notifications: AppNotification[] }) {
+interface OlderNotifications {
+  load: () => Promise<{ hasNextPage: boolean }>;
+  loading: boolean;
+  error: Error | null;
+}
+
+/** `older`: how to load the next page; null once every notification is loaded. */
+function NotificationsBoard({
+  notifications,
+  older,
+}: {
+  notifications: AppNotification[];
+  older: OlderNotifications | null;
+}) {
   const { t } = useTranslation('parking');
   const [filter, setFilter] = useState<NotificationFilter>('all');
+  const footerRef = useRef<HTMLParagraphElement>(null);
+
+  const loadOlder = async () => {
+    if (!older || older.loading) return;
+    const { hasNextPage } = await older.load();
+    // The last page takes the button away: the line below it keeps the keyboard's place.
+    if (!hasNextPage) footerRef.current?.focus({ preventScroll: true });
+  };
 
   const counts: Record<NotificationFilter, number> = {
     all: notifications.length,
@@ -200,7 +236,29 @@ function NotificationsBoard({ notifications }: { notifications: AppNotification[
         </Surface>
       )}
 
-      <p className="m-0 px-xs text-label-sm text-on-surface-variant/80">{t('notifications.footer')}</p>
+      {older ? (
+        <div className="flex flex-col items-center gap-sm">
+          {older.error ? <FriendlyApiErrorMessage error={older.error} /> : null}
+          {/* aria-disabled, not disabled: a focused button that becomes disabled drops focus. */}
+          <Button
+            variant="outline"
+            className="aria-disabled:opacity-60"
+            aria-disabled={older.loading}
+            onClick={() => void loadOlder()}
+          >
+            {t(older.loading ? 'notifications.loadingOlder' : 'notifications.loadOlder')}
+          </Button>
+        </div>
+      ) : null}
+
+      <p
+        ref={footerRef}
+        tabIndex={-1}
+        role="status"
+        className="m-0 px-xs text-label-sm text-on-surface-variant/80 outline-none"
+      >
+        {t('notifications.loaded', { count: notifications.length })}
+      </p>
     </div>
   );
 }
@@ -232,8 +290,9 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
   const markRead = useMutation<AppNotification, unknown, boolean>({
     mutationFn: () => notificationsApi.markRead(notification.id),
     onSuccess: (updated, quiet) => {
-      queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
-        current?.map((item) => (item.id === updated.id ? updated : item)),
+      queryClient.setQueryData<NotificationPages>(
+        notificationsKeys.all,
+        (current) => current && { ...current, pages: replaceNotification(current.pages, updated) },
       );
       // The badge's count comes from the server, which now counts one fewer.
       void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
