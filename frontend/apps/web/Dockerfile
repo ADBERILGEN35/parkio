@@ -97,8 +97,10 @@ ARG PARKIO_IOS_BUNDLE_ID=dev.parkio.mobilev2
 RUN node apps/web/scripts/render-app-links.mjs --out apps/web/dist/.well-known
 
 # ---- runtime stage ----
-# linux/amd64 digest of nginx:1.30.9-alpine3.24 (Alpine 3.24.4; nginx 1.30.9-r1, njs and xslt
-# modules 1.30.9). nginx 1.30.9 (stable, 09 Dec 2026) fixes CVE-2026-137663, -141128, -141132,
+# Index digest (all platforms) of nginx:1.30.9-alpine3.24, like the other base images; Dependabot
+# proposes this form too. Its linux/amd64 image is sha256:e34b30a4e365 (Alpine 3.24.4; nginx
+# 1.30.9-r1, njs and xslt modules 1.30.9).
+# nginx 1.30.9 (stable, 09 Dec 2026) fixes CVE-2026-137663, -141128, -141132,
 # -141133, -141135 and -141138, which affect 1.30.8. 1.30.8 fixed CVE-2026-132779 (TLS 1.3
 # ssl_early_data; this server listens on plain HTTP only), and 1.30.7 fixed CVE-2026-121810,
 # -123007 and -123633 (CRITICAL in nginx 1.30.5-r1). Stay on the stable line: Trivy does not
