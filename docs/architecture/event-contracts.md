@@ -1129,7 +1129,7 @@ not an implemented restore guard.
 | `points` | integer | yes | Positive magnitude deducted. |
 | `sourceType` | string (enum) | yes | Why: `PENALTY_ILLEGAL_RISK`, `PENALTY_FAKE`, `PENALTY_SPAM`. A reversed reward carries the reward's type (`PARKING_CLAIMED` for an undone claim); see "Refunds and the trust ledger". |
 | `totalPoints` | integer | yes | New lifetime total after deduction (never below 0). |
-| `relatedEventId` | UUID (string) | no | The upstream event that triggered the penalty; for a reversed reward the `ParkingSpotClaimUndone` event; may be `null`. |
+| `relatedEventId` | UUID (string) | no | The upstream event that triggered the penalty; for a reversed reward the `ParkingSpotClaimUndone` event; may be `null`. For the penalty of a rejected spot (`PENALTY_ILLEGAL_RISK`) it is the `eventId` of the `ParkingSpotRejectionApplied`, which notification-service relies on. |
 | `occurredAt` | timestamp (UTC) | yes | When the deduction was applied. |
 | `aggregateVersion` | integer | yes (since U12) | `user_level_progress` row version after this change; see Ordering. |
 | `refund` | boolean | no (since the refunds release) | `true` when the change gives back an earlier one (accepted appeal or undone claim); `relatedEventId` is then the reversal or undo event. analytics-service leaves such events out of earned and deducted counts; notification-service sends no separate notice for them. Absent or `false` otherwise. |

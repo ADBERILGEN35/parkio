@@ -6,4 +6,9 @@
 --
 -- event_producer_milestones (V19) is no longer read or written: a decision now always waits for the
 -- applied rejection. The table stays because the previous image still uses it.
+--
+-- lock_timeout: behind a long transaction on the table the migration fails, as in V20, instead of the
+-- consumers queueing behind it.
+SELECT set_config('lock_timeout', '5s', true);
+
 ALTER TABLE spot_rejection_penalties ADD COLUMN IF NOT EXISTS applied_event_id UUID;

@@ -34,7 +34,8 @@ How Parkio's asynchronous event backbone is wired. This complements
 >    → account status), **`auth`** (UserSuspended/Restored → AuthUser status: suspension
 >    blocks login/refresh and revokes active refresh tokens; restoration re-enables login),
 >    **`parking`** (authoritative spot rejection),
->    **`gamification`** (ParkingSpotRejectedByModerator → owner penalty),
+>    **`gamification`** (ParkingSpotRejectedByModerator, with parking's
+>    ParkingSpotRejectionApplied → owner penalty),
 >    **`notification`** (suspend/restore/spot-rejected notices); and
 >    `moderation-service` → `parkio.moderation.case` → **`notification`** (AppealResolved,
 >    ModerationCaseResolved for USER-targeted cases)
@@ -55,10 +56,11 @@ How Parkio's asynchronous event backbone is wired. This complements
 >   inbox idempotency + DLT and ignore+ack unknown/unsupported types.
 > - **Loop guard (intentional):** parking consumes
 >   `ParkingSpotRejectedByModerator` and applies `REJECTED` without emitting
->   `ParkingSpotRejected`. The event carries `ownerUserId` when moderation opened
->   the case from a community illegal/risky verification, so
->   gamification's owner penalty and notification's owner warning are **active when the
->   owner is known** and skipped (null owner) for report/AI/media-opened cases.
+>   `ParkingSpotRejected`; it publishes `ParkingSpotRejectionApplied` for a rejection that
+>   took effect. The moderator's event carries `ownerUserId` whenever moderation knows the
+>   owner, whatever opened the case, and none for a review-queue decision or an erased owner.
+>   gamification's owner penalty needs both events, in either order; notification tells the
+>   owner from `ParkingSpotRejectionApplied` (`event-contracts.md`).
 > - **Not yet implemented:** a **consumer** for `UserProfileCreated`
 >   (notification subscribes to `parkio.user.profile` only for `NotificationsSwitchChanged`);
 >   `ContributionScoreUpdated` consumer.
@@ -75,7 +77,8 @@ Guard rules:
 2. Parking changes the spot to `REJECTED` and records history but emits no
    `ParkingSpotRejected` event.
 3. Gamification ignores community rejection/verification signals and applies a
-   penalty only from `ParkingSpotRejectedByModerator`.
+   penalty only when it has handled both `ParkingSpotRejectedByModerator`, naming the
+   owner, and `ParkingSpotRejectionApplied` for the spot.
 4. Moderation deduplicates case-opening events and reuses an active case per target.
 
 ## Why no shared module

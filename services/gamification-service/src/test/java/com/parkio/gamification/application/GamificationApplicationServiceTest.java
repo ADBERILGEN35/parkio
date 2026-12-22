@@ -276,11 +276,7 @@ class GamificationApplicationServiceTest {
 
     @Test
     void moderatorRejectionWithoutOwnerAppliesNoPenalty() {
-        ParkingSpotRejectedByModeratorEvent event = new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), null, UUID.randomUUID(), UUID.randomUUID(),
-                "ILLEGAL_OR_RISKY", NOW);
-
-        service.handleParkingSpotRejectedByModerator(event);
+        rejectedByModerator(UUID.randomUUID(), null);
 
         assertThat(transactions.all).isEmpty();
     }
@@ -589,6 +585,20 @@ class GamificationApplicationServiceTest {
         assertPenalisedOnce(owner, 35);
         assertThat(outbox.events).extracting(GamificationApplicationServiceTest::relatedEventId)
                 .containsExactly(decision.eventId(), decision.eventId());
+    }
+
+    /** The image before V22 charged a decision at once while it had seen no applied rejection. */
+    @Test
+    void anAppliedRejectionAfterAPenaltyTakenAtOnceTakesNothingMore() {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        spotRejections.save(new SpotRejectionPenaltyRepository.SpotRejection(
+                spot, owner, DECIDED, null, null, DECIDED.plusSeconds(1)));
+
+        service.handleParkingSpotRejectionApplied(applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(2)));
+
+        assertNotPenalised(owner, 60);
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test
