@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ForbiddenError, type NotificationListOptions } from '@parkio/api-client';
 import type { AppNotification } from '@parkio/types';
@@ -117,8 +118,11 @@ const statusOf = (id: string) => loaded().flat().find((item) => item.id === id)?
 
 /** Past the server's 50 most recent, the list goes on (E2E-WC-19). */
 describe('older notifications', () => {
+  let announce: jest.SpyInstance;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     useAuthStore.getState().setSession({
       id: 'user-a',
       email: 'a@parkio.dev',
@@ -129,6 +133,7 @@ describe('older notifications', () => {
   });
 
   afterEach(() => {
+    announce.mockRestore();
     client.clear();
     act(() => useAuthStore.getState().clearSession());
   });
@@ -211,6 +216,22 @@ describe('older notifications', () => {
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
   });
 
+  it('leaves nothing unread when older ones are asked for right after marking all read', async () => {
+    serve(readThenUnread(0, 60));
+    renderScreen();
+    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByText(SHOW_OLDER)).toBeTruthy();
+    // The refetch after the PATCH stays on its way, so that loading older ones takes its place.
+    getMyNotifications.mockImplementationOnce(() => new Promise(() => {}));
+
+    fireEvent.press(await screen.findByText('Tümünü okundu işaretle'));
+    await waitFor(() => expect(getMyNotifications).toHaveBeenCalledTimes(2));
+    fireEvent.press(screen.getByText(SHOW_OLDER));
+
+    await waitFor(() => expect(loaded()).toHaveLength(2));
+    expect(loaded().flat().filter((item) => item.status !== 'READ')).toEqual([]);
+  });
+
   it('keeps a notification read that was marked while older ones were on their way', async () => {
     const all = readThenUnread(60, 0);
     Object.assign(all[0]!, { status: 'SENT', readAt: null });
@@ -242,12 +263,18 @@ describe('older notifications', () => {
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
-    expect(await screen.findByText('Daha eski bildirimleriniz yüklenemedi.')).toBeTruthy();
+    const failure = await screen.findByText('Daha eski bildirimleriniz yüklenemedi.');
+    expect(failure.props.accessibilityLiveRegion).toBe('polite');
+    expect(announce).toHaveBeenLastCalledWith('Daha eski bildirimleriniz yüklenemedi.');
     expect(screen.getByLabelText('Bildirim 0')).toBeTruthy();
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
-    await waitFor(() => expect(loaded()).toHaveLength(2));
+    // The last page takes the button away; a screen reader hears that it is there.
+    const done = await screen.findByText('En son 60 bildiriminiz yüklendi.');
+    expect(done.props.accessibilityLiveRegion).toBe('polite');
+    expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.');
     expect(screen.queryByText('Daha eski bildirimleriniz yüklenemedi.')).toBeNull();
+    expect(screen.queryByText(SHOW_OLDER)).toBeNull();
   });
 });

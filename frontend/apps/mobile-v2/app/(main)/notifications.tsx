@@ -4,9 +4,10 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
+import { joinNotificationPages, markNotificationsRead, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -122,7 +123,19 @@ export default function NotificationsScreen() {
    */
   const markAllRead = useMutation({
     mutationFn: () => notificationsApi.markAllRead(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
+    onMutate: () => queryClient.getQueryData<NotificationPages>(notificationsKeys.all)?.pages ?? [],
+    onSuccess: (_, __, shown) => {
+      // The rows are read at once: "show older" may cancel the fetch below and keep the rows it has.
+      queryClient.setQueryData<NotificationPages>(
+        notificationsKeys.all,
+        (current) =>
+          current && {
+            ...current,
+            pages: markNotificationsRead(current.pages, shown, new Date().toISOString()),
+          },
+      );
+      return queryClient.invalidateQueries({ queryKey: notificationsKeys.all });
+    },
   });
   /** Why mark all read failed, with the trace id support asks for, as on the sign-in form (#771). */
   const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
@@ -181,22 +194,44 @@ export default function NotificationsScreen() {
     return query.hasNextPage ? t('notifications.emptyFilterSoFar') : t('notifications.empty');
   };
 
-  const olderNotifications = query.hasNextPage ? (
-    <View style={styles.older}>
-      {query.isFetchNextPageError ? (
-        <AppText variant="bodySm" color={colors.error} accessibilityRole="alert">
-          {t('notifications.loadOlderError')}
-        </AppText>
-      ) : null}
-      <Button
-        label={t('notifications.loadOlder')}
-        variant="tonal"
-        size="sm"
-        loading={query.isFetchingNextPage}
-        onPress={() => void query.fetchNextPage()}
-      />
-    </View>
-  ) : null;
+  // Not while it is tried again, so that a second failure is spoken too.
+  const olderError =
+    query.isFetchNextPageError && !query.isFetchingNextPage ? t('notifications.loadOlderError') : null;
+  // Said once older ones were loaded: the button, if it is still there, says nothing about them.
+  const olderLoaded =
+    (pages?.length ?? 0) > 1 ? t('notifications.loadedCount', { count: notifications.length }) : null;
+  useAnnounceOnIos(olderError);
+  useAnnounceOnIos(olderLoaded);
+
+  const olderNotifications =
+    query.hasNextPage || olderLoaded ? (
+      <View style={styles.older}>
+        {olderLoaded ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+            {olderLoaded}
+          </AppText>
+        ) : null}
+        {olderError ? (
+          <AppText
+            variant="bodySm"
+            color={colors.error}
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+          >
+            {olderError}
+          </AppText>
+        ) : null}
+        {query.hasNextPage ? (
+          <Button
+            label={t('notifications.loadOlder')}
+            variant="tonal"
+            size="sm"
+            loading={query.isFetchingNextPage}
+            onPress={() => void query.fetchNextPage()}
+          />
+        ) : null}
+      </View>
+    ) : null;
 
   const filters: { key: Filter; label: string }[] = [
     { key: 'all', label: t('notifications.filter.all') },
