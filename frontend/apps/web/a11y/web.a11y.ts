@@ -352,6 +352,10 @@ for (const locale of ['tr', 'en'] as const) {
 
     await decisions.first().getByRole('button').click();
     await expect(page.locator('main textarea'), 'suspended-appeal: the form is open').toBeVisible();
+    // The pressed button fades from one colour pair to the other; halfway its text has little contrast.
+    await decisions.first().evaluate((item) =>
+      Promise.allSettled(item.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
     await measurePage(page, testInfo, 'suspended-appeal', locale);
     await keyboardWalk(page, testInfo, 'suspended-appeal', locale);
     expect(unmocked, `account-suspended (${locale}): API calls without a populated mock`).toEqual([]);
