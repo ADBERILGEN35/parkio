@@ -593,6 +593,10 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | When the claim was taken back. |
 
 - **Version:** 1. **Compatibility:** append-only.
+- **"Once" lasts as long as the parking record:** the earlier undo is remembered in that record. A driver
+  who deletes the cancelled record and claims the same spot again can take that claim back too, so a
+  consumer can see this event more than once for one spot and claimer, each with its own `claimedAt`
+  (owner decision D-H3, changed 2026-12-23).
 
 ## ParkingSessionStartedEvent
 

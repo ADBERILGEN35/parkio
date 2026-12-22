@@ -54,7 +54,7 @@ Every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status` and
 
 | Event | When | Key payload fields |
 |-------|------|--------------------|
-| `ParkingSpotCreatedEvent` | A spot is created | `parkingSpotId`, `ownerUserId`, `mediaId`, `latitude`, `longitude`, `status` (`ACTIVE`) |
+| `ParkingSpotCreatedEvent` | A spot is created | `parkingSpotId`, `ownerUserId`, `mediaId`, `latitude`, `longitude`, `status` (`PENDING_VALIDATION`) |
 | `ParkingSpotVerifiedEvent` | A user confirms availability or reports an unconfirmed illegal/risky signal | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result` (`AVAILABLE` or `ILLEGAL_OR_RISKY`), `verificationCount`, `status` (`VERIFIED` or `SUSPICIOUS`) |
 | `ParkingSpotMarkedFilledEvent` | Filled-reports cross the threshold | `parkingSpotId`, `ownerUserId`, `status` (`FILLED`) |
 | `ParkingSpotClaimedEvent` | A user **successfully claimed/parked in** the spot | `parkingSpotId`, `ownerUserId`, `actorUserId` (claimer), `status` (`FILLED`) |
