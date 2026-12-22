@@ -2467,3 +2467,46 @@ describe('ModerationPage case and appeal lists', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('ModerationPage reports without a case, their target (RVP-1)', () => {
+  it('says what each report is about, with the way there', async () => {
+    useModerationHandlers();
+    const accountId = '7e57ab1e-0000-4000-8000-0000000000c3';
+    const photoId = '7e57ab1e-0000-4000-8000-0000000000c4';
+    server.use(
+      http.get(`${API_BASE}/moderation/reports`, () =>
+        HttpResponse.json([
+          staffReport({ id: 'spot', caseId: null }),
+          staffReport({ id: 'account', caseId: null, targetType: 'USER', targetId: accountId }),
+          staffReport({ id: 'photo', caseId: null, targetType: 'MEDIA', targetId: photoId }),
+          // The reporter and the text are withheld (#908), the target is not.
+          staffReport({ id: 'withheld', caseId: null, reporterUserId: null, description: null, targetId: OLDER_SPOT_ID }),
+          staffReport({ id: 'new-kind', caseId: null, targetType: '__proto__', targetId: 'something' }),
+          staffReport({ id: 'no-target', caseId: null, targetType: null, targetId: null }),
+        ]),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    const heading = await screen.findByRole('heading', { name: 'Reports without a case' });
+    const rows = await within(heading.parentElement!).findAllByRole('listitem');
+    expect(rows).toHaveLength(6);
+    const [spot, account, photo, withheld, newKind, noTarget] = rows as HTMLElement[];
+    expect(spot).toHaveTextContent(`Parking spot: ${openCase.targetId}`);
+    expect(within(spot!).getByRole('link', { name: openCase.targetId })).toHaveAttribute(
+      'href',
+      `/spots/${openCase.targetId}`,
+    );
+    expect(account).toHaveTextContent('User: 7e57ab1e…');
+    expect(within(account!).getByRole('link', { name: 'Open account 7e57ab1e…' })).toHaveAttribute(
+      'href',
+      `/admin/users/${accountId}`,
+    );
+    expect(photo).toHaveTextContent(`Photo: ${photoId}`);
+    expect(within(photo!).queryByRole('link', { name: photoId })).not.toBeInTheDocument();
+    expect(withheld).toHaveTextContent('might be yours');
+    expect(within(withheld!).getByRole('link', { name: OLDER_SPOT_ID })).toBeInTheDocument();
+    expect(newKind).toHaveTextContent('Unknown: something');
+    expect(noTarget).not.toHaveTextContent('Unknown');
+  });
+});
