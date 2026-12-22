@@ -5,18 +5,22 @@ import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { useTranslation } from 'react-i18next';
 import { performLogout } from '@/auth/logout';
 import { isChunkLoadError } from '@/lib/chunkReload';
+import { importNamed } from '@/lib/importAgain';
 
 // The appeal is only for a suspended account: its file is loaded when this page shows, so the
 // start-up bundle carries only this page.
 const SuspendedAppeal = lazy(() =>
-  import('@/features/appeals/SuspendedAppeal').then((module) => ({ default: module.SuspendedAppeal })),
+  importNamed(() => import('@/features/appeals/SuspendedAppeal'), 'SuspendedAppeal').then(
+    (component) => ({ default: component }),
+  ),
 );
 
 type AppealFileBoundaryProps = { children: ReactNode; fallback: ReactNode };
 
 /**
  * When the appeal's file cannot be loaded (a deploy since the page loaded, a dropped connection),
- * the page keeps its text, the contact address and the sign-out. Any other error goes on up.
+ * the page keeps its text, the contact address and the sign-out, and offers the reload: React keeps
+ * the failure, and a file that a release replaced is never served again. Any other error goes on up.
  */
 class AppealFileBoundary extends Component<AppealFileBoundaryProps, { failed: boolean; error?: unknown }> {
   constructor(props: AppealFileBoundaryProps) {
@@ -66,9 +70,15 @@ export function AccountSuspendedPage() {
         <div className="mt-lg">
           <AppealFileBoundary
             fallback={
-              <p role="alert" className="m-0 text-body-md text-on-surface">
-                {t('auth:suspended.appeal.unavailable')}
-              </p>
+              <div className="flex flex-col items-center gap-md text-center">
+                <p role="alert" className="m-0 text-body-md text-on-surface">
+                  {t('auth:suspended.appeal.unavailable')}
+                </p>
+                <Button variant="secondary" onClick={() => window.location.reload()}>
+                  <Icon name="refresh" className="text-[16px] leading-none" />
+                  {t('common:appUpdate.reload')}
+                </Button>
+              </div>
             }
           >
             <Suspense fallback={<LoadingState label={t('common:actions.loading')} />}>

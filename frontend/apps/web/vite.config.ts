@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { fileAddressPlugin } from './vite-plugins/fileAddress';
 import { isMapSharedModule, isMapWorkerModule, mapWorkerPlugin } from './vite-plugins/mapWorker';
 import { productionBuildsPlugin } from './vite-plugins/productionBuilds';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
@@ -17,6 +18,7 @@ export default defineConfig({
   plugins: [
     react(),
     productionBuildsPlugin(),
+    fileAddressPlugin(),
     mapWorkerPlugin(),
     serviceWorkerVersionPlugin(),
     staffOnDemandPlugin(),

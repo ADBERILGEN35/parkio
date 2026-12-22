@@ -47,6 +47,7 @@ function unwrapMockedImportErrors() {
 }
 
 type Outcome = 'fail' | 'chunk' | 'ok' | 'unnamed' | 'unanswered';
+const never = () => new Promise<Outcome>(() => {});
 type EnglishFile = () => Promise<Outcome> | Outcome;
 
 /**
@@ -66,14 +67,16 @@ async function freshApp(englishFile: EnglishFile, served: () => boolean = () => 
   let lastOutcome: Outcome = 'ok';
   const newAddresses: string[] = [];
   vi.doMock('@/lib/importAgain', async (importOriginal) => {
-    const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
+    const { importAgain, importUnlessStuck } = await importOriginal<typeof import('@/lib/importAgain')>();
+    const askAgain = async (address: string) => {
+      newAddresses.push(address);
+      if (!served()) throw new TypeError(CHUNK_ERROR);
+      return vi.importActual('../catalogues/en');
+    };
     return {
-      importAgain: (load: () => Promise<unknown>) =>
-        importAgain(load, async (address) => {
-          newAddresses.push(address);
-          if (!served()) throw new TypeError(CHUNK_ERROR);
-          return vi.importActual('../catalogues/en');
-        }),
+      importAgain: (load: () => Promise<unknown>) => importAgain(load, askAgain),
+      importUnlessStuck: (load: () => Promise<unknown>, file: string, patienceMs: number) =>
+        importUnlessStuck(load, file, patienceMs, askAgain),
     };
   });
   const fileChecks: string[] = [];
@@ -231,6 +234,40 @@ describe('English that cannot be loaded', () => {
     expect(second).not.toBe(first);
   });
 
+  it('asks again under a new address when the request gets no answer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const app = await freshApp(never, () => true);
+
+    const started = app.initI18n('en');
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(app.newAddresses).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await started;
+
+    expect(app.newAddresses).toEqual([expect.stringMatching(/\/en\.ts\?again=\d+$/)]);
+    expect(app.i18n.language).toBe('en');
+    expect(app.i18n.t('common:actions.cancel')).toBe('Cancel');
+    expect(app.toastError).not.toHaveBeenCalled();
+  });
+
+  it('asks at once when English is chosen again after a request that got no answer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let served = false;
+    const app = await freshApp(never, () => served);
+    await app.initI18n('tr');
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(app.toastError).toHaveBeenCalledTimes(1);
+    expect(app.useLocaleStore.getState().locale).toBe('tr');
+
+    served = true;
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
+    expect(app.newAddresses).toHaveLength(2);
+    expect(app.toastError).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the reload, never does it, when the file is gone at a switch (VWC-01)', async () => {
     const app = await freshApp(() => 'chunk');
     await app.initI18n('tr');
@@ -349,6 +386,34 @@ describe('staff catalogues', () => {
     expect(attempts).toBe(2);
     expect(i18n.getResourceBundle('tr', 'admin')).toEqual(trAdmin);
     expect(i18n.getResourceBundle('en', 'moderation')).toEqual(enModeration);
+  });
+
+  it('are fetched under a new address where a failed file never loads again from its own', async () => {
+    vi.resetModules();
+    vi.doMock('../catalogues/staff', () => {
+      throw new TypeError(CHUNK_ERROR.replace('en-old', 'staff-old'));
+    });
+    const addresses: string[] = [];
+    vi.doMock('@/lib/importAgain', async (importOriginal) => {
+      const original = await importOriginal<typeof import('@/lib/importAgain')>();
+      return {
+        ...original,
+        importAgain: (load: () => Promise<unknown>) =>
+          original.importAgain(load, async (address) => {
+            addresses.push(address);
+            return vi.importActual('../catalogues/staff');
+          }),
+      };
+    });
+    const { initI18n } = await import('@/i18n');
+    const { loadStaffCatalogues } = await import('../catalogueBackend');
+    const i18n = (await import('i18next')).default;
+    await initI18n('tr');
+
+    await loadStaffCatalogues();
+
+    expect(addresses).toEqual([expect.stringMatching(/^\/assets\/staff-old\.js\?again=\d+$/)]);
+    expect(i18n.getResourceBundle('tr', 'admin')).toEqual(trAdmin);
   });
 
   it('fail a staff page whose file does not arrive in time', async () => {
