@@ -978,8 +978,14 @@ It names no user. **Version:** 1. **Compatibility:** append-only.
   group `parkio.gamification`) and `analytics-service` (`ParkingEventsKafkaConsumer`, group
   `parkio.analytics`) join it with `ParkingSpotRejectedByModerator` for the owner penalty and the
   rejection count; see "Rejection penalty and rejection count" below. Nobody is penalised from the
-  event alone: who is penalised still comes from the moderator decision. moderation-service and
-  ai-validation ignore the type. It is a type of its own rather than the legacy
+  event alone: who is penalised still comes from the moderator decision. `moderation-service`
+  (`ParkingEventsKafkaConsumer`, group `parkio.moderation`, inbox dedupe) acts on `source=AI` only: it
+  records the end of the spot's moderation (`spot_review_failures`, reason `AI_REJECTED`) and closes the
+  spot's open case and the open cases of the photos linked to it as `EXPIRED`, without a decision and
+  without an event. From then on a decision on the spot is refused with `409 CASE_EXPIRED` and no case
+  opens for it, so the order of this event and the AI result (another topic) does not matter. It
+  ignores `source=MODERATOR`: that decision was made there.
+  ai-validation-service ignores the type. It is a type of its own rather than the legacy
   `ParkingSpotRejected`, from which moderation-service opens a case.
 - **Transport:** topic `parkio.parking.spot`, key `parkingSpotId`;
   `eventType=ParkingSpotRejectionApplied`, `aggregateType=ParkingSpot`,
@@ -1334,7 +1340,8 @@ moderation-service's local DTO mirrors this schema exactly (`status` as `String`
 | `status=PASSED` | **No case.** |
 | `status=WARNING` with **no** legal/placement risk (e.g. only `LOW_IMAGE_QUALITY`) | **No case** (advisory only). |
 | `status=WARNING` with a legal-risk `detectedRiskTypes` value **or** high `legalRiskScore` (≥ 50) | Opens an `ILLEGAL_OR_RISKY` case — `LOW`, or `MEDIUM` for an explicit legal-risk flag / `legalRiskScore` ≥ 75. |
-| `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT` | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case. |
+| `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT`, for a spot | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case on the spot. When parking-service applies the refusal (a spot still waiting for its check), the case closes as `EXPIRED` (`ParkingSpotRejectionApplied`, `source=AI`); it stays for staff when the spot was published already, because then nothing else ends it. |
+| The same for a photo no spot uses | **No case:** there is nothing to decide, and a spot that takes the photo later gets a result of its own. |
 
 **`parkingSpotId` nullable behavior (#821):** ai-validation publishes this event twice for a
 spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Both are keyed by
@@ -1357,7 +1364,7 @@ first. moderation-service gives the photo **one case, on the spot**:
   its own (from a report or a community verification), both stay open and a warning is logged.
 - A result with `parkingSpotId` null targets the linked spot when the media has one (for
   example a revalidation that arrives after the spot's result), otherwise `targetType=MEDIA`
-  (target = `mediaId`): a standalone media validation.
+  (target = `mediaId`): a standalone media validation, which opens a case only for a legal risk.
 
 A case is opened only if no active case already exists for that target (idempotent), and
 consumption is deduplicated by `eventId` via the inbox.

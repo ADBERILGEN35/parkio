@@ -125,7 +125,9 @@ the application service (defense in depth, fail closed).
   decision on the spot, approve or reject, from the case list or the queue, is refused with
   `409 CASE_EXPIRED` (owner decision): abuse or illegal content in the photo goes to a separate
   case about the user. No new case opens on the spot; a serious report about it is recorded
-  without one. A photo's case that reaches the spot later closes there too.
+  without one. A photo's case that reaches the spot later closes there too. The same holds for a spot
+  whose photo the automatic check refused (`ParkingSpotRejectionApplied` with `source=AI`, reason
+  `AI_REJECTED`).
 - Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
   `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
   an AI result, a community signal, a report or a decision about the spot never interleave on
@@ -218,6 +220,11 @@ The erasure backfill (`ErasureBackfillJob`, D-P7) adds no migration and ships in
 replaces, cannot be brought back: forward fix only. An earlier image, even one from before #986, shows the sentinel
 where it showed the erased id: the columns have no constraint, and staff views take any well-formed id.
 
+Closing the cases of automatically refused spots adds no migration: `AI_REJECTED` is one more reason in
+`spot_review_failures` and `moderation_cases.expiry_reason`. The release before it reads both, so it is an
+acceptable rollback; while it runs, a refusal leaves its case open again, which the spot moderation runbook's
+steps ("Cases of spots the automatic check refused") close afterwards.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -236,7 +243,13 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   After a re-share of the photo the link follows the new spot (the one whose review has not
   failed, the newer one, or the one whose creation moderation saw), so a later result for the
   media alone reaches the live spot; the gap is described in `event-contracts.md`.
-  Only a media object no result linked to a spot gets a `MEDIA` case.
+  Only a media object no result linked to a spot gets a `MEDIA` case, and only for a legal risk:
+  the refusal of a photo no spot uses (`FAILED` / `NOT_A_PARKING_SPOT`) opens none.
+- `ParkingSpotRejectionApplied` with `source=AI` → the automatic check ended a spot that was still
+  waiting for it: records the end (`spot_review_failures`, reason `AI_REJECTED`) and closes the spot's
+  open case and its linked photos' open cases as `EXPIRED`, without a decision or an event. It may
+  arrive before or after the AI result. No such event follows a refusal of a spot that was published
+  already, so that case stays open for staff. `source=MODERATOR` is ignored.
 - `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
   moves to the spot and expires with it. No event is emitted. Events from before the release

@@ -149,6 +149,12 @@ already decided keeps its decision when parking-service then fails the spot as s
 and an AI result, report or decision about the same spot take the spot's lock in
 moderation-service, so they never interleave: no case is left open on a failed spot.
 
+A spot whose photo the automatic check refuses closes the same way: parking-service sets it to
+`REJECTED` and publishes `ParkingSpotRejectionApplied` with `source=AI`; moderation-service closes the
+spot's and its photo's open cases as `EXPIRED` with reason `AI_REJECTED`. The refusal of a photo no spot
+uses opens no case. The refusal of a spot that is already published changes nothing in parking-service,
+so its case stays open and staff decide it.
+
 **Spots that failed before #814 (once, after deploying it).** Before that release
 moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
 failed earlier can still have an open case, and a decision on it is recorded and sent but ignored
@@ -253,11 +259,75 @@ open case carries no owner id is closed by the same runner in its `ERASED_OWNER_
 re-emits every spot the sentinel owns as `OWNER_ERASED`). See
 [An erased owner's spots](#an-erased-owners-spots) for those steps.
 
+**Cases of spots the automatic check refused (once, after deploying the release that closes them; again
+after a rollback below it).** Earlier releases left the case of such a spot open, although no decision
+about it has any effect. moderation-service alone cannot tell it from the case of a published spot, which
+must stay, so parking-service's own record is read first. Only spot ids are carried between the databases;
+keep them in the session and report counts only. Step 3 writes to the production database: do it only with
+the owner's approval.
+
+1. **The open spot cases.** An empty result means there is nothing to do for spots; go to step 5.
+
+   ```sql
+   -- connected to parkio_moderation
+   BEGIN READ ONLY;
+   SELECT string_agg(DISTINCT quote_literal(target_id), ', ') AS spot_ids
+   FROM moderation_cases
+   WHERE target_type = 'PARKING_SPOT' AND status IN ('OPEN', 'IN_REVIEW');
+   ROLLBACK;
+   ```
+
+2. **Which of them the automatic check refused.** The result is one line, ready for step 3. `refused` 0
+   means none of them. Spots refused before `rejection_source` existed (parking V27) are found by their
+   status history. `refused_otherwise` counts open cases of spots that a moderator or the legacy policy
+   reset rejected: they are not part of this step, a moderator judges them (a report may have opened or
+   joined them), and no decision changes the spot.
+
+   ```sql
+   -- connected to parkio_parking
+   BEGIN READ ONLY;
+   WITH rejected AS (
+       SELECT s.id, coalesce(s.rejected_at, s.moderation_decided_at, s.updated_at) AS ended_at,
+              coalesce(s.rejection_source = 'AI_POLICY',
+                       EXISTS (SELECT 1 FROM parking_spot_status_history h
+                               WHERE h.spot_id = s.id AND h.new_status = 'REJECTED'
+                                 AND h.reason = 'AI_REJECTED')) AS by_ai
+       FROM parking_spots s
+       WHERE s.status = 'REJECTED' AND s.id IN (<spot_ids from step 1>)
+   )
+   SELECT string_agg(format('(%L::uuid, %L::timestamptz)', id, ended_at), ', ')
+              FILTER (WHERE by_ai) AS refused_spots,
+          count(*) FILTER (WHERE by_ai) AS refused,
+          count(*) FILTER (WHERE NOT by_ai) AS refused_otherwise
+   FROM rejected;
+   ROLLBACK;
+   ```
+
+3. **Record them.** psql answers `INSERT 0 <refused>`; the number is lower when some were recorded before.
+
+   ```sql
+   -- connected to parkio_moderation
+   BEGIN;
+   INSERT INTO spot_review_failures (parking_spot_id, reason, failed_at)
+   SELECT spot.id, 'AI_REJECTED', spot.ended_at
+   FROM (VALUES <refused_spots from step 2>) AS spot (id, ended_at)
+   ON CONFLICT (parking_spot_id) DO NOTHING;
+   COMMIT;
+   ```
+
+   No case is changed by hand: the review-failure expiry job closes them on its next passes (every 15
+   minutes, 200 spots a pass), under the spot's lock, as `EXPIRED`.
+4. **Check** after 20 minutes: run steps 1 and 2 again; `refused` must be 0.
+5. **Photo cases.** Cases an AI result opened on a photo that no spot used (query 1 of the next section,
+   "Photos with two cases from before #821") are dismissed by a moderator with **Approve** and the note `No
+   spot uses this photo`, after step 2 of that section shows that the photo has no spot. A case that a
+   user's report opened (query 1 does not list it) or joined is judged on its merits.
+
 **Photos with two cases from before #821 (once).** Before #821 one AI-rejected spot photo opened two
 cases: one on the photo (`MEDIA`) and one on the spot. The re-emission above closes both when the
 spot is `REVIEW_FAILED`. A spot the AI rejected is `REJECTED` and is not re-emitted, so its pair
-stays open until a moderator closes the photo's case. Run this after the re-emissions, so only what
-they leave is closed by hand.
+stays open until the steps above close the spot's case and a moderator closes the photo's case. Run this
+after the re-emissions, so only what they leave is closed by hand.
 
 How a pair is found: an AI result's case has a severity no other source gives the same reason
 (`NOT_A_PARKING_SPOT` is `HIGH`, `ILLEGAL_OR_RISKY` is `MEDIUM` or `LOW`; a media rejection's is

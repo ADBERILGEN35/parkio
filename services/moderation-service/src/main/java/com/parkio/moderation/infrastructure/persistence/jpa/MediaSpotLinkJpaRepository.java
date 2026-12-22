@@ -2,6 +2,7 @@ package com.parkio.moderation.infrastructure.persistence.jpa;
 
 import com.parkio.moderation.infrastructure.persistence.entity.MediaSpotLinkEntity;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -36,4 +37,7 @@ public interface MediaSpotLinkJpaRepository extends JpaRepository<MediaSpotLinkE
     int upsertLink(@Param("mediaId") UUID mediaId,
                        @Param("parkingSpotId") UUID parkingSpotId,
                        @Param("linkedAt") Instant linkedAt);
+
+    @Query("select l.mediaId from MediaSpotLinkEntity l where l.parkingSpotId = :parkingSpotId order by l.mediaId")
+    List<UUID> findMediaIdsBySpotId(@Param("parkingSpotId") UUID parkingSpotId);
 }
