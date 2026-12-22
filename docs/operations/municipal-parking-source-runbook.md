@@ -632,15 +632,30 @@ New runs classify I/O timeouts as `read_timeout` / `connect_timeout`. Schema/val
 
 ### Diagnostic checklist (bounded)
 
-1. `izumLastRunStatus` / `izumLastRunTimestamp`
-2. `izumLastSuccessTimestamp` / `izumSecondsSinceSuccess`
-3. `izumLastErrorCategory` (bounded taxonomy only)
-4. `izumConsecutiveFailures`
+1. Last runs with status, time and error category (bounded taxonomy only): the query below
+2. Age of the last success: `parkio_municipal_source_seconds_since_success`
+3. SLA state: `parkio_municipal_source_operational_state`
+4. Failed runs in a row: `parkio_municipal_source_consecutive_failures`
 5. Public facility `freshness` + null `availableSpaces` when STALE
 6. Scheduler flags (`municipal.enabled`, `izum.enabled`, `izum.scheduler-enabled`)
 7. Upstream reachability outside the app (without dumping payloads or tokens)
 
-Actuator: `/actuator/health` detail contributor `municipalSources` (always UP for liveness). Grafana: `parkio-municipal-source-health`.
+The metrics carry the label `source_key` and are on the Grafana dashboard `parkio-municipal-source-health`.
+`/actuator/health` answers only `UP` and says nothing about a source.
+
+Last 20 runs of one source (read only; put the `source_key` of the alert in place of İZUM's):
+
+```bash
+docker exec -i parkio-postgres-parking sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT r.started_at, r.completed_at, r.status, r.error_category,
+       r.records_received, r.records_accepted, r.records_rejected
+FROM municipal_source_sync_runs r
+JOIN municipal_data_sources s ON s.id = r.source_id
+WHERE s.source_key = 'izmir-izum-otoparklar'
+ORDER BY r.started_at DESC
+LIMIT 20;
+SQL
+```
 
 ### Recovery confirmation
 

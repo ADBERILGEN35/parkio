@@ -26,7 +26,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (uyarı)
               description: İSPARK uyarı SLA penceresi (600s / ~5 kaçırılan 2 dakikalık döngü) içinde başarılı senkron tamamlamadı.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: ispark disabled suppresses age alert
@@ -60,8 +60,8 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: Belediye kaynağı ardışık hata eşiği (uyarı)
-              description: İZUM senkron ardışık hataları yükseldi. Operasyonel SLA durumunu ve sınırlı hata kategorisini actuator health ayrıntılarından kontrol edin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              description: İZUM senkron ardışık hataları yükseldi. Operasyonel SLA durumunu panodan, sınırlı hata kategorisini runbook’taki son senkronlar sorgusundan kontrol edin.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: occupancy retention failure alert fires
@@ -80,7 +80,7 @@ tests:
             exp_annotations:
               summary: Belediye doluluk saklama hatası bildirildi
               description: Saklama temizliği hata fırlattı. Ingestion ve Public Explore devam etmeli; parking-service günlüklerini inceleyin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention” satırlarını ve son yedeğin durumunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   # CL-F22: İZUM feeds smaller than the active set, reconciliation skipped.
@@ -218,7 +218,7 @@ tests:
             exp_annotations:
               summary: 'konya-bb-otopark-bilgileri art arda başarısız senkron'
               description: 'konya-bb-otopark-bilgileri art arda 2 senkronda başarısız oldu; listesi ve doluluğu güncellenmiyor.'
-              operator_action: Runbook’u açın; actuator health, kaynak SLA’sı ve senkron loglarındaki hata kategorisini kontrol edin.
+              operator_action: Runbook’u açın; runbook’taki son senkronlar sorgusunu ve senkron loglarındaki hata kategorisini kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: a disabled kayseri source and one anpark failure stay silent
@@ -487,8 +487,8 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: İSPARK ardışık hata eşiği (uyarı)
-              description: İSPARK senkron ardışık hataları yükseldi. Operasyonel SLA durumunu ve sınırlı hata kategorisini actuator health ayrıntılarından kontrol edin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              description: İSPARK senkron ardışık hataları yükseldi. Operasyonel SLA durumunu panodan, sınırlı hata kategorisini runbook’taki son senkronlar sorgusundan kontrol edin.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: ispark night access window holds back the critical alerts across midnight
@@ -523,7 +523,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (uyarı)
               description: İSPARK uyarı SLA penceresi (600s / ~5 kaçırılan 2 dakikalık döngü) içinde başarılı senkron tamamlamadı.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: an ispark outage that outlasts the night access window pages critical after it closes
@@ -557,7 +557,7 @@ tests:
             exp_annotations:
               summary: İSPARK ardışık hata eşiği (kritik)
               description: İSPARK senkron ardışık hataları kritik. Sınırlı error_category ile upstream timeout ile schema_contract ayrımını yapın. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
       - eval_time: 30h10m
         alertname: MunicipalIsparkSecondsSinceSuccessCritical
@@ -572,7 +572,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (kritik)
               description: İSPARK kritik SLA penceresi (1800s) içinde başarılı senkron tamamlamadı. Genel doluluk STALE/null olabilir. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: an ispark outage that began before the evening access window keeps paging critical in it

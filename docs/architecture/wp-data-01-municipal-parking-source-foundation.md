@@ -137,4 +137,4 @@ Existing `/api/v1/parking/spots/**` contracts are unchanged.
 
 ## Health details
 
-Actuator component `municipalSources` always reports overall UP. Detail `izumStatus` is one of: `disabled`, `never_synced`, `healthy`, `aging`, `stale`, `failing`, `schema_mismatch`, `source_missing`, `probe_error`.
+Actuator component `municipalSources` always reports overall UP; its details are not shown by `/actuator/health`. Detail `izumStatus` is one of: `disabled`, `never_synced`, `healthy`, `aging`, `stale`, `failing`, `schema_mismatch`, `source_missing`, `probe_error`.
