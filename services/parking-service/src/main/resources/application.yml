@@ -203,15 +203,17 @@ parkio:
       base-url: https://openapi.izmir.bel.tr
       path: /api/ibb/izum/otoparklar
       connect-timeout: 2s
-      # #523: on 2026-11-23 the feed sent its first byte 11.6-24.9 s after the request. Connect plus
-      # read timeout (29 s) must end inside max-response-time; startup refuses values that do not
-      # (#615). The production Compose overlay passes the same default.
-      read-timeout: ${PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT:27s}
-      max-retries: 2
+      # #523: how long to wait for the feed's first byte. In slow hours most requests ran into the
+      # former 27 s, and more than half of the answers came in the last 1.1 s before it (2026-12-12).
+      # Connect plus read timeout (47 s) must end inside max-response-time; startup refuses values
+      # that do not (#615). The production Compose overlay passes the same defaults.
+      read-timeout: ${PARKIO_MUNICIPAL_IZUM_READ_TIMEOUT:45s}
+      # One retry: two attempts of 47 s end inside one polling interval, three do not.
+      max-retries: 1
       # CL-F23: whole-response bounds; a breach fails the fetch once (no retry). The production
       # Compose overlay maps both with these defaults (#615).
       max-response-size: 16MB
-      max-response-time: 30s
+      max-response-time: 50s
       scheduler-enabled: ${PARKIO_MUNICIPAL_IZUM_SCHEDULER_ENABLED:false}
       fixed-delay-ms: 120000
       # CL-F22 (owner option C): operator alert when the feed repeats its previous run unchanged for

@@ -449,16 +449,18 @@ public class MunicipalSourceProperties implements Validator {
         private Duration connectTimeout = Duration.ofSeconds(2);
         /**
          * Socket read timeout, which also bounds the wait for the first byte (#523: up to 24.9 s on
-         * 2026-11-23). Connect plus read timeout must stay inside {@code maxResponseTime}, and each must
+         * 2026-11-23, and past the former 27 s for most requests in the slow hours of 2026-12-12).
+         * Connect plus read timeout must stay inside {@code maxResponseTime}, and each must
          * be at least 1 ms and less than 2^31 ms; startup refuses values that break this (#615, #661, see
          * {@link MunicipalSourceProperties#validate}).
          */
-        private Duration readTimeout = Duration.ofSeconds(27);
-        private int maxRetries = 2;
+        private Duration readTimeout = Duration.ofSeconds(45);
+        /** One retry: a run whose attempts all time out then still ends inside one polling interval. */
+        private int maxRetries = 1;
         /** Response body bound (CL-F23); exceeding it fails the fetch without a retry. */
         private DataSize maxResponseSize = DataSize.ofMegabytes(16);
         /** Whole-response time bound from request start (CL-F23); a slow drip is cut off here. */
-        private Duration maxResponseTime = Duration.ofSeconds(30);
+        private Duration maxResponseTime = Duration.ofSeconds(50);
         private boolean schedulerEnabled;
         private long fixedDelayMs = 120000;
         private Long staleAfterSeconds;
