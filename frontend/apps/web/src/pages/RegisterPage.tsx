@@ -66,12 +66,6 @@ function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unk
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
 
-/**
- * C22: a name with a control character (Unicode Cc) anywhere, as typed, is refused: never trimmed
- * into an accepted name. A pasted tab survives a text input, which drops only line breaks.
- */
-const CONTROL_CHARACTER = /\p{Cc}/u;
-
 export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
   const { authApi } = sdk;
@@ -107,7 +101,6 @@ export function RegisterPage() {
     register,
     handleSubmit,
     setError,
-    getValues,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterProfileFormValues>({
@@ -163,16 +156,9 @@ export function RegisterPage() {
     }
   }, [registrationMode, registrationModeConfirmed]);
 
-  const displayNameInvalid = () =>
-    t('validation:field.invalid', { label: t('auth:register.displayName') });
-
   const onSubmit = handleSubmit(async (values) => {
-    // The schema sees the trimmed name; this check sees the name as typed.
-    if (CONTROL_CHARACTER.test(getValues('displayName') ?? '')) {
-      setError('displayName', { message: displayNameInvalid() }, { shouldFocus: true });
-      return;
-    }
-    const displayName = values.displayName.trim();
+    // As the server stores it: the schema strips it the way auth-service does.
+    const { displayName } = values;
     setApiError(null);
     setTraceId(undefined);
     trackProductEvent('auth_signup_attempted');
@@ -222,7 +208,9 @@ export function RegisterPage() {
         if (fe.field === 'email' || fe.field === 'password') {
           setError(fe.field, { message: fe.message });
         } else if (fe.field === 'displayName') {
-          setError('displayName', { message: displayNameInvalid() });
+          setError('displayName', {
+            message: t('validation:field.invalid', { label: t('auth:register.displayName') }),
+          });
         }
       });
     }

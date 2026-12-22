@@ -98,10 +98,12 @@ export interface AuthState {
    * along, whoever owns it. With `forAnotherAccount`, the session ends because another account
    * signed in on this browser (#767): only the ended account's profile goes, since the record may
    * be the other account's, and `signedOutForAnotherAccount` says so (#778). A later sign-out keeps
-   * that flag: only a session starting ends it.
+   * that flag: only a session starting ends it. With `browserMayHoldAnotherAccount`, a sign-out does
+   * not know yet whether another account has signed in: only the ended account's profile goes as well.
    */
   clearSession: (options?: {
     readonly forAnotherAccount?: boolean;
+    readonly browserMayHoldAnotherAccount?: boolean;
     readonly endedElsewhere?: boolean;
     readonly renewalRefused?: boolean;
   }) => boolean;
@@ -319,7 +321,12 @@ export function createAuthStore(): AuthStore {
       return restored;
     },
 
-    clearSession({ forAnotherAccount = false, endedElsewhere = false, renewalRefused = false } = {}) {
+    clearSession({
+      forAnotherAccount = false,
+      browserMayHoldAnotherAccount = false,
+      endedElsewhere = false,
+      renewalRefused = false,
+    } = {}) {
       let cleared = false;
       let sessionEnded = false;
       let endedUserId: string | null = null;
@@ -372,7 +379,7 @@ export function createAuthStore(): AuthStore {
         // session takes it along; an anonymous tab whose bootstrap found no session leaves it
         // for the account that registered it (#688).
         if (sessionEnded) {
-          if (forAnotherAccount && endedUserId !== null) {
+          if ((forAnotherAccount || browserMayHoldAnotherAccount) && endedUserId !== null) {
             clearPendingProfileOf(endedUserId);
           } else {
             clearPendingProfile();
