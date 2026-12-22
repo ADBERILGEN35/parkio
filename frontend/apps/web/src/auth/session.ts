@@ -403,6 +403,24 @@ export function createAuthSession({
   };
   window.addEventListener('storage', onStorage);
 
+  // Back or Forward can show a page that the browser kept whole, with its session in memory, and it
+  // may have heard nothing of a sign-out meanwhile (RVW-5). Where the browser's storage tells of one,
+  // the page signs out before it is painted. Otherwise it stays as it is and asks the server, whose
+  // refusal ends the session.
+  const onPageShow = (event: PageTransitionEvent) => {
+    const { accessToken, user } = authStore.getState();
+    if (!event.persisted || !(accessToken || user)) {
+      return;
+    }
+    if (isSignOutPending() || readSessionHint() === 'none') {
+      signedOutHere = true;
+      teardown(false, { endedElsewhere: true, browserMayHoldAnotherAccount: true });
+      return;
+    }
+    refreshSession().catch(() => undefined);
+  };
+  window.addEventListener('pageshow', onPageShow);
+
   /** True while the visitor's own sign-out clears this tab's state. */
   let ownSignOutClearing = false;
 
@@ -928,6 +946,7 @@ export function createAuthSession({
       disposed = true;
       decideSignOutNews?.(true);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
       unsubscribeRemoteSessionDestruction();
       unsubscribeGeneration();
       unsubscribeSignIn();
