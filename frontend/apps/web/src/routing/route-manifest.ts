@@ -488,6 +488,7 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     redirect: null,
     redirectEligible: false,
     documentTitleKey: 'titles.account',
+    navigationInterruption: 'bypass',
     navigation: null,
   }),
   eagerBase({

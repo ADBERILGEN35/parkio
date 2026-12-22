@@ -21,6 +21,30 @@ import { createTestAppRuntimeWithAppRouter, createTestQueryClient, signInAs, wit
 vi.mock('@/pages/ProfilePage', () => ({ ProfilePage: () => <h1>Profile page stub</h1> }));
 vi.mock('@/pages/MapPage', () => ({ MapPage: () => <h1>Map page stub</h1> }));
 vi.mock('@/pages/PublicExplorePage', () => ({ PublicExplorePage: () => <h1>Explore page stub</h1> }));
+// The share form with something entered: it holds back a change of page, and keeps its details when the
+// server ends the session, both as UploadPage does.
+vi.mock('@/pages/UploadPage', async () => {
+  const { useEffect } = await import('react');
+  const { useAuthStoreApi } = await import('@/auth/store');
+  const { useUnsavedChangesGuard } = await import('@/hooks/useUnsavedChangesGuard');
+  const draft = await import('@/lib/shareDraft');
+  return {
+    UploadPage: () => {
+      const authStore = useAuthStoreApi();
+      useUnsavedChangesGuard({ when: true });
+      useEffect(
+        () =>
+          authStore.subscribe((state, previous) => {
+            if (previous.user && !state.user && state.sessionEndedElsewhere) {
+              draft.keepShareDraft(previous.user.id, { note: 'typed' });
+            }
+          }),
+        [authStore],
+      );
+      return <h1>Share page stub</h1>;
+    },
+  };
+});
 
 const en = accountDeletionTexts('en');
 const PASSWORD = 'Testtest-1A';
@@ -391,7 +415,7 @@ describe('the account deletion page', () => {
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   });
 
-  it.each(['/delete-account', '/map'])(
+  it.each(['/delete-account', '/map', '/upload'])(
     'says so too when another request is the first to find the session ended, at %s',
     async (at) => {
       answerDeletion(lost);
@@ -399,6 +423,8 @@ describe('the account deletion page', () => {
       await askForDeletion();
       await screen.findByText(en.unknown);
       await act(async () => runtime.router.navigate(at));
+      await waitFor(() => expect(path()).toBe(at));
+      if (at === '/upload') await screen.findByRole('heading', { name: 'Share page stub' });
       keepShareDraft(accountId(), { note: 'typed' });
       const account = accountId();
 
@@ -411,6 +437,21 @@ describe('the account deletion page', () => {
       expect(keptShareDraft(account)).toBeNull();
     },
   );
+
+  it('does not name other reasons for the end of the session on the sign-in page', async () => {
+    answerDeletion(lost);
+    open();
+    const user = await askForDeletion();
+    await screen.findByText(en.unknown);
+    await act(findSessionEnded);
+    await screen.findByRole('heading', { level: 1, name: en.sessionEndedTitle });
+
+    await user.click(screen.getByRole('link', { name: 'Sign in' }));
+
+    expect(await screen.findByLabelText(/^Email/)).toBeInTheDocument();
+    expect(path()).toBe('/login');
+    expect(document.body).not.toHaveTextContent(/session (has )?ended/i);
+  });
 
   it('remembers a request without an answer anew once the session has been renewed', async () => {
     answerDeletion(lost);
@@ -597,6 +638,38 @@ describe('the account deletion page', () => {
 
       expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
       expect(toast.showError).not.toHaveBeenCalled();
+    });
+
+    it('tells who has filled in the share form that the deletion has started', async () => {
+      const late = held(accepted);
+      answerDeletion(late.answer);
+      open();
+      await askForDeletion();
+      await waitFor(() => expect(sentPasswords).toHaveLength(1));
+      await act(async () => runtime.router.navigate('/upload'));
+      await screen.findByRole('heading', { name: 'Share page stub' });
+
+      await act(late.release);
+
+      expect(await screen.findByRole('heading', { level: 1, name: en.startedTitle })).toBeInTheDocument();
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('leaves the same account alone when it has signed in again meanwhile and the answer is lost', async () => {
+      const late = held(lost as () => Response);
+      answerDeletion(late.answer);
+      open();
+      await askForDeletion();
+      await waitFor(() => expect(sentPasswords).toHaveLength(1));
+      const { user } = runtime.authStore.getState();
+      await act(findSessionEnded);
+      act(() => runtime.authStore.getState().setSession('new-access-token', user!));
+
+      await act(late.release);
+
+      expect(runtime.authStore.getState().accessToken).toBe('new-access-token');
+      expect(visited).not.toContain('/deletion-requested');
+      expect(toast.showError).toHaveBeenCalledExactlyOnceWith(en.unknown);
     });
 
     it('says that it is not known, and no more, when the visitor has signed out meanwhile and it is lost', async () => {

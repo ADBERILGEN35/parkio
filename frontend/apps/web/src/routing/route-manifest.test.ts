@@ -336,6 +336,8 @@ describe('canonical route inventory', () => {
       ROUTE_IDS.CHECK_EMAIL,
       ROUTE_IDS.VERIFY_EMAIL,
       ROUTE_IDS.PUBLIC_EXPLORE,
+      // The account is being deleted: nothing entered in a form can still be saved.
+      ROUTE_IDS.DELETION_REQUESTED,
       ROUTE_IDS.PREPARING,
     ]);
     for (const path of [
@@ -346,6 +348,7 @@ describe('canonical route inventory', () => {
       '/check-email',
       '/verify-email',
       '/explore',
+      '/deletion-requested',
       '/preparing',
     ]) {
       expect(isNavigationInterruptionBypassPath(path)).toBe(true);
@@ -748,7 +751,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "aa0eef49",
+        "fingerprint": "a710ec83",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",

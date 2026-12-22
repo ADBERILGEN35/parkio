@@ -165,7 +165,7 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
       // An auth-service older than the first code answers a wrong password with the second.
       const wrongPassword =
         refusal?.code === 'CURRENT_PASSWORD_INCORRECT' || refusal?.code === 'INVALID_CREDENTIALS';
-      if (!refusal && endedMeanwhile) {
+      if (!refusal && endedMeanwhile && !isStillSignedIn()) {
         leave('unknown');
         return;
       }
@@ -262,6 +262,9 @@ export function DeletionRequestedPage() {
   const texts = useDeletionTexts();
   const signedIn = useAuthStore((state) => state.isAuthenticated);
   const deletion = (useLocation().state as Partial<DeletionOutcome> | null)?.deletion;
+  // The page says why the session is over, so the sign-in page does not guess at other reasons.
+  const sessionEndNoticeShown = useAuthStore((state) => state.sessionEndNoticeShown);
+  useEffect(() => sessionEndNoticeShown(), [sessionEndNoticeShown]);
 
   if (signedIn || (deletion !== 'started' && deletion !== 'unknown')) return <Navigate to="/" replace />;
 
