@@ -423,6 +423,10 @@
           "points_one": "{{count}} point was given back.",
           "points_other": "{{count}} points were given back."
         },
+        "appealAcceptedNotRestored": {
+          "body": "Your appeal was accepted and the suspension decision was reversed.",
+          "laterSuspension": "If a later decision has suspended your account, that suspension stays in force."
+        },
         "moderationCaseResolved": {
           "title": "Update",
           "body": "A moderation case about your account was resolved."

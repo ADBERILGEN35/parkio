@@ -423,6 +423,10 @@
           "points_one": "{{count}} puanınız iade edildi.",
           "points_other": "{{count}} puanınız iade edildi."
         },
+        "appealAcceptedNotRestored": {
+          "body": "İtirazınız kabul edildi ve askıya alma kararı geri alındı.",
+          "laterSuspension": "Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor."
+        },
         "moderationCaseResolved": {
           "title": "Güncelleme",
           "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
