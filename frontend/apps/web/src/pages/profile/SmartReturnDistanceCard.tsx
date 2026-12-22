@@ -41,7 +41,8 @@ function useDistanceBeingSaved(accountId: string | undefined): number | undefine
     // In the queue that also brings the saved preferences to the page, so they arrive together.
     useCallback((onChange) => saves.subscribe(notifyManager.batchCalls(() => onChange())), [saves]),
     () => {
-      const last = saves.findAll({ mutationKey: savePreferencesKey('distance', accountId), status: 'pending' }).at(-1);
+      const mutationKey = savePreferencesKey('preferredRadiusMeters', accountId);
+      const last = saves.findAll({ mutationKey, status: 'pending' }).at(-1);
       return (last?.state.variables as UpdatePreferenceRequest | undefined)?.preferredRadiusMeters ?? undefined;
     },
   );
@@ -76,7 +77,7 @@ function DistanceChoice({ stored }: { stored: number }) {
   const { t, i18n } = useTranslation('settings');
   const queryClient = useQueryClient();
   const accountId = useAuthStore((state) => state.user?.id);
-  const { mutate } = useSavePreferences('distance', {
+  const { mutate } = useSavePreferences('preferredRadiusMeters', {
     announce: true,
     inTurn: true,
     // The server may have stored it all the same, with only its answer lost.

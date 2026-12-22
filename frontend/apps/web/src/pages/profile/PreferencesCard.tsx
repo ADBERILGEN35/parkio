@@ -55,7 +55,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     }
   }, [preferences.preferredLocale, syncFromServer]);
 
-  const mutation = useSavePreferences('notifications', { announce: true });
+  const mutation = useSavePreferences('notificationsEnabled', { announce: true });
 
   const serverValues = useMemo<NotificationsFormValues>(
     () => ({ notificationsEnabled: preferences.notificationsEnabled }),
