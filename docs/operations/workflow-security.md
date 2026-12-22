@@ -28,7 +28,9 @@ offline, so the last command above is the check.
 
 For a docker image, use `docker buildx imagetools inspect <image>:<tag>` and take the digest.
 Dependabot's `github-actions` ecosystem is enabled (`.github/dependabot.yml`). It updates SHA pins
-together with their version comments, and it will also propose new major versions.
+together with their version comments, and it will also propose new major versions. It reads
+`.github/workflows` and the composite action folders that the file lists, so add the folder of a new
+composite action there.
 
 ## Inputs never go straight into a script
 
