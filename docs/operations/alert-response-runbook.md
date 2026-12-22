@@ -146,6 +146,24 @@ real load, raise the limit (step 3) before looking further.
 | MinIODown | `curl http://127.0.0.1:9000/minio/health/live` (tunnel) |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 
+## EmailDeliveryFailing
+
+Means: auth-service could not hand at least three letters to the e-mail provider in 30 minutes. People who register or reset a password see the usual answer and wait for a letter that does not come.
+
+1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
+2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
+3. Nothing is sent again by itself. People ask for a new letter in the app.
+
+The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
+
+## MediaScanFailing
+
+Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but at least three scans in 15 minutes did not finish. Each of these uploads was refused with 503.
+
+1. `docker logs parkio-clamav --tail 100` and `docker stats --no-stream parkio-clamav`: a reload of the signatures takes a few minutes and ends by itself; memory at the limit does not.
+2. `docker logs parkio-media-service-1 --since 30m 2>&1 | grep -i 'scan\|clam'`.
+3. If it lasts longer than a reload, restart ClamAV and wait until it is healthy. Do not switch the scan off.
+
 ## Host disk / memory {#host}
 
 - See `docs/architecture/observability-metrics.md` host runbooks.

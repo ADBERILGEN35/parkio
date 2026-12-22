@@ -569,6 +569,8 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `HighJvmMemoryUsage` | warning | heap used/max > 0.9 | heap >90% for 10m |
 | `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5, at least 6 attempts | >50% uploads rejected over 15m |
 | `AuthLoginFailuresHigh` | warning | `rate(login_failures_total) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `EmailDeliveryFailing` | warning | `increase(email_failed_total[30m])`, 3 or more | letters that the provider did not take |
+| `MediaScanFailing` | warning | `increase(media_scan_failed_total[15m])`, 3 or more | uploads refused with 503 because the malware scan did not finish |
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
 | `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5, at least 6 attempts | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |

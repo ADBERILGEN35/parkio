@@ -56,3 +56,34 @@ tests:
       - expr: count_over_time(ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh"}[60m])
         eval_time: 60m
         exp_samples: []
+
+  - name: failing e-mail and a failing malware scan fire after three failures, a single one and a restart do not
+    interval: 1m
+    input_series:
+      - series: 'email_failed_total{service="auth-service"}'
+        values: "0x10 1 2 3x70"
+      - series: 'media_scan_failed_total{service="media-service"}'
+        values: "0x10 1 2 3x70"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing",alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="EmailDeliveryFailing",alertstate="firing",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="MediaScanFailing",alertstate="firing",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing"}
+        eval_time: 60m
+        exp_samples: []
+
+  - name: one failed letter and one failed scan, then a restart of both services
+    interval: 1m
+    input_series:
+      - series: 'email_failed_total{service="auth-service"}'
+        values: "0x10 1x10 0x30"
+      - series: 'media_scan_failed_total{service="media-service"}'
+        values: "0x10 1x10 0x30"
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing"}[50m])
+        eval_time: 50m
+        exp_samples: []

@@ -482,6 +482,29 @@ groups:
           description: "Login failures exceed ~12/min over 10m. Possible credential stuffing or an auth outage — correlate with GatewayRateLimitSpike and auth-service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/observability-metrics.md#runbook--authloginfailureshigh"
 
+      - alert: EmailDeliveryFailing
+        # Registration, resend and password reset answer the same whether the letter left or not, so
+        # nobody else reports an expired key or a sender domain that lost its verification. A count, not a
+        # share: a few letters a day are the whole traffic.
+        expr: sum(increase(email_failed_total[30m])) > 2.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "E-mails are not being delivered"
+          description: "auth-service failed to hand {{ $value | printf \"%.0f\" }} letters to the e-mail provider in the last 30m. Verification and password-reset letters do not arrive, and the answers to the users do not show it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#emaildeliveryfailing"
+
+      - alert: MediaScanFailing
+        # The scanner accepts connections (ClamAVDown stays quiet) but the scans time out or fail, and
+        # every such upload is refused with 503.
+        expr: sum(increase(media_scan_failed_total[15m])) > 2.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Photo uploads fail because the malware scan does not answer"
+          description: "{{ $value | printf \"%.0f\" }} uploads were refused in the last 15m because ClamAV could not finish the scan. No photo can be uploaded while this lasts."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#mediascanfailing"
+
       - alert: GatewayRateLimitSpike
         # >1/s (~60/min) requests rejected with 429 for 10m -> abuse or misconfigured limits.
         expr: sum(rate(parkio_gateway_rate_limit_rejected_count_total[5m])) > 1
