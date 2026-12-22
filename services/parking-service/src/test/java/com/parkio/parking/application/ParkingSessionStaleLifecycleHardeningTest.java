@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.OutboxEventAppender;
+import com.parkio.parking.application.port.ParkingOwnerFence;
 import com.parkio.parking.application.port.ParkingSessionRepository;
 import com.parkio.parking.domain.ParkingSession;
 import com.parkio.parking.domain.ParkingSessionCompletionReason;
