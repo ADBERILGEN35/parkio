@@ -35,6 +35,14 @@ async function withIntentKey<T>(intent: string, send: (key: string) => Promise<T
   }
 }
 
+/**
+ * Undoing a claim settles it, also when the claim's own answer was lost: the next claim of the spot
+ * is a new command, and with the old key the server would only replay the first answer.
+ */
+export function forgetClaimIntent(spotId: string): void {
+  intentKeys.delete(`claim:${spotId}`);
+}
+
 export type VerifySpotMutationInput = {
   result: VerificationResult;
 };
