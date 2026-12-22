@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -55,5 +55,24 @@ describe('ForgotPasswordPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument();
+  });
+
+  it('checks the address itself instead of leaving it to the browser and its language', async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/forgot-password`, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
+    renderPage();
+    const user = userEvent.setup();
+    const email = screen.getByLabelText<HTMLInputElement>('Email');
+    await user.type(email, 'ali@');
+    expect(email.form).toHaveProperty('noValidate', true);
+    await user.click(screen.getByRole('button', { name: /Send instructions/ }));
+
+    await waitFor(() => expect(email).toHaveAccessibleDescription('Enter a valid email'));
+    expect(calls).toBe(0);
   });
 });

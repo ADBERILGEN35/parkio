@@ -59,7 +59,7 @@ export function ForgotPasswordPage() {
       title={t('auth:forgotPassword.title')}
       subtitle={t('auth:forgotPassword.subtitle')}
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-md">
         <Input
           label={t('auth:forgotPassword.email')}
           type="email"

@@ -128,4 +128,48 @@ describe('CheckEmailPage address handling (CL-F39.1)', () => {
 
     await waitFor(() => expect(body).toEqual({ email: 'typed@parkio.dev', locale: 'en' }));
   });
+
+  it('sends an address that arrived with spaces around it', async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${API_BASE}/auth/resend-verification`, async ({ request }) => {
+        body = await request.json();
+        return new HttpResponse(null, { status: 202 });
+      }),
+    );
+    await withLocale('en');
+    renderCheckEmail({ pathname: '/check-email', state: { email: ' verified@parkio.dev ' } });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Resend the email' }));
+
+    await waitFor(() => expect(body).toEqual({ email: 'verified@parkio.dev', locale: 'en' }));
+  });
+
+  it.each(['ali@', 'a@b'])('names a malformed address (%s) at its field and sends nothing', async (address) => {
+    let calls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/resend-verification`, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 202 });
+      }),
+    );
+    await withLocale('en');
+    renderCheckEmail('/check-email');
+    const user = userEvent.setup();
+    const email = await screen.findByLabelText<HTMLInputElement>('Email');
+    // The browser would refuse it in a bubble of its own, in its own language.
+    expect(email.form).toHaveProperty('noValidate', true);
+    await user.type(email, address);
+    await user.click(screen.getByRole('button', { name: 'Resend the email' }));
+
+    await waitFor(() => expect(email).toHaveAccessibleDescription('Enter a valid email'));
+    expect(email).toHaveFocus();
+    expect(calls).toBe(0);
+
+    await user.clear(email);
+    await user.type(email, ' typed@parkio.dev ');
+    expect(email).not.toHaveAccessibleDescription();
+    await user.click(screen.getByRole('button', { name: 'Resend the email' }));
+    await waitFor(() => expect(calls).toBe(1));
+  });
 });
