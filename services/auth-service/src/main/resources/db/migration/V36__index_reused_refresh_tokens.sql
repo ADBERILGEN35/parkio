@@ -3,15 +3,18 @@
 -- token_hash a second time, although uq_refresh_tokens_token_hash (V4) already does, so every login and refresh
 -- wrote both. Indexes only: an older image runs unchanged on the result, and needs no rollback step.
 --
--- Not CONCURRENTLY, and with a bounded wait for the lock, as in V30: the build reads the table once under a SHARE
--- lock, which blocks logins and refreshes (not reads) for that long, and the drop takes the table's exclusive lock
--- for a moment. When another transaction holds the table for longer than 5 s the migration fails and the service
--- does not start, instead of logins queueing behind it; deploy again.
+-- Not CONCURRENTLY, and with a bounded wait for the lock, as in V30. The drop comes first and takes the table's
+-- exclusive lock, which is held while the build reads the table once: logins and refreshes wait for that long. The
+-- other order would raise a weaker lock to that one, and could deadlock with a login that runs at the same moment.
+-- When another transaction holds the table for longer than 5 s the migration fails and the service does not start,
+-- instead of logins queueing behind it; deploy again.
 --
 -- IF NOT EXISTS lets an operator create the index CONCURRENTLY before a deploy, should the table be large. It
 -- accepts any index of that name, so the DO block refuses one that cannot serve: INVALID, not ready or defined in
 -- any other way. Drop it and deploy again.
 SELECT set_config('lock_timeout', '5s', true);
+
+DROP INDEX IF EXISTS idx_refresh_tokens_token_hash;
 
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_reused ON refresh_tokens (id) WHERE reused_detected;
 
@@ -31,5 +34,3 @@ BEGIN
     END IF;
 END
 $$;
-
-DROP INDEX IF EXISTS idx_refresh_tokens_token_hash;

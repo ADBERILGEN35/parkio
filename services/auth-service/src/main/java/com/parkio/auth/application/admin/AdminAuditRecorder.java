@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminAuditRecorder {
 
     static final int MAX_REASON_LENGTH = 512;
+    private static final int MAX_CORRELATION_ID_LENGTH = 64;
 
     private final AdminAuditEventRepository auditEvents;
     private final AdminMetrics metrics;
@@ -34,7 +35,8 @@ public class AdminAuditRecorder {
     /** In the caller's transaction: a row exists exactly when what it describes was committed. */
     public void record(AdminAuditAction action, AdminAuditResult result, UUID actorId, Set<String> actorRoles,
                        UUID targetId, String reason, AdminAuditDetails details) {
-        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        // Cut to its columns: a long id from outside must not take the action down with the insert.
+        String correlationId = cut(MDC.get(CorrelationIdFilter.MDC_KEY), MAX_CORRELATION_ID_LENGTH);
         auditEvents.save(new AdminAuditEvent(
                 UUID.randomUUID(),
                 clock.instant(),
@@ -58,8 +60,11 @@ public class AdminAuditRecorder {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(AdminAuditAction action, UUID actorId, Set<String> actorRoles, UUID targetId,
                               String reason, AdminAuditDetails details) {
-        String kept = reason != null && reason.length() > MAX_REASON_LENGTH
-                ? reason.substring(0, MAX_REASON_LENGTH) : reason;
-        record(action, AdminAuditResult.FAILURE, actorId, actorRoles, targetId, kept, details);
+        record(action, AdminAuditResult.FAILURE, actorId, actorRoles, targetId, cut(reason, MAX_REASON_LENGTH),
+                details);
+    }
+
+    private static String cut(String value, int length) {
+        return value != null && value.length() > length ? value.substring(0, length) : value;
     }
 }

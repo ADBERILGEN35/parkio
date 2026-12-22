@@ -61,6 +61,11 @@ public record AdminAuditDetails(
         return new AdminAuditDetails(role, revokedCount, sessionId, code, origin, caseId, caseReason);
     }
 
+    /** What stays of a moderation decision once the account it was about is erased. */
+    public AdminAuditDetails withoutCase() {
+        return new AdminAuditDetails(role, revokedCount, sessionId, errorCode, origin, null, null);
+    }
+
     /** The stored form, null when there is nothing to store. */
     public String toJson() {
         if (equals(NONE)) {

@@ -312,6 +312,22 @@ class AdminApplicationServiceTest {
         assertThat(authService.refresh(new RefreshTokenCommand("second")).user().sessionEpoch()).isEqualTo(1L);
     }
 
+    /** Ending one session makes the account's other devices renew, so the next id on the open page is an old one. */
+    @Test
+    void aSessionThatWasRenewedSinceThePageWasReadIsStillEnded() {
+        RefreshToken listed = RefreshToken.issueRoot(regularUserId, "hash-listed", NOW.plus(Duration.ofDays(30)), NOW);
+        refreshTokens.save(listed);
+        authService.refresh(new RefreshTokenCommand("listed"));
+        assertThat(refreshTokens.findActiveSessionsForUser(regularUserId, NOW)).singleElement()
+                .satisfies(live -> assertThat(live.id()).isNotEqualTo(listed.id()));
+
+        adminService.revokeSession(adminId, Set.of("ADMIN"), regularUserId, listed.id(), "one device");
+
+        assertThat(refreshTokens.findActiveSessionsForUser(regularUserId, NOW)).isEmpty();
+        assertThat(outbox.sessionsRevoked).singleElement()
+                .satisfies(event -> assertThat(event.endedSessionId()).isEqualTo(listed.tokenFamilyId()));
+    }
+
     @Test
     void theUserRoleCannotBeRemoved() {
         assertThatThrownBy(() -> adminService.revokeRole(
@@ -477,6 +493,18 @@ class AdminApplicationServiceTest {
             assertThat(row.result()).isEqualTo(AdminAuditResult.FAILURE);
             assertThat(AdminAuditDetails.parse(row.metadataJson()).errorCode()).isEqualTo("LAST_SUPER_ADMIN");
         });
+    }
+
+    /** Its rows were just cleared of cases; a decision that arrives late must not bring one back. */
+    @Test
+    void aModerationDecisionOnAnErasedSuperAdminLeavesNoRow() {
+        UUID erased = seedUser("erased-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.ERASED, false);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), erased, adminId, NOW, null, "ABUSE_REPORT"));
+
+        assertThat(authUsers.findById(erased).orElseThrow().status()).isEqualTo(AuthUserStatus.ERASED);
+        assertThat(auditEvents.saved).isEmpty();
     }
 
     /** Only a super admin lifts a super admin's suspension in the panel, so a moderation decision needs one too. */
@@ -897,7 +925,14 @@ class AdminApplicationServiceTest {
         @Override
         public int revokeActiveFamily(UUID tokenFamilyId, com.parkio.auth.domain.RefreshTokenRevocationReason reason,
                                       Instant revokedAt) {
-            return 0;
+            int revoked = 0;
+            for (RefreshToken token : byId.values()) {
+                if (token.tokenFamilyId().equals(tokenFamilyId) && !token.isRevoked()) {
+                    token.revoke(reason, revokedAt);
+                    revoked++;
+                }
+            }
+            return revoked;
         }
 
         @Override
@@ -943,17 +978,6 @@ class AdminApplicationServiceTest {
             }
             return Optional.empty();
         }
-
-        @Override
-        public boolean revokeById(UUID sessionId, UUID userId,
-                                  com.parkio.auth.domain.RefreshTokenRevocationReason reason, Instant revokedAt) {
-            Optional<RefreshToken> token = findByIdAndUserId(sessionId, userId);
-            if (token.isEmpty() || token.get().isRevoked()) {
-                return false;
-            }
-            token.get().revoke(reason, revokedAt);
-            return true;
-        }
     }
 
     private static final class FakeAdminAuditRepository implements AdminAuditEventRepository {
@@ -975,6 +999,11 @@ class AdminApplicationServiceTest {
                     .filter(e -> targetResourceId.equals(e.targetResourceId()))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public void forgetModerationCases(UUID accountId) {
+            throw new UnsupportedOperationException("erasure only");
         }
     }
 

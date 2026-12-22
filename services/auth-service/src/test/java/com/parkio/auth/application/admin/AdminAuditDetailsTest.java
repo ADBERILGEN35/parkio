@@ -26,6 +26,15 @@ class AdminAuditDetailsTest {
 
     /** Rows written before this class existed. */
     @Test
+    void anErasedAccountsRowKeepsTheDecisionWithoutItsCase() {
+        AdminAuditDetails refused = AdminAuditDetails.ofModerationCase(UUID.randomUUID(), "ABUSE_REPORT")
+                .withErrorCode("LAST_SUPER_ADMIN");
+
+        assertThat(refused.withoutCase().toJson())
+                .isEqualTo("{\"errorCode\":\"LAST_SUPER_ADMIN\",\"origin\":\"MODERATION\"}");
+    }
+
+    @Test
     void olderRowsAreReadToo() {
         assertThat(AdminAuditDetails.parse("{\"revokedCount\":3}")).isEqualTo(AdminAuditDetails.ofRevokedSessions(3));
         assertThat(AdminAuditDetails.parse("{\"role\":\"ADMIN\"}")).isEqualTo(AdminAuditDetails.ofRole("ADMIN"));

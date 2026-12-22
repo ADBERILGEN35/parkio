@@ -10,7 +10,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -105,7 +105,7 @@ public class AuditedAdminActions {
         if (ex instanceof AuthException refused) {
             return refused.errorCode().name();
         }
-        if (ex instanceof OptimisticLockingFailureException || ex instanceof DataIntegrityViolationException) {
+        if (ex instanceof ObjectOptimisticLockingFailureException || ex instanceof DataIntegrityViolationException) {
             return AuthErrorCode.CONFLICT.name();
         }
         if (ex instanceof EmailDeliveryFailure) {

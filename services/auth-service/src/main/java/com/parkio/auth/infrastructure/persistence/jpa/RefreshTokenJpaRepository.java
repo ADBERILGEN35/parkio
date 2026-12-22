@@ -112,21 +112,4 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenEnt
             @Param("userId") UUID userId,
             @Param("reason") RefreshTokenRevocationReason reason,
             @Param("revokedAt") Instant revokedAt);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("""
-            update RefreshTokenEntity token
-               set token.revoked = true,
-                   token.revokedReason = :reason,
-                   token.revokedAt = :revokedAt,
-                   token.version = token.version + 1
-             where token.id = :sessionId
-               and token.userId = :userId
-               and token.revoked = false
-            """)
-    int revokeById(
-            @Param("sessionId") UUID sessionId,
-            @Param("userId") UUID userId,
-            @Param("reason") RefreshTokenRevocationReason reason,
-            @Param("revokedAt") Instant revokedAt);
 }

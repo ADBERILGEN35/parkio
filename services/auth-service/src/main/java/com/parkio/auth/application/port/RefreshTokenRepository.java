@@ -40,6 +40,4 @@ public interface RefreshTokenRepository {
     long countReuseDetected();
 
     Optional<RefreshToken> findByIdAndUserId(UUID sessionId, UUID userId);
-
-    boolean revokeById(UUID sessionId, UUID userId, RefreshTokenRevocationReason reason, Instant revokedAt);
 }

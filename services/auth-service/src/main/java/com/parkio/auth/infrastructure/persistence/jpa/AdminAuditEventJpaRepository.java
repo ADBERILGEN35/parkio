@@ -14,4 +14,7 @@ public interface AdminAuditEventJpaRepository
 
     List<AdminAuditEventEntity> findByTargetResourceTypeAndTargetResourceIdOrderByOccurredAtDesc(
             String targetResourceType, UUID targetResourceId, org.springframework.data.domain.Pageable pageable);
+
+    List<AdminAuditEventEntity> findByTargetResourceTypeAndTargetResourceIdAndMetadataJsonContaining(
+            String targetResourceType, UUID targetResourceId, String metadataPart);
 }

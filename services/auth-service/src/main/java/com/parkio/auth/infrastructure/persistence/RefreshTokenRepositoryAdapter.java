@@ -90,13 +90,4 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
     public Optional<RefreshToken> findByIdAndUserId(UUID sessionId, UUID userId) {
         return jpa.findByIdAndUserId(sessionId, userId).map(AuthPersistenceMapper::toDomain);
     }
-
-    @Override
-    public boolean revokeById(
-            UUID sessionId,
-            UUID userId,
-            RefreshTokenRevocationReason reason,
-            Instant revokedAt) {
-        return jpa.revokeById(sessionId, userId, reason, revokedAt) > 0;
-    }
 }

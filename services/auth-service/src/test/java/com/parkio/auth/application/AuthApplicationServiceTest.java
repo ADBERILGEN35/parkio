@@ -3087,17 +3087,6 @@ class AuthApplicationServiceTest {
                     .filter(t -> t.id().equals(sessionId) && t.userId().equals(userId))
                     .findFirst();
         }
-
-        @Override
-        public boolean revokeById(
-                UUID sessionId, UUID userId, RefreshTokenRevocationReason reason, Instant revokedAt) {
-            Optional<RefreshToken> token = findByIdAndUserId(sessionId, userId);
-            if (token.isEmpty() || token.get().isRevoked()) {
-                return false;
-            }
-            token.get().revoke(reason, revokedAt);
-            return true;
-        }
     }
 
     private static final class FakePasswordResetRepository implements PasswordResetRepository {

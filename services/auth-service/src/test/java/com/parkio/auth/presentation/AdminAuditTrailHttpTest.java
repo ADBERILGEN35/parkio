@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.event.UserSuspendedEvent;
+import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.InboxEventRepository;
@@ -24,6 +25,7 @@ import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import com.parkio.auth.infrastructure.security.JwtService;
+import com.parkio.auth.infrastructure.web.CorrelationIdFilter;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -31,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -39,6 +42,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * What an admin reads in the audit log over HTTP: refused actions as well as done ones, who they were about, what
@@ -71,6 +75,12 @@ class AdminAuditTrailHttpTest {
 
     @Autowired
     private RoleJpaRepository roles;
+
+    @Autowired
+    private AdminAuditEventRepository auditEvents;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     @MockitoBean
     private EmailVerificationSender emailVerificationSender;
@@ -191,6 +201,46 @@ class AdminAuditTrailHttpTest {
         assertThat(row.path("actorRoles").asText()).isEqualTo("ADMIN,USER");
         assertThat(row.path("details")).isEqualTo(objectMapper.valueToTree(Map.of("origin", "MODERATION",
                 "caseId", caseId.toString(), "caseReason", "ABUSE_REPORT", "revokedCount", 1)));
+    }
+
+    /** An id longer than its columns would fail the insert, and with it the suspension. */
+    @Test
+    void aCorrelationIdTooLongForTheLogDoesNotStopTheSuspension() throws Exception {
+        when(inbox.tryClaim(any(), any(), any())).thenReturn(true);
+        MDC.put(CorrelationIdFilter.MDC_KEY, "c".repeat(80));
+        try {
+            authService.handleUserSuspended(new UserSuspendedEvent(
+                    UUID.randomUUID(), UUID.randomUUID(), target.id(), admin.id(), Instant.now(), null, "ABUSE_REPORT"));
+        } finally {
+            MDC.remove(CorrelationIdFilter.MDC_KEY);
+        }
+
+        assertThat(users.findById(target.id()).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(auditOf(target).get(0).path("correlationId").asText()).isEqualTo("c".repeat(64));
+    }
+
+    /** The erased account's rows stay, but no longer lead to the moderation case and why it was opened. */
+    @Test
+    void erasureTakesTheModerationCaseOutOfTheLog() throws Exception {
+        when(inbox.tryClaim(any(), any(), any())).thenReturn(true);
+        AuthUser other = saved("trail-other", AuthUserStatus.ACTIVE, RoleName.USER);
+        for (AuthUser user : new AuthUser[] {target, other}) {
+            authService.handleUserSuspended(new UserSuspendedEvent(
+                    UUID.randomUUID(), UUID.randomUUID(), user.id(), admin.id(), Instant.now(), null, "ABUSE_REPORT"));
+        }
+        assertThat(change(target, "/revoke-sessions", "{\"reason\":\"reset\"}")).isEqualTo(204);
+
+        transactions.executeWithoutResult(tx -> auditEvents.forgetModerationCases(target.id()));
+
+        JsonNode rows = auditOf(target);
+        assertThat(rows).hasSize(2);
+        for (JsonNode row : rows) {
+            boolean decision = row.path("actionType").asText().equals("ADMIN_USER_SUSPENDED");
+            assertThat(row.path("reason").isNull()).isEqualTo(decision);
+            assertThat(row.path("details")).isEqualTo(objectMapper.valueToTree(decision
+                    ? Map.of("origin", "MODERATION", "revokedCount", 0) : Map.of("revokedCount", 0)));
+        }
+        assertThat(auditOf(other).get(0).path("details").path("caseReason").asText()).isEqualTo("ABUSE_REPORT");
     }
 
     /** {@code _} and {@code %} are ordinary characters of an address, not wildcards of the search. */

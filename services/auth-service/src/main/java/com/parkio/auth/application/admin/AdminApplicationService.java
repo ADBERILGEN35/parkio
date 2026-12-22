@@ -235,7 +235,9 @@ public class AdminApplicationService {
     }
 
     /**
-     * Ends one session. Its refresh token is revoked and the account's session epoch is raised, so the ended
+     * Ends one session: its whole token family, not only the token the panel listed. That token can have been
+     * renewed since the list was read; ending another session of the account makes every device renew at once.
+     * The session's refresh token is revoked and the account's session epoch is raised, so the ended
      * device's access token stops working too, not only when it expires. An access token is checked by its
      * account's epoch, so those of the account's other sessions stop as well; their refresh tokens stay valid,
      * and the apps renew the access token by themselves.
@@ -249,14 +251,13 @@ public class AdminApplicationService {
         Instant now = clock.instant();
         RefreshToken session = refreshTokens.findByIdAndUserId(sessionId, targetId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.SESSION_NOT_FOUND));
-        boolean revoked = refreshTokens.revokeById(
-                sessionId, targetId, RefreshTokenRevocationReason.ADMIN_REVOKED, now);
-        if (!revoked) {
+        int revoked = refreshTokens.revokeActiveFamily(
+                session.tokenFamilyId(), RefreshTokenRevocationReason.ADMIN_REVOKED, now);
+        if (revoked == 0) {
             throw new AuthException(AuthErrorCode.SESSION_NOT_FOUND);
         }
         target.bumpSessionEpoch();
         authUsers.save(target);
-        // The panel lists a session by its live token; the session itself is that token's family.
         outbox.append(UserSessionsRevokedEvent.oneSession(
                 targetId, UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ONE, session.tokenFamilyId(), now));
         recordSuccess(

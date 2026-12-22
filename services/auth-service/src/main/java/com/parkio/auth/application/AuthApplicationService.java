@@ -1397,10 +1397,11 @@ public class AuthApplicationService {
 
     /**
      * The admin API lets only a SUPER_ADMIN act on a SUPER_ADMIN, and never on the last one who can sign in; a
-     * moderation decision may not go around either rule. Null when the change is allowed.
+     * moderation decision may not go around either rule. Null when the change is allowed, and for an account
+     * being erased, which ignores every decision: a refusal would leave a row that names the case.
      */
     private AuthErrorCode refusalOfSuperAdminChange(AuthUser user, UUID moderatorId, boolean suspends) {
-        if (!user.hasRole(RoleName.SUPER_ADMIN)) {
+        if (!user.hasRole(RoleName.SUPER_ADMIN) || user.status().isErasureLocked()) {
             return null;
         }
         if (!actsAsSuperAdmin(moderatorId)) {
