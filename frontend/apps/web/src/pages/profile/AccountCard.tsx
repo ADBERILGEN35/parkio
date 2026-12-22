@@ -39,9 +39,7 @@ export function AccountCard() {
   const roles = useAuthStore((s) => s.roles);
   const status = useAuthStore((s) => s.status);
   // Both requests below can be answered after a sign-out here and another account's sign-in. The page
-  // then leaves that account alone: it ends no session, stays where it is and says nothing. A successful
-  // answer still expires the browser's refresh cookie, so that account is signed out at its next
-  // refresh or page load.
+  // then leaves that account alone: it ends no session, stays where it is and says nothing.
   const { isAnotherSignedIn } = useSignedInAccount();
   const [signingOut, setSigningOut] = useState(false);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
