@@ -108,6 +108,25 @@ it('says so when the dialog does not arrive, can be pressed again, and then offe
   expect(toast.showError).toHaveBeenCalledTimes(2);
 });
 
+it('names a new version, and nothing else, when a release replaced the dialog', async () => {
+  server.use(http.head('*/assets/Pin.js', () => new HttpResponse(null, { status: 404 })));
+  const { cta } = renderControl();
+  const user = userEvent.setup();
+  for (const press of [1, 2]) {
+    await user.click(cta);
+    await waitFor(() => expect(toast.showErrorWithReload).toHaveBeenCalledTimes(press));
+    await waitFor(() => expect(cta).toHaveAttribute('aria-disabled', 'false'));
+    await settle();
+  }
+
+  // Pressing again cannot bring that file back.
+  expect(toast.showError).not.toHaveBeenCalled();
+  expect(toast.showErrorWithReload).toHaveBeenCalledTimes(2);
+  for (const [message] of vi.mocked(toast.showErrorWithReload).mock.calls) {
+    expect(message).toMatch(/^A new version of Parkio is available/);
+  }
+});
+
 it('says nothing to a driver who signed out while the dialog loaded', async () => {
   const { cta, runtime } = renderControl();
   const user = userEvent.setup();

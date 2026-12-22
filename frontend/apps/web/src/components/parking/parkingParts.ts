@@ -41,15 +41,15 @@ export const loadParkingParts = () =>
     ]),
   );
 
+/** Whether only a reload brings the file back. `loadParkingParts` has offered it then: say nothing more. */
+export const replacedByRelease = async (error: unknown) => (await failedFileState(error)) === 'gone';
+
 /**
  * Offers the reload of the page to a driver who has asked again in vain: it also helps when a file
- * that this one imports has failed (see `importAgain`), or when the request got stuck. For a file
- * that is gone, `loadParkingParts` has offered it.
+ * that this one imports has failed (see `importAgain`), or when the request got stuck.
  */
-export async function offerReloadAfterRetry(error: unknown): Promise<void> {
-  if (navigator.onLine && (await failedFileState(error)) !== 'gone') {
-    showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
-  }
+export function offerReloadAfterRetry(): void {
+  if (navigator.onLine) showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
 }
 
 /** Asks for the file before it is needed. Says nothing when that fails: `loadParkingParts` asks again. */
@@ -70,7 +70,7 @@ export function useParkingParts() {
       (error: unknown) => {
         if (!shown) return;
         setFailed(true);
-        if (retried) void offerReloadAfterRetry(error);
+        if (retried) void replacedByRelease(error).then((replaced) => replaced || offerReloadAfterRetry());
       },
     );
     return () => {

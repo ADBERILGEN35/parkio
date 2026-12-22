@@ -20,7 +20,13 @@ import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
 import { acquireBrowserPosition } from './acquireBrowserPosition';
 import type { PinQuestion } from './ParkHerePinDialog';
-import { loadParkingParts, loadedParkingParts, offerReloadAfterRetry, preloadParkingParts } from './parkingParts';
+import {
+  loadParkingParts,
+  loadedParkingParts,
+  offerReloadAfterRetry,
+  preloadParkingParts,
+  replacedByRelease,
+} from './parkingParts';
 
 export type ParkHerePhase = 'idle' | 'locating' | 'loading' | 'saving';
 
@@ -66,7 +72,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       if (!loadedParkingParts()) setPhase('loading');
       const failure = await loadParkingParts().then(
         () => null,
-        (error: unknown) => ({ error }),
+        async (error: unknown) => ({ replaced: await replacedByRelease(error) }),
       );
       setPhase('idle');
       // Signed out, or on another page by now.
@@ -75,8 +81,9 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         setQuestion(next);
         return;
       }
+      if (failure.replaced) return;
       showError(t('parkingSession.start.pinFailed'));
-      if (missedDialogRef.current) void offerReloadAfterRetry(failure.error);
+      if (missedDialogRef.current) offerReloadAfterRetry();
       missedDialogRef.current = true;
     };
 
