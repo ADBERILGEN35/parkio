@@ -523,6 +523,32 @@ describe('CenterInUncovered with a place selected already', () => {
     press();
     map.drag();
     release();
+    await nextFrame();
+    press();
+    release();
+    await nextFrame();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it.each([
+    ['ends without a glide', () => map.endMove()],
+    ['is stopped by a press', () => {
+      press();
+      release();
+    }],
+  ])('does not take it back when the next press follows at once on a drag that %s', async (_, end) => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
+    await rest();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.state.padding = { ...HALF_SHEET, bottom: 200 };
+    map.easeTo.mockClear();
+
+    press();
+    map.drag();
+    release();
+    end();
     press();
     release();
     await nextFrame();

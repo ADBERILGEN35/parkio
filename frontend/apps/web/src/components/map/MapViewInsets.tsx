@@ -77,6 +77,7 @@ export function CenterInUncovered({
     const settleAtRest = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        frame = 0;
         if (!map.isMoving() && !pressed.size) settleRef.current();
       });
     };
@@ -90,9 +91,10 @@ export function CenterInUncovered({
     };
     const onPress = (event: PointerEvent) => {
       if (event.isPrimary) {
-        // The first finger: one whose release never arrived is gone, and so is a drag that has come to rest.
+        // The first finger: one whose release never arrived is gone, and so is a drag that has come to
+        // rest. Until the frame above has run, the drag still decides what happens in it.
         pressed.clear();
-        if (!map.isMoving()) handRef.current.dragged = false;
+        if (!map.isMoving() && !frame) handRef.current.dragged = false;
       }
       if (event.button === 0) pressed.add(event.pointerId);
     };
