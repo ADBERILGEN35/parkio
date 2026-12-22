@@ -27,7 +27,16 @@ export {
 } from './media';
 // The photo link answers' effective copy; defined with the answer types.
 export { effectiveMediaVariant, MEDIA_VARIANTS, type MediaVariant } from '@parkio/types';
-export { createNotificationsApi, type NotificationsApi } from './notifications';
+export { createNotificationsApi, type NotificationListOptions, type NotificationsApi } from './notifications';
+export {
+  NOTIFICATIONS_PAGE_LIMIT,
+  NOTIFICATIONS_PAGE_SIZE,
+  joinNotificationPages,
+  keepNotificationsRead,
+  nextNotificationCursor,
+  replaceNotification,
+  type NotificationCursor,
+} from './notification-pages';
 export { createGamificationApi, type GamificationApi } from './gamification';
 export { createModerationApi, type ModerationApi } from './moderation';
 export { createAnalyticsApi, type AnalyticsApi } from './analytics';
