@@ -720,8 +720,10 @@ public class ModerationApplicationService {
      * The id an event names for a user (D-P7): the sentinel when the user was erased, never their id. A row an
      * earlier erasure left behind can still name an erased user (an id written back before erasure raised the
      * version, which the erasure backfill moves), and nothing this service sends names them again. The tombstones
-     * are read without the fence's lock: an erasure that commits after this read raised the version of the case or
-     * appeal the id came from, so the decision fails its version check and sends nothing.
+     * are read without the fence's lock. An erasure that commits after this read and before the decision raised
+     * the version of the case or appeal the id came from, so the decision fails its version check and sends
+     * nothing. One that commits after the decision finds the event already ordered before it, like that of any
+     * decision made a moment earlier.
      */
     private UUID publishedUserId(UUID userId) {
         return isErasedUser(userId) ? AccountErasureHandler.ERASED_USER_SENTINEL : userId;

@@ -17,21 +17,22 @@ public interface SpotRejectionPenaltyRepository {
 
     void save(SpotRejection rejection);
 
+    /** {@code appliedEventId}: the event that set {@code appliedAt}; null too in a row from before V22. */
     record SpotRejection(UUID parkingSpotId, UUID ownerUserId, Instant moderatorRejectedAt,
-                         Instant appliedAt, Instant penalisedAt) {
+                         Instant appliedAt, UUID appliedEventId, Instant penalisedAt) {
 
         public SpotRejection namingOwner(UUID owner, Instant rejectedAt) {
             return ownerUserId != null ? this
-                    : new SpotRejection(parkingSpotId, owner, rejectedAt, appliedAt, penalisedAt);
+                    : new SpotRejection(parkingSpotId, owner, rejectedAt, appliedAt, appliedEventId, penalisedAt);
         }
 
-        public SpotRejection applied(Instant at) {
+        public SpotRejection applied(UUID eventId, Instant at) {
             return appliedAt != null ? this
-                    : new SpotRejection(parkingSpotId, ownerUserId, moderatorRejectedAt, at, penalisedAt);
+                    : new SpotRejection(parkingSpotId, ownerUserId, moderatorRejectedAt, at, eventId, penalisedAt);
         }
 
         public SpotRejection penalised(Instant at) {
-            return new SpotRejection(parkingSpotId, ownerUserId, moderatorRejectedAt, appliedAt, at);
+            return new SpotRejection(parkingSpotId, ownerUserId, moderatorRejectedAt, appliedAt, appliedEventId, at);
         }
     }
 }

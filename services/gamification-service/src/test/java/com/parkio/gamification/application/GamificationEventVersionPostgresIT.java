@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gamification.application.event.ParkingSpotClaimedEvent;
 import com.parkio.gamification.application.event.ParkingSpotRejectedByModeratorEvent;
+import com.parkio.gamification.application.event.ParkingSpotRejectionAppliedEvent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,9 +68,12 @@ class GamificationEventVersionPostgresIT {
     @Test
     void trustEventsCarryTheTrustScoreVersionOfTheirChange() throws Exception {
         UUID owner = UUID.randomUUID();
+        UUID rejectedSpot = UUID.randomUUID();
         service.handleParkingSpotRejectedByModerator(new ParkingSpotRejectedByModeratorEvent(
-                UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), rejectedSpot, owner, UUID.randomUUID(), UUID.randomUUID(),
                 "ILLEGAL_OR_RISKY", Instant.now()));
+        service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
+                rejectedSpot, owner, "MODERATOR", "MANUAL_MODERATOR_REJECTION", null, Instant.now()));
         service.handleParkingSpotClaimed(new ParkingSpotClaimedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), owner, UUID.randomUUID(), Instant.now()));
 
