@@ -152,10 +152,11 @@ export function FocusedMarkerInView({ insets }: { insets: MapViewInsets }) {
       const x = box.left + box.width / 2 - origin.left;
       const y = box.top + box.height / 2 - origin.top;
       const free = uncovered(map, insetsRef.current);
-      // The page's cards and search panel are not in the insets everywhere: look what lies on top.
+      // The page's cards and search panel are not in the insets everywhere, and the map has buttons of
+      // its own: look what lies on top.
       const clear = (atX: number, atY: number) => {
         const top = document.elementFromPoint(atX + origin.left, atY + origin.top);
-        return top !== null && container.contains(top);
+        return top !== null && map.getCanvasContainer().contains(top);
       };
       if (free.holds(x, y) && clear(x, y)) return;
       const [toX, toY] = LANDINGS.map(([dx, dy]) => [free.x + dx * free.width, free.y + dy * free.height]).find(

@@ -14,6 +14,8 @@ const map = vi.hoisted(() => {
     moving: false,
     padding: { top: 0, right: 0, bottom: 0, left: 0 },
     container: null as unknown as HTMLElement,
+    /** The part of the container that holds the markers. The page's map buttons lie beside it. */
+    canvas: null as unknown as HTMLElement,
     listeners: [] as { run: () => void; once: boolean }[],
   };
   const endMove = () => {
@@ -43,6 +45,7 @@ const map = vi.hoisted(() => {
     getZoom: () => 15,
     getPadding: () => state.padding,
     getContainer: () => state.container,
+    getCanvasContainer: () => state.canvas,
     project: ([x, y]: [number, number]) => ({ x, y }),
     on: (_type: string, run: () => void) => void state.listeners.push({ run, once: false }),
     once: (_type: string, run: () => void) => void state.listeners.push({ run, once: true }),
@@ -61,11 +64,14 @@ beforeEach(() => {
   const container = document.createElement('div');
   Object.defineProperties(container, { clientWidth: { value: 360 }, clientHeight: { value: 740 } });
   container.getBoundingClientRect = () => new DOMRect(0, 0, 360, 740);
+  const canvas = document.createElement('div');
+  container.append(canvas);
   document.body.append(container);
   Object.assign(map.state, {
     moving: false,
     padding: { top: 0, right: 0, bottom: 0, left: 0 },
     container,
+    canvas,
     listeners: [],
   });
   vi.clearAllMocks();
@@ -244,7 +250,7 @@ describe('FocusedMarkerInView', () => {
     marker.getBoundingClientRect = () => new DOMRect(x - 22, y - 22, 44, 44);
     const button = document.createElement('button');
     marker.append(button);
-    map.state.container.append(marker);
+    map.state.canvas.append(marker);
     return button;
   }
   const originalElementFromPoint = document.elementFromPoint;
@@ -270,6 +276,18 @@ describe('FocusedMarkerInView', () => {
       { duration: 200 },
       { originalEvent: expect.any(FocusEvent) },
     );
+  });
+
+  it("brings out a marker that lies behind the map's own buttons", () => {
+    const button = addMarker(320, 200);
+    const zoomIn = document.createElement('button');
+    map.state.container.append(zoomIn);
+    document.elementFromPoint = (x) => (x > 300 ? zoomIn : map.state.canvas);
+    render(<FocusedMarkerInView insets={HALF_SHEET} />);
+
+    button.focus();
+
+    expect(map.panBy).toHaveBeenCalledWith([320 - 180, 200 - 236], { duration: 200 }, expect.anything());
   });
 
   it('is not misled by the scroll with which the browser reaches a marker outside the map', () => {
@@ -301,7 +319,7 @@ describe('FocusedMarkerInView', () => {
     const button = addMarker(180, 600);
     const card = document.createElement('div');
     // The card covers everything below 200: the middle of the free part, at 236, too.
-    document.elementFromPoint = (_, y) => (y < 200 ? map.state.container : card);
+    document.elementFromPoint = (_, y) => (y < 200 ? map.state.canvas : card);
     render(<FocusedMarkerInView insets={HALF_SHEET} />);
 
     button.focus();
