@@ -57,7 +57,8 @@ The cursor is a position, not a row: the notification it names may be gone by th
 another user only gives a time, never that user's rows. The array carries no "there is more" mark. A
 client that wants to know asks for one more than it shows, as the apps do (51, showing 50). Against a
 server without paging, which answers 50, they offer no older ones. A page is read through
-`idx_notifications_user (user_id, created_at DESC)`, starting at the cursor's time.
+`idx_notifications_user (user_id, created_at DESC)`, starting at the cursor's time; for a user who
+holds a large share of the table PostgreSQL may walk `idx_notifications_created_at` from there instead.
 
 The **unread count** is what the apps' badges show. A notification is unread while its status is
 anything but `READ` (`PENDING`, `SENT` or `FAILED`), the rule of `isUnreadNotification` in
