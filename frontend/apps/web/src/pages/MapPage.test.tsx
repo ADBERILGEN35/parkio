@@ -2672,7 +2672,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent(/community spots/i);
     expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent(/municipal facilities/i);
     await openSearchOptions(user);
-    expect(screen.getByTestId('map-sheet-show-results')).toHaveTextContent(/^Show results: \d+ community, \d+ municipal$/);
+    expect(screen.getByTestId('map-sheet-show-results')).toHaveTextContent('Show results: 1 community, 1 municipal');
   });
 
   it('true empty differs from both-hidden', async () => {
