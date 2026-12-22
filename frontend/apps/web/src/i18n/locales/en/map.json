@@ -352,6 +352,7 @@
       "pinDenied": "Location is blocked for Parkio. To turn it on, open the site settings in your browser's address bar, allow Location and press “I parked” again.",
       "pinInaccurate": "Your location is only accurate to about {{accuracy}}, so your car could show in the wrong place. Mark the right spot, or save this location as it is.",
       "pinHint": "You can search for your car's place, or mark it on the map.",
+      "pinMapFailed": "The map could not load. You can search for your car's place above.",
       "pinSet": "Your car's place is marked.",
       "pinSave": "Save this place",
       "pinFailed": "Couldn't open the window for marking your car's place. Check your connection and press “I parked” again."

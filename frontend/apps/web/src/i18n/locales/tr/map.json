@@ -352,6 +352,7 @@
       "pinDenied": "Parkio’nun konum izni kapalı. Açmak için tarayıcınızın adres çubuğundaki site ayarlarından konuma izin verin ve “Park ettim”e yeniden basın.",
       "pinInaccurate": "Konumunuz ancak yaklaşık {{accuracy}} hata payıyla bulundu; arabanız haritada yanlış yerde görünebilir. Doğru noktayı işaretleyin ya da bu konumu olduğu gibi kaydedin.",
       "pinHint": "Arabanızın yerini aratabilir ya da haritada işaretleyebilirsiniz.",
+      "pinMapFailed": "Harita yüklenemedi. Arabanızın yerini yukarıda aratabilirsiniz.",
       "pinSet": "Arabanızın yeri işaretlendi.",
       "pinSave": "Bu yeri kaydet",
       "pinFailed": "Arabanızın yerini işaretleyeceğiniz pencere açılamadı. Bağlantınızı kontrol edip “Park ettim”e yeniden basın."
