@@ -13,10 +13,13 @@ import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 
 export function MySpotsPage() {
   const { t } = useTranslation('parking');
   const query = useMySpotsQuery();
+  // An unchanged answer draws nothing again: the clock keeps the remaining time and the age moving.
+  const nowMs = useDiscoveryClock();
 
   return (
     <PageShell title={t('mySpots.title')}>
@@ -44,7 +47,7 @@ export function MySpotsPage() {
         ) : (
           <ul className="m-0 flex list-none flex-col gap-sm p-0">
             {query.data.map((spot) => (
-              <MySpotItem key={spot.id} spot={spot} />
+              <MySpotItem key={spot.id} spot={spot} nowMs={nowMs} />
             ))}
           </ul>
         )}
@@ -53,11 +56,11 @@ export function MySpotsPage() {
   );
 }
 
-function MySpotItem({ spot }: { spot: Spot }) {
+function MySpotItem({ spot, nowMs }: { spot: Spot; nowMs: number }) {
   // A list item, so the surrounding <ul> keeps its list semantics (WCAG 1.3.1, CL-F30).
   return (
     <li>
-      <SpotResultCard spot={spot} compact showOwnerMetrics note={<OutcomeNote spot={spot} />} />
+      <SpotResultCard spot={spot} compact showOwnerMetrics nowMs={nowMs} note={<OutcomeNote spot={spot} />} />
     </li>
   );
 }

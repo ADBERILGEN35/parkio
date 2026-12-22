@@ -329,11 +329,8 @@ describe('MySpotsPage lifecycle consistency', () => {
   // #808: the live test saw a months-old spot in review shown as "Yeni", then "Yakın".
   it('shows a spot in review with the age of its submission, never as new', async () => {
     await withLocale('tr');
-    server.use(
-      http.get(`${API_BASE}/parking/my-spots`, () =>
-        HttpResponse.json([{ ...ownedSpot('PENDING_REVIEW'), ...agedInReview() }]),
-      ),
-    );
+    const spot = { ...ownedSpot('PENDING_REVIEW'), ...agedInReview() };
+    server.use(http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([spot])));
 
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 
@@ -344,11 +341,8 @@ describe('MySpotsPage lifecycle consistency', () => {
 
   it('shows a review-failed spot with the age of its submission, never as new', async () => {
     await withLocale('tr');
-    server.use(
-      http.get(`${API_BASE}/parking/my-spots`, () =>
-        HttpResponse.json([{ ...ownedSpot('REVIEW_FAILED'), ...agedInReview() }]),
-      ),
-    );
+    const spot = { ...ownedSpot('REVIEW_FAILED'), ...agedInReview() };
+    server.use(http.get(`${API_BASE}/parking/my-spots`, () => HttpResponse.json([spot])));
 
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 

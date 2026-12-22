@@ -81,6 +81,35 @@ describe('MySpotsPage', () => {
     expect(await screen.findByText('Active')).toBeInTheDocument();
   });
 
+  it('counts down while the list stays the same (WM-5)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = Date.now();
+    useMySpotsHandlers([
+      {
+        ...spot,
+        updatedAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 18.5 * 60_000).toISOString(),
+      },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+    expect(await screen.findByText(/18m left/)).toBeInTheDocument();
+    expect(screen.getByText(/Fresh · updated just now/)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+    });
+    expect(screen.getByText(/7m left/)).toBeInTheDocument();
+    expect(screen.getByText(/Recent · updated 11m ago/)).toBeInTheDocument();
+
+    // Past the end on this clock, and the server still lists it: its status decides, not the clock.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+    });
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText(/<1m left/)).toBeInTheDocument();
+    expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
+  });
+
   it('shows the empty state when no spots have been shared', async () => {
     useMySpotsHandlers([]);
     renderWithProviders(<MySpotsPage />, {

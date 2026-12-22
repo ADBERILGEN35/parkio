@@ -58,7 +58,7 @@ export interface SpotResultCardProps {
   /** When provided, renders a "Show on map" control that selects this spot. */
   onSelect?: () => void;
   /**
-   * Clock for the remaining-time and freshness labels (#669). Discovery passes a ticking
+   * Clock for the remaining-time and freshness labels (#669). The lists pass a ticking
    * clock so "4 dk kaldı" counts down; without it the labels use the time of render.
    */
   nowMs?: number;
@@ -162,7 +162,10 @@ function SpotResultCardImpl({
       {spot.expiresAt && (listed || spot.status === 'EXPIRED') ? (
         <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
           <Icon name="schedule" className="text-[14px] leading-none" />
-          {listed ? `${formatRemaining(spot.expiresAt, undefined, now)} · ` : ''}
+          {/* Whether a listed spot is over comes from the server: past its end it is in its last minute. */}
+          {listed
+            ? `${formatRemaining(spot.expiresAt, undefined, new Date(Math.min(now.getTime(), Date.parse(spot.expiresAt) - 1)))} · `
+            : ''}
           {t('spotDetail.expiresAt', { ns: 'parking', time: formatInstant(spot.expiresAt) })}
         </p>
       ) : null}
