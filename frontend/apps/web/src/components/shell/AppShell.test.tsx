@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParkingSessionResponse } from '@parkio/types';
 import type { WebAppRuntime } from '@/app/runtime';
 import { AppShell } from '@/components/shell/AppShell';
@@ -75,6 +75,11 @@ function renderShell(initialEntry = '/map') {
 }
 
 describe('AppShell parking bar (D-P18)', () => {
+  // The first import of the bar takes a while on a busy machine; the tests do not wait for it.
+  beforeAll(async () => {
+    await import('@/components/parking/parkingOnDemand');
+  }, 60_000);
+
   const parked: ParkingSessionResponse = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     status: 'ACTIVE',
@@ -118,6 +123,7 @@ describe('AppShell parking bar (D-P18)', () => {
       vi.resetModules();
       const { AppShell: Shell } = await import('@/components/shell/AppShell');
       const utils = await import('@/test/utils');
+      await vi.importActual('@/components/parking/parkingOnDemand');
       const ownRuntime = utils.createTestAppRuntime();
       utils.signInAs(ownRuntime, ['USER']);
       const { queryClient } = utils.renderWithProviders(<Shell />, {
@@ -131,7 +137,7 @@ describe('AppShell parking bar (D-P18)', () => {
     } finally {
       barFile.failedBefore = false;
     }
-  });
+  }, 60_000);
 
   it('goes away when the record ends', async () => {
     const { queryClient } = renderShell('/upload');

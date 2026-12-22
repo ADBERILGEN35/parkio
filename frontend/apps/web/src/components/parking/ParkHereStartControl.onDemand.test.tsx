@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import * as toast from '@/lib/toast';
 import { server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders, resetAuth, signInAs } from '@/test/utils';
@@ -25,17 +25,23 @@ vi.mock('./parkingOnDemand', async (importOriginal) => {
   };
 });
 
-vi.mock('@/app/onDemandFile', async (importOriginal) => {
-  const { offerReloadWhenGone } = await importOriginal<typeof import('@/app/onDemandFile')>();
+vi.mock('@/lib/importAgain', async (importOriginal) => {
+  const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
   return {
-    offerReloadWhenGone: async (load: () => Promise<unknown>) => {
+    importAgain: async (load: () => Promise<unknown>) => {
       await file.answered;
-      return offerReloadWhenGone(load);
+      // The request under a new address fails at once too.
+      return importAgain(load, () => Promise.reject(new Error('not there')));
     },
   };
 });
 
 vi.mock('@/components/map/lazyMaps', () => ({ LazyMapPicker: () => <div>map</div> }));
+
+// The first import of the real dialog takes a while on a busy machine; the tests do not wait for it.
+beforeAll(async () => {
+  await import('./parkingOnDemand');
+}, 60_000);
 
 beforeEach(() => {
   file.asked = 0;
@@ -49,8 +55,8 @@ beforeEach(() => {
 function renderControl() {
   const runtime = createTestAppRuntime();
   signInAs(runtime, ['USER']);
-  renderWithProviders(<ParkHereStartControl />, { runtime });
-  return { runtime, cta: screen.getByTestId('park-here-cta') };
+  const { unmount } = renderWithProviders(<ParkHereStartControl />, { runtime });
+  return { runtime, unmount, cta: screen.getByTestId('park-here-cta') };
 }
 
 /** The file is on its way until the test lets the server answer. */
@@ -120,7 +126,19 @@ it('says nothing to a driver who signed out while the dialog loaded', async () =
   expect(toast.showErrorWithReload).not.toHaveBeenCalled();
 });
 
-it('stops waiting for a dialog that takes too long', async () => {
+it('says nothing on another page', async () => {
+  const answer = holdFile();
+  const { cta, unmount } = renderControl();
+  await userEvent.setup().click(cta);
+  expect(cta).toHaveAttribute('aria-busy', 'true');
+  unmount();
+  await answer();
+  await settle();
+
+  expect(toast.showError).not.toHaveBeenCalled();
+});
+
+it('stops waiting for a dialog that takes too long, and then offers the reload', async () => {
   const answer = holdFile();
   const { cta } = renderControl();
   vi.useFakeTimers();
@@ -133,11 +151,22 @@ it('stops waiting for a dialog that takes too long', async () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1_000));
     expect(toast.showError).toHaveBeenCalledExactlyOnceWith(NOT_ARRIVED);
+    expect(toast.showErrorWithReload).not.toHaveBeenCalled();
     expect(cta).toHaveAttribute('aria-disabled', 'false');
+
+    // The next press waits for the same request, which may never be answered.
+    fireEvent.click(cta);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(toast.showErrorWithReload).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Part of Parkio could not be loaded/),
+      'Reload',
+    );
   } finally {
     vi.useRealTimers();
   }
+  // The next test starts without a request under way.
   await answer();
+  await settle();
 });
 
 it('stays busy until the dialog is there, which then takes the focus and gives it back', async () => {

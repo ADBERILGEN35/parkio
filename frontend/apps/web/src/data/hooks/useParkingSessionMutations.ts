@@ -8,7 +8,6 @@ import {
   createDeleteParkingSessionMutationOptions,
 } from '@/data/mutation-options/parkingSession';
 
-
 export function useCompleteParkingSessionMutation() {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();

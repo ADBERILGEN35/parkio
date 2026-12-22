@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/test/server';
 import { ActiveParkingSessionErrorCard } from './ActiveParkingSessionCard';
 
-const file = vi.hoisted(() => ({ fails: false, remembered: false, askedAgain: [] as string[] }));
+const file = vi.hoisted(() => ({ fails: false, stalls: false, remembered: false, askedAgain: [] as string[] }));
 
 const chunkError = () => new TypeError('Failed to fetch dynamically imported module: /assets/Details.js');
 
@@ -32,7 +32,7 @@ vi.mock('@/lib/importAgain', async (importOriginal) => {
   const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
   return {
     importAgain: (load: () => Promise<unknown>) =>
-      importAgain(load, async (address) => {
+      importAgain(file.stalls ? () => new Promise(() => {}) : load, async (address) => {
         file.askedAgain.push(address.replace(/\d+$/, 'N'));
         if (file.fails) throw chunkError();
         return { ActiveParkingSessionDetails: Details, ParkHerePinDialog: () => null };
@@ -75,6 +75,7 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)
 
 beforeEach(() => {
   file.fails = false;
+  file.stalls = false;
   file.remembered = false;
   file.askedAgain = [];
   // The failed file is still on the server: a failed request, not a new release.
@@ -124,6 +125,27 @@ describe('ActiveParkingSessionCard, whose content loads when a record is running
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     await waitFor(() => expect(offerReload).toHaveBeenCalledExactlyOnceWith(NOT_LOADED, 'Reload'));
+  });
+
+  it('does not wait for ever for a request that nobody answers', async () => {
+    file.stalls = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await renderCard();
+      const offerReload = await spyOnReloadOffers();
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load your parked location");
+      expect(offerReload).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(offerReload).toHaveBeenCalledExactlyOnceWith(NOT_LOADED, 'Reload');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names a new version, and nothing else, when a release replaced the file', async () => {

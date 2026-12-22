@@ -15,7 +15,6 @@ import {
  * on top in the feature hooks — this module never bypasses the SDK.
  */
 
-
 export function createCompleteParkingSessionMutationOptions(
   sdk: ParkioSdk,
   queryClient: QueryClient,

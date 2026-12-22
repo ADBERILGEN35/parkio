@@ -29,16 +29,25 @@ function ask(): Promise<ParkingParts> {
 /** The parts once their file is there; they stay for the tab. */
 export const loadedParkingParts = () => loaded;
 
+/** How long the driver waits for the file. One that comes later is there for the next call. */
+const WAIT_MS = 10_000;
+
 /** Asks for the file, for what is shown next. A failure is reported and rejects; the next call asks again. */
-export const loadParkingParts = () => offerReloadWhenGone(ask);
+export const loadParkingParts = () =>
+  offerReloadWhenGone(() =>
+    Promise.race([
+      ask(),
+      new Promise<never>((_, reject) => setTimeout(reject, WAIT_MS, new Error('The parking parts took too long'))),
+    ]),
+  );
 
 /**
  * Offers the reload of the page to a driver who has asked again in vain: it also helps when a file
- * that this one imports has failed (see `importAgain`). For a file that is gone, `loadParkingParts`
- * has offered it.
+ * that this one imports has failed (see `importAgain`), or when the request got stuck. For a file
+ * that is gone, `loadParkingParts` has offered it.
  */
 export async function offerReloadAfterRetry(error: unknown): Promise<void> {
-  if (navigator.onLine && (await failedFileState(error)) === 'failed') {
+  if (navigator.onLine && (await failedFileState(error)) !== 'gone') {
     showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
   }
 }

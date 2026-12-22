@@ -30,9 +30,6 @@ export type ParkHerePhase = 'idle' | 'locating' | 'loading' | 'saving';
  */
 const MAX_ACCURACY_METERS = 100;
 
-/** How long a press waits for the dialog's file. One that comes later is there for the next press. */
-const DIALOG_WAIT_MS = 10_000;
-
 export interface ParkHereStartControlProps {
   className?: string;
   /**
@@ -56,6 +53,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const [question, setQuestion] = useState<PinQuestion | null>(null);
   const inFlightRef = useRef(false);
   const missedDialogRef = useRef(false);
+  const regionRef = useRef<HTMLDivElement>(null);
 
   const busy = phase !== 'idle';
 
@@ -66,21 +64,19 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     // The button stays busy until the dialog is there, so the dialog takes the focus from the button.
     const ask = async (next: PinQuestion) => {
       if (!loadedParkingParts()) setPhase('loading');
-      let failure: unknown;
-      await Promise.race([
-        loadParkingParts().catch((error: unknown) => {
-          failure = error;
-        }),
-        new Promise((resolve) => setTimeout(resolve, DIALOG_WAIT_MS)),
-      ]);
+      const failure = await loadParkingParts().then(
+        () => null,
+        (error: unknown) => ({ error }),
+      );
       setPhase('idle');
-      if (!authStore.getState().isAuthenticated) return;
-      if (loadedParkingParts()) {
+      // Signed out, or on another page by now.
+      if (!authStore.getState().isAuthenticated || !regionRef.current) return;
+      if (!failure) {
         setQuestion(next);
         return;
       }
       showError(t('parkingSession.start.pinFailed'));
-      if (failure && missedDialogRef.current) void offerReloadAfterRetry(failure);
+      if (missedDialogRef.current) void offerReloadAfterRetry(failure.error);
       missedDialogRef.current = true;
     };
 
@@ -190,6 +186,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
 
   return (
     <div
+      ref={regionRef}
       role="region"
       aria-label={t('parkingSession.start.regionAria')}
       data-testid="park-here-start"
