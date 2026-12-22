@@ -5,6 +5,7 @@ import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.osm.ConflationDecision;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +37,9 @@ public interface OsmImportSupportRepository {
             String qualityReportJson) {}
 
     Set<String> activeExternalIds(UUID sourceId);
+
+    /** When each active link of the source was last in its feed, by external id. */
+    Map<String, Instant> activeLastSeen(UUID sourceId);
 
     default int deactivateMissing(UUID sourceId, Set<String> seenExternalIds, Instant now) {
         return deactivateMissing(sourceId, seenExternalIds, now, false);

@@ -28,8 +28,18 @@
    requests restore with `actions/cache/restore`. Reusable workflows and local actions are not
    traced, nor are other cache actions (gradle/actions/setup-gradle), a path given only through
    GRADLE_USER_HOME, or the pull_request_target trigger.
+5. A sigstore/cosign-installer step names the cosign version of scripts/lib/cosign-pin.env in
+   `cosign-release`. Without it the installer's own default signs and verifies, and a bump of the
+   installer changes that version silently.
 
-Usage: check_workflow_security.py [workflow ...]   (default: .github/workflows/*.yml and *.yaml)
+The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
+rules 1, 2, 3 and 5 like a job, and a docker action there to rule 1 for its image. A step may use a
+local action from .github/actions only, and a job a local workflow from .github/workflows only, because
+nothing checks one that lies elsewhere.
+
+Usage: check_workflow_security.py [file ...]
+(default: .github/workflows/*.yml and *.yaml, .github/actions/**/action.yml and action.yaml; a file with
+`runs` is checked as an action, every other file, and one with `jobs` too, as a workflow)
 Exit 1 lists every problem as file: job: step: reason.
 """
 from __future__ import annotations
@@ -59,19 +69,37 @@ UNTRUSTED = re.compile(
 GRADLE_WRAPPER = re.compile(r"(?<![\w-])(?:[\w.$/{}-]*/)?gradlew(?:\.bat)?(?![\w.-])")
 CHMOD = re.compile(r"\bchmod\b[^;&|\n]*")
 GRADLE_PATH = re.compile(r"(?:^|[/\\])\.gradle(?:[/\\]|$)")
+COSIGN_INSTALLER = "sigstore/cosign-installer"
 PULL_REQUEST_GUARD = "github.event_name != 'pull_request'"
 # The guard as and_terms() returns it: without blanks and in lower case (GitHub compares strings and
 # context names without regard to case), in either operand order.
 GUARD_TERMS = {"github.event_name!='pull_request'", "'pull_request'!=github.event_name"}
 
 
-def action_problem(uses: str) -> str | None:
+def action_problem(uses: str, local: str = "./.github/actions/") -> str | None:
     uses = uses.strip()
-    if uses.startswith("./") or uses.startswith(FIRST_PARTY):
+    if uses.startswith("./"):
+        checked = uses.startswith(local) and ".." not in uses
+        return None if checked else f"{uses} is local but outside {local}, so nothing checks it"
+    if uses.startswith(FIRST_PARTY):
         return None
     if uses.startswith("docker://"):
         return None if DIGEST_PIN.match(uses) else f"{uses} is not pinned to an image digest (@sha256:...)"
     return None if COMMIT_PIN.match(uses) else f"{uses} is not pinned to a full commit SHA"
+
+
+def cosign_version() -> str:
+    text = (ROOT / "scripts" / "lib" / "cosign-pin.env").read_text(encoding="utf-8")
+    return re.search(r"^PARKIO_COSIGN_VERSION=(\S+)$", text, re.M).group(1)
+
+
+def cosign_problem(step: dict) -> str | None:
+    if step["uses"].split("@")[0].strip().lower() != COSIGN_INSTALLER:
+        return None
+    inputs = step.get("with") if isinstance(step.get("with"), dict) else {}
+    named, pinned = inputs.get("cosign-release"), cosign_version()
+    return None if named == pinned else (
+        f"cosign-release is {named or 'not set'}, but scripts/lib/cosign-pin.env pins {pinned}")
 
 
 def script_problems(text: str) -> list[str]:
@@ -172,16 +200,15 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
             problems.extend(f"{name}: {job_id}: defaults.run.shell: {problem}"
                             for problem in script_problems(default_shell(job)))
         if isinstance(job.get("uses"), str):
-            problem = action_problem(job["uses"])
+            problem = action_problem(job["uses"], local="./.github/workflows/")
             if problem:
                 problems.append(f"{name}: {job_id}: {problem}")
         java_set_up = False
         for index, step in enumerate(job.get("steps") or []):
             label = f"{name}: {job_id}: step {index + 1} ({step.get('name') or step.get('uses') or 'run'})"
             if isinstance(step.get("uses"), str):
-                problem = action_problem(step["uses"])
-                if problem:
-                    problems.append(f"{label}: {problem}")
+                problems.extend(f"{label}: {problem}"
+                                for problem in (action_problem(step["uses"]), cosign_problem(step)) if problem)
                 java_set_up = java_set_up or step["uses"].split("@")[0].strip().lower() == "actions/setup-java"
             if isinstance(step.get("run"), str) and runs_gradle(step["run"]) and not java_set_up:
                 problems.append(f"{label}: runs gradlew without an earlier actions/setup-java step in this job")
@@ -200,18 +227,36 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
     return problems
 
 
-def main(argv: list[str]) -> int:
-    workflows = ROOT / ".github" / "workflows"
-    paths = [Path(arg) for arg in argv] or sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
+def check_action(name: str, action: dict) -> list[str]:
+    runs = action.get("runs") or {}
     problems = []
+    image = runs.get("image")
+    if isinstance(image, str) and image.startswith("docker://"):
+        problem = action_problem(image)
+        problems = [f"{name}: runs.image: {problem}"] if problem else []
+    return problems + check_workflow(name, {"jobs": {"runs": {"steps": runs.get("steps")}}})
+
+
+def main(argv: list[str]) -> int:
+    github = ROOT / ".github"
+    paths = [Path(arg) for arg in argv] or sorted(
+        path for pattern in ("workflows/*.yml", "workflows/*.yaml", "actions/**/action.yml", "actions/**/action.yaml")
+        for path in github.glob(pattern))
+    problems = []
+    actions = 0
     for path in paths:
-        problems.extend(check_workflow(path.name, yaml.safe_load(path.read_text(encoding="utf-8")) or {}))
+        content = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if "runs" in content:
+            actions += 1
+            problems.extend(check_action(f"{path.parent.name}/{path.name}", content))
+        if "runs" not in content or "jobs" in content:
+            problems.extend(check_workflow(path.name, content))
     if problems:
         print("Workflow security check FAILED:\n  " + "\n  ".join(problems))
         return 1
-    print(f"Workflow security check passed: {len(paths)} workflow(s); third-party actions pinned, "
-          "no input or event field substituted into a script, Java set up before every Gradle step, "
-          "no Gradle cache saved on a pull request.")
+    print(f"Workflow security check passed: {len(paths) - actions} workflow(s) and {actions} composite action(s); "
+          "third-party actions pinned, no input or event field substituted into a script, Java set up before every "
+          "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version.")
     return 0
 
 
