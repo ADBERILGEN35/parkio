@@ -151,7 +151,6 @@ describe('an account action answered late', () => {
     },
   );
 
-  // Nobody else has signed in: what the user is told, and where the page goes, stay as they were.
   it.each(names)('ends the session of the account that is still signed in, here and in the other tabs: %s', async (name) => {
     const answerNow = await send(name, done);
     toldOtherTabs.mockClear();
@@ -162,6 +161,7 @@ describe('an account action answered late', () => {
     expect(runtime.router.state.location.pathname).toBe('/login');
   });
 
+  // Nobody else has signed in: what the user is told, and where the page goes, stay as they were.
   it.each<{ name: ActionName; answered: string; answer: () => Response; says: 'showSuccess' | 'showError' | 'showWarning'; message: string; path: string }>([
     { name: 'change the password', answered: 'done', answer: done, says: 'showSuccess', message: 'Password changed. Please sign in again.', path: '/login' },
     { name: 'change the password', answered: 'failed', answer: failed, says: 'showError', message: '', path: '/map' },

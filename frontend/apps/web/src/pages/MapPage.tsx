@@ -136,7 +136,7 @@ const NearbySpotsMap = lazy(
   ),
 );
 
-/** Asked for by a build with the assistant on, while the route still shows its own fallback. */
+/** Asked for by a build with the assistant on only; the route shows its fallback until the file is there. */
 const MapAssistant = lazy(() =>
   importAgain(() => import('@/features/smart-parking-assistant/MapAssistant')).then((m) => ({
     default: m.MapAssistant,

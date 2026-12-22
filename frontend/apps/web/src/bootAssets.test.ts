@@ -188,12 +188,17 @@ describe('boot assets', () => {
       `${repo}/packages/api-client/src/admin.ts`,
       'C:\\repo\\frontend\\packages\\api-client\\src\\analytics.ts',
       `${repo}/packages/api-client/src/appeal.ts`,
+      `${repo}/apps/web/src/features/smart-parking-assistant/MapAssistant.tsx`,
+      `${repo}/apps/web/src/lib/assistantUrlState.ts`,
     ];
 
     // AnalyticsPage was renamed: its rule matches nothing and must be named.
     expect(unmatchedRules(build).map(String)).toEqual([String(/\/src\/pages\/AnalyticsPage(\.[\w-]+)*\.tsx?$/)]);
     expect(unmatchedRules([...build, `${repo}/apps/web/src/pages/AnalyticsPage.tsx`])).toEqual([]);
     expect(unmatchedRules(build, [/\/src\/pages\/moderation\//]).map(String)).toEqual([String(/\/src\/pages\/moderation\//)]);
+    // The assistant's folder was renamed: with the switch off, nothing else would say so.
+    const assistantMoved = build.map((id) => id.replace('/smart-parking-assistant/', '/assistant/'));
+    expect(unmatchedRules(assistantMoved).map(String).filter((rule) => rule.includes('assistant'))).toHaveLength(2);
     expect(PROTECTED_ON_DEMAND.length).toBeGreaterThan(0);
   });
 

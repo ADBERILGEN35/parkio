@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_ASSISTANT_URL_STATE,
   assistantDestinationIdentityKey,
   parseAssistantUrlState,
   serializeAssistantUrlState,
@@ -29,17 +28,6 @@ describe('assistantUrlState', () => {
       destLabel: 'X',
     });
     expect(parseAssistantUrlState(params).destination).toBeNull();
-  });
-
-  it('returns empty when assistant disabled', () => {
-    const params = new URLSearchParams({
-      destLat: '38.4',
-      destLng: '27.1',
-      destLabel: 'Konak',
-    });
-    expect(parseAssistantUrlState(params, { assistantEnabled: false })).toEqual(
-      EMPTY_ASSISTANT_URL_STATE,
-    );
   });
 
   it('round-trips serialize/parse and preserves unmanaged keys', () => {

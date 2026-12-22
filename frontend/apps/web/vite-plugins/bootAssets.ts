@@ -294,11 +294,28 @@ export function protectedModulesInBoot(
 }
 
 /**
- * Every path rule a build check relies on: the protected on-demand code, the code never at start-up
- * and the page pattern of the page-chunk check. A rule that matches nothing (a file or folder
- * renamed) would turn its check off.
+ * The smart parking assistant, which the map page loads at once in a build that turns it on, and never
+ * otherwise. Like {@link STAFF_ONLY}, the second list goes by path: assistant code placed elsewhere,
+ * such as its data hooks, is not found.
  */
-export const PATH_RULES: readonly RegExp[] = [...PROTECTED_ON_DEMAND, ...NEVER_AT_START_UP, PAGE_MODULE];
+const ASSISTANT_ON_THE_MAP = /\/src\/features\/smart-parking-assistant\/MapAssistant\.tsx$/;
+const ASSISTANT_CODE: readonly RegExp[] = [
+  /\/src\/features\/smart-parking-assistant\//,
+  /\/src\/lib\/assistantUrlState\.ts$/,
+];
+
+/**
+ * Every path rule a build check relies on: the protected on-demand code, the code never at start-up,
+ * the page pattern of the page-chunk check and the assistant, whose file every build has. A rule that
+ * matches nothing (a file or folder renamed) would turn its check off.
+ */
+export const PATH_RULES: readonly RegExp[] = [
+  ...PROTECTED_ON_DEMAND,
+  ...NEVER_AT_START_UP,
+  PAGE_MODULE,
+  ASSISTANT_ON_THE_MAP,
+  ...ASSISTANT_CODE,
+];
 
 /**
  * The rules that match no module of a whole build: after a rename, a protected file would
@@ -360,10 +377,6 @@ export const VISITOR_PATHS: readonly VisitorPath[] = [
   },
 ];
 
-/** The smart parking assistant, which the map page loads at once in a build that turns it on, and never otherwise. */
-const ASSISTANT_ON_THE_MAP = /\/src\/features\/smart-parking-assistant\/MapAssistant\.tsx$/;
-const ASSISTANT_CODE = /\/src\/features\/smart-parking-assistant\//;
-
 /** The paths of a build with these VITE_ variables: {@link VISITOR_PATHS}, and the assistant where it is on. */
 export function visitorPathsOf(env: Readonly<Record<string, unknown>>): readonly VisitorPath[] {
   if (env.VITE_SMART_PARKING_ASSISTANT_ENABLED !== 'true') return VISITOR_PATHS;
@@ -385,7 +398,7 @@ export function assistantModulesOnPaths(
   return [...files]
     .map((fileName) => bundle[fileName])
     .filter(isChunk)
-    .flatMap((chunk) => (chunk.moduleIds ?? []).filter((id) => ASSISTANT_CODE.test(modulePath(id))));
+    .flatMap((chunk) => (chunk.moduleIds ?? []).filter((id) => ASSISTANT_CODE.some((rule) => rule.test(modulePath(id)))));
 }
 
 /**
@@ -534,9 +547,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (stale.length > 0) {
           this.error(
             `path rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
-              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP ' +
-              'or PAGE_MODULE in ' +
-              'vite-plugins/bootAssets.ts.',
+              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP, ' +
+              'PAGE_MODULE or the rules of the assistant in vite-plugins/bootAssets.ts.',
           );
         }
         const pathRoots = paths.flatMap(({ roots }) => roots);
@@ -552,7 +564,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (assistant.length > 0) {
           this.error(
             `the smart parking assistant is off, but a visitor's first page downloads it: ${assistant.join(', ')}. ` +
-              'Import it from features/smart-parking-assistant/MapAssistant.tsx only, which MapPage.tsx loads with import().',
+              'No file of these paths may import it statically: what the map needs of it belongs behind ' +
+              'features/smart-parking-assistant/MapAssistant.tsx, which MapPage.tsx loads with import().',
           );
         }
         const refused = protectedModulesInBoot(folded);

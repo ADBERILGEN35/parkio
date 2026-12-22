@@ -13,11 +13,6 @@ export type AssistantUrlState = {
   candidateId: string | null;
 };
 
-export const EMPTY_ASSISTANT_URL_STATE: AssistantUrlState = {
-  destination: null,
-  candidateId: null,
-};
-
 function lastValue(values: readonly string[]): string | null {
   for (let i = values.length - 1; i >= 0; i -= 1) {
     const v = values[i]?.trim() ?? '';
@@ -38,18 +33,8 @@ function parseSource(raw: string | null): DestinationSource | null {
   return SOURCES.includes(raw as DestinationSource) ? (raw as DestinationSource) : null;
 }
 
-/**
- * Parse assistant destination from URL. Malformed coords → empty assistant state.
- * When assistantEnabled is false, always returns empty (params ignored).
- */
-export function parseAssistantUrlState(
-  searchParams: URLSearchParams,
-  { assistantEnabled = true }: { assistantEnabled?: boolean } = {},
-): AssistantUrlState {
-  if (!assistantEnabled) {
-    return EMPTY_ASSISTANT_URL_STATE;
-  }
-
+/** Parse assistant destination from URL. Malformed coords → empty assistant state. */
+export function parseAssistantUrlState(searchParams: URLSearchParams): AssistantUrlState {
   const lat = parseCoord(lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLat)));
   const lng = parseCoord(lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLng)));
   const label = lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLabel));
@@ -91,11 +76,10 @@ export function parseAssistantUrlState(
 export function serializeAssistantUrlState(
   searchParams: URLSearchParams,
   state: AssistantUrlState,
-  { assistantEnabled = true }: { assistantEnabled?: boolean } = {},
 ): URLSearchParams {
   const next = stripAssistantUrlParams(searchParams);
 
-  if (!assistantEnabled || !state.destination) {
+  if (!state.destination) {
     return next;
   }
 
