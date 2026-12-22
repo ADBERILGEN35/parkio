@@ -243,6 +243,23 @@ class AdminAuditTrailHttpTest {
         assertThat(auditOf(other).get(0).path("details").path("caseReason").asText()).isEqualTo("ABUSE_REPORT");
     }
 
+    /** moderation-service forgets who decided a case when that account is deleted; the log must not name it either. */
+    @Test
+    void erasureOfTheModeratorTakesTheCaseOutOfTheirDecisions() throws Exception {
+        when(inbox.tryClaim(any(), any(), any())).thenReturn(true);
+        AuthUser moderator = saved("trail-moderator", AuthUserStatus.ACTIVE, RoleName.USER, RoleName.MODERATOR);
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), target.id(), moderator.id(), Instant.now(), null, "ABUSE_REPORT"));
+
+        transactions.executeWithoutResult(tx -> auditEvents.forgetModerationCases(moderator.id()));
+
+        JsonNode row = auditOf(target).get(0);
+        assertThat(row.path("actorUserId").asText()).isEqualTo(moderator.id().toString());
+        assertThat(row.path("reason").isNull()).isTrue();
+        assertThat(row.path("details")).isEqualTo(objectMapper.valueToTree(
+                Map.of("origin", "MODERATION", "revokedCount", 0)));
+    }
+
     /** {@code _} and {@code %} are ordinary characters of an address, not wildcards of the search. */
     @Test
     void theAddressSearchTakesWildcardCharactersLiterally() throws Exception {

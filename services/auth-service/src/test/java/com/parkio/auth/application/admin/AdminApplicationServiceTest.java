@@ -507,6 +507,22 @@ class AdminApplicationServiceTest {
         assertThat(auditEvents.saved).isEmpty();
     }
 
+    /** The decision can still be on its way when the moderator's own account is deleted; it applies all the same. */
+    @Test
+    void aDecisionOfAnErasedModeratorIsRecordedWithoutItsCase() {
+        UUID erased = seedUser("erased-mod@parkio.example", Set.of(ADMIN_ROLE), AuthUserStatus.ERASED, false);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), regularUserId, erased, NOW, null, "ABUSE_REPORT"));
+
+        assertThat(authUsers.findById(regularUserId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(auditEvents.saved).singleElement().satisfies(row -> {
+            assertThat(row.actorUserId()).isEqualTo(erased);
+            assertThat(row.reason()).isNull();
+            assertThat(row.metadataJson()).isEqualTo("{\"revokedCount\":0,\"origin\":\"MODERATION\"}");
+        });
+    }
+
     /** Only a super admin lifts a super admin's suspension in the panel, so a moderation decision needs one too. */
     @Test
     void aModerationRestoreOfASuperAdminNeedsASuperAdmin() {

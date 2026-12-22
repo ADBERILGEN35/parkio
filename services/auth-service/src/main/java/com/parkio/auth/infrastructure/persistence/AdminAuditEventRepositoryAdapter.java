@@ -82,8 +82,8 @@ public class AdminAuditEventRepositoryAdapter implements AdminAuditEventReposito
 
     @Override
     public void forgetModerationCases(UUID accountId) {
-        jpa.findByTargetResourceTypeAndTargetResourceIdAndMetadataJsonContaining(
-                        TARGET_TYPE_AUTH_USER, accountId, "\"" + AdminAuditDetails.ORIGIN_MODERATION + "\"")
+        jpa.findOfAccountWithMetadata(
+                        accountId, TARGET_TYPE_AUTH_USER, "\"" + AdminAuditDetails.ORIGIN_MODERATION + "\"")
                 .forEach(row -> {
                     AdminAuditDetails details = AdminAuditDetails.parse(row.getMetadataJson());
                     if (details != null && AdminAuditDetails.ORIGIN_MODERATION.equals(details.origin())) {

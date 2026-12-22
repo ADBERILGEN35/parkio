@@ -208,7 +208,7 @@ public class AccountErasureApplicationService {
         this.adminAuditEvents = adminAuditEvents;
     }
 
-    /** The audit log keeps that and by whom an account was suspended or restored, not the case behind it. */
+    /** The audit log keeps that and by whom an account was suspended or restored, not on which case. */
     private void forgetModerationCases(UUID userId) {
         if (adminAuditEvents != null) {
             adminAuditEvents.forgetModerationCases(userId);

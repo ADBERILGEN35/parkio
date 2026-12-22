@@ -59,11 +59,11 @@ One verification mail per address per cooldown. Within it the resend answers `42
 
 ### Audit log
 
-`GET /api/v1/admin/audit-events` (and the last 10 rows on a user's page) lists immutable `admin_audit_events` rows:
+`GET /api/v1/admin/audit-events` (and the last 10 rows on a user's page) lists `admin_audit_events` rows. Nobody can edit or delete them; only an account deletion takes something out (below):
 
 - **Every action, refused ones too.** A done action's row is written in the action's own transaction. When the action is refused or fails, a `FAILURE` row is written after its rollback, with the answer's error code. Only callers with an admin role are recorded; a request refused before it reaches the action (no reason, no role, the rate limit) is not.
 - **Account decisions made on moderation cases.** A suspension or restore from moderation-service is recorded when auth-service applies or refuses it, under the moderator who decided, with `origin: "MODERATION"`, the case id and the case's reason code. A decision it ignores leaves only a log line: one that is older than the account's current state, one about another case, or one about a banned, deleted or being-deleted account.
-- **Account deletion.** The rows about a deleted account stay, with who did what and when. The case id and the case's reason are taken out of its moderation rows when the deletion completes.
+- **Account deletion.** The rows stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made.
 - **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database.
 - **`actorEmail` / `targetEmail`** are the accounts' current addresses, read when the page is served and never stored with the row. They are null for an account that is deleted, being deleted or unknown.
 

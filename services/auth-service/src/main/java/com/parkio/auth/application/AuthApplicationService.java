@@ -1420,7 +1420,8 @@ public class AuthApplicationService {
     /**
      * An account status decided on a moderation case is an administrative action like one from the admin panel, so
      * it is in the same audit log, under the moderator who decided it and the roles their account has now. A
-     * decision that names nobody (none is sent today) cannot be attributed and is only logged.
+     * decision that names nobody (none is sent today) cannot be attributed and is only logged. When the moderator's
+     * own account is being erased meanwhile, the row leaves the case out, as erasure does with the earlier ones.
      */
     private void auditDecision(AdminAuditAction action, AdminAuditResult result, UUID moderatorId, UUID targetId,
                                AdminAuditDetails details) {
@@ -1429,11 +1430,14 @@ public class AuthApplicationService {
                     action, targetId);
             return;
         }
-        Set<String> moderatorRoles = authUsers.findById(moderatorId)
-                .map(moderator -> moderator.roles().stream().map(role -> role.name().name())
+        Optional<AuthUser> moderator = authUsers.findById(moderatorId);
+        Set<String> moderatorRoles = moderator
+                .map(account -> account.roles().stream().map(role -> role.name().name())
                         .collect(Collectors.toSet()))
                 .orElse(Set.of());
-        adminAudit.record(action, result, moderatorId, moderatorRoles, targetId, details.caseReason(), details);
+        AdminAuditDetails kept = moderator.filter(account -> account.status().isErasureLocked()).isPresent()
+                ? details.withoutCase() : details;
+        adminAudit.record(action, result, moderatorId, moderatorRoles, targetId, kept.caseReason(), kept);
     }
 
     private boolean actsAsSuperAdmin(UUID moderatorId) {
