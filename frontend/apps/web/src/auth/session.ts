@@ -636,12 +636,12 @@ export function createAuthSession({
       // Under the lock every revoke waits its turn, so a sign-out that is no longer pending was
       // ended by a sign-in, whose session must be left alone.
       const signOut = pendingSignOut();
-      const signedOut = signedOutSince(epochAtStart);
-      if (signOut !== null || (!holdsLock && signedOut)) {
+      if (signOut !== null || (!holdsLock && signedOutSince(epochAtStart))) {
         // The pending sign-out can be another account's by now, while the cookie is this tab's again,
-        // whose own sign-out is over: both have to end.
+        // whose own sign-out is over: both have to end. A tab that was only told of the other
+        // account's sign-out keeps its cookie.
         const pendingForAnother = ![undefined, result.user.id].includes(signedOutAccount(signOut));
-        if (signOut === null || (signedOut && result.user.id === accountAtStart && pendingForAnother)) {
+        if (signOut === null || (signedOutHere && result.user.id === accountAtStart && pendingForAnother)) {
           markSignOutPending(accountAtStart);
         }
         // Where the sign-out was another account's, the refreshed session goes on below.

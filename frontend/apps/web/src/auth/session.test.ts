@@ -2435,6 +2435,64 @@ describe('a sign-out while a refresh is in flight', () => {
       await expect(tabC.session.refreshThroughSdk()).resolves.toMatch(/^access-/);
     });
 
+    // The signed-out tab closed before the server answered, so every tab heard of the sign-out. The
+    // other account's session was not signed out of, and its cookie stays.
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])("keeps the other account's session when its refresh answers after the signed-out tab closed (%s)", async (_label, locks) => {
+      if (locks) installLocks();
+      const { tabA, tabB } = await supersededTab();
+      server.hold('refresh');
+      const refreshing = tabB.session.refreshThroughSdk();
+      await settle();
+      // With Web Locks the sign-out's request waits for the refresh anyway.
+      if (!locks) server.hold('logout');
+      void tabA.session.logout();
+      await settle();
+      window.dispatchEvent(new Event('pagehide'));
+      deliverSignOut(tabB);
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it("keeps the other account's session when a third one's sign-out is pending as this tab's refresh answers (no Web Locks)", async () => {
+      const { tabA } = await supersededTab();
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      await tabA.session.logout();
+      const tabC = openTab(false);
+      await tabC.session.signIn(() => server.signInAs({ ...user, id: 'user-third' }, 'access-third'));
+      server.hold('logout');
+      const signingOut = tabC.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await signingOut;
+
+      refresh.answer();
+      await expect(refreshing).resolves.toBeNull();
+
+      expect(tabA.store.getState().lifecycle).toBe('anonymous');
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it('no longer listens for sign-outs in other tabs once its session handling has ended', () => {
+      const tab = openTab(true);
+      tab.session.dispose();
+      localStorage.setItem('parkio.signOutPending', `value ${user.id}`);
+
+      deliverPendingSignOut();
+
+      expect(tab.store.getState().user?.id).toBe(user.id);
+    });
+
     it('tells no tab of a late 401 after the sign-out', async () => {
       const { tabA } = await supersededTab();
       await tabA.session.logout();
