@@ -13,6 +13,7 @@ import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
+import { isListedSpot } from '@/lib/communityWarning';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 
@@ -95,9 +96,13 @@ const STATUS_NOTES: Record<Exclude<ParkingStatus, 'REJECTED'>, string> = {
 function OutcomeNote({ spot }: { spot: Spot }) {
   const { t } = useTranslation(['parking', 'map']);
   const code = spot.rejection?.code;
+  // An older server does not say it; the status note then covers both cases.
+  const leftTheMap = spot.status === 'SUSPICIOUS' && !isListedSpot(spot);
   const note =
     spot.status !== 'REJECTED'
-      ? STATUS_NOTES[spot.status]
+      ? leftTheMap
+        ? 'mySpots.suspiciousRemovedNote'
+        : STATUS_NOTES[spot.status]
       : spot.rejection
         ? `rejection.codes.${isKnownRejectionCode(code) ? code : 'UNKNOWN'}`
         : null;

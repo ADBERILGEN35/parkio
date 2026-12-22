@@ -248,6 +248,27 @@ describe('MySpotsPage', () => {
     }
   });
 
+  it('tells a reported spot that is still listed from one that left the map (MM-11)', async () => {
+    const reported: Spot = {
+      ...spot,
+      status: 'SUSPICIOUS',
+      expiresAt: new Date(Date.now() + 5.5 * 60_000).toISOString(),
+    };
+    useMySpotsHandlers([
+      { ...reported, communityWarning: 'MAYBE_TAKEN' },
+      { ...reported, id: `${spot.id.slice(0, -1)}7`, addressText: '7 Pier Street', communityWarning: null },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const [warned, removed] = await screen.findAllByRole('listitem');
+    expect(warned).toHaveTextContent('A driver reported that this spot may be taken.');
+    expect(warned).toHaveTextContent('After one report it stays on the map with a warning');
+    expect(warned).toHaveTextContent('5m left');
+    expect(removed).toHaveTextContent('Drivers reported a problem with this spot; it is no longer on the map.');
+    expect(removed).not.toHaveTextContent('it stays on the map');
+    expect(removed).not.toHaveTextContent('left');
+  });
+
   it('lists each shared spot as a list item', async () => {
     useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}9`, addressText: '9 Pier Road' }]);
     renderWithProviders(<MySpotsPage />, {

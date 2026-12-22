@@ -195,6 +195,7 @@
     "activeNote": "Haritada yayında; diğer sürücüler görüyor.",
     "verifiedNote": "Haritada yayında; başka bir sürücü müsait olduğunu doğruladı.",
     "suspiciousNote": "Bu yer için olumsuz bildirim var. Tek bildirimde haritada uyarıyla kalır, ikincisinde haritadan kalkar.",
+    "suspiciousRemovedNote": "Bu yer için olumsuz bildirim var; artık haritada gösterilmiyor.",
     "filledNote": "Bu yer artık dolu; haritada gösterilmiyor."
   },
   "reports": {
