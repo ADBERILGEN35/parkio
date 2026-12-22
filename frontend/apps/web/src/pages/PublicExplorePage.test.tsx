@@ -838,6 +838,32 @@ describe('PublicExplorePage', () => {
       expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
     });
 
+    it('drops the single answer of a search typed before the button was pressed (WM-17)', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum{Enter}');
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+
+      answerSearch();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+    });
+
     it('says nothing about a position that fails after "Search this area"', async () => {
       const answer = await pressLocateAndWait();
       await userEvent.click(screen.getByTestId('user-drags-map'));

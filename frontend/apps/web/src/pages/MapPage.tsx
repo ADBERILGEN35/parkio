@@ -1205,9 +1205,9 @@ function MapView({
 
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
-  // Only the last question counts, as in the share wizard: every search raises the number, except the
-  // ones the page starts with on its own (`automatic`: the first position, the default centre). A
-  // position or a saved home asked for before that moves nothing any more.
+  // Only the last question counts, as in the share wizard: every search raises the number, except one
+  // that was `counted` when it was asked (a position, the saved home) and the page's own around the
+  // default centre. A position, a home or a typed search asked for before that moves nothing any more.
   const questionRef = useRef(0);
   const runSearch = useCallback(
     (
@@ -1215,13 +1215,13 @@ function MapView({
       {
         reveal = true,
         defaultCenter = false,
-        automatic = defaultCenter,
-      }: { reveal?: boolean; defaultCenter?: boolean; automatic?: boolean } = {},
+        counted = defaultCenter,
+      }: { reveal?: boolean; defaultCenter?: boolean; counted?: boolean } = {},
     ) => {
       searchCommittedRef.current = true;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
-      if (!automatic) questionRef.current += 1;
+      if (!counted) questionRef.current += 1;
       // A notice about the position speaks of the search before this one, or of the default centre.
       if (!defaultCenter) setGeoError(null);
       setParams(values);
@@ -1511,7 +1511,12 @@ function MapView({
         searchWithoutPosition('unavailable', { initial });
         return;
       }
+      // The page's own first request is no question of the user's: it gives way to a search made
+      // before its answer, and to the saved home.
       const question = initial ? questionRef.current : ++questionRef.current;
+      const outdated = () =>
+        question !== questionRef.current ||
+        (initial && searchCommittedRef.current && !defaultCenterSearchRef.current);
       setGeoStatus('locating');
       setGeoError(null);
       if (initial) setFirstPositionPending(true);
@@ -1519,7 +1524,7 @@ function MapView({
         (position) => {
           if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
-          if (question !== questionRef.current) return;
+          if (outdated()) return;
           // A late position replaces the page's default-centre search, not a search the user made,
           // nor a map the user moved since, nor one with something selected: the new answer may not
           // hold it, and the fallback never clears a selection (B2 of #1012).
@@ -1544,7 +1549,7 @@ function MapView({
             { lat, lng, ...optional },
             {
               reveal: !(initial && (restoredSelection || searchCommittedRef.current)),
-              automatic: initial,
+              counted: true,
             },
           );
           if (approximate) {
@@ -1554,7 +1559,7 @@ function MapView({
         },
         (error) => {
           if (initial) setFirstPositionPending(false);
-          if (question !== questionRef.current) {
+          if (outdated()) {
             setGeoStatus('idle');
             return;
           }
@@ -1631,11 +1636,7 @@ function MapView({
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
     setCenterSource({ kind: 'home' });
-    runSearch({
-      lat: smartReturnHomeLatitude,
-      lng: smartReturnHomeLongitude,
-      ...optional,
-    });
+    runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, ...optional }, { counted: true });
   }, [
     applyCoords,
     currentOptionalSearchFields,
@@ -2063,7 +2064,7 @@ function MapView({
             ) : null}
 
             <div className="mt-md">
-              <PlaceSearch onSelect={selectPlace} near={visibleCenter} />
+              <PlaceSearch onSelect={selectPlace} near={visibleCenter} questionRef={questionRef} />
             </div>
 
             {assistant ? (
@@ -2153,6 +2154,7 @@ function MapView({
                     placeholder={t('searchPlaceholder')}
                     onSelect={selectPlace}
                     near={visibleCenter}
+                    questionRef={questionRef}
                   />
                 </div>
               )}

@@ -466,6 +466,7 @@ export function PublicExplorePage() {
                   debounceMs={PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS}
                   retry={false}
                   near={visibleCenter}
+                  questionRef={questionRef}
                   showClear
                   clearLabel={t('explore:destinationSearchClear')}
                   onSelect={selectDestination}

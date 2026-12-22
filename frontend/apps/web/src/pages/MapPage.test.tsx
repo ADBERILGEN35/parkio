@@ -874,6 +874,27 @@ describe('MapPage', () => {
       expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
     });
 
+    it('says nothing about a position that fails once the map is at the home', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let refuse: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (_success, error) => {
+          refuse = () => error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      settings.fail = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+      act(() => refuse());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.queryByText(/Location permission was not granted/)).not.toBeInTheDocument();
+      expect(screen.getByText('Near your saved home area')).toBeInTheDocument();
+    });
+
     it('goes home when the settings come by themselves after the page has started without them', async () => {
       const { settings, searched } = serveFailingSettings();
       stubGeolocation({
@@ -4251,6 +4272,71 @@ describe('MapPage searches where the user points the map', () => {
       expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
       expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
       expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a typed search that is still on its way (WM-17)', () => {
+    async function submitAndHold(user: ReturnType<typeof userEvent.setup>) {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(GEOCODING_URL, async () => {
+          await held;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+      );
+      await user.type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      return async () => {
+        answer();
+        await act(() => wait(80));
+      };
+    }
+
+    it('does not move the map after the user has picked a point on it', async () => {
+      serveSpotOnlyAt('41.5');
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      const answer = await submitAndHold(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await answer();
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      expect(screen.getByText('Near selected map point')).toBeInTheDocument();
+    });
+
+    it('does not move the map after the user has asked for their own position', async () => {
+      serveSpotOnlyAt('38.5');
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      const user = userEvent.setup();
+      const answer = await submitAndHold(user);
+      locateAt(38.5, 27.2);
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+      await answer();
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+    });
+
+    it('moves the map when it was asked after the position, which came first', async () => {
+      serveSpotOnlyAt('38.46');
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Use my location' }));
+      const answer = await submitAndHold(user);
+      act(() => fix());
+
+      await answer();
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
     });
   });
 
