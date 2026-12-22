@@ -49,7 +49,7 @@ public class RedisWaitlistRateLimiter implements WaitlistRateLimiter {
                 .then(checkKey("waitlist:email:" + emailHash, properties.getEmailRateLimit()));
     }
 
-    /** A per-client limit of its own ({@code token-rate-limit}), far above the submission limit. */
+    /** A per-client limit of its own ({@code token-rate-limit}), above the submission limit. */
     @Override
     public Mono<Void> checkTokenAttempt(String ipHash) {
         return checkKey("waitlist:token-ip:" + ipHash, properties.getTokenRateLimit(), true);

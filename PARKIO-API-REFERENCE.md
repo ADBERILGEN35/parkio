@@ -75,7 +75,7 @@ Everything else requires a valid Bearer token.
 | Geocoding | `/geocoding/**` | 5 | 10 |
 | Admin | `/admin/**` | 20 | 40 |
 | Default (users, gamification, notifications, moderation, analytics) | rest | 30 | 60 |
-| Waitlist (extra) | `POST /waitlist` | 10/hour per IP, 3/hour per email | — |
+| Waitlist (extra) | `POST /waitlist`, `POST /waitlist/resend` (one count) | 60/hour per IP, 3/hour per email | — |
 
 Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limit's `429` does not carry it.
 
