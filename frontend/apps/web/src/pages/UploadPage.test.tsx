@@ -149,6 +149,7 @@ function renderUpload({ strict = false }: { strict?: boolean } = {}) {
       <Route path="/spots/:spotId" element={<div>Spot detail</div>} />
       <Route path="/map" element={<div>Map stub</div>} />
       <Route path="/my-spots" element={<div>My spots stub</div>} />
+      <Route path="/login" element={<div>Login stub</div>} />
     </Routes>,
     { initialEntries: ['/upload'], runtime, strict },
   );
@@ -465,6 +466,200 @@ describe('UploadPage', () => {
       expect(address).toHaveAttribute('aria-invalid', 'true');
       expect(address).toHaveAccessibleDescription('Address must be at most 512 characters 513 / 512 characters');
       expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    });
+  });
+
+  describe('a session that ends while sharing (E2E-WC-41, D-P19)', () => {
+    const DRAFT_KEY = 'parkio.shareDraft';
+    const RESTORED =
+      'The details you entered before your session ended are still here. Only the photo needs to be chosen again.';
+    const signInOther = () =>
+      runtime.authStore.getState().setSession('test-access-token', {
+        id: '6f9619ff-8b86-4d01-b42d-00cf4fc96400',
+        email: 'other@parkio.dev',
+        status: 'ACTIVE',
+        roles: ['USER'],
+      });
+
+    beforeEach(() => {
+      window.sessionStorage.clear();
+    });
+    afterEach(() => {
+      window.sessionStorage.clear();
+    });
+
+    /** What the wizard keeps of the form that `advanceToReview` fills in, plus two texts. */
+    const KEPT = {
+      values: {
+        latitude: '41.01',
+        longitude: '29.02',
+        addressText: 'Gate 4',
+        description: 'Near the gate',
+        manualLocationEdited: true,
+        suitableVehicleTypes: ['SEDAN'],
+        parkingContext: 'STREET_PARKING',
+        legalStatus: 'LEGAL',
+        violationReasons: [],
+      },
+      locationLabel: null,
+      autoAddress: null,
+      place: null,
+    };
+    const keptBy = (owner: string) => JSON.stringify({ owner, draft: KEPT });
+    const me = () => runtime.authStore.getState().user!.id;
+
+    it('keeps the details, and nothing of the photo, when the server ends the session under the create', async () => {
+      const owner = me();
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      server.use(
+        http.post(`${API_BASE}/parking/spots`, () =>
+          HttpResponse.json(apiErrorBody('UNAUTHORIZED', 'Unauthorized'), { status: 401 }),
+        ),
+        http.post(`${API_BASE}/auth/refresh-token`, () =>
+          HttpResponse.json(apiErrorBody('INVALID_REFRESH_TOKEN', 'Refused'), { status: 401 }),
+        ),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      fireEvent.change(screen.getByLabelText('Address (optional)'), { target: { value: 'Gate 4' } });
+      await completeLocationStep(user);
+      fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'Near the gate' } });
+      await completeDetailsStep(user);
+
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await waitFor(() => expect(runtime.authStore.getState().user).toBeNull());
+      // The sign-in page says that the session ended; no toast blames the details.
+      expect(runtime.authStore.getState().sessionEndedElsewhere).toBe(true);
+      expect(showError).not.toHaveBeenCalled();
+      // The whole of what is stored: no photo, no name of its file, no id of the uploaded one.
+      expect(JSON.parse(window.sessionStorage.getItem(DRAFT_KEY)!)).toEqual({ owner, draft: KEPT });
+      expect(window.sessionStorage).toHaveLength(1);
+    });
+
+    it('gives them back to the same account, asks for the photo again, and leaves no copy behind', async () => {
+      window.sessionStorage.setItem(DRAFT_KEY, keptBy(me()));
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(RESTORED)).toHaveAttribute('role', 'status');
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+      await clickNext(user);
+      expect(await screen.findByText('Choose a photo to upload')).toBeInTheDocument();
+      await completePhotoStep(user);
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      expect(screen.getByText('41.010000, 29.020000')).toBeInTheDocument();
+      await clickNext(user);
+      expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeChecked();
+      await clickNext(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+      await screen.findByRole('heading', { name: 'Spot created' });
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.lastCall![0]).toMatchObject({
+        ...KEPT.values,
+        latitude: 41.01,
+        longitude: 29.02,
+        violationReasons: undefined,
+      });
+    });
+
+    it('never shows them to another account, and forgets them when one signs in', async () => {
+      const owner = me();
+      const { router } = renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      fireEvent.change(screen.getByLabelText('Address (optional)'), { target: { value: 'Gate 4' } });
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      await act(async () => void (await router.navigate('/login')));
+      expect(screen.getByText('Login stub')).toBeInTheDocument();
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toContain(owner);
+
+      act(signInOther);
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+      await act(async () => void (await router.navigate('/upload')));
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      await completePhotoStep(user);
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+    });
+
+    it("does not read another account's details even where they were left in the storage", async () => {
+      window.sessionStorage.setItem(DRAFT_KEY, keptBy('another-account'));
+      renderUpload();
+
+      expect(await screen.findByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
+      expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it.each([
+      ['the user signs out', {}],
+      ['another account takes over this browser', { forAnotherAccount: true }],
+    ])('keeps nothing when %s', async (_case, how) => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Address (optional)'), 'Gate 4');
+
+      act(() => void runtime.authStore.getState().clearSession(how));
+
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it('keeps nothing of a form nobody filled in, or of a spot that was created', async () => {
+      renderUpload();
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+
+      act(() => void signInAs(runtime, ['USER']));
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      const user = userEvent.setup();
+      await advanceToReview(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
+    it('keeps the place a pin stands for, so moving the pin still clears the address the search filled', async () => {
+      server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+      // StrictMode, as the dev app: its second run of each effect must not lose the details.
+      const { router } = renderUpload({ strict: true });
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      act(() => void runtime.authStore.getState().clearSession({ renewalRefused: true }));
+      await act(async () => void (await router.navigate('/login')));
+
+      act(() => void signInAs(runtime, ['USER']));
+      await act(async () => void (await router.navigate('/upload')));
+      await screen.findByText(RESTORED);
+      await completePhotoStep(user);
+      expect(screen.getByText(/Selected location: Karşıyaka, İzmir/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('Vali Nevzat Ayaz Lisesi, Karşıyaka, İzmir');
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+    });
+
+    it('starts empty where a stored field is not what the form knows, and keeps the others', async () => {
+      window.sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          owner: runtime.authStore.getState().user!.id,
+          draft: { values: { addressText: 'Gate 4', suitableVehicleTypes: ['HOVERCRAFT'], latitude: { a: 1 } }, place: 'x' },
+        }),
+      );
+      renderUpload();
+      const user = userEvent.setup();
+      await screen.findByText(RESTORED);
+      await completePhotoStep(user);
+
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('Gate 4');
+      expect(screen.getByText('Not set yet')).toBeInTheDocument();
     });
   });
 

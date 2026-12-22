@@ -51,6 +51,7 @@ import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAuthStoreApi } from '@/auth/store';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -60,11 +61,13 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
+import { dropShareDraft, keepShareDraft } from '@/lib/shareDraft';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
 import { showError, showSuccess } from '@/lib/toast';
 import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
+import { readShareDraft, type ShareDraft } from './UploadPageDraft';
 import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
 import { PIN_MAX_ACCURACY_M, readBrowserPosition } from './UploadPagePosition';
 
@@ -277,6 +280,16 @@ export function UploadPage() {
   // One create key per draft: a retry of the same request reuses it, an edit replaces it (#676).
   const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
+  const authStore = useAuthStoreApi();
+  // What this account had entered when its session ended here (D-P19). It lives in the page again:
+  // the browser keeps no copy.
+  const [restored] = useState(() => readShareDraft(authStore.getState().user?.id));
+  const [showRestored, setShowRestored] = useState(false);
+  useEffect(() => {
+    dropShareDraft();
+    // Set once the page is shown: a screen reader announces a live region's text when it changes.
+    setShowRestored(restored !== null);
+  }, [restored]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
@@ -317,7 +330,7 @@ export function UploadPage() {
   }, [submitError, submitTry, uploadedMedia]);
   const [createdSpot, setCreatedSpot] = useState<Spot | null>(null);
   // Human-readable label for the current pin source (place name or map point).
-  const [locationLabel, setLocationLabel] = useState<string | null>(null);
+  const [locationLabel, setLocationLabel] = useState(restored?.locationLabel ?? null);
 
   // Cancel an in-flight media upload if the wizard unmounts mid-transfer.
   useEffect(() => {
@@ -339,7 +352,7 @@ export function UploadPage() {
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
     resolver: zodResolver(createSpotSchema),
-    defaultValues: FORM_DEFAULTS,
+    defaultValues: { ...FORM_DEFAULTS, ...restored?.values } as typeof FORM_DEFAULTS,
   });
 
   const values = watch();
@@ -402,14 +415,14 @@ export function UploadPage() {
 
   // The address the wizard filled from a place search; replaced or cleared when the pin moves,
   // so a spot is never published with the street of a place it is not at.
-  const autoAddressRef = useRef<string | null>(null);
+  const autoAddressRef = useRef(restored?.autoAddress ?? null);
   const addressIsAutoFilled = () => {
     const current = getValues('addressText') ?? '';
     return current.trim() === '' || current === autoAddressRef.current;
   };
 
   // The coordinates of the place picked from the search, until the pin leaves it.
-  const placeRef = useRef<[number, number] | null>(null);
+  const placeRef = useRef(restored?.place ?? null);
   const leavePlace = (label: string | null = t('upload.selectedMapPoint')) => {
     placeRef.current = null;
     if (autoAddressRef.current !== null && addressIsAutoFilled()) {
@@ -519,6 +532,25 @@ export function UploadPage() {
     setLocationLabel(result.secondary || result.primary);
     placeRef.current = [Number(result.lat.toFixed(6)), Number(result.lng.toFixed(6))];
   };
+
+  // The server ended the session under the wizard: the details stay for the user's return, the
+  // photo does not (D-P19). A sign-out keeps nothing, and app/runtime drops them for another account.
+  useEffect(
+    () =>
+      authStore.subscribe((state, previous) => {
+        if (!previous.user || state.user || createdSpot) return;
+        if (!state.sessionEndedElsewhere && !state.sessionRenewalRefused) return;
+        const entered = getValues();
+        if (!hasFormChanges(entered, FORM_DEFAULTS)) return;
+        keepShareDraft(previous.user.id, {
+          values: entered,
+          locationLabel,
+          autoAddress: autoAddressRef.current,
+          place: placeRef.current,
+        } satisfies ShareDraft);
+      }),
+    [authStore, createdSpot, getValues, locationLabel],
+  );
 
   // Object-URL preview for the chosen file (guarded — jsdom lacks createObjectURL).
   useEffect(() => {
@@ -795,6 +827,12 @@ export function UploadPage() {
       {leaveConfirmDialog}
     <WizardContainer>
       <WizardHeader step={step} headingRef={headingRef} />
+      <p
+        role="status"
+        className="m-0 mb-lg rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface empty:sr-only"
+      >
+        {showRestored && step === STEP_PHOTO && !file ? t('upload.detailsRestored') : ''}
+      </p>
 
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
