@@ -25,6 +25,7 @@ import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalFeedChange;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.externalsource.MunicipalTimestampProvenance;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
@@ -113,6 +114,78 @@ class MunicipalFacilitySyncServiceSetReconciliationTest {
         assertThat(result.incompleteSnapshotSkipped()).isTrue();
         verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
         verify(sources).markSuccessful(SOURCE_ID, NOW);
+    }
+
+    /** Three active car parks, the feed lists the given ones; C was last seen at the given time. */
+    private MunicipalSyncResult syncWithKnownAbsenceOfC(ArrayNode payload, List<String> listed, Instant lastSeenOfC) {
+        service = new MunicipalFacilitySyncService(
+                List.of(adapter), sources, runs, ingestWriter, setReconciliation, Clock.fixed(NOW, ZoneOffset.UTC),
+                StableRejectedRecords.defaults(), KnownFeedAbsences.parse(List.of("C|2026-07-20|2026-08-01")));
+        stubSuccessfulFetch(payload, listed.stream().map(id -> facility(id)).toList(), Set.copyOf(listed));
+        when(adapter.countAuthoritativeValidUniqueFacilityExternalIds(payload)).thenReturn(listed.size());
+        when(setReconciliation.activeExternalIds(SOURCE_ID)).thenReturn(Set.of("A", "B", "C"));
+        lenient().when(setReconciliation.activeLastSeen(SOURCE_ID))
+                .thenReturn(Map.of("A", NOW, "B", NOW, "C", lastSeenOfC));
+        return service.sync(IzumMunicipalParkingAdapter.SOURCE_KEY);
+    }
+
+    @Test
+    void aGapMadeOnlyOfAKnownAbsenceIsExplainedAndStillRemovesNothing(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("B"));
+
+        var result = syncWithKnownAbsenceOfC(payload, List.of("A", "B"), Instant.parse("2026-07-20T10:00:00Z"));
+
+        assertThat(result.incompleteSnapshotSkipped()).isTrue();
+        assertThat(result.knownAbsentFacilities()).isEqualTo(1);
+        assertThat(result.onlyKnownAbsences()).isTrue();
+        assertThat(result.activeLinkCount()).isEqualTo(3);
+        verify(setReconciliation, never()).deactivateMissing(any(), any(), any(), anyBoolean());
+        assertThat(output).contains("municipal_sync_missing_facilities sourceKey=izmir-izum-otoparklar")
+                .contains("known=1 knownIds=\"C\" unexplained=0 unexplainedIds=\"\"");
+    }
+
+    @Test
+    void anotherMissingCarParkIsNotExplainedByTheKnownOne(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+
+        var result = syncWithKnownAbsenceOfC(payload, List.of("A"), Instant.parse("2026-07-20T10:00:00Z"));
+
+        assertThat(result.incompleteSnapshotSkipped()).isTrue();
+        assertThat(result.knownAbsentFacilities()).isEqualTo(1);
+        assertThat(result.onlyKnownAbsences()).isFalse();
+        assertThat(output).contains("known=1 knownIds=\"C\" unexplained=1 unexplainedIds=\"B\"");
+    }
+
+    @Test
+    void aKnownCarParkThatCameBackAndLeftAgainIsNotExplained(CapturedOutput output) {
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("B"));
+
+        var result = syncWithKnownAbsenceOfC(payload, List.of("A", "B"), Instant.parse("2026-08-03T09:00:00Z"));
+
+        assertThat(result.incompleteSnapshotSkipped()).isTrue();
+        assertThat(result.knownAbsentFacilities()).isZero();
+        assertThat(result.onlyKnownAbsences()).isFalse();
+        assertThat(output).contains("known=0 knownIds=\"\" unexplained=1 unexplainedIds=\"C\"");
+    }
+
+    @Test
+    void aRejectedRecordIsNotExplainedByAKnownAbsence() {
+        // Every active car park but the known one is listed; the third record cannot be read.
+        ArrayNode payload = mapper.createArrayNode();
+        payload.add(record("A"));
+        payload.add(record("B"));
+        payload.add(mapper.createObjectNode());
+
+        var result = syncWithKnownAbsenceOfC(payload, List.of("A", "B"), Instant.parse("2026-07-20T10:00:00Z"));
+
+        assertThat(result.recordsRejected()).isEqualTo(1);
+        assertThat(result.incompleteSnapshotSkipped()).isTrue();
+        assertThat(result.onlyKnownAbsences()).isFalse();
     }
 
     @Test

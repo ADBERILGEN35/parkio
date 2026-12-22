@@ -379,6 +379,8 @@ YAML_PINNED = {
     "parking-service": (
         "PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER",
         "PARKIO_MUNICIPAL_ISPARK_UNCHANGED_FEED_ALERT_AFTER",
+        # The car parks known to be missing from the İZUM feed.
+        "PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES",
         "PARKIO_GEOCODING_BASE_URL",
         # The settings the municipal runbook names for tuning: operating modes, nearby duplicates, the
         # stable rejected-record set (decision D-P10), and the address search contact and limits.

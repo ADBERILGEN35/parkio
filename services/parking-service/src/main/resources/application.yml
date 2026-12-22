@@ -220,6 +220,10 @@ parkio:
       # this long. 0 disables the alert, a negative value refuses startup; public freshness and
       # counts never depend on it.
       unchanged-feed-alert-after: ${PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER:4h}
+      # Car parks known to be missing from the feed, comma separated: externalId|lastSeen|acknowledged (ISO
+      # dates, UTC). They do not count toward the incomplete-snapshot alert until they return or 45 days
+      # after the acknowledgement. Empty here; the production Compose overlay carries the current list.
+      known-absences: ${PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES:}
       user-agent: ParkioParkingService/1.0 (+https://parkio.dev)
     ispark:
       # PROVIDER-ISTANBUL-01: İstanbul / İSPARK. Default dark; enable independently of İZUM.

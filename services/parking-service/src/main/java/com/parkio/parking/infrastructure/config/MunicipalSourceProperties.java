@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.config;
 
 import com.parkio.parking.externalsource.MunicipalSourceOperatingMode;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.util.unit.DataSize;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.Errors;
@@ -471,12 +472,23 @@ public class MunicipalSourceProperties implements Validator {
          * public freshness or counts.
          */
         private Duration unchangedFeedAlertAfter = Duration.ofHours(4);
+        /**
+         * Car parks known to be missing from the feed, each {@code externalId|lastSeen|acknowledged} (ISO
+         * dates, UTC): they do not count toward the incomplete-snapshot alert until they return or the
+         * review is due. An entry that cannot be read covers nothing (see
+         * {@link com.parkio.parking.application.KnownFeedAbsences}).
+         */
+        private List<String> knownAbsences = List.of();
         private String userAgent = "ParkioParkingService/1.0 (+https://parkio.dev)";
         /** Explicit SLA mode; never inferred from schedulerEnabled alone. */
         private MunicipalSourceOperatingMode operatingMode = MunicipalSourceOperatingMode.SCHEDULED;
 
         @Override
         public String sourceName() { return "IZUM"; }
+        public List<String> getKnownAbsences() { return knownAbsences; }
+        public void setKnownAbsences(List<String> knownAbsences) {
+            this.knownAbsences = knownAbsences == null ? List.of() : List.copyOf(knownAbsences);
+        }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public MunicipalSourceOperatingMode getOperatingMode() { return operatingMode; }
