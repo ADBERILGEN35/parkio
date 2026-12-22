@@ -123,7 +123,7 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)|[Aa]rabayla/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
     const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b/u;
     expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
