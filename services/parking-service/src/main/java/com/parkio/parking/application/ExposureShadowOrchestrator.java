@@ -1,12 +1,11 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.application.exposure.ExposureShadowProcessingResult;
-import com.parkio.parking.application.exposure.SearchExposureEvidenceFactory;
 import com.parkio.parking.application.port.ExposureShadowObserverPort;
 import com.parkio.parking.domain.ParkingSpot;
-import com.parkio.parking.exposure.ExposureQueryContext;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -44,9 +43,9 @@ public class ExposureShadowOrchestrator {
             return;
         }
         try {
-            ExposureQueryContext queryContext = SearchExposureEvidenceFactory.queryContext(
-                    queryLatitude, queryLongitude, radiusMeters, limit, authenticated);
-            if (!SearchExposureEvidenceFactory.deterministicSample(queryContext, settings.samplePercent())) {
+            // Drawn per request: a hash of the query's bands picked whole areas, so a sampled area was
+            // evaluated on every search and all others never.
+            if (ThreadLocalRandom.current().nextInt(100) >= settings.samplePercent()) {
                 observer.recordRequestSkipped("NOT_SAMPLED");
                 return;
             }

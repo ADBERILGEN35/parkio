@@ -95,9 +95,8 @@ public final class CalibrationReadinessAssessor {
             reasons.add(CalibrationReadinessReason.METRIC_INSUFFICIENT_DATA);
         }
 
-        Set<CalibrationReadinessReason> blocking = EnumSet.copyOf(reasons);
-        if (!blocking.isEmpty()) {
-            CalibrationReadinessStatus status = resolveBlockingStatus(blocking, operationalFlags);
+        if (!reasons.isEmpty()) {
+            CalibrationReadinessStatus status = resolveBlockingStatus(EnumSet.copyOf(reasons), operationalFlags);
             return buildAssessment(assessmentId, report, status, reasons, assessedAt);
         }
 

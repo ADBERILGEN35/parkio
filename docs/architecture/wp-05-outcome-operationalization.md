@@ -112,7 +112,8 @@ Core symbols:
 The chosen delivery model is “transaction-local durable trigger enqueue, then independent scheduled evaluation”:
 - The lifecycle write and trigger row insert happen in the existing application transaction inside `ParkingApplicationService.enqueueOutcomeTrigger(...)`.
 - Evaluation occurs later in `OutcomeValidationTriggerJob.processPendingTriggers()` after the lifecycle transaction has committed.
-- Trigger claiming uses `OutcomeEvaluationTriggerJpaRepository.claimPendingBatch(...)` with `FOR UPDATE SKIP LOCKED`, so multiple replicas should not process the same pending row concurrently.
+- Trigger claiming uses `OutcomeEvaluationTriggerJpaRepository.lockPending(...)` with `FOR UPDATE SKIP LOCKED`, so multiple replicas should not process the same pending row concurrently.
+- A `CLAIM` trigger waits until the claim can no longer be taken back: the undo window (`parkio.parking.claim.undo-window`, `PT5M`) and one minute for a late cancel to commit. An undo withdraws the trigger in its own transaction (`OutcomeEvaluationTriggerPort.withdrawClaim(...)`): the row is marked processed and leaves no outcome. A later evaluation of the spot reads the `CLAIM_UNDONE` row and leaves the claim out of the evidence.
 
 This keeps outcome failures observational and retriable without inventing new Kafka contracts.
 
@@ -158,7 +159,7 @@ Repository adapters:
 - `OutcomeHistoryRepositoryAdapter`
 - `OutcomeEvaluationTriggerRepositoryAdapter`
 
-Retention / FK choice: the implementation currently mirrors `decision_audit` in `V20__create_decision_audit.sql` by keeping a foreign key from `outcome_history.parking_spot_id` to `parking_spots(id)` without cascade delete. That gives RESTRICT-like protection against deleting spots that still have audit history. Repository policy for long-term spot deletion retention remains open.
+Retention / FK choice: the implementation currently mirrors `decision_audit` in `V20__create_decision_audit.sql` by keeping a foreign key from `outcome_history.parking_spot_id` to `parking_spots(id)` without cascade delete. That gives RESTRICT-like protection against deleting spots that still have audit history. Section 25 has the retention of the outcomes themselves.
 
 ## 11. Snapshot schema
 
@@ -231,7 +232,7 @@ The JPA repository orders latest rows by `evaluated_at DESC, id DESC` in `Outcom
 ## 19. Concurrency model
 
 Concurrency protections now exist at two layers:
-- trigger claiming: `OutcomeEvaluationTriggerJpaRepository.claimPendingBatch(...)` uses `FOR UPDATE SKIP LOCKED`
+- trigger claiming: `OutcomeEvaluationTriggerJpaRepository.lockPending(...)` uses `FOR UPDATE SKIP LOCKED`
 - append idempotency: `outcome_history.evaluation_id` unique constraint plus `OutcomeHistoryRepositoryAdapter.append(...)` translating unique-conflict writes into `DuplicateOutcomeHistoryException`
 
 Late evidence produces a new evaluation only when it produces a distinct deterministic evaluation id (new trigger reference and/or later cutoff).
@@ -303,9 +304,25 @@ Repository guardrails preserved:
 - no caller-supplied policy version or cutoff accepted from HTTP/Kafka inputs
 - no trust mutation: `OutcomeTrustConsumerPort` remains a future boundary
 
-## 25. Retention open question
+## 25. Retention
 
-The repository now stores durable outcome history but does not yet define a business retention TTL beyond DB retention. Because the FK mirrors `decision_audit`, deleting a spot with retained outcome history is intentionally blocked today.
+`outcome-history-retention` (`OutcomeHistoryRetention`, run hourly by `ParkingRecordRetentionJob`) deletes the outcomes of a spot after 365 days, in dry run until the owner turns that off.
+
+- The unit is the spot. It is due when it has ended (`FILLED`, `EXPIRED`, `REJECTED`, `REVIEW_FAILED`), its newest outcome is older than the period and no outcome trigger of it is waiting. With only some outcomes gone, the reward claim, which asks whether the spot has a reward row, would take another one.
+- With the outcomes go the rows made from them: `trust_ledger`, `fraud_evaluation_ledger` and `pending_reward_ledger` rows, their calibration copies and attempts rows. Trust snapshots stay.
+- Each spot has its own transaction. It holds the owner's erasure fence, the spot and its outcomes; a spot another transaction holds is left whole for the next run.
+- The trust, reward and fraud claims take only outcomes inside the period, also while the job is off or in dry run. A tick reads one period of outcomes, and an outcome past the period is not evaluated any more.
+
+| Key | Env | Default |
+|-----|-----|---------|
+| `parkio.lifecycle.outcome-history-retention.enabled` | `PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED` | `true` |
+| `parkio.lifecycle.outcome-history-retention.dry-run` | `PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN` | `true` |
+| `parkio.lifecycle.outcome-history-retention.retention` | `PARKIO_OUTCOME_HISTORY_RETENTION` | `P365D` (at least `P7D`, the fraud window) |
+| `parkio.lifecycle.outcome-history-retention.batch-size` | `PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE` | `500` spots per run |
+
+Metrics: `parkio_parking_outcome_history_retention_dry_run_candidates` (rows, without the calibration copies) and `parkio_parking_outcome_history_retention_deleted_total`.
+
+Because the FK mirrors `decision_audit`, a spot with outcomes cannot be deleted.
 
 ## 26. Backward-compatibility proof
 

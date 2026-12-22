@@ -378,6 +378,8 @@ services:
       # Internal client for POST /internal/media/{id}/access-url (parkio.media.client.base-url).
       # Defaults to localhost:8084 (IDE dev); inside compose must be the service DNS name.
       PARKIO_MEDIA_SERVICE_URI: http://media-service:8084
+      # Asked which ended spots moderation still needs before the ended-spot retention deletes any.
+      PARKIO_MODERATION_SERVICE_URI: http://moderation-service:8087
       # Favourite status lookup for ranking boosts (parkio.user.client.base-url).
       PARKIO_USER_SERVICE_URI: http://user-service:8082
       PARKIO_PUBLIC_EXPLORE_ENABLED: ${PARKIO_PUBLIC_EXPLORE_ENABLED:-false}
@@ -408,10 +410,20 @@ services:
       PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN: ${PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN:-true}
       PARKIO_DECISION_AUDIT_RETENTION: ${PARKIO_DECISION_AUDIT_RETENTION:-P365D}
       PARKIO_DECISION_AUDIT_RETENTION_BATCH_SIZE: ${PARKIO_DECISION_AUDIT_RETENTION_BATCH_SIZE:-5000}
+      PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED: ${PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED:-true}
+      PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN: ${PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN:-true}
+      PARKIO_OUTCOME_HISTORY_RETENTION: ${PARKIO_OUTCOME_HISTORY_RETENTION:-P365D}
+      PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE: ${PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE:-500}
       PARKIO_CALIBRATION_RETENTION_ENABLED: ${PARKIO_CALIBRATION_RETENTION_ENABLED:-true}
       PARKIO_CALIBRATION_RETENTION_DRY_RUN: ${PARKIO_CALIBRATION_RETENTION_DRY_RUN:-true}
       PARKIO_CALIBRATION_RETENTION: ${PARKIO_CALIBRATION_RETENTION:-P180D}
       PARKIO_CALIBRATION_RETENTION_BATCH_SIZE: ${PARKIO_CALIBRATION_RETENTION_BATCH_SIZE:-5000}
+      # Ended spots with their photo (D-C4), in dry run until switched. Turn the dry run off only with a
+      # media-service image that handles ParkingSpotDeleted; an older one keeps the photo for good.
+      PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED:-true}
+      PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN:-true}
+      PARKIO_PARKING_RETENTION_ENDED_SPOTS: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS:-P365D}
+      PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE:-500}
       # Spot rules (owner decisions 2026-12-10), defaults equal to application.yml. An older image
       # does not read these keys.
       PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES: ${PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES:-false}
@@ -478,7 +490,8 @@ services:
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
       # Photos that never became a spot (D-E1): deleted after the retention once parking-service says
       # no spot uses them. Dry-run (the default) only counts; the owner switches it off after seeing
-      # the first count. Same defaults as application.yml. An older media image ignores these.
+      # the first count. Same defaults as application.yml. An older media image ignores these. The dry
+      # run does not hold back photos of spots parking-service deleted: its own dry run does (D-C4).
       PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED:-true}
       PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN:-true}
       PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION:-P3D}

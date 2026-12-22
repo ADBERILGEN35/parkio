@@ -2,6 +2,7 @@ package com.parkio.parking.application.quality;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -104,12 +105,18 @@ class MunicipalQualityReportServiceTest {
         assertThatThrownBy(() -> MunicipalQualityReportService.sectionOf(List.of(ispark), MunicipalSourceIdentity.IZUM))
                 .isInstanceOf(IllegalStateException.class);
 
-        // The report itself: with İSPARK listed first, its izum section still carries İZUM's own figures
-        // (300/900 s and 4 facilities), not İSPARK's (120/600 s).
+        // The report itself, with İSPARK listed first and its own thresholds (120/600 s): the izum section
+        // carries İZUM's figures (300/900 s and 4 facilities).
+        when(sources.findBySourceKey(MunicipalSourceIdentity.ISPARK)).thenReturn(Optional.of(
+                source(ISPARK_SOURCE_ID, MunicipalSourceIdentity.ISPARK, 120L, 600L)));
         MunicipalQualityReport report = service.overallReport(
                 List.of(MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.IZUM));
-        assertThat(report.occupancy()).extracting(OccupancyQualitySection::sourceKey)
-                .containsExactly(MunicipalSourceIdentity.ISPARK, MunicipalSourceIdentity.IZUM);
+        assertThat(report.occupancy()).extracting(
+                        OccupancyQualitySection::sourceKey, OccupancyQualitySection::agingAfterSeconds,
+                        OccupancyQualitySection::staleAfterSeconds)
+                .containsExactly(
+                        tuple(MunicipalSourceIdentity.ISPARK, 120L, 600L),
+                        tuple(MunicipalSourceIdentity.IZUM, 300L, 900L));
         assertThat(report.izum().agingAfterSeconds()).isEqualTo(300L);
         assertThat(report.izum().staleAfterSeconds()).isEqualTo(900L);
         assertThat(report.izum().facilitiesWithOccupancy()).isEqualTo(4L);

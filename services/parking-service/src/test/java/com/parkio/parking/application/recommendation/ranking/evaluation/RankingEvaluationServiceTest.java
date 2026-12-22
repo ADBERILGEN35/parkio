@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ class RankingEvaluationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-08-07T12:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final UUID USER = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     private RankingEvaluationProperties properties;
     private FakeRankingEvaluationStore store;
@@ -55,7 +57,7 @@ class RankingEvaluationServiceTest {
     @Test
     void createEvaluationWhenEnabled() {
         UUID evaluationId = service.maybeCreateEvaluation(
-                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500);
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 1200, USER);
 
         assertNotNull(evaluationId);
         assertEquals(1, store.snapshots().size());
@@ -67,11 +69,54 @@ class RankingEvaluationServiceTest {
     }
 
     @Test
+    void storedFeaturesUseTheDistanceCapOfTheRanking() throws Exception {
+        service.maybeCreateEvaluation(
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 2400, USER);
+
+        double expected = candidates().getFirst().distanceMeters() / 2400.0;
+        assertEquals(
+                expected,
+                new ObjectMapper()
+                        .readTree(store.snapshots().getFirst().featuresJson())
+                        .get(0)
+                        .get("distanceNormalized")
+                        .doubleValue(),
+                1e-9);
+    }
+
+    @Test
+    void trafficIsUnclassifiedUntilTheOperatorStatesIt() {
+        assertEquals(RankingEvaluationTrafficClass.UNKNOWN, mintedTrafficClass(USER));
+
+        properties.setTrafficClass(RankingEvaluationTrafficClass.ORGANIC);
+
+        assertEquals(RankingEvaluationTrafficClass.ORGANIC, mintedTrafficClass(USER));
+        assertEquals(RankingEvaluationTrafficClass.ORGANIC, mintedTrafficClass(null));
+    }
+
+    @Test
+    void testAccountsAreControlledQaWhateverTheInstallationServes() {
+        UUID tester = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        properties.setControlledQaUserIds(Set.of(tester));
+
+        assertEquals(RankingEvaluationTrafficClass.CONTROLLED_QA, mintedTrafficClass(tester));
+        properties.setTrafficClass(RankingEvaluationTrafficClass.ORGANIC);
+        assertEquals(RankingEvaluationTrafficClass.CONTROLLED_QA, mintedTrafficClass(tester));
+        assertEquals(RankingEvaluationTrafficClass.ORGANIC, mintedTrafficClass(USER));
+    }
+
+    private RankingEvaluationTrafficClass mintedTrafficClass(UUID requester) {
+        UUID evaluationId = service.maybeCreateEvaluation(
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 1200, requester);
+        return store.findSnapshot(evaluationId).orElseThrow().trafficClass();
+    }
+
+    @Test
     void disabledReturnsNull() {
         properties.setEnabled(false);
 
         UUID evaluationId = service.maybeCreateEvaluation(
-                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500);
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 1200, USER);
 
         assertNull(evaluationId);
         assertTrue(store.snapshots().isEmpty());
@@ -82,7 +127,7 @@ class RankingEvaluationServiceTest {
         store.failNextInserts(true);
 
         UUID evaluationId = service.maybeCreateEvaluation(
-                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500);
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 1200, USER);
 
         assertNull(evaluationId);
         assertTrue(store.snapshots().isEmpty());
@@ -91,7 +136,7 @@ class RankingEvaluationServiceTest {
     @Test
     void recordOutcomeSuccessDuplicateAndInvalidOrdinal() {
         UUID evaluationId = service.maybeCreateEvaluation(
-                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500);
+                candidates(), RankingVersion.DETERMINISTIC_V1, RankingStatus.APPLIED, false, 1500, 1200, USER);
 
         assertEquals(
                 RankingEvaluationService.OutcomeWriteResult.RECORDED,
@@ -152,7 +197,8 @@ class RankingEvaluationServiceTest {
                         + "\"reasonCodes\":[],\"deterministicScoreBucket\":\"25_50\","
                         + "\"deterministicPosition\":1}]",
                 null,
-                null));
+                null,
+                RankingEvaluationTrafficClass.UNKNOWN));
 
         ParkingException ex = assertThrows(
                 ParkingException.class,
@@ -184,7 +230,8 @@ class RankingEvaluationServiceTest {
                     null,
                     "[]",
                     null,
-                    null));
+                    null,
+                    RankingEvaluationTrafficClass.UNKNOWN));
         }
 
         assertEquals(3, service.cleanupExpired());
@@ -214,7 +261,8 @@ class RankingEvaluationServiceTest {
                         + "\"reasonCodes\":[],\"deterministicScoreBucket\":\"50_75\","
                         + "\"deterministicPosition\":0}]",
                 null,
-                null);
+                null,
+                RankingEvaluationTrafficClass.UNKNOWN);
         RankingEvaluationSnapshot live = new RankingEvaluationSnapshot(
                 UUID.randomUUID(),
                 NOW,
@@ -230,7 +278,8 @@ class RankingEvaluationServiceTest {
                 null,
                 expired.featuresJson(),
                 null,
-                null);
+                null,
+                RankingEvaluationTrafficClass.UNKNOWN);
         store.insertSnapshot(expired);
         store.insertSnapshot(live);
 

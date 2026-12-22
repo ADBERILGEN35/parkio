@@ -10,8 +10,12 @@ import com.parkio.parking.application.TrustShadowRowProcessor;
 import com.parkio.parking.application.event.UserErasureRequestedEvent;
 import com.parkio.parking.infrastructure.persistence.TrustShadowAttemptsAdapter;
 import com.parkio.parking.application.fraud.ValidatedOutcomeForFraud;
+import com.parkio.parking.application.port.FraudShadowObserverPort;
+import com.parkio.parking.application.port.ParkingOwnerFence;
 import com.parkio.parking.application.port.ParkingSpotRepository;
+import com.parkio.parking.application.port.RewardShadowObserverPort;
 import com.parkio.parking.application.port.TrustLedgerPort;
+import com.parkio.parking.application.port.TrustShadowObserverPort;
 import com.parkio.parking.application.port.TrustSnapshotReadPort;
 import com.parkio.parking.application.port.TrustSnapshotWritePort;
 import com.parkio.parking.application.port.ValidatedOutcomeForFraudReadPort;
@@ -19,6 +23,7 @@ import com.parkio.parking.application.port.ValidatedOutcomeForRewardReadPort;
 import com.parkio.parking.application.port.ValidatedOutcomeForTrustReadPort;
 import com.parkio.parking.application.reward.ValidatedOutcomeForReward;
 import com.parkio.parking.application.trust.TrustShadowFailureStage;
+import com.parkio.parking.application.trust.TrustShadowPolicy;
 import com.parkio.parking.application.trust.TrustShadowProcessingResult;
 import com.parkio.parking.application.trust.ValidatedOutcomeForTrust;
 import com.parkio.parking.domain.LegalStatus;
@@ -26,9 +31,18 @@ import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
+import com.parkio.parking.infrastructure.lifecycle.OutcomeHistoryRetention;
+import com.parkio.parking.infrastructure.persistence.FraudShadowAttemptsAdapter;
+import com.parkio.parking.infrastructure.persistence.OutcomeHistoryPeriod;
+import com.parkio.parking.infrastructure.persistence.RewardShadowAttemptsAdapter;
 import com.parkio.parking.infrastructure.persistence.TrustSnapshotRepositoryAdapter;
+import com.parkio.parking.infrastructure.persistence.ValidatedOutcomeForFraudReadRepositoryAdapter;
+import com.parkio.parking.infrastructure.persistence.ValidatedOutcomeForRewardReadRepositoryAdapter;
+import com.parkio.parking.infrastructure.persistence.ValidatedOutcomeForTrustReadRepositoryAdapter;
+import com.parkio.parking.infrastructure.persistence.jpa.OutcomeHistoryJpaRepository;
 import com.parkio.parking.infrastructure.persistence.jpa.TrustLedgerJpaRepository;
 import com.parkio.parking.infrastructure.persistence.jpa.TrustSnapshotJpaRepository;
+import com.parkio.parking.infrastructure.persistence.trust.OutcomeHistoryRecordReader;
 import com.parkio.parking.outcome.OutcomeClassification;
 import com.parkio.parking.outcome.OutcomeEvaluation;
 import com.parkio.parking.outcome.OutcomeReason;
@@ -53,8 +67,10 @@ import com.parkio.parking.trust.TrustSnapshotSchemaVersion;
 import com.parkio.parking.trust.TrustSubject;
 import com.parkio.parking.trust.TrustSubjectType;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,6 +188,21 @@ class TrustShadowPersistencePostgresIT {
     @Autowired
     private TrustShadowAttemptsAdapter attempts;
 
+    @Autowired
+    private RewardShadowAttemptsAdapter rewardAttempts;
+
+    @Autowired
+    private FraudShadowAttemptsAdapter fraudAttempts;
+
+    @Autowired
+    private OutcomeHistoryJpaRepository outcomeRows;
+
+    @Autowired
+    private OutcomeHistoryRecordReader historyReader;
+
+    @Autowired
+    private ParkingOwnerFence ownerFence;
+
     private static final AtomicBoolean FAIL_NEXT_SNAPSHOT_UPSERT = new AtomicBoolean(false);
 
     private static final AtomicBoolean FAIL_EVERY_SNAPSHOT_UPSERT = new AtomicBoolean(false);
@@ -210,6 +241,82 @@ class TrustShadowPersistencePostgresIT {
         assertThat(trustLedgerJpa.count()).isEqualTo(1);
         assertThat(trustSnapshotJpa.count()).isEqualTo(1);
         assertThat(snapshot(candidate).effectiveEvidenceCount()).isEqualTo(1);
+    }
+
+    /**
+     * The outcome retention deletes a reporter's ledger rows with their outcomes and keeps the snapshot. The
+     * reporter's next outcome adds to it; it used to start the reporter over, and the claim must not bring the
+     * deleted period back.
+     */
+    @Test
+    void afterTheRetentionAReporterKeepsTheirTrustAndOnlyOutcomesInsideThePeriodAreClaimed() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        OutcomeHistoryPeriod year = new OutcomeHistoryPeriod(Duration.ofDays(365), Clock.systemUTC());
+        for (int day = 400; day < 403; day++) {
+            assertThat(processor.process(candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                    OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(day)))).status())
+                    .isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+        }
+        jdbc.update("UPDATE parking_spots SET status = 'EXPIRED'");
+        assertThat(new OutcomeHistoryRetention(jdbc, ownerFence, transactionManager, year, true, false, 100)
+                .deleteBatch(year.start(), 100)).isEqualTo(6);
+        assertThat(trustLedgerJpa.count()).isZero();
+        ValidatedOutcomeForTrust expired = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(366)));
+        ValidatedOutcomeForTrust recent = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(364)));
+
+        List<UUID> claimed = new TransactionTemplate(transactionManager).execute(tick -> List.of(
+                        new ValidatedOutcomeForTrustReadRepositoryAdapter(outcomeRows, historyReader,
+                                TrustShadowObserverPort.noop(), attempts,
+                                new TrustShadowPolicy(TrustPolicyConfig.POLICY_VERSION), year)
+                                .claimPendingReporterOutcomes(10).stream().map(ValidatedOutcomeForTrust::outcomeRecord),
+                        new ValidatedOutcomeForRewardReadRepositoryAdapter(outcomeRows, historyReader,
+                                RewardShadowObserverPort.noop(), rewardAttempts, year)
+                                .claimPendingReporterOutcomes(10).stream().map(ValidatedOutcomeForReward::outcomeRecord),
+                        new ValidatedOutcomeForFraudReadRepositoryAdapter(outcomeRows, historyReader,
+                                FraudShadowObserverPort.noop(), fraudAttempts, year)
+                                .claimPendingReporterFraudCandidates(10).stream()
+                                .map(ValidatedOutcomeForFraud::outcomeRecord)).stream()
+                .flatMap(records -> records).map(OutcomeHistoryRecord::recordId).toList());
+
+        // Each of the three jobs takes the recent outcome and leaves the one past the period.
+        UUID inside = recent.outcomeRecord().recordId();
+        assertThat(claimed).containsExactly(inside, inside, inside).doesNotContain(expired.outcomeRecord().recordId());
+        assertThat(processor.process(recent).status()).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+        assertThat(snapshot(recent).effectiveEvidenceCount()).isEqualTo(4);
+    }
+
+    /** The reporter's oldest spot is kept because it has not ended; the spots after it go. */
+    @Test
+    void lateEvidenceKeepsTheTrustOfSpotsDeletedAfterOneThatIsKept() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        OutcomeHistoryPeriod year = new OutcomeHistoryPeriod(Duration.ofDays(365), Clock.systemUTC());
+        ValidatedOutcomeForTrust oldest = null;
+        for (int day : List.of(402, 401, 400)) {
+            ValidatedOutcomeForTrust outcome = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                    OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(day)));
+            oldest = oldest == null ? outcome : oldest;
+            assertThat(processor.process(outcome).status()).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+        }
+        jdbc.update("UPDATE parking_spots SET status = 'EXPIRED' WHERE id <> ?", oldest.outcomeRecord().parkingSpotId());
+        assertThat(new OutcomeHistoryRetention(jdbc, ownerFence, transactionManager, year, true, false, 100)
+                .deleteBatch(year.start(), 100)).isEqualTo(4);
+        assertThat(trustLedgerJpa.count()).isEqualTo(1);
+
+        ValidatedOutcomeForTrust late = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(401)).minusSeconds(60));
+        assertThat(processor.process(late).status()).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+
+        assertThat(snapshot(late).effectiveEvidenceCount()).isEqualTo(4);
+    }
+
+    /** An outcome deleted between a claim and the count of its failed run has nothing left to count. */
+    @Test
+    void aFailedRunOnAnOutcomeThatIsGoneIsNotCountedAndDoesNotFailTheTick() {
+        attempts.recordFailure(UUID.randomUUID(), TrustShadowFailureStage.SNAPSHOT_WRITE_FAILURE);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trust_shadow_outcome_attempts", Long.class)).isZero();
     }
 
     /**

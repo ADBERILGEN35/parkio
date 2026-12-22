@@ -33,13 +33,18 @@ public record CalibrationMetricValue(
     }
 
     public static CalibrationMetricValue insufficientData(CalibrationMetricType type, long numerator, long denominator) {
+        return insufficientData(type, numerator, denominator, Optional.empty());
+    }
+
+    public static CalibrationMetricValue insufficientData(
+            CalibrationMetricType type, long numerator, long denominator, Optional<String> notes) {
         return new CalibrationMetricValue(
                 type,
                 CalibrationMetricApplicability.INSUFFICIENT_DATA,
                 numerator,
                 denominator,
                 OptionalInt.empty(),
-                Optional.empty());
+                notes);
     }
 
     public static CalibrationMetricValue ratio(

@@ -78,13 +78,18 @@ public class RankingEvaluationService {
     /**
      * Mint evaluation id and persist privacy-safe snapshot. Fail-open: returns null on persistence
      * failure so public recommendation continues without evaluationId.
+     *
+     * @param distanceCapMeters the cap the public ranking used, so the stored features describe it
+     * @param requesterUserId only compared with the configured test accounts; never stored
      */
     public UUID maybeCreateEvaluation(
             List<ParkingCandidate> publicOrdered,
             RankingVersion rankingVersion,
             RankingStatus rankingStatus,
             boolean inventoryPartial,
-            int radiusMeters) {
+            int radiusMeters,
+            int distanceCapMeters,
+            UUID requesterUserId) {
         RankingEvaluationProperties.EvaluationConfiguration config = properties.snapshot();
         if (!config.enabled()) {
             return null;
@@ -97,8 +102,8 @@ public class RankingEvaluationService {
             Instant createdAt = clock.instant();
             Instant expiresAt = createdAt.plus(Duration.ofHours(config.retentionHours()));
 
-            ShadowRankingRequest request =
-                    ShadowFeatureExtractor.extract(publicOrdered, inventoryPartial, radiusMeters);
+            ShadowRankingRequest request = ShadowFeatureExtractor.extract(
+                    publicOrdered, inventoryPartial, radiusMeters, distanceCapMeters);
             List<Integer> deterministicOrder = new ArrayList<>(request.candidates().size());
             for (ShadowCandidateFeatures feature : request.candidates()) {
                 deterministicOrder.add(feature.candidateOrdinal());
@@ -125,7 +130,8 @@ public class RankingEvaluationService {
                     null,
                     featuresJson,
                     null,
-                    null);
+                    null,
+                    config.trafficClassOf(requesterUserId));
             store.insertSnapshot(snapshot);
             metrics.recordCreated();
             log.info(

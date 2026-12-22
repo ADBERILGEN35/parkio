@@ -308,6 +308,41 @@ class ErasedOwnerShadowRowsSweepPostgresIT {
         assertThat(rows(SENTINEL).values()).containsOnly(0L);
     }
 
+    /** The attempts rows have their own delete: a run that records a failure holds one while the sweep runs. */
+    @Test
+    void anAttemptsRowAnotherTransactionHoldsIsSkippedAndTakenAtALaterRun() throws Exception {
+        for (String table : ATTEMPT_TABLES) {
+            jdbc.update("DELETE FROM pending_reward_ledger");
+            UUID held = seed(SENTINEL);
+            UUID free = seed(SENTINEL);
+            for (UUID outcome : List.of(held, free)) {
+                jdbc.update("""
+                        INSERT INTO %s (outcome_history_id, attempts, next_attempt_at, last_failure, updated_at)
+                        VALUES (?, 5, now() + interval '1 day', 'LEDGER_APPEND_FAILURE', now())
+                        """.formatted(table), outcome);
+            }
+            try (Connection other = dataSource.getConnection()) {
+                other.setAutoCommit(false);
+                try (PreparedStatement lock = other.prepareStatement(
+                        "SELECT 1 FROM " + table + " WHERE outcome_history_id = ? FOR UPDATE")) {
+                    lock.setObject(1, held);
+                    lock.executeQuery().close();
+                }
+
+                erasedUserRows.deleteBatch();
+
+                // A wait for the held row would end in the lock timeout and roll the whole run back.
+                assertThat(jdbc.queryForList("SELECT outcome_history_id FROM " + table, UUID.class)).as(table)
+                        .containsExactly(held);
+                assertThat(rows(SENTINEL).values()).as(table).containsOnly(0L);
+                other.rollback();
+            }
+
+            erasedUserRows.deleteBatch();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class)).as(table).isZero();
+        }
+    }
+
     private List<Long> setAsideCounts() {
         return List.of(trustAttempts.countSetAside(), rewardAttempts.countSetAside(), fraudAttempts.countSetAside());
     }

@@ -76,7 +76,8 @@ class RankingEvaluationOfflineEvaluatorTest {
                 shadow,
                 "[]",
                 false,
-                1);
+                1,
+                RankingEvaluationTrafficClass.UNKNOWN);
     }
 
     private static RankingEvaluationOutcomeRecord outcome(

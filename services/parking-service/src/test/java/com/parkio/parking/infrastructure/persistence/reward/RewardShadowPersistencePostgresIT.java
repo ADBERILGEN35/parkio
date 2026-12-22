@@ -168,6 +168,34 @@ class RewardShadowPersistencePostgresIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM reward_shadow_outcome_attempts", Long.class)).isZero();
     }
 
+    /**
+     * A spot is rewarded once: after another outcome of it got the ledger row, no claim hands out the outcome
+     * that was set aside, so its failed runs must go with that write or they are counted as set aside for ever.
+     */
+    @Test
+    void aSetAsideOutcomeIsForgottenOnceAnotherOutcomeOfItsSpotIsWritten() {
+        UUID spotId = UUID.randomUUID();
+        ValidatedOutcomeForReward failing = candidate(fixedReporter(), spotId,
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:00:00Z"));
+        ValidatedOutcomeForReward otherSpot = candidate(fixedReporter(), UUID.randomUUID(),
+                OutcomeClassification.CONFIRMED_CORRECT, OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95,
+                Instant.parse("2026-07-28T09:10:00Z"));
+        FAILING_OUTCOMES.add(failing.outcomeRecord().recordId());
+        FAILING_OUTCOMES.add(otherSpot.outcomeRecord().recordId());
+        for (int run = 0; run < FAILED_RUNS_BEFORE_SET_ASIDE; run++) {
+            runOnce(10);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reward_shadow_outcome_attempts", Long.class)).isEqualTo(2);
+
+        outcomeHistory.append(outcomeRecord(spotId, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.MULTIPLE_AVAILABLE_VERIFICATIONS, 95, Instant.parse("2026-07-28T09:05:00Z")));
+        assertThat(runOnce(10)).containsExactly(RewardShadowProcessingResult.Status.APPENDED);
+
+        assertThat(jdbc.queryForList("SELECT outcome_history_id FROM reward_shadow_outcome_attempts", UUID.class))
+                .containsExactly(otherSpot.outcomeRecord().recordId());
+    }
+
     /** PKDB-12: a row this build cannot read must not fail the rows claimed with it, nor keep its place. */
     @Test
     void outcomeThisBuildCannotReadIsSetAsideWithoutFailingTheOthers() {

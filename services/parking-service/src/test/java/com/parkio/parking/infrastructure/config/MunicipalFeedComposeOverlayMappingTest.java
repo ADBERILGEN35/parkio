@@ -101,7 +101,7 @@ class MunicipalFeedComposeOverlayMappingTest {
         assertThat(overlayDefaults(source))
                 .containsKeys(env(source, "CONNECT_TIMEOUT"), env(source, "READ_TIMEOUT"))
                 .containsEntry(env(source, "MAX_RESPONSE_SIZE"), "16MB")
-                .containsEntry(env(source, "MAX_RESPONSE_TIME"), "30s");
+                .containsEntry(env(source, "MAX_RESPONSE_TIME"), source.equals("izum") ? "50s" : "30s");
     }
 
     private static Map<String, String> overlayDefaults(String source) throws IOException {

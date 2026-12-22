@@ -18,9 +18,9 @@ import org.junit.jupiter.api.Test;
  * Opt-in live contract probe against the official IZUM Open API.
  *
  * <p>The probe fetches through the production client with the production defaults: the official URL,
- * a 2 s connect timeout, a 27 s read timeout, a 30 s whole-response bound and two retries. The feed's
+ * a 2 s connect timeout, a 45 s read timeout, a 50 s whole-response bound and one retry. The feed's
  * first byte took 11.6-24.9 s on 2026-11-23 (#523), so the 5 s request timeout the probe used before
- * failed against the real feed (#615). A probe against a feed that does not answer takes about 87 s.
+ * failed against the real feed (#615). A probe against a feed that does not answer takes about 94 s.
  *
  * <p>Disabled unless {@code PARKIO_IZUM_LIVE_PROBE=true}. Never part of default CI.
  */

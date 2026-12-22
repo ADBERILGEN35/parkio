@@ -333,6 +333,8 @@ Duplicates are isolated from failures. Eligible ratio uses produced contribution
 `pending_reward_ledger` references `outcome_history` and `parking_spots`, but not cross-service user tables.
 This preserves internal audit linkage while avoiding cross-service cascading deletes.
 At account erasure the user's pending reward ledger rows are deleted, not moved to the erased-user id (owner decision D-C1), and outcomes of spots whose owner was erased are never claimed again.
+A spot's reward row goes with the spot's outcomes after 365 days (`outcome-history-retention`, dry run by default), and the claim takes only outcomes inside that period, so a spot is not rewarded again once its row is gone.
+A spot is rewarded once: the write of its row also clears the failed runs of its other outcomes.
 
 ## 33. PostgreSQL verification
 
@@ -389,5 +391,5 @@ It should not read pending reward ledger as if it were granted balance.
 - verifier/claimant/fill role attribution hardening
 - revision/supersession model for stronger later evidence
 - explicit settlement contract into gamification
-- retention and pseudonymization policy for internal subject UUIDs
+- pseudonymization policy for internal subject UUIDs
 - legacy shadow-vs-authority comparison once durable comparable legacy reward intent exists

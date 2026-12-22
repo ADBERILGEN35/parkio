@@ -926,6 +926,30 @@ that belong to no decision are notices of their own, as before.
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## ParkingSpotDeletedEvent
+
+- **Producer:** `parking-service` (`EndedSpotRetention`), when its retention deleted a spot that ended more than
+  `parkio.parking.retention.ended-spots` ago (default `P365D`), in the transaction of the deletion. None is sent
+  while that retention is in dry run (the default). Account erasure does not send it: media-service deletes an
+  erased owner's photos itself.
+- **Consumers:** `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`, inbox dedupe): marks
+  the photo for its clean-up, unless another spot holds it. The clean-up asks parking-service whether a spot uses
+  the photo, withdraws it, asks again after `parkio.media.unattached-cleanup.removal-grace` and deletes every
+  stored version. An event without `mediaId` is ignored. The other consumers of the topic ignore the type.
+- **Release order:** a media-service image without this consumer acknowledges the event and keeps the photo for
+  good, so parking's dry run goes off only once media-service handles it, and media-service is rolled back only
+  with that dry run on, no unpublished event and no consumer lag.
+- **Envelope:** `eventType=ParkingSpotDeleted`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key; random, so a spot deleted again after a database restore is a new event. |
+| `parkingSpotId` | UUID (string) | yes | The deleted spot (partition key). |
+| `mediaId` | UUID (string) | no | The spot's photo. Null when the spot had none (an erased owner's). |
+| `occurredAt` | timestamp (UTC) | yes | When the spot was deleted. |
+
+It names no user. **Version:** 1. **Compatibility:** append-only.
+
 ## ParkingSpotRejectionAppliedEvent
 
 - **Producer:** `parking-service`, in the transaction that applies a rejection which ends a

@@ -18,17 +18,22 @@ import java.util.Objects;
  */
 public final class ShadowFeatureExtractor {
 
-    private static final int DEFAULT_DISTANCE_CAP_METERS = 1200;
-
     private ShadowFeatureExtractor() {}
 
+    /**
+     * @param distanceCapMeters the cap the authoritative ranking scored distance with; the normalized
+     *     distance must use the same one, or the challenger sees far candidates as equally far
+     */
     public static ShadowRankingRequest extract(
-            List<ParkingCandidate> authoritativeOrdered, boolean inventoryPartial, int radiusMeters) {
+            List<ParkingCandidate> authoritativeOrdered,
+            boolean inventoryPartial,
+            int radiusMeters,
+            int distanceCapMeters) {
         Objects.requireNonNull(authoritativeOrdered, "authoritativeOrdered");
         List<ParkingCandidate> candidates = List.copyOf(authoritativeOrdered);
         List<ShadowCandidateFeatures> features = new ArrayList<>(candidates.size());
         for (int i = 0; i < candidates.size(); i++) {
-            features.add(toFeatures(candidates.get(i), i));
+            features.add(toFeatures(candidates.get(i), i, distanceCapMeters));
         }
         return new ShadowRankingRequest(
                 ShadowRankingConstants.REQUEST_SCHEMA_VERSION,
@@ -40,7 +45,8 @@ public final class ShadowFeatureExtractor {
                 features);
     }
 
-    public static ShadowCandidateFeatures toFeatures(ParkingCandidate candidate, int deterministicPosition) {
+    public static ShadowCandidateFeatures toFeatures(
+            ParkingCandidate candidate, int deterministicPosition, int distanceCapMeters) {
         Objects.requireNonNull(candidate, "candidate");
         String alias = "c" + deterministicPosition;
         CandidateAvailability availability = candidate.availability();
@@ -51,7 +57,7 @@ public final class ShadowFeatureExtractor {
                 alias,
                 candidate.channel().name(),
                 distanceBucket(candidate.distanceMeters()),
-                distanceNormalized(candidate.distanceMeters(), DEFAULT_DISTANCE_CAP_METERS),
+                distanceNormalized(candidate.distanceMeters(), distanceCapMeters),
                 occupancyFreshnessKind(availability),
                 availabilityBucket(availability),
                 availabilityRatioBucket(availability),

@@ -136,8 +136,11 @@ public class DecisionAuthorityApplicationService {
         ParkingSpot spot = spots.findById(parkingSpotId)
                 .orElseThrow(() -> new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND));
 
-        Optional<DecisionAuditRecord> existing = auditPort.findAuthoritativeApplied(
-                evaluationId, settings.policyVersion());
+        // While authority cannot apply anything, the legacy path decides alone and is idempotent itself: a
+        // repeated result finds the spot decided and changes nothing. No audit read for every result then.
+        Optional<DecisionAuditRecord> existing = settings.enabled() && settings.canaryPercentage() > 0
+                ? auditPort.findAuthoritativeApplied(evaluationId, settings.policyVersion())
+                : Optional.empty();
         if (existing.isPresent()) {
             ParkingSpotStatus current = spot.status();
             AiValidationApplyOutcome noop = new AiValidationApplyOutcome(
@@ -287,7 +290,8 @@ public class DecisionAuthorityApplicationService {
 
         AiValidationApplyOutcome applied;
         try {
-            applied = parking.applyAuthoritativeFullPublish(parkingSpotId, evaluationId, occurredAt);
+            applied = parking.applyAuthoritativeFullPublish(
+                    parkingSpotId, evaluationId, occurredAt, policyVersion);
         } catch (RuntimeException ex) {
             observer.recordFallback(AuthorityFallbackReason.TRANSITION_CONFLICT);
             observer.recordDuration(elapsed(started));

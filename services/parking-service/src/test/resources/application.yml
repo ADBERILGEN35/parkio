@@ -71,6 +71,10 @@ parkio:
       enabled: false
     calibration-retention:
       enabled: false
+    outcome-history-retention:
+      enabled: false
+      # The shadow jobs claim only outcomes inside this period; tests use fixed dates that get older.
+      retention: P36500D
   auth:
     client:
       base-url: http://localhost:0
@@ -83,18 +87,25 @@ parkio:
       base-url: http://localhost:0
       connect-timeout: 1s
       read-timeout: 1s
+  moderation:
+    client:
+      base-url: http://localhost:0
+      connect-timeout: 1s
+      read-timeout: 1s
   user:
     client:
       # No user-service in tests: fail-open favourite lookup uses unroutable port.
       base-url: http://localhost:0
-      connect-timeout: 1s
-      read-timeout: 1s
+      lookup-budget: 300ms
   spa:
     recommendations:
       enabled: false
     ranking:
       enabled: false
   parking:
+    # Runs only where a test drives it.
+    retention:
+      ended-spots-enabled: false
     outcome:
       max-processing-attempts: 3
     search:

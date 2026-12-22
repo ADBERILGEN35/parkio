@@ -165,8 +165,147 @@ class RankingEvaluationRollupServiceTest {
         assertFalse(small.highCapacityPresent);
     }
 
+    @Test
+    void anOutcomeThatArrivesAfterItsHourWasClosedIsCountedInItsArrivalHour() {
+        UUID id = UUID.randomUUID();
+        Instant arrivalHour = HOUR.plus(Duration.ofHours(5));
+        evaluationStore.insertSnapshot(snapshot(id, List.of(0, 1, 2), List.of(1, 0, 2), HOUR.plusSeconds(10)));
+        service.processSlice(HOUR, HOUR.plus(Duration.ofHours(1)), NOW);
+        evaluationStore.insertOutcome(outcome(
+                id, 1, RankingEvaluationOutcomeType.PARKING_SESSION_STARTED, arrivalHour.plusSeconds(60)));
+
+        for (int hour = 1; hour <= 5; hour++) {
+            Instant start = HOUR.plus(Duration.ofHours(hour));
+            service.processSlice(start, start.plus(Duration.ofHours(1)), NOW);
+        }
+
+        List<RankingEvaluationRollupRecord> sessions = rollupStore.allRows().stream()
+                .filter(row -> row.outcomeType().equals("PARKING_SESSION_STARTED"))
+                .toList();
+        assertEquals(1, sessions.size());
+        assertEquals(arrivalHour, sessions.getFirst().rollupHour());
+        assertEquals(1, sessions.getFirst().outcomeCount());
+        assertEquals(1, sessions.getFirst().shadowAttachedOutcomeCount());
+        assertEquals(0, sessions.getFirst().evaluationCount());
+        assertEquals("PARKING_EVALUATION_ROLLUP_V2", sessions.getFirst().evaluationSchemaVersion());
+        // The evaluation itself is counted once, in the hour it was created.
+        var report = RankingEvaluationLongHorizonEvaluator.evaluateRollups(
+                rollupStore.allRows(), HOUR, HOUR.plus(Duration.ofHours(6)));
+        assertEquals(1, report.evaluationScaffoldCount());
+        assertEquals(1, report.parkingSession().outcomeCount());
+    }
+
+    @Test
+    void anOutcomeThatArrivesInTheGraceOfTheNextHourIsCountedOnce() {
+        UUID id = UUID.randomUUID();
+        Instant nextHour = HOUR.plus(Duration.ofHours(1));
+        evaluationStore.insertSnapshot(snapshot(id, List.of(0), null, HOUR.plusSeconds(3590)));
+        evaluationStore.insertOutcome(outcome(
+                id, 0, RankingEvaluationOutcomeType.NAVIGATION_STARTED, nextHour.plusSeconds(5)));
+
+        service.processSlice(HOUR, nextHour, NOW);
+        service.processSlice(nextHour, nextHour.plus(Duration.ofHours(1)), NOW);
+
+        assertEquals(1, rollupStore.allRows().stream()
+                .filter(row -> row.outcomeType().equals("NAVIGATION_STARTED"))
+                .mapToLong(RankingEvaluationRollupRecord::outcomeCount)
+                .sum());
+    }
+
+    @Test
+    void rawRowsAreKeptUntilEveryHourTheyCanHaveOutcomesInIsCounted() {
+        // Expired five minutes ago, and the hour of its last possible outcome is still open.
+        UUID id = UUID.randomUUID();
+        Instant created = NOW.minus(Duration.ofHours(24)).minus(Duration.ofMinutes(5));
+        evaluationStore.insertSnapshot(snapshot(id, List.of(0), null, created));
+        evaluationStore.insertOutcome(outcome(
+                id, 0, RankingEvaluationOutcomeType.PARKING_SESSION_ENDED, NOW.minus(Duration.ofMinutes(10))));
+
+        service.runRollupPass();
+        assertEquals(0, service.cleanupExpiredRawRespectingWatermark());
+        assertEquals(1, evaluationStore.outcomes().size());
+
+        RankingEvaluationRollupService later = serviceAt(NOW.plus(Duration.ofHours(2)));
+        later.runRollupPass();
+        assertEquals(1, later.cleanupExpiredRawRespectingWatermark());
+
+        assertTrue(evaluationStore.snapshots().isEmpty());
+        assertEquals(1, rollupStore.allRows().stream()
+                .filter(row -> row.outcomeType().equals("PARKING_SESSION_ENDED"))
+                .mapToLong(RankingEvaluationRollupRecord::outcomeCount)
+                .sum());
+    }
+
+    @Test
+    void rowsOlderThanTheRetentionAreStillRolledUpAndDeleted() {
+        UUID id = UUID.randomUUID();
+        evaluationStore.insertSnapshot(snapshot(id, List.of(0), null, NOW.minus(Duration.ofDays(4))));
+
+        // Four days of hours, 24 hours per pass.
+        for (int pass = 0; pass < 5; pass++) {
+            service.runRollupPass();
+        }
+
+        assertEquals(1, service.cleanupExpiredRawRespectingWatermark());
+        assertTrue(evaluationStore.snapshots().isEmpty());
+    }
+
+    @Test
+    void onlyOrganicEvidenceCountsTowardsTheEvidenceGate() {
+        assertEquals("INSUFFICIENT DATA", gateFor(RankingEvaluationTrafficClass.UNKNOWN));
+        assertEquals("INSUFFICIENT DATA", gateFor(RankingEvaluationTrafficClass.CONTROLLED_QA));
+        assertEquals("SUFFICIENT", gateFor(RankingEvaluationTrafficClass.ORGANIC));
+    }
+
+    /** The evidence gate over one hour with exactly enough outcomes, all of this traffic class. */
+    private String gateFor(RankingEvaluationTrafficClass trafficClass) {
+        FakeRankingEvaluationStore raw = new FakeRankingEvaluationStore();
+        FakeRankingEvaluationRollupStore rollups = new FakeRankingEvaluationRollupStore();
+        for (int i = 0; i < 500; i++) {
+            UUID id = UUID.randomUUID();
+            raw.insertSnapshot(snapshot(id, List.of(0), null, HOUR.plusSeconds(1), trafficClass));
+            raw.insertOutcome(outcome(id, 0, RankingEvaluationOutcomeType.RECOMMENDATION_SELECTED));
+            if (i < 100) {
+                raw.insertOutcome(outcome(id, 0, RankingEvaluationOutcomeType.NAVIGATION_STARTED));
+            }
+            if (i < 50) {
+                raw.insertOutcome(outcome(id, 0, RankingEvaluationOutcomeType.PARKING_SESSION_STARTED));
+            }
+        }
+        serviceOver(raw, rollups, NOW).processSlice(HOUR, HOUR.plus(Duration.ofHours(1)), NOW);
+        assertTrue(rollups.allRows().stream().allMatch(row -> row.evidenceSource().equals(trafficClass.name())));
+        return RankingEvaluationLongHorizonEvaluator.evaluateRollups(
+                        rollups.allRows(), HOUR, HOUR.plus(Duration.ofHours(1)))
+                .dataSufficiency()
+                .status();
+    }
+
+    private RankingEvaluationRollupService serviceAt(Instant now) {
+        return serviceOver(evaluationStore, rollupStore, now);
+    }
+
+    private RankingEvaluationRollupService serviceOver(
+            FakeRankingEvaluationStore raw, FakeRankingEvaluationRollupStore rollups, Instant now) {
+        return new RankingEvaluationRollupService(
+                properties,
+                raw,
+                rollups,
+                new RankingEvaluationRollupMetrics(new SimpleMeterRegistry()),
+                mapper,
+                Clock.fixed(now, ZoneOffset.UTC));
+    }
+
     private RankingEvaluationSnapshot snapshot(
             UUID id, List<Integer> det, List<Integer> shadow, Instant created) {
+        return snapshot(id, det, shadow, created, RankingEvaluationTrafficClass.UNKNOWN);
+    }
+
+    private RankingEvaluationSnapshot snapshot(
+            UUID id,
+            List<Integer> det,
+            List<Integer> shadow,
+            Instant created,
+            RankingEvaluationTrafficClass trafficClass) {
         String features =
                 """
                 [{"candidateOrdinal":0,"alias":"c0","channel":"MUNICIPAL_FACILITY","distanceBucket":"0_100",\
@@ -201,12 +340,18 @@ class RankingEvaluationRollupServiceTest {
                 shadow,
                 features,
                 shadow == null ? null : Boolean.FALSE,
-                shadow == null ? null : 1);
+                shadow == null ? null : 1,
+                trafficClass);
     }
 
     private RankingEvaluationOutcomeRecord outcome(
             UUID id, int ordinal, RankingEvaluationOutcomeType type) {
+        return outcome(id, ordinal, type, HOUR.plusSeconds(30));
+    }
+
+    private RankingEvaluationOutcomeRecord outcome(
+            UUID id, int ordinal, RankingEvaluationOutcomeType type, Instant arrived) {
         return new RankingEvaluationOutcomeRecord(
-                id, ordinal, type, HOUR.plusSeconds(30), RankingEvaluationPlatform.WEB, null);
+                id, ordinal, type, arrived, RankingEvaluationPlatform.WEB, null);
     }
 }

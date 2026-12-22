@@ -4,17 +4,33 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-public record CalibrationReplayComparison(CalibrationReport original, CalibrationReport replayed, boolean identical, List<String> mismatches) {
+/**
+ * A stored report next to the report its observations give when they are read again.
+ *
+ * @param compared   how many figures were compared
+ * @param mismatches the figures that differ, by name; never more than {@code compared}
+ */
+public record CalibrationReplayComparison(
+        CalibrationReport original, CalibrationReport replayed, int compared, List<String> mismatches) {
 
     public CalibrationReplayComparison {
         Objects.requireNonNull(original, "original");
         Objects.requireNonNull(replayed, "replayed");
         Objects.requireNonNull(mismatches, "mismatches");
         mismatches = List.copyOf(mismatches);
+        if (mismatches.size() > compared) {
+            throw new IllegalArgumentException("more mismatches than compared figures");
+        }
     }
 
+    public boolean identical() {
+        return mismatches.isEmpty();
+    }
+
+    /** Every figure but {@code REPLAY_MATCH_RATE}, which is the result of this comparison. */
     public static CalibrationReplayComparison of(CalibrationReport original, CalibrationReport replayed) {
         List<String> mismatches = new ArrayList<>();
+        int compared = 3;
         if (original.reportStatus() != replayed.reportStatus()) {
             mismatches.add("reportStatus:" + original.reportStatus() + "->" + replayed.reportStatus());
         }
@@ -25,27 +41,24 @@ public record CalibrationReplayComparison(CalibrationReport original, Calibratio
             mismatches.add("labeledCount:" + original.labeledCount() + "->" + replayed.labeledCount());
         }
         for (CalibrationMetricType type : CalibrationMetricType.values()) {
-            CalibrationMetricValue originalMetric = original.metric(type).orElse(null);
-            CalibrationMetricValue replayedMetric = replayed.metric(type).orElse(null);
-            if (!metricsEqual(originalMetric, replayedMetric)) {
+            if (type == CalibrationMetricType.REPLAY_MATCH_RATE) {
+                continue;
+            }
+            // All of a type: the rate by band is one metric per band.
+            List<CalibrationMetricValue> originalMetrics = metricsOf(original, type);
+            List<CalibrationMetricValue> replayedMetrics = metricsOf(replayed, type);
+            if (originalMetrics.isEmpty() && replayedMetrics.isEmpty()) {
+                continue;
+            }
+            compared++;
+            if (!originalMetrics.equals(replayedMetrics)) {
                 mismatches.add("metric:" + type.name());
             }
         }
-        return new CalibrationReplayComparison(original, replayed, mismatches.isEmpty(), mismatches);
+        return new CalibrationReplayComparison(original, replayed, compared, mismatches);
     }
 
-    private static boolean metricsEqual(CalibrationMetricValue left, CalibrationMetricValue right) {
-        if (left == null && right == null) {
-            return true;
-        }
-        if (left == null || right == null) {
-            return false;
-        }
-        return left.type() == right.type()
-                && left.applicability() == right.applicability()
-                && left.numerator() == right.numerator()
-                && left.denominator() == right.denominator()
-                && left.ratioBasisPoints().equals(right.ratioBasisPoints())
-                && left.notes().equals(right.notes());
+    private static List<CalibrationMetricValue> metricsOf(CalibrationReport report, CalibrationMetricType type) {
+        return report.metrics().stream().filter(metric -> metric.type() == type).toList();
     }
 }

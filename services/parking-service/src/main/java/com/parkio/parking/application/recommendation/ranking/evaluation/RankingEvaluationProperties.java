@@ -1,5 +1,9 @@
 package com.parkio.parking.application.recommendation.ranking.evaluation;
 
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -15,6 +19,13 @@ public class RankingEvaluationProperties {
     private boolean cleanupEnabled = true;
     private long cleanupFixedDelayMs = 900_000L;
     private int cleanupBatchSize = 500;
+    /**
+     * What the operator states about the traffic of this installation. UNKNOWN until then: evidence
+     * nobody classified must not satisfy the organic evidence gate.
+     */
+    private RankingEvaluationTrafficClass trafficClass = RankingEvaluationTrafficClass.UNKNOWN;
+    /** Test accounts: their evaluations are always CONTROLLED_QA. Compared at mint, never stored. */
+    private Set<UUID> controlledQaUserIds = Set.of();
 
     /** WP-SPA-14D long-horizon privacy-safe rollups. Default off. */
     private boolean rollupEnabled = false;
@@ -31,6 +42,8 @@ public class RankingEvaluationProperties {
                 clampedRetentionHours(),
                 cleanupEnabled,
                 Math.max(1, cleanupBatchSize),
+                trafficClass == null ? RankingEvaluationTrafficClass.UNKNOWN : trafficClass,
+                controlledQaUserIds,
                 rollupEnabled,
                 clampedRollupRetentionDays(),
                 clampedGraceMinutes(),
@@ -100,6 +113,25 @@ public class RankingEvaluationProperties {
         this.cleanupBatchSize = cleanupBatchSize;
     }
 
+    public RankingEvaluationTrafficClass getTrafficClass() {
+        return trafficClass;
+    }
+
+    public void setTrafficClass(RankingEvaluationTrafficClass trafficClass) {
+        this.trafficClass = trafficClass;
+    }
+
+    public Set<UUID> getControlledQaUserIds() {
+        return controlledQaUserIds;
+    }
+
+    public void setControlledQaUserIds(Set<UUID> controlledQaUserIds) {
+        // An empty element of the list (a comma too many) binds to null and names nobody.
+        this.controlledQaUserIds = controlledQaUserIds == null
+                ? Set.of()
+                : controlledQaUserIds.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+    }
+
     public boolean isRollupEnabled() {
         return rollupEnabled;
     }
@@ -161,10 +193,20 @@ public class RankingEvaluationProperties {
             int retentionHours,
             boolean cleanupEnabled,
             int cleanupBatchSize,
+            RankingEvaluationTrafficClass trafficClass,
+            Set<UUID> controlledQaUserIds,
             boolean rollupEnabled,
             int rollupRetentionDays,
             int rollupGraceMinutes,
             int rollupMaxSlicesPerPass,
             boolean rollupCleanupEnabled,
-            int reportMinCellCount) {}
+            int reportMinCellCount) {
+
+        /** The class of an evaluation this user's request mints. */
+        RankingEvaluationTrafficClass trafficClassOf(UUID requesterUserId) {
+            return requesterUserId != null && controlledQaUserIds.contains(requesterUserId)
+                    ? RankingEvaluationTrafficClass.CONTROLLED_QA
+                    : trafficClass;
+        }
+    }
 }

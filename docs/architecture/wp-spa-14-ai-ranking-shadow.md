@@ -39,6 +39,14 @@ RecommendationApplicationService
 4. Shadow failures (timeout, throw, invalid, circuit open, budget) never affect HTTP success.
 5. No userId, destination text, lat/lng, titles, refIds, facility IDs, session IDs, or email in shadow features / store / metrics labels.
 
+## Store and circuit breaker
+
+- `BoundedShadowEvaluationStore` holds the last evaluations only. A request that is not evaluated (not sampled,
+  circuit open, no free slot, no candidates) is counted in `skipped{reason=...}` and takes no place in it.
+- Five failures in a row open the circuit for 30 s. A timeout is a failure like an exception. An invalid answer
+  is not: the ranker answered.
+- The normalized distance uses `parkio.spa.ranking.distance-cap-meters`, the cap of the public ranking.
+
 ## Privacy
 
 `ShadowFeatureExtractor` emits only:

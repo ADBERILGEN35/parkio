@@ -47,9 +47,9 @@ public class RewardShadowRowProcessor {
             if (processed.status() == RewardShadowProcessingResult.Status.FAILED) {
                 status.setRollbackOnly();
             } else if (processed.status() != RewardShadowProcessingResult.Status.SKIPPED) {
-                // With the ledger row that took the outcome out of the claim; a duplicate leaves
+                // With the ledger row that took the spot's outcomes out of the claim; a duplicate leaves
                 // the transaction usable (the ledger insert does nothing on a conflict).
-                attempts.clear(outcomeId);
+                attempts.clearSpot(candidate.outcomeRecord().parkingSpotId());
             }
             return processed;
         }), "result");

@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -169,6 +170,163 @@ class TrustShadowApplicationServiceTest {
     }
 
     /**
+     * The outcome retention deletes a reporter's old ledger rows and keeps the snapshot: the next evidence
+     * adds to what the reporter had, it does not start them over.
+     */
+    @Test
+    void evidenceAfterTheRetentionDeletedEveryRowGoesOnFromTheKeptSnapshot() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        RecordingLedger ledger = new RecordingLedger(false);
+        RecordingSnapshots snapshots = new RecordingSnapshots();
+        TrustShadowApplicationService service = service(ledger, snapshots);
+        Instant at = Instant.parse("2026-07-28T10:00:00Z");
+        process(service, reporter, at);
+        process(service, reporter, at.plus(Duration.ofMinutes(1)));
+        List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+        ledger.entries.clear();
+        process(service, reporter, at.plus(Duration.ofMinutes(2)));
+
+        all.addAll(ledger.entries);
+        assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(3);
+        assertThat(snapshots.current).isEqualTo(rebuild(all));
+    }
+
+    /** The same for evidence that comes out of order: the fold starts from what the deleted rows added up to. */
+    @Test
+    void outOfOrderEvidenceAfterTheRetentionKeepsWhatTheDeletedRowsAddedUpTo() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        // Between the rows that are left, and before all of them.
+        for (int evidenceAtSecond : List.of(180, 90)) {
+            RecordingLedger ledger = new RecordingLedger(false);
+            RecordingSnapshots snapshots = new RecordingSnapshots();
+            TrustShadowApplicationService service = service(ledger, snapshots);
+            Instant at = Instant.parse("2026-07-28T10:00:00Z");
+            process(service, reporter, at);
+            process(service, reporter, at.plus(Duration.ofMinutes(1)));
+            process(service, reporter, at.plus(Duration.ofMinutes(2)));
+            process(service, reporter, at.plus(Duration.ofMinutes(4)));
+            List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+            ledger.entries.removeIf(entry -> entry.evaluatedAt().isBefore(at.plus(Duration.ofMinutes(2))));
+            all.removeAll(ledger.entries);
+            process(service, reporter, at.plus(Duration.ofSeconds(evidenceAtSecond)));
+
+            all.addAll(ledger.entries);
+            assertThat(ledger.entries).hasSize(3);
+            assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(5);
+            assertThat(snapshots.current).isEqualTo(rebuild(all));
+        }
+    }
+
+    /**
+     * The retention deletes a spot at a time, so a spot it keeps can have older rows than the spots it
+     * deletes: the missing rows then lie between the ones that are left, or after them.
+     */
+    @Test
+    void outOfOrderEvidenceKeepsWhatRowsDeletedFromTheMiddleOrTheEndOfTheHistoryAddedUpTo() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        for (Set<Integer> deletedMinutes : List.of(Set.of(1, 2), Set.of(2, 4), Set.of(0, 1, 2, 4))) {
+            RecordingLedger ledger = new RecordingLedger(false);
+            RecordingSnapshots snapshots = new RecordingSnapshots();
+            TrustShadowApplicationService service = service(ledger, snapshots);
+            Instant at = Instant.parse("2026-07-28T10:00:00Z");
+            for (int minute : List.of(0, 1, 2, 4)) {
+                process(service, reporter, at.plus(Duration.ofMinutes(minute)));
+            }
+            List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+            ledger.entries.removeIf(entry ->
+                    deletedMinutes.contains((int) Duration.between(at, entry.evaluatedAt()).toMinutes()));
+            all.removeAll(ledger.entries);
+            // Twice: the snapshot the first one stores has to account for the missing rows as well.
+            process(service, reporter, at.plus(Duration.ofMinutes(3)));
+            process(service, reporter, at.plus(Duration.ofSeconds(90)));
+
+            all.addAll(ledger.entries);
+            assertThat(snapshots.current).as("deleted %s", deletedMinutes).isEqualTo(rebuild(all));
+            assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(6);
+            assertThat(ledger.entries).allSatisfy(entry ->
+                    assertThat(new TrustReplayer().replay(entry).identical()).isTrue());
+        }
+    }
+
+    /** Under trust-policy-v2 a spot counts once, with its last evidence, and its rows are deleted together. */
+    @Test
+    void underV2OutOfOrderEvidenceKeepsWhatTheDeletedSpotsAddedUpTo() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID kept = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        UUID deleted = UUID.fromString("44444444-4444-4444-4444-444444444444");
+        UUID late = UUID.fromString("55555555-5555-5555-5555-555555555555");
+        RecordingLedger ledger = new RecordingLedger(false);
+        RecordingSnapshots snapshots = new RecordingSnapshots();
+        TrustShadowApplicationService service = new TrustShadowApplicationService(ledger, snapshots, snapshots,
+                TrustShadowObserverPort.noop(), Clock.fixed(Instant.parse("2026-07-28T11:00:00Z"), ZoneOffset.UTC),
+                new TrustShadowPolicy(TrustPolicyConfig.POLICY_VERSION_V2));
+        Instant at = Instant.parse("2026-07-28T10:00:00Z");
+        processV2(service, reporter, kept, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, at);
+        processV2(service, reporter, deleted, OutcomeClassification.LIKELY_INCORRECT,
+                OutcomeReason.NEGATIVE_VERIFICATION, at.plus(Duration.ofMinutes(1)));
+        processV2(service, reporter, deleted, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, at.plus(Duration.ofMinutes(2)));
+        processV2(service, reporter, kept, OutcomeClassification.CONFIRMED_INCORRECT,
+                OutcomeReason.MODERATOR_REJECTION, at.plus(Duration.ofMinutes(4)));
+        List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+        ledger.entries.removeIf(entry -> entry.evidence().evidenceGroupId().equals(deleted));
+        assertThat(ledger.entries).hasSize(2);
+        all.removeAll(ledger.entries);
+        processV2(service, reporter, late, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, at.plus(Duration.ofMinutes(3)));
+
+        all.addAll(ledger.entries);
+        List<TrustLedgerEntry> ordered = all.stream()
+                .sorted(Comparator.comparing(TrustLedgerEntry::evaluatedAt)).toList();
+        TrustLedgerFold whole = new TrustLedgerFold(new TrustEngine(), new TrustEngine().initialSnapshot(
+                ordered.get(0).subject(), ordered.get(0).domain(), TrustLedgerFold.contextOf(ordered.get(0))));
+        ordered.forEach(whole::apply);
+        assertThat(snapshots.current).isEqualTo(whole.snapshot());
+        assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(3);
+    }
+
+    private static void processV2(TrustShadowApplicationService service, UUID reporter, UUID spot,
+            OutcomeClassification classification, OutcomeReason reason, Instant evaluatedAt) {
+        assertThat(service.process(new ValidatedOutcomeForTrust(
+                outcome(spot, classification, reason, 95, evaluatedAt), reporter)).status())
+                .isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+    }
+
+    /** A snapshot that lacks a row of the ledger says nothing about deleted rows: the fold repairs it. */
+    @Test
+    void aSnapshotWithLessThanItsRowsIsRepairedByTheFold() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        RecordingLedger ledger = new RecordingLedger(false);
+        RecordingSnapshots snapshots = new RecordingSnapshots();
+        TrustShadowApplicationService service = service(ledger, snapshots);
+        Instant at = Instant.parse("2026-07-28T10:00:00Z");
+        process(service, reporter, at);
+        TrustSnapshot afterOne = snapshots.current;
+        process(service, reporter, at.plus(Duration.ofMinutes(2)));
+
+        snapshots.current = afterOne;
+        process(service, reporter, at.plus(Duration.ofMinutes(1)));
+
+        assertThat(snapshots.current).isEqualTo(rebuild(ledger.entries));
+    }
+
+    private static TrustShadowApplicationService service(RecordingLedger ledger, RecordingSnapshots snapshots) {
+        return new TrustShadowApplicationService(ledger, snapshots, snapshots, TrustShadowObserverPort.noop(),
+                Clock.fixed(Instant.parse("2026-07-28T11:00:00Z"), ZoneOffset.UTC));
+    }
+
+    private static void process(TrustShadowApplicationService service, UUID reporter, Instant evaluatedAt) {
+        assertThat(service.process(candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt)).status())
+                .isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+    }
+
+    /**
      * trust-policy-v2 (D-C2) with evidence of one spot that arrives out of order: the update refolds the
      * ledger in canonical order, so the moderator's rejection (10:05) replaces the confirmation (10:00)
      * and holds against the later negative verification (10:10).
@@ -245,8 +403,17 @@ class TrustShadowApplicationServiceTest {
             OutcomeReason reason,
             int confidence,
             Instant evaluatedAt) {
+        return outcome(UUID.fromString("22222222-2222-2222-2222-222222222222"), classification, reason, confidence,
+                evaluatedAt);
+    }
+
+    private static OutcomeHistoryRecord outcome(
+            UUID spotId,
+            OutcomeClassification classification,
+            OutcomeReason reason,
+            int confidence,
+            Instant evaluatedAt) {
         Instant publishedAt = evaluatedAt.minus(Duration.ofHours(1));
-        UUID spotId = UUID.fromString("22222222-2222-2222-2222-222222222222");
         OutcomePolicyVersion policyVersion = OutcomePolicyVersion.of("outcome-policy-v1");
         OutcomeTimeline timeline = OutcomeTimeline.of(publishedAt, publishedAt.plus(Duration.ofMinutes(10)), List.of());
         OutcomeEvaluation evaluation = new OutcomeEvaluation(

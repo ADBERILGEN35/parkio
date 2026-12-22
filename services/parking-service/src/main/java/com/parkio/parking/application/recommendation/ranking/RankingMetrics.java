@@ -49,6 +49,11 @@ public class RankingMetrics {
                 .record(durationNanos, TimeUnit.NANOSECONDS);
     }
 
+    /** The lookup was not tried: it failed repeatedly and is paused. */
+    public void recordFavouriteLookupSkipped() {
+        registry.counter("parkio.spa.ranking.favourite_lookup", "outcome", "skipped").increment();
+    }
+
     public void recordTopChannel(String channel) {
         registry.counter("parkio.spa.ranking.top_channel", "channel", channel).increment();
     }

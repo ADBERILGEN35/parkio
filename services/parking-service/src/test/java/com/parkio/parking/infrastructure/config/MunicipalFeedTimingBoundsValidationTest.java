@@ -215,14 +215,16 @@ class MunicipalFeedTimingBoundsValidationTest {
     @ParameterizedTest
     @ValueSource(strings = {"izum", "ispark", "anpark", "konya", "kayseri"})
     void theErrorNamesTheSourceTheValuesAndTheEnvironmentVariableThatSetThem(String source) {
+        String maxResponseTime = source.equals("izum") ? "50s" : "30s";
         runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
                         new SystemEnvironmentPropertySource(
                                 StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                                Map.of(env(source, "CONNECT_TIMEOUT"), "2s", env(source, "READ_TIMEOUT"), "40s"))))
+                                Map.of(env(source, "CONNECT_TIMEOUT"), "2s", env(source, "READ_TIMEOUT"), "60s"))))
                 .run(context -> {
                     FieldError error = IzumTimingBoundsValidationTest.fieldError(context.getStartupFailure());
                     assertThat(error.getDefaultMessage()).startsWith(envSegment(source)
-                            + " connect-timeout (2s) + read-timeout (40s) must be less than max-response-time (30s)");
+                            + " connect-timeout (2s) + read-timeout (60s) must be less than max-response-time ("
+                            + maxResponseTime + ")");
                     assertThat(String.valueOf(Origin.from(error))).contains(env(source, "READ_TIMEOUT"));
                 });
     }

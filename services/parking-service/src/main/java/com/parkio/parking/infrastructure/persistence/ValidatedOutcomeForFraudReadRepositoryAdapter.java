@@ -24,23 +24,26 @@ public class ValidatedOutcomeForFraudReadRepositoryAdapter implements ValidatedO
     private final OutcomeHistoryRecordReader historyReader;
     private final FraudShadowObserverPort observer;
     private final FraudShadowAttemptsPort attempts;
+    private final OutcomeHistoryPeriod period;
 
     public ValidatedOutcomeForFraudReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
             OutcomeHistoryRecordReader historyReader,
             FraudShadowObserverPort observer,
-            FraudShadowAttemptsPort attempts) {
+            FraudShadowAttemptsPort attempts,
+            OutcomeHistoryPeriod period) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
         this.attempts = attempts;
+        this.period = period;
     }
 
     @Override
     public List<ValidatedOutcomeForFraud> claimPendingReporterFraudCandidates(int limit) {
         List<ValidatedOutcomeForFraud> batch = new ArrayList<>();
         for (ValidatedOutcomeForTrustRow row :
-                outcomes.claimPendingReporterFraudCandidates(AccountErasureHandler.ERASED_USER_SENTINEL, limit)) {
+                outcomes.claimPendingReporterFraudCandidates(AccountErasureHandler.ERASED_USER_SENTINEL, period.start(), limit)) {
             try {
                 batch.add(new ValidatedOutcomeForFraud(
                         historyReader.read(row.getId())

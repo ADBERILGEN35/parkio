@@ -5,6 +5,7 @@ import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.application.port.SpotMediaUsage;
 import com.parkio.media.application.port.UnattachedMediaStore;
 import com.parkio.media.application.port.UnattachedMediaStore.Candidate;
+import com.parkio.media.application.port.UnattachedMediaStore.OfDeletedSpot;
 import com.parkio.media.application.port.UnattachedMediaStore.Withdrawn;
 import java.time.Clock;
 import java.time.Duration;
@@ -39,6 +40,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * mark, and the answer from parking-service is what protects them. Storage and parking-service are never
  * called inside a database transaction. In dry run only the first question is asked and counted:
  * nothing is withdrawn, restored or removed.
+ *
+ * <p>A photo whose spot parking-service deleted (owner decision D-C4) takes the same two steps with the same
+ * questions, at the first run after the event and whatever its age. Dry run does not hold it back: the switch
+ * for it is the dry run of parking's ended-spot retention, without which no spot is deleted.
  */
 public class UnattachedMediaCleanup {
 
@@ -50,10 +55,11 @@ public class UnattachedMediaCleanup {
     /**
      * What one run found and did. {@code notInUse}: candidates parking-service confirmed as used by no
      * spot. {@code usageUnknown}: rows skipped because parking-service gave no clear answer.
+     * {@code ofDeletedSpots}: photos withdrawn because their spot was deleted, not part of {@code withdrawn}.
      * {@code capped}: the run stopped at its batch limit, so the counts are lower bounds.
      */
     public record Report(boolean dryRun, int candidates, int notInUse, int usageUnknown, int withdrawn,
-                         int restored, int restoreConflicts, int removed, boolean capped) {
+                         int ofDeletedSpots, int restored, int restoreConflicts, int removed, boolean capped) {
 
         public boolean parkingUnanswered() {
             return usageUnknown > 0;
@@ -114,24 +120,65 @@ public class UnattachedMediaCleanup {
     public Report run(boolean dryRun) {
         Instant now = clock.instant();
         Counts counts = new Counts();
+        withdrawPhotosOfDeletedSpots(counts);
         withdrawCandidates(now.minus(retention), dryRun, counts);
-        if (!dryRun && !Thread.currentThread().isInterrupted()) {
-            removeWithdrawn(now.minus(removalGrace), counts);
+        if (!Thread.currentThread().isInterrupted()) {
+            removeWithdrawn(now.minus(removalGrace), dryRun, counts);
         }
         Report report = new Report(dryRun, counts.candidates, counts.notInUse, counts.usageUnknown, counts.withdrawn,
-                counts.restored, counts.restoreConflicts, counts.removed, counts.capped);
+                counts.ofDeletedSpots, counts.restored, counts.restoreConflicts, counts.removed, counts.capped);
         String capped = report.capped() ? " (capped at " + maxBatchesPerRun * batchSize + " rows per step)" : "";
         if (report.parkingUnanswered()) {
             log.warn("Unattached photo clean-up dryRun={} candidates={}{} notInUse={} unknown: parking-service gave"
-                            + " no answer for {} rows; withdrawn={} restored={} removed={} retention={}", dryRun,
+                            + " no answer for {} rows; withdrawn={} ofDeletedSpots={} restored={} removed={}"
+                            + " retention={}", dryRun,
                     report.candidates(), capped, report.notInUse(), report.usageUnknown(), report.withdrawn(),
-                    report.restored(), report.removed(), retention);
+                    report.ofDeletedSpots(), report.restored(), report.removed(), retention);
         } else {
-            log.info("Unattached photo clean-up dryRun={} candidates={}{} notInUse={} withdrawn={} restored={}"
-                            + " removed={} retention={}", dryRun, report.candidates(), capped, report.notInUse(),
-                    report.withdrawn(), report.restored(), report.removed(), retention);
+            log.info("Unattached photo clean-up dryRun={} candidates={}{} notInUse={} withdrawn={} ofDeletedSpots={}"
+                            + " restored={} removed={} retention={}", dryRun, report.candidates(), capped,
+                    report.notInUse(), report.withdrawn(), report.ofDeletedSpots(), report.restored(),
+                    report.removed(), retention);
         }
         return report;
+    }
+
+    private void withdrawPhotosOfDeletedSpots(Counts counts) {
+        OfDeletedSpot after = null;
+        for (int batch = 0; !Thread.currentThread().isInterrupted(); batch++) {
+            if (batch == maxBatchesPerRun) {
+                counts.capped = true;
+                return;
+            }
+            List<OfDeletedSpot> photos = store.ofDeletedSpots(after, batchSize);
+            if (photos.isEmpty()) {
+                return;
+            }
+            after = photos.get(photos.size() - 1);
+            Set<UUID> used = ask(photos.stream().map(OfDeletedSpot::mediaId).toList());
+            if (used == null) {
+                counts.usageUnknown += photos.size();
+                return; // the rows keep their mark for the next run
+            }
+            for (OfDeletedSpot photo : photos) {
+                boolean withdrawn = Boolean.TRUE.equals(tx.execute(status -> {
+                    if (!ownerFence.admitWrite(photo.ownerUserId())) {
+                        return false;
+                    }
+                    if (used.contains(photo.mediaId())) {
+                        store.keepAfterDeletedSpot(photo.mediaId());
+                        return false;
+                    }
+                    return store.withdrawOfDeletedSpot(photo.mediaId(), clock.instant());
+                }));
+                if (withdrawn) {
+                    counts.ofDeletedSpots++;
+                }
+            }
+            if (photos.size() < batchSize) {
+                return;
+            }
+        }
     }
 
     private void withdrawCandidates(Instant cutoff, boolean dryRun, Counts counts) {
@@ -176,7 +223,7 @@ public class UnattachedMediaCleanup {
                 && store.withdraw(candidate.mediaId(), cutoff, clock.instant())));
     }
 
-    private void removeWithdrawn(Instant withdrawnBefore, Counts counts) {
+    private void removeWithdrawn(Instant withdrawnBefore, boolean ofDeletedSpotsOnly, Counts counts) {
         Withdrawn after = null;
         boolean answering = true;
         for (int batch = 0; !Thread.currentThread().isInterrupted(); batch++) {
@@ -184,7 +231,7 @@ public class UnattachedMediaCleanup {
                 counts.capped = true;
                 return;
             }
-            List<Withdrawn> withdrawn = store.withdrawn(withdrawnBefore, after, batchSize);
+            List<Withdrawn> withdrawn = store.withdrawn(withdrawnBefore, ofDeletedSpotsOnly, after, batchSize);
             if (withdrawn.isEmpty()) {
                 return;
             }
@@ -280,6 +327,7 @@ public class UnattachedMediaCleanup {
         private int notInUse;
         private int usageUnknown;
         private int withdrawn;
+        private int ofDeletedSpots;
         private int restored;
         private int restoreConflicts;
         private int removed;
