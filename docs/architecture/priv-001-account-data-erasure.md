@@ -24,7 +24,7 @@ during the pending window can recreate failure counters and waits (at most 24 h)
 known-client markers. Of the marker's four writers (`docs/architecture/login-throttling.md`), a login, a
 change-password and a refresh-token rotation are refused for a non-active account before the marker is
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
-refused for a non-active account; a deletion request never marks a client known.
+refused for an account that is being erased; a deletion request never marks a client known.
 
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 

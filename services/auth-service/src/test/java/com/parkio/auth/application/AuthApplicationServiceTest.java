@@ -1689,6 +1689,69 @@ class AuthApplicationServiceTest {
     }
 
     /**
+     * AU-4 with D-A1: an appeal needs the password, so a suspended owner who forgot it chooses a new one. That
+     * lifts nothing: the account stays suspended, sign-in is refused as before, and only the appeal opens.
+     */
+    @Test
+    void aSuspendedOwnerWhoForgotThePasswordChoosesANewOneForTheAppeal() {
+        registerVerified("suspended@example.com");
+        UUID userId = authUsers.findByEmail("suspended@example.com").orElseThrow().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW));
+
+        service.forgotPassword(new ForgotPasswordCommand("suspended@example.com"));
+        String link = passwordResetEmailSender.tokenFor("suspended@example.com");
+        assertThat(link).isNotNull();
+        service.checkResetToken(link);
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        LoginCommand signIn = new LoginCommand("suspended@example.com", NEW_PASSWORD, CLIENT);
+        assertThatThrownBy(() -> service.login(signIn))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.USER_NOT_ACTIVE);
+        assertThat(service.appealSession(signIn).accessToken()).isEqualTo("appeal-" + userId);
+    }
+
+    /** A banned account, one being deleted and a deleted one get no reset; nor does an older link work for them. */
+    @Test
+    void aBannedOrDeletedAccountGetsNoReset() {
+        for (AuthUserStatus closed : List.of(
+                AuthUserStatus.BANNED, AuthUserStatus.ERASURE_IN_PROGRESS, AuthUserStatus.ERASED)) {
+            String email = "closed-" + closed.ordinal() + "@example.com";
+            assertGetsNoReset(new AuthUser(UUID.randomUUID(), email, passwordHasher.hash(VALID_PASSWORD), closed, null,
+                    Set.of(USER_ROLE), NOW, 0L));
+        }
+    }
+
+    /** Its address was never proven, and an appeal session is refused to it, so a new password opens nothing. */
+    @Test
+    void aSuspendedAccountThatNeverVerifiedGetsNoReset() {
+        service.register(new RegisterCommand("never-verified@example.com", VALID_PASSWORD));
+        AuthUser user = authUsers.findByEmail("never-verified@example.com").orElseThrow();
+        user.suspend(NOW, CASE_A);
+
+        assertGetsNoReset(user);
+    }
+
+    private void assertGetsNoReset(AuthUser user) {
+        authUsers.save(user);
+        String earlierLink = "earlier-link-" + user.email();
+        passwordResetTokens.save(PasswordResetToken.issue(
+                user.id(), refreshTokenHasher.hash(earlierLink), NOW.plus(Duration.ofHours(1)), NOW));
+
+        service.forgotPassword(new ForgotPasswordCommand(user.email()));
+
+        assertThat(passwordResetEmailSender.sentEmails()).as("%s", user.status()).isEmpty();
+        assertThatThrownBy(() -> service.checkResetToken(earlierLink))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(earlierLink, NEW_PASSWORD)))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+    }
+
+    /**
      * C21 (S2): an unverified account whose invite a later registration took cannot complete a reset, so its link
      * fails the C12 check as the reset would, and it gets no new reset mail.
      */

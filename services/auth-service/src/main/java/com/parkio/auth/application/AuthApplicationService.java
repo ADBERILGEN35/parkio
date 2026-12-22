@@ -843,11 +843,12 @@ public class AuthApplicationService {
 
     /**
      * D-D3: an unverified account gets a reset link as well; completing the reset proves the mailbox and verifies
-     * the address. An account being erased never does.
+     * the address. AU-4: so does a suspended one whose address is verified, because its appeal needs the password
+     * (D-A1); it stays suspended. A banned account and one that is erased or being erased never do.
      */
     private static boolean mayResetPassword(AuthUser user) {
         return user.emailVerified()
-                ? user.status().canAuthenticate()
+                ? user.status().canAuthenticate() || user.status() == AuthUserStatus.SUSPENDED
                 : user.status() == AuthUserStatus.PENDING_VERIFICATION;
     }
 

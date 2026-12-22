@@ -248,12 +248,15 @@ gateway-service README for the edge enforcement and fail-closed behavior.
 ## Account recovery and credential rotation
 
 `POST /api/v1/auth/forgot-password` accepts an email address and always returns
-`200 OK`. Unknown users, pending-verification users, inactive users and
-cooldown-limited requests are indistinguishable to the caller. For verified active
-accounts outside the cooldown window, auth-service consumes any previous active
-reset tokens for that user, generates a new secure random token, stores only its
-one-way hash in `password_reset_tokens`, and sends the raw token through the
-password reset email sender. Reset tokens expire after
+`200 OK`. Unknown users, accounts that may not reset and cooldown-limited requests
+are indistinguishable to the caller. These accounts may reset: verified active ones;
+those still pending verification (see below); and verified suspended ones, because an
+appeal needs the password. A suspended account stays suspended: sign-in is refused as
+before, and only the appeal session opens with the new password. Banned accounts and
+those deleted or being deleted get no mail. Outside the cooldown window auth-service
+generates a new secure random token, sends it through the password reset email sender,
+and once the provider has taken the mail consumes the user's previous active reset
+tokens and stores the new one's one-way hash in `password_reset_tokens`. Reset tokens expire after
 `parkio.security.password-reset.token-ttl` (1 hour by default). Request
 cooldown is Redis-backed through `parkio.security.password-reset.request-cooldown`
 (5 minutes by default), keyed by normalized email.
