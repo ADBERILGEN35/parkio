@@ -13,11 +13,11 @@ export function createAccountApi(client: AxiosInstance) {
      * Starts the deletion (202) and ends every session of the account, this one included. A repeat
      * answers with the running state. A wrong password is 400 `CURRENT_PASSWORD_INCORRECT` (an older
      * auth-service: 401 `INVALID_CREDENTIALS`), too many tries 429 `RATE_LIMITED` with `Retry-After`.
+     * Without credentials, so that a late answer cannot clear the refresh cookie of an account that
+     * has signed in since.
      */
     requestDeletion(body: DeleteAccountRequest): Promise<AccountDeletionState> {
-      return client
-        .delete<AccountDeletionState>('/account', { data: body, withCredentials: true })
-        .then((r) => r.data);
+      return client.delete<AccountDeletionState>('/account', { data: body }).then((r) => r.data);
     },
   };
 }
