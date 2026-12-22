@@ -38,7 +38,8 @@
     "reset": "Sıfırla",
     "cancel": "İptal",
     "confirm": "Onayla",
-    "na": "yok"
+    "na": "yok",
+    "refreshFailed": "Yenilenemedi. En son yüklenen veriler gösteriliyor."
   },
   "confirm": {
     "reasonLabel": "Gerekçe",

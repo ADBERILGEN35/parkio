@@ -16,7 +16,8 @@ import { isValidRouteParameter } from '@/routing/route-manifest';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { AuditEventDetails } from './AuditEventDetails';
-import { auditActionLabel, auditResultLabel, auditRoleLabel, usersListSearch } from './adminPageHelpers';
+import { RefreshFailed } from './RefreshFailed';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, isReadRefused, usersListSearch } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 type PendingAction =
@@ -134,7 +135,7 @@ export function AdminUserDetailPage() {
       </PageShell>
     );
   }
-  if (detail.isError || !detail.data) {
+  if (detail.data === undefined || isReadRefused(detail.error)) {
     return (
       <PageShell title={t('users.detail.title')}>
         <div className="flex flex-col items-start gap-md">
@@ -237,9 +238,12 @@ export function AdminUserDetailPage() {
         {refusal ? (
           <div ref={refusalRef} tabIndex={-1} className="flex flex-col gap-xs rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <FriendlyApiErrorMessage error={refusal} fallback={t('users.toast.actionFailed')} />
-            <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+            {detail.isError ? null : (
+              <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+            )}
           </div>
         ) : null}
+        <RefreshFailed query={detail} />
         <Card title={t('users.detail.overview')}>
           <dl className="grid grid-cols-1 gap-sm sm:grid-cols-2">
             <div>

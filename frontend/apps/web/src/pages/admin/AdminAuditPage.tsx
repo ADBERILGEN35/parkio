@@ -8,7 +8,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 import { AuditEventDetails } from './AuditEventDetails';
-import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel } from './adminPageHelpers';
+import { RefreshFailed } from './RefreshFailed';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel, isReadRefused } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
@@ -130,9 +131,10 @@ export function AdminAuditPage() {
       </Card>
 
       <Card title={t('audit.events')} className="mt-lg">
+        <RefreshFailed query={query} className="mb-md" />
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.

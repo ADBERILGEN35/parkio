@@ -1,6 +1,6 @@
 import { toParkioError } from '@parkio/api-client';
 import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName, type AuthUserStatus } from '@parkio/types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -590,5 +590,64 @@ describe('AdminUserDetailPage with a malformed id (VWB-02)', () => {
     expect(screen.getByRole('link', { name: 'Back to the users list' })).toHaveAttribute('href', '/admin/users');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(getUser).not.toHaveBeenCalled();
+  });
+});
+
+// The window gets the focus back and the refresh fails: nothing that was loaded or typed is lost (RVP-7).
+describe('AdminUserDetailPage after a refresh that fails', () => {
+  const failed = 'Could not refresh. This is the data as it was last loaded.';
+  const refuse = (status: number, code: string) =>
+    toParkioError(status, { code, message: 'No.', traceId: 'trace-1', timestamp: '2026-12-22T10:00:00Z' });
+
+  it('keeps the account, the open dialog and the typed reason, and asks again on request', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const user = userEvent.setup();
+    const { queryClient } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam in three spots');
+
+    getUser.mockRejectedValue(refuse(503, 'SERVICE_UNAVAILABLE'));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText(failed)).toBeInTheDocument();
+    expect(reasonField()).toHaveValue('spam in three spots');
+    expect(screen.getByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    getUser.mockResolvedValue(detail);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(failed)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, 'FORBIDDEN'],
+    [404, 'USER_NOT_FOUND'],
+  ])('shows no account the server no longer gives out (%d)', async (status, code) => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const { queryClient } = renderPage();
+    await screen.findByRole('button', { name: 'Suspend' });
+
+    getUser.mockRejectedValue(refuse(status, code));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByRole('link', { name: 'Back to the users list' })).toBeInTheDocument();
+    expect(screen.queryByText('driver@example.test')).not.toBeInTheDocument();
+  });
+
+  it('does not say the account is shown as it is now when that read failed', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    suspendUser.mockReset().mockImplementation(async () => {
+      getUser.mockRejectedValue(refuse(503, 'SERVICE_UNAVAILABLE'));
+      throw refuse(409, 'INVALID_ADMIN_ACTION');
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+    expect(await screen.findByText(failed)).toBeInTheDocument();
+    expect(screen.queryByText(/The page now shows the account as it is now/)).not.toBeInTheDocument();
   });
 });

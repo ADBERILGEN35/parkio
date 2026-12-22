@@ -10,6 +10,8 @@ import { adminKeys } from '@/data/keys';
 import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
   '',
@@ -138,9 +140,10 @@ export function AdminWaitlistPage() {
 
       <Card title={t('waitlist.countsTitle')} className="mb-lg">
         <p className="mb-sm mt-0 text-body-md text-on-surface-variant">{t('waitlist.countsNote')}</p>
+        <RefreshFailed query={summaryQuery} className="mb-md" />
         {summaryQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : summaryQuery.isError ? (
+        ) : summaryQuery.data === undefined || isReadRefused(summaryQuery.error) ? (
           <RetryableErrorAlert
             error={summaryQuery.error}
             onRetry={summaryQuery.refetch}
@@ -249,13 +252,14 @@ export function AdminWaitlistPage() {
       </Card>
 
       <Card title={t('waitlist.subscriptions')} className="mt-lg">
+        <RefreshFailed query={listQuery} className="mb-md" />
         {createdRangeInvalid ? (
           <p role="alert" className="m-0 text-body-md text-error">
             {t('waitlist.rangeInvalid')}
           </p>
         ) : listQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : listQuery.isError ? (
+        ) : listQuery.data === undefined || isReadRefused(listQuery.error) ? (
           <RetryableErrorAlert error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
         ) : listQuery.data.content.length === 0 && page > 0 && listQuery.data.totalElements > 0 ? (
           // A page past the last one (an old link, or the last row changed status): offer the last page.

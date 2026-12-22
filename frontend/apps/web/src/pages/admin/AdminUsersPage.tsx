@@ -8,6 +8,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 /** The search waits for a pause in typing before it asks auth-service. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -128,9 +130,10 @@ export function AdminUsersPage() {
       </Card>
 
       <Card title={t('users.accounts')} className="mt-lg">
+        <RefreshFailed query={query} className="mb-md" />
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.

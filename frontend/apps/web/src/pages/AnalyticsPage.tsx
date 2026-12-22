@@ -25,6 +25,8 @@ import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { formatNumber } from '@/lib/format';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './admin/RefreshFailed';
+import { isReadRefused } from './admin/adminPageHelpers';
 
 /**
  * Platform analytics dashboard (ADMIN via manifest policy + gateway). KPI
@@ -93,9 +95,10 @@ function OverviewCard() {
 
   return (
     <Card title={t('overview.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
         <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
@@ -214,9 +217,10 @@ function DailyCard() {
         ) : null}
       </form>
 
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="calendar_month" title={t('daily.emptyTitle')} />
@@ -243,9 +247,10 @@ function DailyCard() {
       )}
 
       <h3 className="mb-sm mt-lg text-body-md font-semibold text-on-surface">{t('refunds.title')}</h3>
+      <RefreshFailed query={refunds} className="mb-md" />
       {refunds.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : refunds.isError ? (
+      ) : refunds.data === undefined || isReadRefused(refunds.error) ? (
         <RetryableErrorAlert error={refunds.error} onRetry={refunds.refetch} retrying={refunds.isFetching} />
       ) : refunds.data.length === 0 ? (
         <p className="m-0 text-body-md text-on-surface-variant">{t('refunds.empty')}</p>
@@ -285,9 +290,10 @@ function ParkingCard() {
 
   return (
     <Card title={t('parking.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="filter_alt" title={t('parking.emptyTitle')} />
@@ -321,9 +327,10 @@ function MetricsCard() {
 
   return (
     <Card title={t('metrics.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="analytics" title={t('metrics.emptyTitle')} />
@@ -418,11 +425,12 @@ function UserLookupCard() {
         </fieldset>
       </form>
 
+      <RefreshFailed query={query} className="mt-sm" />
       {lookupUserId === null ? null : query.isPending ? (
         <div className="mt-sm">
           <LoadingState label={t('common:actions.loading')} />
         </div>
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <div className="mt-sm">
           <RetryableErrorAlert
             error={query.error}

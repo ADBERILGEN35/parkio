@@ -38,7 +38,8 @@
     "reset": "Reset",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "na": "n/a"
+    "na": "n/a",
+    "refreshFailed": "Could not refresh. This is the data as it was last loaded."
   },
   "confirm": {
     "reasonLabel": "Reason",

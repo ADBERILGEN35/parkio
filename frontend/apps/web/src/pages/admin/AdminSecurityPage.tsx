@@ -5,6 +5,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { formatNumber } from '@/lib/format';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 export function AdminSecurityPage() {
   const { adminApi } = useParkioSdk();
@@ -18,9 +20,10 @@ export function AdminSecurityPage() {
     <PageShell title={t('security.title')}>
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('security.subtitle')}</p>
       <Card title={t('security.snapshot')}>
+        <RefreshFailed query={query} className="mb-md" />
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : (
           <div className="grid grid-cols-2 gap-md md:grid-cols-4">

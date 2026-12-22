@@ -5,6 +5,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys, analyticsKeys } from '@/data/keys';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { formatNumber } from '@/lib/format';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 export function AdminDashboardPage() {
   const { adminApi, analyticsApi } = useParkioSdk();
@@ -24,9 +26,10 @@ export function AdminDashboardPage() {
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('dashboard.subtitle')}</p>
       <div className="flex flex-col gap-lg">
         <Card title={t('dashboard.accounts')}>
+          <RefreshFailed query={dashboard} className="mb-md" />
           {dashboard.isPending ? (
             <LoadingState label={t('common:actions.loading')} />
-          ) : dashboard.isError ? (
+          ) : dashboard.data === undefined || isReadRefused(dashboard.error) ? (
             <RetryableErrorAlert
               error={dashboard.error}
               onRetry={dashboard.refetch}
@@ -87,9 +90,10 @@ export function AdminDashboardPage() {
         </Card>
 
         <Card title={t('dashboard.platformActivity')}>
+          <RefreshFailed query={overview} className="mb-md" />
           {overview.isPending ? (
             <LoadingState label={t('common:actions.loading')} />
-          ) : overview.isError ? (
+          ) : overview.data === undefined || isReadRefused(overview.error) ? (
             <p className="m-0 text-body-md text-on-surface-variant">{t('dashboard.analyticsUnavailable')}</p>
           ) : (
             <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
