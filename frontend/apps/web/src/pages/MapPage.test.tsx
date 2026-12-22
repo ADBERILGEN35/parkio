@@ -658,6 +658,79 @@ describe('MapPage', () => {
     expect(screen.queryByText('Showing parking near your saved home.')).not.toBeInTheDocument();
   });
 
+  describe('Smart Return distance (EN-3)', () => {
+    async function openSmartReturnMap(preferences: () => Response, url = '/map?smartReturn=1') {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, preferences),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: [url] });
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+      return { searched, router };
+    }
+    const storedDistance = (preferredRadiusMeters: number) => () =>
+      HttpResponse.json({ preferredRadiusMeters, notificationsEnabled: true, preferredLocale: 'en' });
+
+    it('searches around the home with the stored distance, and with the usual one once the banner is closed', async () => {
+      const { searched, router } = await openSmartReturnMap(storedDistance(2500));
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500']);
+      // The distance is the account's, not one typed into the form: the URL does not carry it.
+      expect(router.state.location.search).toBe('?smartReturn=1');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+      await waitFor(() =>
+        expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500', '?lat=38.4237&lng=27.1428']),
+      );
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
+    it('searches elsewhere with the usual distance', async () => {
+      const { searched } = await openSmartReturnMap(storedDistance(300));
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await waitFor(() =>
+        expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=300', '?lat=41.5&lng=29.5']),
+      );
+    });
+
+    it('does not say that a selected spot is gone when only the smaller distance leaves it out', async () => {
+      await openSmartReturnMap(storedDistance(2500));
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+          HttpResponse.json(new URL(request.url).searchParams.get('radius') === '2500' ? [spot] : []),
+        ),
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-spot' }));
+      expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+      await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+      expect(screen.getByTestId('map-selection-gone')).toBeEmptyDOMElement();
+    });
+
+    it('takes 1,000 m where the stored distance cannot be read', async () => {
+      const { searched } = await openSmartReturnMap(() => new HttpResponse(null, { status: 500 }));
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000']);
+    });
+
+    it('takes a radius in the URL before the stored distance', async () => {
+      const { searched } = await openSmartReturnMap(storedDistance(300), '/map?smartReturn=1&radius=2000');
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2000']);
+    });
+  });
+
   // A reload, or Back from a detail page, opens the map the URL describes also in this mode (E2E-WB-41).
   describe('Smart Return map with a search in the URL (WM-3)', () => {
     async function openedAt(url: string) {
@@ -3249,9 +3322,9 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
 
     expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
-    // The search around the saved home writes its own radius.
+    // The distance of the search around the saved home is the account's and stays out of the URL.
     await waitFor(() => {
-      expect(router.state.location.search).toBe('?smartReturn=1&radius=1000');
+      expect(router.state.location.search).toBe('?smartReturn=1');
     });
     expect(screen.queryByTestId('map-layer-visibility-controls')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-filters')).not.toBeInTheDocument();

@@ -65,7 +65,7 @@ import {
 } from '@/components/parking/ActiveParkingSessionCard';
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
 import { frontendConfig } from '@/config/env';
-import { useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
+import { useMyPreferencesQuery, useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { parkingKeys } from '@/data/keys';
 import {
   useNearbyMunicipalFacilitiesQuery,
@@ -343,6 +343,8 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0, offlineRoom = OFFLINE_RO
 const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., \u00a0\u202f]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+/** The Smart Return distance of an account whose own cannot be read: the server's default. */
+const SMART_RETURN_DEFAULT_DISTANCE_METERS = 1_000;
 /** The number of a question that something newer has replaced from the start. */
 const QUESTION_OUTDATED = -1;
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
@@ -532,9 +534,43 @@ function MapView({
   // drops spots past expiresAt between the nearby queries' 30 s refetches.
   const nowMs = useDiscoveryClock();
 
+  const smartReturnQuery = useMySmartReturnQuery({
+    enabled: isAuthenticated && smartReturnMode,
+    staleTime: 30_000,
+  });
+
+  const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
+  const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
+  const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
+  // Only while the search is the one around the home: its sentence names the results on the page.
+  const showSmartReturnReadyBanner =
+    smartReturnMode &&
+    smartReturnBannerOpen &&
+    smartReturnHomeConfigured &&
+    centerSource?.kind === 'home';
+  const showSmartReturnSetupNotice =
+    smartReturnMode &&
+    smartReturnBannerOpen &&
+    smartReturnQuery.isSuccess &&
+    !smartReturnHomeConfigured;
+
+  // The Smart Return notice speaks of spots within the account's Smart Return distance. While its
+  // result is on the map, the search uses that distance too, unless the form or the URL names a radius.
+  // `params` stay without it, so it is not written into the URL as a radius the user typed.
+  const preferencesQuery = useMyPreferencesQuery({ enabled: isAuthenticated && smartReturnMode });
+  const smartReturnDistanceKnown = !preferencesQuery.isPending;
+  const smartReturnDistance = preferencesQuery.data?.preferredRadiusMeters ?? SMART_RETURN_DEFAULT_DISTANCE_METERS;
+  const spotSearchParams = useMemo<NearbySearchParams | null>(
+    () =>
+      params && showSmartReturnReadyBanner && params.radius === undefined
+        ? { ...params, radius: smartReturnDistance }
+        : params,
+    [params, showSmartReturnReadyBanner, smartReturnDistance],
+  );
+
   // Nearby hook keeps prior results via placeholderData while a re-search loads
   // (new center/radius/"use my location") instead of flashing the skeleton.
-  const search = useNearbySpotsQuery(params);
+  const search = useNearbySpotsQuery(spotSearchParams);
   const municipalParams = useMemo((): MunicipalFacilityNearbyParams | null => {
     if (!params) return null;
     return {
@@ -622,26 +658,6 @@ function MapView({
     enabled: isAuthenticated,
     staleTime: 5 * 60_000,
   });
-
-  const smartReturnQuery = useMySmartReturnQuery({
-    enabled: isAuthenticated && smartReturnMode,
-    staleTime: 30_000,
-  });
-
-  const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
-  const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
-  const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
-  // Only while the search is the one around the home: its sentence names the results on the page.
-  const showSmartReturnReadyBanner =
-    smartReturnMode &&
-    smartReturnBannerOpen &&
-    smartReturnHomeConfigured &&
-    centerSource?.kind === 'home';
-  const showSmartReturnSetupNotice =
-    smartReturnMode &&
-    smartReturnBannerOpen &&
-    smartReturnQuery.isSuccess &&
-    !smartReturnHomeConfigured;
 
   // Distance is computed from the *real* searched center; no center ⇒ no distance.
   // Memoized so distance/sort recompute only when the data or center truly change.
@@ -1131,8 +1147,8 @@ function MapView({
   // or was taken, and the page says so; after a new search it just is not there.
   const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
   useEffect(() => {
-    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = params;
-  }, [params, selectedSpot, spotAnswerSettled]);
+    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
+  }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
   const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
   useEffect(() => {
     if (selectedId !== null) setSelectedSpotGoneNotice(null);
@@ -1146,12 +1162,12 @@ function MapView({
       setSelectedId(null);
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
-      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === params) {
+      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === spotSearchParams) {
         setSelectedSpotGoneNotice(t('selectedSpotGone'));
       }
       selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, params, selectedId, spotAnswerSettled, spotsWithDistance, t]);
+  }, [isDesktop, selectedId, spotAnswerSettled, spotSearchParams, spotsWithDistance, t]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -1582,6 +1598,8 @@ function MapView({
       appliedSmartReturnHomeRef.current = null;
       return;
     }
+    // One search around the home, with the right distance: not one before it is known and one after.
+    if (!smartReturnDistanceKnown) return;
     const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
     if (appliedSmartReturnHomeRef.current === home) return;
     const firstHome = appliedSmartReturnHomeRef.current === null;
@@ -1595,13 +1613,13 @@ function MapView({
     runSearch({
       lat: smartReturnHomeLatitude,
       lng: smartReturnHomeLongitude,
-      radius: optional.radius ?? 1000,
-      limit: optional.limit,
+      ...optional,
     });
   }, [
     applyCoords,
     currentOptionalSearchFields,
     runSearch,
+    smartReturnDistanceKnown,
     smartReturnMode,
     smartReturnHomeLatitude,
     smartReturnHomeLongitude,
@@ -1693,8 +1711,8 @@ function MapView({
     search: null,
     communityFirst: true,
   });
-  if (spotAnswerSettled && listOrder.search !== params) {
-    setListOrder({ search: params, communityFirst: spotsWithDistance.length > 0 });
+  if (spotAnswerSettled && listOrder.search !== spotSearchParams) {
+    setListOrder({ search: spotSearchParams, communityFirst: spotsWithDistance.length > 0 });
   }
   const { communityFirst } = listOrder;
   // Until the first answer is there, which list leads is open: the municipal one waits for it, or it
