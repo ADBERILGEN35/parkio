@@ -273,6 +273,61 @@ class UnattachedMediaCleanupTest {
         assertThat(report.candidates()).isEqualTo(4);
     }
 
+    /**
+     * The photo goes with its spot (D-C4). The unattached clean-up's dry run does not hold it back, as no spot
+     * is deleted before parking's own dry run is off; photos that never became a spot stay under it.
+     */
+    @Test
+    void aPhotoOfADeletedSpotIsWithdrawnAndRemovedAlsoInDryRunAndWhateverItsAge() {
+        Photo ofDeletedSpot = store.add(NOW.minus(Duration.ofHours(1)));
+        ofDeletedSpot.spotDeletedAt = NOW.minusSeconds(60);
+        Photo unattached = store.add(NOW.minus(Duration.ofDays(4)));
+        cleanup(100).run(false);
+        assertThat(unattached.state).isEqualTo(State.WITHDRAWN);
+        assertThat(ofDeletedSpot.state).isEqualTo(State.WITHDRAWN);
+        clock.advance(GRACE.minusMinutes(1));
+        assertThat(cleanup(100).run(true).removed()).isZero();
+
+        clock.advance(Duration.ofMinutes(2));
+        UnattachedMediaCleanup.Report report = cleanup(100).run(true);
+
+        assertThat(report.removed()).isEqualTo(1);
+        assertThat(store.photos).doesNotContainKey(ofDeletedSpot.id).containsKey(unattached.id);
+        assertThat(storage.deleted).containsExactly(ofDeletedSpot.objectKey, ofDeletedSpot.smallObjectKey);
+    }
+
+    @Test
+    void aPhotoOfADeletedSpotThatAnotherSpotUsesStaysAndIsNotAskedAboutAgain() {
+        Photo photo = store.add(NOW.minus(Duration.ofHours(1)));
+        photo.spotDeletedAt = NOW.minusSeconds(60);
+        usage.used.add(photo.id);
+
+        assertThat(cleanup(100).run(true).ofDeletedSpots()).isZero();
+        cleanup(100).run(true);
+
+        assertThat(photo.state).isEqualTo(State.READY);
+        assertThat(usage.questions).hasSize(1);
+    }
+
+    @Test
+    void aPhotoOfADeletedSpotWaitsForAnAnswerAndIsLeftToTheErasureOfItsOwner() {
+        Photo photo = store.add(NOW.minus(Duration.ofHours(1)));
+        photo.spotDeletedAt = NOW.minusSeconds(60);
+        usage.unreachable = true;
+
+        UnattachedMediaCleanup.Report unanswered = cleanup(100).run(true);
+        assertThat(unanswered.usageUnknown()).isEqualTo(1);
+        assertThat(photo.state).isEqualTo(State.READY);
+
+        usage.unreachable = false;
+        fence.erased.add(photo.owner);
+        assertThat(cleanup(100).run(true).ofDeletedSpots()).isZero();
+        assertThat(photo.state).isEqualTo(State.READY);
+
+        fence.erased.clear();
+        assertThat(cleanup(100).run(true).ofDeletedSpots()).isEqualTo(1);
+    }
+
     @Test
     void aBatchLargerThanParkingAcceptsIsRefusedAtStartup() {
         assertThatThrownBy(() -> cleanup(201)).isInstanceOf(IllegalArgumentException.class);
@@ -287,6 +342,7 @@ class UnattachedMediaCleanupTest {
         private final String objectKey;
         private final String smallObjectKey;
         private UUID attachedSpot;
+        private Instant spotDeletedAt;
         private State state = State.READY;
         private Instant withdrawnAt;
         private boolean removalStarted;
@@ -333,11 +389,43 @@ class UnattachedMediaCleanupTest {
             return true;
         }
 
+        private boolean ofDeletedSpot(Photo photo) {
+            return photo.state == State.READY && photo.attachedSpot == null && photo.spotDeletedAt != null;
+        }
+
         @Override
-        public List<Withdrawn> withdrawn(Instant withdrawnBefore, Withdrawn after, int limit) {
+        public List<OfDeletedSpot> ofDeletedSpots(OfDeletedSpot after, int limit) {
+            Comparator<OfDeletedSpot> order =
+                    Comparator.comparing(OfDeletedSpot::spotDeletedAt).thenComparing(OfDeletedSpot::mediaId);
+            return photos.values().stream().filter(this::ofDeletedSpot)
+                    .map(photo -> new OfDeletedSpot(photo.id, photo.owner, photo.spotDeletedAt))
+                    .filter(photo -> after == null || order.compare(photo, after) > 0)
+                    .sorted(order).limit(limit).toList();
+        }
+
+        @Override
+        public boolean withdrawOfDeletedSpot(UUID mediaId, Instant now) {
+            Photo photo = photos.get(mediaId);
+            if (photo == null || !ofDeletedSpot(photo)) {
+                return false;
+            }
+            photo.state = State.WITHDRAWN;
+            photo.withdrawnAt = now;
+            return true;
+        }
+
+        @Override
+        public void keepAfterDeletedSpot(UUID mediaId) {
+            photos.get(mediaId).spotDeletedAt = null;
+        }
+
+        @Override
+        public List<Withdrawn> withdrawn(Instant withdrawnBefore, boolean ofDeletedSpotsOnly, Withdrawn after,
+                                         int limit) {
             Comparator<Withdrawn> order = Comparator.comparing(Withdrawn::withdrawnAt).thenComparing(Withdrawn::mediaId);
             return photos.values().stream()
-                    .filter(photo -> photo.state == State.WITHDRAWN && photo.withdrawnAt.isBefore(withdrawnBefore))
+                    .filter(photo -> photo.state == State.WITHDRAWN && photo.withdrawnAt.isBefore(withdrawnBefore)
+                            && (photo.spotDeletedAt != null || !ofDeletedSpotsOnly))
                     .map(p -> new Withdrawn(p.id, p.owner, p.objectKey, p.smallObjectKey, p.withdrawnAt,
                             p.removalStarted))
                     .filter(w -> after == null || order.compare(w, after) > 0)
