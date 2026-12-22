@@ -514,6 +514,7 @@ groups:
         annotations:
           summary: "Gateway is rejecting many requests (429)"
           description: "The edge rate limiter is rejecting >60 req/min over 10m. Investigate abuse, a noisy client, or limits that are too tight (PARKIO_RL_* envs)."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayratelimitspike"
 
       - alert: NotificationDeliveryFailuresHigh
         # >50% of delivery attempts fail over 15m -> provider/credential/integration issue. Floor of 6
@@ -531,6 +532,7 @@ groups:
         annotations:
           summary: "Notification delivery failure rate is high"
           description: "Over 50% of at least 6 notification delivery attempts failed in the last 15m. Check the delivery provider/credentials and notification-service logs."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#notificationdeliveryfailureshigh"
 
       - alert: KafkaConsumerLagHigh
         # Beta-sized early warning. The sustained critical alert above handles longer outages.

@@ -158,7 +158,9 @@ Alerts (see [alerting.md](./alerting.md)): **BackupFailed**, **BackupStale**, **
 
 The authorized live acceptance of `BackupStale` delivery (synthetic second textfile for an unused production scope, FIRING and RESOLVED exactly once) is planned in [alerting-live-backup-stale-acceptance.md](./alerting-live-backup-stale-acceptance.md).
 
-## Failed backups {#failed-backups}
+<a id="failed-backups"></a>
+
+## Failed backups
 
 1. Read `/var/log/parkio-backup.log` or script stdout.
 2. Check `parkio_backup_last_success` and `parkio_backup_offsite_last_success`.

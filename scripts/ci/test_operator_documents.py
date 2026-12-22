@@ -22,6 +22,15 @@ def prose_paragraphs(text):
     return [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\s*[-*|\d])", text.replace("\r", ""))]
 
 
+def anchors(text):
+    """The anchors GitHub gives the headings of a page, and the ones set by hand."""
+    found = set(re.findall(r'<a id="([^"]+)"', text))
+    for heading in re.findall(r"^#+ (.*?)\s*$", text, re.MULTILINE):
+        plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
+        found.add(re.sub(r"[^\w\- ]", "", plain).replace(" ", "-"))
+    return found
+
+
 class OperatorDocumentsTest(unittest.TestCase):
 
     def test_every_runbook_has_a_readable_title(self):
@@ -41,6 +50,25 @@ class OperatorDocumentsTest(unittest.TestCase):
                 self.assertIsNotNone(row)
                 self.assertTrue(row[1].startswith("None") or set(re.findall(r"`(\w+)`", row[1])) <= known, row[1])
                 self.assertTrue(row[1].startswith(("None", "`")), row[1])
+
+    def test_the_link_of_every_alert_leads_to_its_section(self):
+        for path in sorted((ROOT / "docker/prometheus").glob("*.yml")):
+            for group in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("groups") or []:
+                for rule in group["rules"]:
+                    if "alert" not in rule:
+                        continue
+                    with self.subTest(alert=rule["alert"]):
+                        link = rule.get("annotations", {}).get("runbook_url", "")
+                        self.assertTrue(link.startswith(BLOB), link)
+                        page, _, anchor = link[len(BLOB):].partition("#")
+                        self.assertTrue((ROOT / page).is_file(), page)
+                        if anchor:
+                            self.assertIn(anchor, anchors(read(ROOT / page)))
+
+    def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
+        for path in sorted(OPERATIONS.rglob("*.md")):
+            with self.subTest(document=path.name):
+                self.assertNotRegex(read(path), r"(?m)^#+ .*\{#[\w-]+\}")
 
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.

@@ -12,21 +12,27 @@ Paging architecture, secrets, silences, and the synthetic probe:
 3. `docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml ps`
 4. Inspect firing alert in Prometheus → **Alerts** or Alertmanager UI (`:9093`).
 
-## GatewayDown {#gatewaydown}
+<a id="gatewaydown"></a>
+
+## GatewayDown
 
 - Confirm `gateway-service` container is up and healthy.
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
 - Review gateway logs in Loki (Grafana → **Parkio - Client and API Errors**).
 - If OOM: check **Parkio - JVM** and host memory alerts.
 
-## CoreServiceDown {#coreservicedown}
+<a id="coreservicedown"></a>
+
+## CoreServiceDown
 
 - Identify which core service is down from the alert label.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
 - If a bad deploy caused it, recover with a forward fix: a deploy of corrected pins. Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
 
-## Gateway5xx / GatewayHigh5xxRate {#gateway5xx}
+<a id="gateway5xx"></a>
+
+## Gateway5xx / GatewayHigh5xxRate
 
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
@@ -37,19 +43,25 @@ Paging architecture, secrets, silences, and the synthetic probe:
   the alert up means profiles are not being created: check user-service's consumption of the
   registration events (lag of `parkio.user`, auth-service's outbox, the DLT).
 
-## GatewayHighLatencyP95 / GatewayLatencyP95High {#gatewayhighlatencyp95}
+<a id="gatewayhighlatencyp95"></a>
+
+## GatewayHighLatencyP95 / GatewayLatencyP95High
 
 - Check host CPU/memory (**Parkio - Hosted Beta Overview** host row).
 - Check DB pool pending connections (**Parkio - PostgreSQL**).
 - Check Kafka consumer lag (**Parkio - Kafka**).
 
-## KafkaConsumerLagHigh / KafkaConsumerLagSustained {#kafkaconsumerlagsustained}
+<a id="kafkaconsumerlagsustained"></a><a id="kafkaconsumerlaghigh"></a>
+
+## KafkaConsumerLagHigh / KafkaConsumerLagSustained
 
 - Identify `consumergroup` and `topic` from the alert.
 - Restart the affected service after confirming Kafka is healthy.
 - If lag persists, inspect poison messages / DLT topics.
 
-## Outbox backlog / dead-letter {#outboxbacklog}
+<a id="outboxbacklog"></a>
+
+## Outbox backlog / dead-letter
 
 - **Parkio - Outbox and DLQ** dashboard.
 - For dead-letters: `scripts/outbox-deadletter-recovery.sh`
@@ -136,7 +148,9 @@ Redis refused at least one command with OOM in the last 5 minutes (critical): th
 under [RedisMemoryHigh](#redismemoryhigh) are happening now. Follow its steps; when step 2 shows
 real load, raise the limit (step 3) before looking further.
 
-## Infra: Postgres / Redis / MinIO / ClamAV {#postgresdown}
+<a id="postgresdown"></a><a id="redisdown"></a><a id="miniodown"></a><a id="clamavdown"></a>
+
+## Infra: Postgres / Redis / MinIO / ClamAV
 
 | Alert | Check |
 |-------|--------|
@@ -145,6 +159,21 @@ real load, raise the limit (step 3) before looking further.
 | RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
 | MinIODown | `curl http://127.0.0.1:9000/minio/health/live` (tunnel) |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
+
+## GatewayRateLimitSpike
+
+Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.
+
+1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too.
+2. One client in a loop, or an attack on the sign-in ([AuthLoginFailuresHigh](../architecture/observability-metrics.md#runbook--authloginfailureshigh) fires with it): the limits do their work; block the address at the firewall if it goes on.
+3. Many ordinary people (an office, a campus or a mobile carrier shares one address): the limit is too tight. A changed `PARKIO_RL_*` value needs a recreated gateway-service.
+
+## NotificationDeliveryFailuresHigh
+
+Means: more than half of at least 6 delivery attempts of the push worker failed in 15 minutes. The notices stay in the app's list; only the push does not arrive.
+
+1. `docker logs parkio-notification-service-1 --since 30m 2>&1 | grep -i 'deliver\|expo\|push'`: a refused key or project concerns every phone, `DeviceNotRegistered` only old installations.
+2. The worker tries again by itself (`parkio_notification_delivery_retry_count_total`) and gives up on a message after its last attempt.
 
 ## EmailDeliveryFailing
 
@@ -164,12 +193,16 @@ Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but
 2. `docker logs parkio-media-service-1 --since 30m 2>&1 | grep -i 'scan\|clam'`.
 3. If it lasts longer than a reload, restart ClamAV and wait until it is healthy. Do not switch the scan off.
 
-## Host disk / memory {#host}
+<a id="host"></a>
+
+## Host disk / memory
 
 - See `docs/architecture/observability-metrics.md` host runbooks.
 - Prune Docker images/logs, verify backup retention, check Loki/Tempo volume growth.
 
-## Parking session stale lifecycle {#parkingsessionschedulerfailures}
+<a id="parkingsessionschedulerfailures"></a>
+
+## Parking session stale lifecycle
 
 Alerts: `ParkingSessionSchedulerFailures`, `ParkingSessionAutoCompleteSpike`,
 `ParkingSessionSchedulerFailuresSustained` (formerly misnamed
@@ -198,14 +231,18 @@ Feature-flag rollback (recreate parking-service after env change):
 `PARKIO_PARKING_SESSION_STALE_ENABLED=false` or disable reminders /
 auto-complete individually (see stale runbook).
 
-## HighJvmMemoryUsage {#highjvmmemoryusage}
+<a id="highjvmmemoryusage"></a>
+
+## HighJvmMemoryUsage
 
 - Heap >90% of max for 10m. Inspect Grafana **Parkio - JVM** and `docker stats`.
 - Safe first action: confirm no leak (steady climb vs a traffic spike). Restarting a JVM drops the symptom and loses in-memory state — do that only after checking health and current requests.
 - Do not raise heap without checking host `HostHighMemoryUsage*` (10 JVMs on one VPS).
 - Escalation: if the climb started after a recent deploy, recover with a forward fix (a deploy of corrected pins). A deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first (see the bad-deploy note above).
 
-## BackupFailed / BackupStale / offsite / encryption {#backupfailed}
+<a id="backupfailed"></a>
+
+## BackupFailed / BackupStale / offsite / encryption
 
 - Meaning: last backup **attempt metrics** say failed, stale, offsite-failed, or encryption off in production mode. File existence is not success.
 - Inspect: `parkio_backup_*` in Prometheus, `/var/log/parkio-backup.log`, `backup-artifacts/`.
@@ -213,7 +250,9 @@ auto-complete individually (see stale runbook).
 - Do not: disable encryption, skip offsite, or "fix" the alert by writing a fake `parkio_backup.prom`.
 - Escalation: [backup-runbook.md](./backup-runbook.md), [restore-runbook.md](./restore-runbook.md).
 
-## ParkioAlertingAcceptanceTest {#parkioalertingacceptancetest}
+<a id="parkioalertingacceptancetest"></a>
+
+## ParkioAlertingAcceptanceTest
 
 - Meaning: synthetic plumbing probe is armed. Not a product outage.
 - Inspect: who armed `parkio_alerting_acceptance_test`.
@@ -221,7 +260,9 @@ auto-complete individually (see stale runbook).
 - Do not leave it firing on hosted-beta.
 - Procedure: [alerting.md](./alerting.md#synthetic-acceptance).
 
-## Watchdog / heartbeat silence {#watchdog}
+<a id="watchdog"></a>
+
+## Watchdog / heartbeat silence
 
 - Meaning: the external dead-man's switch reports that the `Watchdog` heartbeat stopped. The alerting pipeline (host, Prometheus, Alertmanager or egress) is down or misconfigured. The `Watchdog` alert itself is never a page; it is meant to fire forever.
 - Inspect, in order: is the host reachable (SSH)? `docker compose ps` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
