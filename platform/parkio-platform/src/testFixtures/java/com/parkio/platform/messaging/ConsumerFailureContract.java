@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -49,6 +50,16 @@ public abstract class ConsumerFailureContract {
 
     protected abstract String deadLetterTopic();
 
+    /** Attempts before a record that is not JSON is given up. */
+    protected int attemptsForAnUnreadableRecord() {
+        return 3;
+    }
+
+    /** Attempts before a readable record is given up whose handler fails for another reason than the database. */
+    protected int attemptsForAnyOtherFailure() {
+        return 3;
+    }
+
     /** A redrive copies the dead letter to its topic, where every listener reads it as an envelope. */
     @Test
     void theDeadLetterIsTheEnvelopeItself() throws IOException {
@@ -66,9 +77,23 @@ public abstract class ConsumerFailureContract {
         assertThat(new String(value, StandardCharsets.UTF_8)).isEqualTo(envelope);
     }
 
+    /** Ten attempts take more than two minutes of pauses; a restart of the database must not cost an event. */
     @Test
-    void theDeadLetterOfAnUnreadableRecordIsItsText() {
-        attemptsUntilDeadLettered(new JsonParseException(null, "not JSON"), "{ not JSON");
+    void aRecordIsRetriedForMinutesWhileTheDatabaseIsAway() {
+        assertThat(attemptsUntilDeadLettered(new DataAccessResourceFailureException("connection refused"), "{}"))
+                .isBetween(12, 20);
+    }
+
+    @Test
+    void aRecordWhoseHandlerFailsIsGivenUpAfterTheAttemptsOfThisService() {
+        assertThat(attemptsUntilDeadLettered(new IllegalStateException("the handler fails on this event"), "{}"))
+                .isEqualTo(attemptsForAnyOtherFailure());
+    }
+
+    @Test
+    void anUnreadableRecordIsGivenUpQuickly() {
+        assertThat(attemptsUntilDeadLettered(new JsonParseException(null, "not JSON"), "{ not JSON"))
+                .isEqualTo(attemptsForAnUnreadableRecord());
         assertThat(producerFactory.valueOnTheWire(producerFactory.onlyRecord()))
                 .isEqualTo("{ not JSON".getBytes(StandardCharsets.UTF_8));
     }

@@ -19,4 +19,16 @@ class UserConsumerFailureTest extends ConsumerFailureContract {
     protected String deadLetterTopic() {
         return UserKafkaConsumerConfig.DLT_USER;
     }
+
+    /** A record that is not JSON cannot become readable, so this service does not try again. */
+    @Override
+    protected int attemptsForAnUnreadableRecord() {
+        return 1;
+    }
+
+    /** The events change an account, so any other failure is retried for about one minute too. */
+    @Override
+    protected int attemptsForAnyOtherFailure() {
+        return 8;
+    }
 }
