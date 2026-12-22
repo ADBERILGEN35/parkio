@@ -144,7 +144,8 @@ describe('Turkish voice and glossary (#680)', () => {
       for (const answer of ['FILLED', 'ILLEGAL_OR_RISKY'] as const) {
         expect(warned).toContain(`"${texts[`spot.verifyResult.${answer}`]}"`);
       }
-      expect(hidden).toMatch(/iki sürücü|two drivers/);
+      expect(warned).not.toMatch(/sorun|problem/);
+      expect(hidden).toMatch(/iki sürücü .* haritadan kalkar\.$|two drivers .* leaves the map\.$/);
     }
   });
 
