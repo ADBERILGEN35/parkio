@@ -41,9 +41,9 @@ class Summary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, "services/auth-service", "test", "A", 5, skipped=5)
-            write(root, "services/user-service", "test", "B", 3, skipped=1)
+            write(root, "services/user-service", "test", "B", 2, skipped=1)
             self.assertEqual(junit_summary.summarize(root, "test"),
-                             {"ran": 2, "failures": 0, "errors": 0, "skipped": 6, "modules": 1})
+                             {"ran": 1, "failures": 0, "errors": 0, "skipped": 6, "modules": 1})
 
     def test_the_gate_fails_a_job_that_skipped_all_its_tests(self):
         # What Gradle writes for a class that is @Disabled, or that skips itself because Docker is missing.

@@ -433,7 +433,7 @@ class BackendIntegrationShards(unittest.TestCase):
     def test_every_shard_needs_its_own_test_evidence(self):
         jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
                 for i, shard in enumerate(integration_shards.SHARDS)]
-        line = "Integration test evidence: {} tests in 2 modules (0 failures, 0 errors, 0 skipped)"
+        line = "Integration test evidence: {} tests ran in 2 modules (0 failures, 0 errors; 0 skipped, not counted)"
         logs = {entry["id"]: line.format(5) for entry in jobs}
         failures, report = self.judge(jobs, logs)
         self.assertEqual(failures, [])
