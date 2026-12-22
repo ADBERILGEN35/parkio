@@ -138,6 +138,31 @@ public final class TrustEngine {
                 context.evaluatedAt());
     }
 
+    /** The snapshot of a subject with these evidence masses and nothing else. */
+    public TrustSnapshot snapshotOf(
+            TrustSubject subject,
+            TrustDomain domain,
+            TrustEvaluationContext context,
+            int positiveEvidenceMass,
+            int negativeEvidenceMass,
+            int effectiveEvidenceCount) {
+        TrustPolicyConfig policy = policyFor(context.trustPolicyVersion());
+        TrustScore score = score(positiveEvidenceMass, negativeEvidenceMass, policy);
+        TrustConfidence confidence = confidence(positiveEvidenceMass + negativeEvidenceMass, policy);
+        return new TrustSnapshot(
+                subject,
+                domain,
+                policy.policyVersion(),
+                context.snapshotSchemaVersion(),
+                score,
+                confidence,
+                positiveEvidenceMass,
+                negativeEvidenceMass,
+                effectiveEvidenceCount,
+                level(score, confidence, effectiveEvidenceCount, policy),
+                context.evaluatedAt());
+    }
+
     private static TrustPolicyConfig policyFor(String version) {
         if (TrustPolicyConfig.POLICY_VERSION.equals(version)) {
             return TrustPolicyConfig.referenceV1();

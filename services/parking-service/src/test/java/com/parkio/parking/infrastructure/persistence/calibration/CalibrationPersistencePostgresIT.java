@@ -317,6 +317,25 @@ class CalibrationPersistencePostgresIT {
                 .containsExactly("FAILED", "INSUFFICIENT_DATA");
     }
 
+    /** After an image rollback the oldest day can belong to a cohort the running image cannot name. */
+    @Test
+    void aCohortKeyThisVersionDoesNotKnowIsLeftAloneAndDoesNotBlockTheOthers() {
+        Instant today = now.truncatedTo(ChronoUnit.DAYS);
+        String cohort = "TRUST|trust-policy-v1|*|*|MEDIUM_TERM";
+        observation("TRUST|trust-policy-v1|*|*|ADDED_BY_A_NEWER_BUILD", UUID.randomUUID(), today.minus(Duration.ofDays(9)));
+        observation("TRUST|trust-policy-v1|*|ADDED_LABEL|MEDIUM_TERM", UUID.randomUUID(), today.minus(Duration.ofDays(8)));
+        observation(cohort + "|ADDED_PART", UUID.randomUUID(), today.minus(Duration.ofDays(7)));
+        observation("TRUST|trust-policy-v1|HIGH|POSITIVE|MEDIUM_TERM", UUID.randomUUID(), today.minus(Duration.ofDays(6)));
+        observation(cohort, UUID.randomUUID(), today.minus(Duration.ofDays(5)));
+
+        for (int run = 0; run < 3; run++) {
+            processor.processBatch(CalibrationEngineType.TRUST, 10);
+        }
+
+        assertThat(jdbc.queryForList("SELECT cohort_key FROM calibration_report ORDER BY window_start", String.class))
+                .containsExactly("TRUST|trust-policy-v1|HIGH|POSITIVE|MEDIUM_TERM", cohort);
+    }
+
     private ParkingRecordRetentionJob calibrationRetention() {
         var off = new ParkingRecordRetentionJob.Settings(false, true, Duration.ofDays(365), 100);
         return new ParkingRecordRetentionJob(jdbc, Clock.systemUTC(), new SimpleMeterRegistry(), off, off, off, off,
