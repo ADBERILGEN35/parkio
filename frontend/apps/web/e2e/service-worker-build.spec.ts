@@ -161,6 +161,8 @@ test('names the script of the page after main.tsx, with its stylesheet (WX-31)',
   expect(entryScript).toMatch(/^\/assets\/main-/);
   expect(html).toMatch(/<link rel="stylesheet" crossorigin href="\/assets\/main-[\w-]+\.css">/);
   expect(html).not.toContain('registerServiceWorker');
+  // As a file of its own the registration can go by the name of any helper merged into it.
+  expect(readFileSync(join(buildA, entryScript), 'utf8')).toContain('/sw.js');
 });
 
 test('registers the worker from the built page, which then controls it (E2E-WE-18)', async ({ page }) => {

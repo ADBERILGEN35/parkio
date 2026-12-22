@@ -433,7 +433,8 @@ test.describe('WEB-MUNI-09 accessibility hardening', () => {
       elements
         .map((element) => ({
           name: element.getAttribute('aria-label') ?? element.textContent,
-          height: element.getBoundingClientRect().height,
+          // To a hundredth of a pixel: while the sheet slides, 24 px can measure 23.99994.
+          height: Math.round(element.getBoundingClientRect().height * 100) / 100,
         }))
         .filter(({ height }) => height < 24),
     );
