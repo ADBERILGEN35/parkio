@@ -396,16 +396,19 @@ function TrustTile({ label, value }: { label: string; value: string }) {
 function SpotPhotoHero({ spotId }: { spotId: string }) {
   const { t } = useTranslation('parking');
   const mediaQuery = useSpotMediaAccessUrlQuery(spotId);
-  // The image host refused the link (expired or missing): show the placeholder, not a broken image.
+  // The photo did not load: show the placeholder, not a broken image.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = mediaQuery.data !== undefined && failedUrl === mediaQuery.data.accessUrl;
+  // The answer may carry the same address (links are signed for a window): forget that it failed, so
+  // the photo is asked for again.
+  const retry = () => void mediaQuery.refetch().then(() => setFailedUrl(null));
   // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
   const autoRefreshedRef = useRef(false);
   const onImageError = (url: string) => {
     setFailedUrl(url);
     if (autoRefreshedRef.current) return;
     autoRefreshedRef.current = true;
-    void mediaQuery.refetch();
+    retry();
   };
 
   return (
@@ -414,7 +417,8 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
         <div className="aspect-[4/3] bg-surface-container-low md:aspect-[16/9]" role="status" aria-label={t("spotDetail.loadingPhoto")}>
           <SkeletonBlock className="h-full w-full" rounded="sm" />
         </div>
-      ) : mediaQuery.isError || imageFailed ? (
+      ) : mediaQuery.data === undefined || imageFailed ? (
+        // A link that could not be renewed takes nothing from a photo that is on screen.
         <div className="flex aspect-[4/3] flex-col items-center justify-center gap-md bg-surface-container-low p-lg md:aspect-[16/9]">
           <EmptyState
             icon="no_photography"
@@ -423,7 +427,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
             action={
               <Button
                 variant="secondary"
-                onClick={() => mediaQuery.refetch()}
+                onClick={retry}
                 disabled={mediaQuery.isFetching}
               >
                 {mediaQuery.isFetching ? t('spotDetail.retrying') : t('spotDetail.retry')}

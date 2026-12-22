@@ -686,6 +686,58 @@ describe('SpotDetailPage', () => {
     expect(linkCalls).toBe(2);
   });
 
+  describe('with a photo host that fails (WM-4)', () => {
+    const photo = () => screen.getByRole('img', { name: 'Parking spot' });
+    const link = {
+      spotId: SPOT_ID,
+      mediaId: spot.mediaId,
+      // Links are signed for a window: every answer within it carries the same address.
+      accessUrl: 'https://signed.example/photo.jpg?sig=1',
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    };
+
+    it('loads the photo again under the same address, by itself once and then with every press', async () => {
+      useSpotHandlers();
+      server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => HttpResponse.json(link)));
+      renderSpotDetail();
+      const user = userEvent.setup();
+
+      const first = await screen.findByRole('img', { name: 'Parking spot' });
+      fireEvent.error(first);
+      await waitFor(() => expect(photo()).not.toBe(first));
+
+      for (let press = 0; press < 2; press += 1) {
+        const failed = photo();
+        fireEvent.error(failed);
+        await user.click(await screen.findByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(photo()).not.toBe(failed));
+        expect(photo()).toHaveAttribute('src', link.accessUrl);
+      }
+    });
+
+    it('keeps a photo on screen when only its link could not be renewed', async () => {
+      useSpotHandlers();
+      let linkCalls = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {
+          linkCalls += 1;
+          return linkCalls === 1
+            ? HttpResponse.json(link)
+            : HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 });
+        }),
+      );
+      renderSpotDetail();
+      const shown = await screen.findByRole('img', { name: 'Parking spot' });
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh photo link' }));
+
+      await waitFor(() => expect(linkCalls).toBe(2));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
+      expect(photo()).toBe(shown);
+      expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
+    });
+  });
+
   it('asks for a reason in the app language and reloads a spot that is gone when reported', async () => {
     useMySpots();
     let spotReads = 0;
