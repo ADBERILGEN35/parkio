@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { fireEvent, screen, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { DEFAULT_MUNICIPAL_MAP_FILTERS } from '../municipalFilterModel';
 import { MunicipalFilterEntry, MunicipalFilterSheet } from '../MunicipalFilterSheet';
@@ -43,6 +44,31 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     expect(screen.getByText('500 m')).toBeTruthy();
     fireEvent.press(screen.getByLabelText(/Filtreleri sıfırla|Reset filters/));
     expect(onReset).toHaveBeenCalled();
+  });
+
+  it('keeps every filter in reach and every label whole with large text on a small screen', () => {
+    renderWithProviders(
+      <MunicipalFilterSheet
+        visible
+        onClose={jest.fn()}
+        filters={{ ...DEFAULT_MUNICIPAL_MAP_FILTERS, occupancy: 'live' }}
+        onLayerEnabledChange={jest.fn()}
+        onSourceChange={jest.fn()}
+        onOccupancyChange={jest.fn()}
+        onRadiusChange={jest.fn()}
+        onReset={jest.fn()}
+      />,
+    );
+    // The panel ran under the status bar and the gesture bar, and left nothing to close it with.
+    expect(StyleSheet.flatten(screen.getByTestId('sheet-panel').props.style).flexShrink).toBe(1);
+    // The test harness has a 47 px top inset.
+    expect(StyleSheet.flatten(screen.getByTestId('sheet-backdrop-slot').props.style).minHeight).toBe(47 + 44);
+
+    const list = within(screen.UNSAFE_getByType(ScrollView));
+    expect(list.getByLabelText(/Filtreleri sıfırla|Reset filters/)).toBeOnTheScreen();
+    for (const label of [/İSPARK/, /^Canlı doluluk$|^Live occupancy$/, /^500 m$/]) {
+      expect(list.getByText(label).props.numberOfLines).toBe(0);
+    }
   });
 
   it('renders summary counts and capped total wording', () => {
