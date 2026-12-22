@@ -919,7 +919,6 @@ export function UploadPage() {
                 <div
                   role="button"
                   tabIndex={0}
-                  aria-label={t("upload.dropzoneAria")}
                   onClick={() => fileInputRef.current?.click()}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
