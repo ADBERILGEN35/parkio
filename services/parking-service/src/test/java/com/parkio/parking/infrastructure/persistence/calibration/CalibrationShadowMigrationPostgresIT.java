@@ -78,6 +78,12 @@ class CalibrationShadowMigrationPostgresIT {
                             "calibration_readiness_assessment",
                             "fk_calibration_readiness_assessment_report"))
                     .isTrue();
+            assertThat(foreignKeyExists(connection, "trust_calibration_attempts",
+                    "fk_trust_calibration_attempts_evaluation")).isTrue();
+            assertThat(foreignKeyExists(connection, "fraud_calibration_attempts",
+                    "fk_fraud_calibration_attempts_evaluation")).isTrue();
+            assertThat(indexExists(connection, "idx_trust_ledger_evaluated")).isTrue();
+            assertThat(indexExists(connection, "idx_fraud_evaluation_ledger_evaluated")).isTrue();
         }
     }
 

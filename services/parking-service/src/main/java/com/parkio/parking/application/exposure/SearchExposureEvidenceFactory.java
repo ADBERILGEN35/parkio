@@ -205,19 +205,6 @@ public final class SearchExposureEvidenceFactory {
         return latBand + ":" + lngBand;
     }
 
-    public static boolean deterministicSample(ExposureQueryContext context, int samplePercent) {
-        if (samplePercent >= 100) {
-            return true;
-        }
-        if (samplePercent <= 0) {
-            return false;
-        }
-        int hash = Math.floorMod(
-                Objects.hash(context.searchType(), context.radiusBand(), context.limitBand(), context.locationBand()),
-                100);
-        return hash < samplePercent;
-    }
-
     private static int boundedRadius(double radiusMeters) {
         if (radiusMeters <= 0) {
             throw new IllegalArgumentException("radiusMeters must be positive");

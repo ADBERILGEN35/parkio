@@ -41,4 +41,22 @@ class OutcomeTimelineFactoryTest {
         assertThat(timeline.hasSignalType(OutcomeSignalType.COMMUNITY_CLAIM)).isTrue();
         assertThat(timeline.latestSignalAt()).isEqualTo(BASE.plusSeconds(240));
     }
+
+    @Test
+    void aClaimTakenBackLeavesNoSignalAndAClaimAfterItCounts() {
+        List<ParkingSpotStatusHistory> undone = List.of(
+                ParkingSpotStatusHistory.record(SPOT_ID, null, ParkingSpotStatus.ACTIVE, "AI_PASSED", BASE),
+                ParkingSpotStatusHistory.record(SPOT_ID, ParkingSpotStatus.ACTIVE, ParkingSpotStatus.FILLED,
+                        "CLAIMED", BASE.plusSeconds(60)),
+                ParkingSpotStatusHistory.record(SPOT_ID, ParkingSpotStatus.FILLED, ParkingSpotStatus.ACTIVE,
+                        "CLAIM_UNDONE", BASE.plusSeconds(120)));
+        List<ParkingSpotStatusHistory> claimedAgain = new java.util.ArrayList<>(undone);
+        claimedAgain.add(ParkingSpotStatusHistory.record(SPOT_ID, ParkingSpotStatus.ACTIVE,
+                ParkingSpotStatus.FILLED, "CLAIMED", BASE.plusSeconds(180)));
+
+        assertThat(OutcomeTimelineFactory.fromStatusHistory(BASE, BASE.plusSeconds(600), undone)
+                .hasSignalType(OutcomeSignalType.COMMUNITY_CLAIM)).isFalse();
+        assertThat(OutcomeTimelineFactory.fromStatusHistory(BASE, BASE.plusSeconds(600), claimedAgain)
+                .countSignalType(OutcomeSignalType.COMMUNITY_CLAIM)).isEqualTo(1);
+    }
 }

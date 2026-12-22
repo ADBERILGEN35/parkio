@@ -110,9 +110,10 @@ public final class ExposureShadowOrdering {
     }
 
     private static Comparator<ExposureEvaluation> comparator() {
+        // Each key carries its own direction: reversed() on the chain turns every key before it around too.
         return Comparator
-                .comparing(ExposureEvaluation::eligible).reversed()
-                .thenComparing((ExposureEvaluation e) -> e.score().total()).reversed()
+                .comparing(ExposureEvaluation::eligible, Comparator.reverseOrder())
+                .thenComparing(e -> e.score().total(), Comparator.reverseOrder())
                 .thenComparing(e -> e.evidence().distanceMeters())
                 .thenComparing(e -> publicationSortKey(e.evidence().publicationQuality()), Comparator.reverseOrder())
                 .thenComparing(e -> e.evidence().candidateId().value());

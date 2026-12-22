@@ -18,6 +18,7 @@ public interface ContinuousCalibrationObserverPort {
             @Override public void recordObservationAppended(CalibrationEngineType engineType) {}
             @Override public void recordObservationDuplicate(CalibrationEngineType engineType) {}
             @Override public void recordObservationFailure(CalibrationEngineType engineType, CalibrationFailureStage stage) {}
+            @Override public void recordEvaluationSetAside(CalibrationEngineType engineType) {}
             @Override public void recordReportGenerated(CalibrationReport report, Duration duration) {}
             @Override public void recordReportDuplicate(CalibrationEngineType engineType) {}
             @Override public void recordReportFailure(CalibrationEngineType engineType, CalibrationFailureStage stage) {}
@@ -40,6 +41,9 @@ public interface ContinuousCalibrationObserverPort {
     void recordObservationDuplicate(CalibrationEngineType engineType);
 
     void recordObservationFailure(CalibrationEngineType engineType, CalibrationFailureStage stage);
+
+    /** A ledger row failed its last allowed run in a row and is left out for a day. */
+    void recordEvaluationSetAside(CalibrationEngineType engineType);
 
     void recordReportGenerated(CalibrationReport report, Duration duration);
 

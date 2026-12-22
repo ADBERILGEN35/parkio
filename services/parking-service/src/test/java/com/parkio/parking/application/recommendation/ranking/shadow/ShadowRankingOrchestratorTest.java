@@ -28,6 +28,7 @@ class ShadowRankingOrchestratorTest {
 
     private ShadowRankingProperties properties;
     private BoundedShadowEvaluationStore store;
+    private SimpleMeterRegistry registry;
     private ShadowRankingMetrics metrics;
 
     @BeforeEach
@@ -39,7 +40,8 @@ class ShadowRankingOrchestratorTest {
         properties.setMaxCandidates(10);
         properties.setMaxConcurrent(4);
         store = new BoundedShadowEvaluationStore();
-        metrics = new ShadowRankingMetrics(new SimpleMeterRegistry());
+        registry = new SimpleMeterRegistry();
+        metrics = new ShadowRankingMetrics(registry);
     }
 
     @Test
@@ -49,7 +51,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(0, ranker.invocations());
         assertTrue(store.snapshot().isEmpty(), "disabled shadow must not fill evaluation store");
@@ -62,10 +64,58 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(0, ranker.invocations());
-        assertEquals(ShadowRankingStatus.NOT_SAMPLED, latest().status());
+        assertEquals(1.0, skipped(ShadowRankingStatus.NOT_SAMPLED));
+        assertTrue(store.snapshot().isEmpty(), "a request that was not evaluated must not take a store slot");
+    }
+
+    @Test
+    void skippedRequestsDoNotPushEvaluationsOutOfTheStore() {
+        FakeShadowParkingRanker ranker = new FakeShadowParkingRanker(FakeShadowParkingRanker.Mode.IDENTITY);
+        ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
+        orchestrator.maybeEvaluateAsync(
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
+
+        properties.setSampleRate(0.0);
+        for (int i = 0; i < ShadowRankingConstants.EVALUATION_STORE_CAPACITY; i++) {
+            orchestrator.maybeEvaluateAsync(
+                    RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null,
+                    SYNC);
+        }
+
+        assertEquals(1, store.size());
+        assertEquals(ShadowRankingStatus.SUCCESS, latest().status());
+    }
+
+    @Test
+    void aRankerThatKeepsTimingOutOpensTheCircuit() {
+        properties.setTimeoutMs(50L);
+        FakeShadowParkingRanker ranker =
+                new FakeShadowParkingRanker(FakeShadowParkingRanker.Mode.TIMEOUT, List.of(), 2_000L);
+        ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
+
+        for (int i = 0; i < ShadowRankingOrchestrator.CIRCUIT_FAILURE_THRESHOLD + 3; i++) {
+            orchestrator.maybeEvaluateAsync(
+                    RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null,
+                    SYNC);
+        }
+
+        assertEquals(ShadowRankingOrchestrator.CIRCUIT_FAILURE_THRESHOLD, ranker.invocations());
+        assertEquals(3.0, skipped(ShadowRankingStatus.CIRCUIT_OPEN));
+        assertEquals(ShadowRankingOrchestrator.CIRCUIT_FAILURE_THRESHOLD, store.size());
+    }
+
+    @Test
+    void theChallengerSeesDistanceOnTheScaleOfTheRanking() {
+        ShadowRankingOrchestrator orchestrator =
+                orchestrator(new FakeShadowParkingRanker(FakeShadowParkingRanker.Mode.IDENTITY));
+
+        orchestrator.maybeEvaluateAsync(
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 500, null, SYNC);
+
+        assertEquals(50 / 500.0, latest().request().candidates().getFirst().distanceNormalized(), 1e-9);
     }
 
     @Test
@@ -74,7 +124,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(1, ranker.invocations());
         assertEquals(ShadowRankingStatus.SUCCESS, latest().status());
@@ -89,7 +139,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(ShadowRankingStatus.TIMEOUT, latest().status());
     }
@@ -100,7 +150,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(ShadowRankingStatus.PROVIDER_ERROR, latest().status());
     }
@@ -111,7 +161,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.APPLIED, RankingVersion.DETERMINISTIC_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(ShadowRankingStatus.INVALID_OUTPUT, latest().status());
     }
@@ -122,7 +172,7 @@ class ShadowRankingOrchestratorTest {
         ShadowRankingOrchestrator orchestrator = orchestrator(ranker);
 
         orchestrator.maybeEvaluateAsync(
-                RankingStatus.DISABLED, RankingVersion.DISTANCE_BASELINE_V1, candidates(), false, 1500, SYNC);
+                RankingStatus.DISABLED, RankingVersion.DISTANCE_BASELINE_V1, candidates(), false, 1500, 1200, null, SYNC);
 
         assertEquals(0, ranker.invocations());
         assertTrue(store.snapshot().isEmpty(), "non-applied ranking must not fill shadow store");
@@ -130,6 +180,10 @@ class ShadowRankingOrchestratorTest {
 
     private ShadowRankingOrchestrator orchestrator(ShadowParkingRanker ranker) {
         return new ShadowRankingOrchestrator(properties, ranker, metrics, store, null, CLOCK);
+    }
+
+    private double skipped(ShadowRankingStatus reason) {
+        return registry.get("parkio.spa.ranking.shadow.skipped").tag("reason", reason.name()).counter().count();
     }
 
     private ShadowEvaluationRecord latest() {

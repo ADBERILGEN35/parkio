@@ -15,7 +15,18 @@ public interface OutcomeEvaluationTriggerPort {
 
     void enqueue(OutcomeEvaluationTriggerRequest trigger);
 
-    /** Ids of the oldest pending triggers, at most {@code limit}. Locks nothing. */
+    /**
+     * In the caller's transaction, which takes the claim back: the claim's trigger is not evaluated any more,
+     * if it is still pending. An evaluation up to the claim would confirm the spot by a claim nobody made.
+     *
+     * @param triggerReference the claim's status history row
+     */
+    void withdrawClaim(UUID parkingSpotId, UUID triggerReference, Instant withdrawnAt);
+
+    /**
+     * Ids of the oldest pending triggers, at most {@code limit}. Locks nothing. A claim's trigger is left
+     * out while the claim can still be taken back.
+     */
     List<UUID> findPendingTriggerIds(int limit);
 
     /**
@@ -44,6 +55,9 @@ public interface OutcomeEvaluationTriggerPort {
         return new OutcomeEvaluationTriggerPort() {
             @Override
             public void enqueue(OutcomeEvaluationTriggerRequest trigger) {}
+
+            @Override
+            public void withdrawClaim(UUID parkingSpotId, UUID triggerReference, Instant withdrawnAt) {}
 
             @Override
             public List<UUID> findPendingTriggerIds(int limit) {

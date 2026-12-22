@@ -168,6 +168,54 @@ class DecisionAuthorityApplicationServiceTest {
                 .isEqualTo(1);
     }
 
+    /** The legacy policy reset rejects published spots that do not name the current AI policy. */
+    @Test
+    void authoritativePublishRecordsTheAiPolicyThatJudgedThePhoto() {
+        DecisionAuthorityApplicationService authority =
+                newService(new DecisionAuthoritySettings(true, 100, "decision-shadow-v1"));
+        ParkingSpot spot = createPending();
+        UUID eval = UUID.randomUUID();
+
+        ControlledAuthorityApplyResult result = authority.applyAiValidation(
+                spot.id(), "PASSED", List.of(), eval, NOW, strongAi(spot, eval), null, "photo-policy-v4");
+
+        assertThat(result.authorityApplied()).isTrue();
+        assertThat(spots.byId.get(spot.id()).lastAiPolicyVersion()).isEqualTo("photo-policy-v4");
+    }
+
+    @Test
+    void noAuditReadWhileAuthorityCannotApplyAnything() {
+        for (DecisionAuthoritySettings off : List.of(
+                DecisionAuthoritySettings.disabledDefaults(),
+                new DecisionAuthoritySettings(false, 100, "decision-shadow-v1"),
+                new DecisionAuthoritySettings(true, 0, "decision-shadow-v1"))) {
+            ParkingSpot spot = createPending();
+            UUID eval = UUID.randomUUID();
+
+            newService(off).applyAiValidation(spot.id(), "PASSED", List.of(), eval, NOW, strongAi(spot, eval));
+
+            assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        }
+        assertThat(audit.appliedLookups).isZero();
+    }
+
+    /** Authority was switched off after it published the spot, and the same result arrives again. */
+    @Test
+    void aRepeatedResultChangesNothingAfterAuthorityWasSwitchedOff() {
+        ParkingSpot spot = createPending();
+        UUID eval = UUID.randomUUID();
+        newService(new DecisionAuthoritySettings(true, 100, "decision-shadow-v1"))
+                .applyAiValidation(spot.id(), "PASSED", List.of(), eval, NOW, strongAi(spot, eval));
+
+        ControlledAuthorityApplyResult repeated = newService(DecisionAuthoritySettings.disabledDefaults())
+                .applyAiValidation(spot.id(), "PASSED", List.of(), eval, NOW, strongAi(spot, eval));
+
+        assertThat(repeated.applyOutcome().kind()).isEqualTo(AiValidationApplyOutcome.Kind.NO_CHANGE);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(outbox.events.stream().filter(ParkingSpotActivatedEvent.class::isInstance).count())
+                .isEqualTo(1);
+    }
+
     @Test
     void auditFailurePreventsMutation() {
         DecisionAuthorityApplicationService authority =
@@ -230,7 +278,7 @@ class DecisionAuthorityApplicationServiceTest {
 
         verify(parkingMock).applyAiValidationResult(
                 eq(spot.id()), eq("PASSED"), any(), any(), any(), any(), any());
-        verify(parkingMock, never()).applyAuthoritativeFullPublish(any(), any(), any());
+        verify(parkingMock, never()).applyAuthoritativeFullPublish(any(), any(), any(), any());
     }
 
     /** The validation service judges the photo it is given; the spot named next to it is not proof. */
@@ -437,6 +485,7 @@ class DecisionAuthorityApplicationServiceTest {
     private static final class RecordingAudit implements DecisionAuditPort {
         final List<DecisionAuditRecord> records = new ArrayList<>();
         boolean failNext;
+        int appliedLookups;
 
         @Override
         public void append(DecisionAuditRecord record) {
@@ -473,6 +522,7 @@ class DecisionAuthorityApplicationServiceTest {
 
         @Override
         public Optional<DecisionAuditRecord> findAuthoritativeApplied(UUID evaluationId, String policyVersion) {
+            appliedLookups++;
             return records.stream()
                     .filter(r -> r.evaluationId().equals(evaluationId)
                             && r.policyVersion().equals(policyVersion)

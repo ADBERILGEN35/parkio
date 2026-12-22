@@ -5,7 +5,6 @@ import com.parkio.parking.application.recommendation.ranking.RankingStatus;
 import com.parkio.parking.application.recommendation.ranking.RankingVersion;
 import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationService;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -65,7 +64,12 @@ public class ShadowRankingOrchestrator {
     /**
      * Non-blocking entry point. Never throws to callers; never blocks the public path.
      *
+     * <p>A request that is not evaluated (not sampled, circuit open, no free slot) is only counted in
+     * the metrics. The evaluation store is small, and at a low sample rate records of skipped requests
+     * would push every real evaluation out of it.
+     *
      * @param authoritativeLimited candidates in authoritative public order (already limited)
+     * @param distanceCapMeters the distance cap the authoritative ranking used
      * @param evaluationId optional privacy-safe evaluation token from WP-SPA-14B
      */
     public void maybeEvaluateAsync(
@@ -74,6 +78,7 @@ public class ShadowRankingOrchestrator {
             List<ParkingCandidate> authoritativeLimited,
             boolean inventoryPartial,
             int radiusMeters,
+            int distanceCapMeters,
             UUID evaluationId,
             Executor executor) {
         try {
@@ -88,23 +93,19 @@ public class ShadowRankingOrchestrator {
             if (isCircuitOpen()) {
                 metrics.recordCircuitOpen();
                 metrics.recordSkipped(ShadowRankingStatus.CIRCUIT_OPEN.name());
-                storeSkipped(ShadowRankingStatus.CIRCUIT_OPEN, authVersion, inventoryPartial, List.of(), 0L);
                 return;
             }
             if (config.sampleRate() <= 0.0
                     || ThreadLocalRandom.current().nextDouble() >= config.sampleRate()) {
                 metrics.recordSkipped(ShadowRankingStatus.NOT_SAMPLED.name());
-                storeSkipped(ShadowRankingStatus.NOT_SAMPLED, authVersion, inventoryPartial, List.of(), 0L);
                 return;
             }
             if (authoritativeLimited == null || authoritativeLimited.isEmpty()) {
                 metrics.recordSkipped(ShadowRankingStatus.BUDGET_SKIPPED.name());
-                storeSkipped(ShadowRankingStatus.BUDGET_SKIPPED, authVersion, inventoryPartial, List.of(), 0L);
                 return;
             }
             if (!concurrency.tryAcquire()) {
                 metrics.recordSkipped(ShadowRankingStatus.BUDGET_SKIPPED.name());
-                storeSkipped(ShadowRankingStatus.BUDGET_SKIPPED, authVersion, inventoryPartial, List.of(), 0L);
                 return;
             }
 
@@ -116,7 +117,14 @@ public class ShadowRankingOrchestrator {
             try {
                 runOn.execute(() -> {
                     try {
-                        evaluate(authVersion, capped, inventoryPartial, radiusMeters, evaluationId, config);
+                        evaluate(
+                                authVersion,
+                                capped,
+                                inventoryPartial,
+                                radiusMeters,
+                                distanceCapMeters,
+                                evaluationId,
+                                config);
                     } catch (RuntimeException ex) {
                         log.debug(
                                 "shadow ranking async evaluation failed type={}",
@@ -128,29 +136,10 @@ public class ShadowRankingOrchestrator {
             } catch (RuntimeException ex) {
                 concurrency.release();
                 metrics.recordSkipped(ShadowRankingStatus.BUDGET_SKIPPED.name());
-                storeSkipped(ShadowRankingStatus.BUDGET_SKIPPED, authVersion, inventoryPartial, List.of(), 0L);
             }
         } catch (RuntimeException ex) {
             log.debug("shadow ranking orchestration failed type={}", ex.getClass().getSimpleName());
         }
-    }
-
-    /** Compatibility overload without evaluation correlation. */
-    public void maybeEvaluateAsync(
-            RankingStatus authStatus,
-            RankingVersion authVersion,
-            List<ParkingCandidate> authoritativeLimited,
-            boolean inventoryPartial,
-            int radiusMeters,
-            Executor executor) {
-        maybeEvaluateAsync(
-                authStatus,
-                authVersion,
-                authoritativeLimited,
-                inventoryPartial,
-                radiusMeters,
-                null,
-                executor);
     }
 
     void evaluate(
@@ -158,11 +147,12 @@ public class ShadowRankingOrchestrator {
             List<ParkingCandidate> capped,
             boolean inventoryPartial,
             int radiusMeters,
+            int distanceCapMeters,
             UUID evaluationId,
             ShadowRankingProperties.ShadowConfiguration config) {
         long started = System.nanoTime();
         ShadowRankingRequest request =
-                ShadowFeatureExtractor.extract(capped, inventoryPartial, radiusMeters);
+                ShadowFeatureExtractor.extract(capped, inventoryPartial, radiusMeters, distanceCapMeters);
 
         List<String> authoritativeAliases =
                 request.candidates().stream().map(ShadowCandidateFeatures::alias).toList();
@@ -223,7 +213,9 @@ public class ShadowRankingOrchestrator {
             }
         } catch (TimeoutException ex) {
             future.cancel(true);
-            consecutiveProviderErrors.set(0);
+            // A ranker that never answers in time is as unavailable as one that throws: without this,
+            // every request would keep a slot and a thread busy for the whole timeout.
+            onProviderError();
             metrics.recordTimeout();
             metrics.recordDuration(System.nanoTime() - started);
             store.add(new ShadowEvaluationRecord(
@@ -281,27 +273,4 @@ public class ShadowRankingOrchestrator {
         }
         return true;
     }
-
-    private void storeSkipped(
-            ShadowRankingStatus status,
-            RankingVersion authVersion,
-            boolean inventoryPartial,
-            List<String> aliases,
-            long latencyMs) {
-        store.add(new ShadowEvaluationRecord(
-                Instant.now(clock),
-                status,
-                authVersion,
-                ShadowRankingConstants.FEATURE_SCHEMA_VERSION,
-                ShadowRankingConstants.SHADOW_RANKER_VERSION,
-                ShadowRankingConstants.PROMPT_VERSION,
-                inventoryPartial,
-                aliases,
-                List.of(),
-                null,
-                null,
-                null,
-                latencyMs));
-    }
-
 }

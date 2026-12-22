@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.persistence.municipal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
@@ -16,6 +17,10 @@ import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.osm.OsmGeofabrikSourceKeys;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -41,7 +46,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * A reviewer accepts a link candidate while the sync of one of its records is writing that record, in either order.
  * Both must complete, the record's link must end on the chosen facility with the other one superseded, and the sync
- * must not add a facility of its own.
+ * must not add a facility of its own. A reopen takes the links in the same order.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -52,6 +57,8 @@ class LinkReviewIngestRacePostgresIT {
     private static final String CHOSEN_RECORD = "osm-race-1";
     private static final String ACCEPTED_FIRST_SYNCED = "izum-race-2";
     private static final String ACCEPTED_FIRST_CHOSEN = "osm-race-2";
+    private static final String REOPENED_SYNCED = "izum-race-3";
+    private static final String REOPENED_CHOSEN = "osm-race-3";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgisTestImages.dockerImageName())
@@ -182,6 +189,72 @@ class LinkReviewIngestRacePostgresIT {
         assertThat(persisted.facilityId()).isEqualTo(chosen);
         assertThat(persisted.inserted()).as("the waiting sync inserted a facility of its own").isFalse();
         assertThat(facilityCount()).isEqualTo(facilitiesBefore);
+    }
+
+    /**
+     * A reopen takes both links in id order before it moves them, as an accept does. While it waits for the first
+     * one it must hold neither: a session that holds that link and wants the other one would wait for the reopen,
+     * and the reopen for it.
+     */
+    @Test
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    void aReopenThatWaitsForOneLinkDoesNotHoldTheOther() throws Exception {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID synced = seed(izumSource, record(REOPENED_SYNCED, "Race Otopark", "hash-1"));
+        UUID chosen = seed(osmSource, record(REOPENED_CHOSEN, "Race Otopark", "hash-osm"));
+        UUID candidate = candidate(synced, REOPENED_SYNCED, chosen, REOPENED_CHOSEN);
+        long acceptedVersion = review.accept(candidate, 0L, chosen, "reviewer").version();
+        // The reopen moves the candidate's first link (the synced one) first, so that one gets the higher id.
+        setLinkId(izumSource, REOPENED_SYNCED, "ffffffff-0000-4000-8000-000000000003");
+        setLinkId(osmSource, REOPENED_CHOSEN, "00000000-0000-4000-8000-000000000003");
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection other = POSTGRES.createConnection("")) {
+            other.setAutoCommit(false);
+            lockLink(other, osmSource, REOPENED_CHOSEN, "FOR UPDATE");
+            Future<?> reopen =
+                    pool.submit(() -> review.reopen(candidate, acceptedVersion, "not the same place", "reviewer"));
+            awaitASessionWaitingOnALock("the reopen never waited on the held link");
+
+            assertThatCode(() -> lockLink(other, izumSource, REOPENED_SYNCED, "FOR UPDATE NOWAIT"))
+                    .as("the waiting reopen holds the other link")
+                    .doesNotThrowAnyException();
+
+            other.commit();
+            reopen.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(linkedFacility(izumSource, REOPENED_SYNCED)).isEqualTo(synced);
+        assertThat(linkedFacility(osmSource, REOPENED_CHOSEN)).isEqualTo(chosen);
+        assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
+                synced)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
+        assertThat(jdbc.queryForObject("SELECT review_state FROM municipal_link_candidates WHERE id=?",
+                String.class, candidate)).isEqualTo("REOPENED");
+    }
+
+    private UUID linkedFacility(UUID sourceId, String externalId) {
+        return jdbc.queryForObject("SELECT facility_id FROM municipal_facility_source_links "
+                + "WHERE source_id=? AND external_id=?", UUID.class, sourceId, externalId);
+    }
+
+    private void setLinkId(UUID sourceId, String externalId, String id) {
+        assertThat(jdbc.update("UPDATE municipal_facility_source_links SET id=? WHERE source_id=? AND external_id=?",
+                UUID.fromString(id), sourceId, externalId)).isEqualTo(1);
+    }
+
+    private static void lockLink(Connection connection, UUID sourceId, String externalId, String lock)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM "
+                + "municipal_facility_source_links WHERE source_id=? AND external_id=? " + lock)) {
+            statement.setObject(1, sourceId);
+            statement.setString(2, externalId);
+            try (ResultSet row = statement.executeQuery()) {
+                assertThat(row.next()).isTrue();
+            }
+        }
     }
 
     private int facilityCount() {

@@ -94,6 +94,9 @@ public final class OutcomeHistoricalEvidenceFactory {
         } else if ("CLAIMED".equals(reason)) {
             state.status = ParkingSpotStatus.FILLED;
             signals.add(new OutcomeSignal(OutcomeSignalType.COMMUNITY_CLAIM, OutcomeSignalSource.COMMUNITY, occurredAt));
+        } else if (OutcomeTimelineFactory.CLAIM_UNDONE.equals(reason)) {
+            state.status = history.newStatus();
+            OutcomeTimelineFactory.withdrawLastClaim(signals);
         } else if ("MODERATOR_REJECTED".equals(reason)) {
             state.status = ParkingSpotStatus.REJECTED;
             signals.add(new OutcomeSignal(OutcomeSignalType.MODERATOR_REJECTED, OutcomeSignalSource.MODERATOR, occurredAt));

@@ -1084,7 +1084,7 @@ municipal_feed_check() {
 }
 
 if [ "$DEPLOYMENT_PROFILE" != "invite-production" ]; then
-  municipal_feed_check IZUM 2s 27s 30s 16MB
+  municipal_feed_check IZUM 2s 45s 50s 16MB
   municipal_feed_check ISPARK 2s 10s 30s 16MB
   municipal_feed_check ANPARK 2s 10s 30s 16MB
   municipal_feed_check KONYA 5s 20s 30s 16MB

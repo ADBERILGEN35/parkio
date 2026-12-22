@@ -34,8 +34,8 @@ public class RewardShadowAttemptsAdapter implements RewardShadowAttemptsPort {
     }
 
     @Override
-    public void clear(UUID outcomeRecordId) {
-        attempts.clear(outcomeRecordId);
+    public void clearSpot(UUID parkingSpotId) {
+        attempts.clearSpot(parkingSpotId);
     }
 
     /** For the set-aside gauge. */

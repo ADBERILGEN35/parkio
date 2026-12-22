@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -91,6 +93,41 @@ class ExposureShadowApplicationServiceTest {
         assertThat(result.failureStage()).contains(ExposureShadowFailureStage.TIME_BUDGET_EXCEEDED);
     }
 
+    /** The last candidate can use the budget up: the comparison sorts every candidate and is not free. */
+    @Test
+    void theBudgetIsCheckedAgainBeforeTheComparison() {
+        AtomicLong nanos = new AtomicLong();
+        RecordingObserver observer = new RecordingObserver();
+        observer.onCandidate = () -> nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(30));
+        ExposureShadowApplicationService service = new ExposureShadowApplicationService(
+                observer, Clock.fixed(NOW, ZoneOffset.UTC), SpotRuleSettings.DEFAULTS, nanos::get);
+
+        ExposureShadowProcessingResult result = service.evaluateNearbySearch(
+                List.of(spot(UUID.randomUUID(), 41.0, 29.0)), 41.0, 29.0, 1500, 10, true, 25);
+
+        assertThat(result.failureStage()).contains(ExposureShadowFailureStage.TIME_BUDGET_EXCEEDED);
+        assertThat(observer.budgetExceeded).isEqualTo(1);
+        assertThat(observer.comparison).isNull();
+    }
+
+    /** The replay evaluates every candidate a second time: without budget left it is dropped, the result stays. */
+    @Test
+    void theBudgetIsCheckedAgainBeforeTheReplay() {
+        AtomicLong nanos = new AtomicLong();
+        RecordingObserver observer = new RecordingObserver();
+        observer.onComparison = () -> nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(30));
+        ExposureShadowApplicationService service = new ExposureShadowApplicationService(
+                observer, Clock.fixed(NOW, ZoneOffset.UTC), SpotRuleSettings.DEFAULTS, nanos::get);
+
+        ExposureShadowProcessingResult result = service.evaluateNearbySearch(
+                List.of(spot(UUID.randomUUID(), 41.0, 29.0)), 41.0, 29.0, 1500, 10, true, 25);
+
+        assertThat(result.status()).isEqualTo(ExposureShadowProcessingResult.Status.SUCCESS);
+        assertThat(observer.comparison).isNotNull();
+        assertThat(observer.replaySuccess).isFalse();
+        assertThat(observer.budgetExceeded).isEqualTo(1);
+    }
+
     private static ParkingSpot spot(UUID id, double lat, double lng) {
         return new ParkingSpot(
                 id,
@@ -123,7 +160,10 @@ class ExposureShadowApplicationServiceTest {
 
     private static final class RecordingObserver implements ExposureShadowObserverPort {
         private int candidateCount;
+        private int budgetExceeded;
         private boolean replaySuccess;
+        private Runnable onCandidate = () -> { };
+        private Runnable onComparison = () -> { };
         private com.parkio.parking.exposure.ExposureComparison comparison;
         private final List<ExposureEvaluation> evaluations = new ArrayList<>();
 
@@ -131,6 +171,12 @@ class ExposureShadowApplicationServiceTest {
         public void recordCandidateEvaluated(ExposureEvaluation evaluation) {
             candidateCount++;
             evaluations.add(evaluation);
+            onCandidate.run();
+        }
+
+        @Override
+        public void recordTimeBudgetExceeded() {
+            budgetExceeded++;
         }
 
         @Override
@@ -138,6 +184,7 @@ class ExposureShadowApplicationServiceTest {
                 com.parkio.parking.exposure.ExposureComparison comparison,
                 java.time.Duration duration) {
             this.comparison = comparison;
+            onComparison.run();
         }
 
         @Override

@@ -28,7 +28,7 @@ dependencies {
         // kafka-clients 4.2.2 pins lz4-java 1.11.2 (runtime): CVE-2026-106451 (HIGH) and five lower lz4-java
         // CVEs are fixed in 1.11.4. Every service gets kafka-clients through this platform, so this one
         // constraint moves all of them. Drop it once kafka-clients itself requires >= 1.11.4.
-        api("at.yawk.lz4:lz4-java:1.15.0")
+        api("at.yawk.lz4:lz4-java:1.16.0")
         // kafka-clients 4.2.2 pins snappy-java 1.1.10.7 (runtime): CVE-2026-108106 and CVE-2026-93451 (both HIGH, #501)
         // are fixed in 1.1.10.9. Drop it once kafka-clients itself requires >= 1.1.10.9.
         api("org.xerial.snappy:snappy-java:1.1.10.12")

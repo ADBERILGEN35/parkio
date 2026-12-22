@@ -42,7 +42,7 @@ class ShadowFeatureExtractorTest {
                 municipal("municipal:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "Secret Title", 38.45, 27.2, 80),
                 community("community:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "Home Address 12", 38.451, 27.21, 200));
 
-        ShadowRankingRequest request = ShadowFeatureExtractor.extract(candidates, true, 1500);
+        ShadowRankingRequest request = ShadowFeatureExtractor.extract(candidates, true, 1500, 1200);
         String json = MAPPER.writeValueAsString(request).toLowerCase(Locale.ROOT);
 
         for (String forbidden : FORBIDDEN) {
@@ -78,7 +78,7 @@ class ShadowFeatureExtractorTest {
                 0.9,
                 new CandidateScoreBreakdown(0.5, 1.0, 0.5, 1.0, 1.0),
                 "DETERMINISTIC_V1");
-        ShadowCandidateFeatures features = ShadowFeatureExtractor.toFeatures(favourite, 0);
+        ShadowCandidateFeatures features = ShadowFeatureExtractor.toFeatures(favourite, 0, 1200);
         assertTrue(features.isFavourite());
         assertTrue(features.reasonCodes().contains("FAVOURITE"));
     }

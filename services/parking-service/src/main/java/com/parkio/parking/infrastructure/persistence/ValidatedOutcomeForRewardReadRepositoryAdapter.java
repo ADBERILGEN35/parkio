@@ -24,23 +24,26 @@ public class ValidatedOutcomeForRewardReadRepositoryAdapter implements Validated
     private final OutcomeHistoryRecordReader historyReader;
     private final RewardShadowObserverPort observer;
     private final RewardShadowAttemptsPort attempts;
+    private final OutcomeHistoryPeriod period;
 
     public ValidatedOutcomeForRewardReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
             OutcomeHistoryRecordReader historyReader,
             RewardShadowObserverPort observer,
-            RewardShadowAttemptsPort attempts) {
+            RewardShadowAttemptsPort attempts,
+            OutcomeHistoryPeriod period) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
         this.attempts = attempts;
+        this.period = period;
     }
 
     @Override
     public List<ValidatedOutcomeForReward> claimPendingReporterOutcomes(int limit) {
         List<ValidatedOutcomeForReward> batch = new ArrayList<>();
         for (ValidatedOutcomeForRewardRow row :
-                outcomes.claimPendingReporterRewards(AccountErasureHandler.ERASED_USER_SENTINEL, limit)) {
+                outcomes.claimPendingReporterRewards(AccountErasureHandler.ERASED_USER_SENTINEL, period.start(), limit)) {
             try {
                 batch.add(new ValidatedOutcomeForReward(
                         historyReader.read(row.getId())

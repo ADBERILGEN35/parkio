@@ -7,23 +7,35 @@ import com.parkio.parking.application.recommendation.ranking.evaluation.RankingE
 import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationPlatform;
 import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationSnapshot;
 import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationStore;
+import com.parkio.parking.application.recommendation.ranking.evaluation.RankingEvaluationTrafficClass;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
 
     private static final TypeReference<List<Integer>> INT_LIST = new TypeReference<>() {};
+
+    private static final String SNAPSHOT_COLUMNS =
+            """
+            evaluation_id, created_at, expires_at, ranking_version, ranking_status,
+            shadow_ranker_version, feature_schema_version, candidate_count,
+            inventory_partial, inventory_composition, deterministic_order_json,
+            shadow_order_json, features_json, top1_agreement, top3_overlap, traffic_class
+            """;
+    private static final String OUTCOME_COLUMNS =
+            "evaluation_id, candidate_ordinal, outcome_type, occurred_at, platform, latency_bucket";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -41,8 +53,8 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
                     evaluation_id, created_at, expires_at, ranking_version, ranking_status,
                     shadow_ranker_version, feature_schema_version, candidate_count,
                     inventory_partial, inventory_composition, deterministic_order_json,
-                    shadow_order_json, features_json, top1_agreement, top3_overlap
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    shadow_order_json, features_json, top1_agreement, top3_overlap, traffic_class
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 snapshot.evaluationId(),
                 Timestamp.from(snapshot.createdAt()),
@@ -60,7 +72,8 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
                         : writeInts(snapshot.shadowOrderByOrdinal()),
                 snapshot.featuresJson(),
                 snapshot.top1Agreement(),
-                snapshot.top3Overlap());
+                snapshot.top3Overlap(),
+                snapshot.trafficClass().name());
     }
 
     @Override
@@ -89,14 +102,7 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
     @Override
     public Optional<RankingEvaluationSnapshot> findSnapshot(UUID evaluationId) {
         List<RankingEvaluationSnapshot> rows = jdbc.query(
-                """
-                SELECT evaluation_id, created_at, expires_at, ranking_version, ranking_status,
-                       shadow_ranker_version, feature_schema_version, candidate_count,
-                       inventory_partial, inventory_composition, deterministic_order_json,
-                       shadow_order_json, features_json, top1_agreement, top3_overlap
-                  FROM ranking_evaluations
-                 WHERE evaluation_id = ?
-                """,
+                "SELECT " + SNAPSHOT_COLUMNS + " FROM ranking_evaluations WHERE evaluation_id = ?",
                 (rs, rowNum) -> mapSnapshot(rs),
                 evaluationId);
         return rows.stream().findFirst();
@@ -127,18 +133,29 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
     public List<RankingEvaluationSnapshot> listSnapshotsCreatedBetween(
             Instant fromInclusive, Instant toExclusive) {
         return jdbc.query(
-                """
-                SELECT evaluation_id, created_at, expires_at, ranking_version, ranking_status,
-                       shadow_ranker_version, feature_schema_version, candidate_count,
-                       inventory_partial, inventory_composition, deterministic_order_json,
-                       shadow_order_json, features_json, top1_agreement, top3_overlap
-                  FROM ranking_evaluations
-                 WHERE created_at >= ? AND created_at < ?
-                 ORDER BY created_at ASC
-                """,
+                "SELECT " + SNAPSHOT_COLUMNS
+                        + " FROM ranking_evaluations WHERE created_at >= ? AND created_at < ?"
+                        + " ORDER BY created_at ASC",
                 (rs, rowNum) -> mapSnapshot(rs),
                 Timestamp.from(fromInclusive),
                 Timestamp.from(toExclusive));
+    }
+
+    @Override
+    public List<RankingEvaluationSnapshot> listSnapshots(Collection<UUID> evaluationIds) {
+        if (evaluationIds == null || evaluationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(
+                "SELECT " + SNAPSHOT_COLUMNS + " FROM ranking_evaluations WHERE evaluation_id = ANY (?)",
+                idArray(evaluationIds),
+                (rs, rowNum) -> mapSnapshot(rs));
+    }
+
+    @Override
+    public Optional<Instant> findOldestCreatedAt() {
+        Timestamp oldest = jdbc.queryForObject("SELECT min(created_at) FROM ranking_evaluations", Timestamp.class);
+        return Optional.ofNullable(oldest).map(Timestamp::toInstant);
     }
 
     @Override
@@ -146,24 +163,30 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
         if (evaluationIds == null || evaluationIds.isEmpty()) {
             return List.of();
         }
-        String placeholders = String.join(",", Collections.nCopies(evaluationIds.size(), "?"));
-        Object[] args = evaluationIds.toArray();
         return jdbc.query(
-                """
-                SELECT evaluation_id, candidate_ordinal, outcome_type, occurred_at, platform, latency_bucket
-                  FROM ranking_evaluation_outcomes
-                 WHERE evaluation_id IN (%s)
-                 ORDER BY occurred_at ASC
-                """
-                        .formatted(placeholders),
-                (rs, rowNum) -> new RankingEvaluationOutcomeRecord(
-                        (UUID) rs.getObject("evaluation_id"),
-                        rs.getInt("candidate_ordinal"),
-                        RankingEvaluationOutcomeType.valueOf(rs.getString("outcome_type")),
-                        rs.getTimestamp("occurred_at").toInstant(),
-                        RankingEvaluationPlatform.valueOf(rs.getString("platform")),
-                        rs.getString("latency_bucket")),
-                args);
+                "SELECT " + OUTCOME_COLUMNS
+                        + " FROM ranking_evaluation_outcomes WHERE evaluation_id = ANY (?)"
+                        + " ORDER BY occurred_at ASC",
+                idArray(evaluationIds),
+                (rs, rowNum) -> mapOutcome(rs));
+    }
+
+    @Override
+    public List<RankingEvaluationOutcomeRecord> listOutcomesOccurredBetween(
+            Instant fromInclusive, Instant toExclusive) {
+        return jdbc.query(
+                "SELECT " + OUTCOME_COLUMNS
+                        + " FROM ranking_evaluation_outcomes WHERE occurred_at >= ? AND occurred_at < ?"
+                        + " ORDER BY occurred_at ASC",
+                (rs, rowNum) -> mapOutcome(rs),
+                Timestamp.from(fromInclusive),
+                Timestamp.from(toExclusive));
+    }
+
+    /** One array parameter for any number of ids: PostgreSQL accepts at most 65,535 bind parameters. */
+    private static PreparedStatementSetter idArray(Collection<UUID> ids) {
+        return statement ->
+                statement.setArray(1, statement.getConnection().createArrayOf("uuid", ids.toArray()));
     }
 
     @Override
@@ -198,7 +221,18 @@ public class RankingEvaluationJdbcRepository implements RankingEvaluationStore {
                 readIntsNullable(rs.getString("shadow_order_json")),
                 rs.getString("features_json"),
                 (Boolean) rs.getObject("top1_agreement"),
-                (Integer) rs.getObject("top3_overlap"));
+                (Integer) rs.getObject("top3_overlap"),
+                RankingEvaluationTrafficClass.valueOf(rs.getString("traffic_class")));
+    }
+
+    private static RankingEvaluationOutcomeRecord mapOutcome(ResultSet rs) throws SQLException {
+        return new RankingEvaluationOutcomeRecord(
+                (UUID) rs.getObject("evaluation_id"),
+                rs.getInt("candidate_ordinal"),
+                RankingEvaluationOutcomeType.valueOf(rs.getString("outcome_type")),
+                rs.getTimestamp("occurred_at").toInstant(),
+                RankingEvaluationPlatform.valueOf(rs.getString("platform")),
+                rs.getString("latency_bucket"));
     }
 
     private String writeInts(List<Integer> values) {
