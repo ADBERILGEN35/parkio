@@ -114,6 +114,7 @@ public class IzelmanImportApplicationService {
             int trueDuplicates = 0, textualFallbacks = 0;
             Set<String> seen = new HashSet<>();
             Map<String, String> seenTariffHashes = new LinkedHashMap<>();
+            boolean unreadableCoordinate = false;
             Map<String, Integer> rejectReasons = new LinkedHashMap<>();
             IzelmanIdentityCarryOver carryOver = "FACILITY".equals(type)
                     ? identityCarryOver(source.id(), sourceKey, csv.rows()) : null;
@@ -139,6 +140,7 @@ public class IzelmanImportApplicationService {
                         accepted++;
                     } else if ("ROADSIDE".equals(type)) {
                         var mapped = roadsideMapper.map(row);
+                        unreadableCoordinate |= roadsideMapper.hasUnreadableCoordinate(row);
                         if (!seen.add(mapped.externalId())) { rejected++; rejectReasons.merge("duplicate", 1, Integer::sum); continue; }
                         if (!dryRun) {
                             writing = true;
@@ -197,7 +199,8 @@ public class IzelmanImportApplicationService {
             }
             int deactivated = 0;
             // A row that cannot be read may be a car park the file still lists, so such a file removes nothing.
-            boolean unreadableRows = rejectReasons.containsKey("invalid_record");
+            // A street with an unreadable coordinate is accepted without its place, under another external id.
+            boolean unreadableRows = unreadableCoordinate || rejectReasons.containsKey("invalid_record");
             if (!dryRun && source.completeSnapshot() && accepted > 0 && !unreadableRows) {
                 Integer removed = transactions.execute(status -> {
                     if (!runs.isRunning(runId.get())) return null;

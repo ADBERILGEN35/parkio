@@ -192,6 +192,52 @@ class IzelmanImportPostgresIT {
     }
 
     @Test
+    void anUnchangedRowStillFollowsItsContentDate() throws Exception {
+        importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false);
+        importService.importConfigured(IzelmanSourceKeys.TARIFFS, false);
+        assertThat(jdbc.update("UPDATE municipal_roadside_segments SET source_content_at='2020-01-01T00:00:00Z', "
+                + "source_age_classification='AGING'")).isEqualTo(2);
+        int plans = jdbc.update("UPDATE municipal_tariff_plans SET source_content_at='2020-01-01T00:00:00Z', "
+                + "source_age_classification='CURRENT', currentness='CURRENT'");
+        assertThat(plans).isPositive();
+
+        assertThat(importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false).updated()).isEqualTo(2);
+        assertThat(importService.importConfigured(IzelmanSourceKeys.TARIFFS, false).updated()).isEqualTo(plans);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_roadside_segments "
+                + "WHERE source_content_at='2022-11-25T00:00:00Z' AND source_age_classification='HISTORICAL'",
+                Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_tariff_plans "
+                + "WHERE source_content_at='2024-09-02T00:00:00Z' AND source_age_classification<>'CURRENT' "
+                + "AND currentness<>'CURRENT'", Integer.class)).isEqualTo(plans);
+        assertThat(importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false).unchanged()).isEqualTo(2);
+        assertThat(importService.importConfigured(IzelmanSourceKeys.TARIFFS, false).unchanged()).isEqualTo(plans);
+    }
+
+    @Test
+    void aRoadsideRowWithAnUnreadableCoordinateRemovesNoStreet() throws Exception {
+        izelman.setRoadsidePublicationEnabled(true);
+        String header = "OTOPARK_ADI;ILCE;ADRES_VEYA_TARIF;KAPASITE;ENLEM;BOYLAM\r\n";
+        Path readable = INPUT_DIR.resolve("street.csv");
+        Files.writeString(readable, header + "Birinci Sokak;Konak;Birinci Sokak;10;38.4201;27.1401\r\n");
+        Path garbled = INPUT_DIR.resolve("street-garbled.csv");
+        Files.writeString(garbled, header + "Birinci Sokak;Konak;Birinci Sokak;10;bogus;27.1401\r\n");
+        importService.importPath(IzelmanSourceKeys.ROADSIDE, readable, false);
+
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, garbled, false).deactivated()).isZero();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_roadside_segments "
+                + "WHERE active AND geometry_kind='POINT'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT quality_report_json FROM municipal_izelman_import_runs "
+                        + "WHERE input_filename='street-garbled.csv'", String.class))
+                .containsPattern("\"removalSkipped\":\\s*\"unreadable_rows\"");
+
+        // The corrected file takes the entry without a place away again.
+        assertThat(importService.importPath(IzelmanSourceKeys.ROADSIDE, readable, false).deactivated()).isEqualTo(1);
+        assertThat(listedRoadside()).containsExactly("Birinci Sokak");
+    }
+
+    @Test
     void anUnreadableRowRemovesNoCarPark() throws Exception {
         String header = "OTOPARK_ADI;ILCE;ADRES;KAPASITE;ENLEM;BOYLAM\r\n";
         String first = "Birinci Otopark;Konak;Birinci Sokak;40;38.4201;27.1401\r\n";

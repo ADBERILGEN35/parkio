@@ -245,6 +245,8 @@ public class OsmImportApplicationService {
             report.put("rejectReasons", rejectReasons);
             if (removalSkipped) {
                 report.put("removalSkipped", "unidentified_features");
+            } else if (seen.isEmpty() && !listedButUnreadable.isEmpty()) {
+                report.put("removalSkipped", "no_readable_features");
             }
             report.put("clipVersion", clipVersion);
             report.put("labelPolicyVersion", labelPolicy);

@@ -184,6 +184,9 @@ class OsmImportTransactionPostgresIT {
         assertThat(result.extracted()).isZero();
         assertThat(result.rejected()).isEqualTo(1);
         assertThat(result.deactivated()).isZero();
+        assertThat(jdbc.queryForObject("SELECT quality_report_json FROM municipal_osm_import_runs "
+                + "ORDER BY created_at DESC LIMIT 1", String.class))
+                .containsPattern("\"removalSkipped\":\\s*\"no_readable_features\"");
         assertThat(active(osmLinkFacility("node/5501"))).isTrue();
         assertThat(active(osmLinkFacility("node/5502"))).isTrue();
     }

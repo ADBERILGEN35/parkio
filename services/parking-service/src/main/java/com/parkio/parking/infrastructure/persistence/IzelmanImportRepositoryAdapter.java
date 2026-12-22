@@ -34,11 +34,15 @@ public class IzelmanImportRepositoryAdapter {
                     + "WHERE source_id=:source AND external_id=:external")
                     .param("now", Timestamp.from(now)).param("source", sourceId).param("external", row.externalId()).update();
             // The same content can belong to a segment that an earlier file left out, or that was imported
-            // while the publication switch stood the other way.
+            // while the publication switch stood the other way. The content date and its age are no cells of
+            // the row, so they can change while the hash stays the same.
             int changed = jdbc.sql("UPDATE municipal_roadside_segments SET active=true,publication_status=:publication,"
-                            + "updated_at=:now,version=version+1 "
-                            + "WHERE id=:id AND (active=false OR publication_status<>:publication)")
+                            + "source_content_at=:content,source_age_classification=:age,updated_at=:now,version=version+1 "
+                            + "WHERE id=:id AND (active=false OR publication_status<>:publication "
+                            + "OR source_content_at IS DISTINCT FROM CAST(:content AS timestamptz) "
+                            + "OR source_age_classification IS DISTINCT FROM :age)")
                     .param("publication", publicationStatus).param("now", Timestamp.from(now))
+                    .param("content", contentAt == null ? null : Timestamp.from(contentAt)).param("age", age.name())
                     .param("id", existing.get().id()).update();
             return changed == 0 ? UpsertOutcome.UNCHANGED : UpsertOutcome.UPDATED;
         }
@@ -93,9 +97,16 @@ public class IzelmanImportRepositoryAdapter {
                 .query((rs, n) -> new Existing(rs.getObject(1, UUID.class), rs.getString(2)))
                 .optional();
         if (existing.isPresent() && plan.rawRecordHash().equals(existing.get().hash())) {
-            jdbc.sql("UPDATE municipal_tariff_plans SET active=true,updated_at=:now WHERE id=:id")
-                    .param("now", Timestamp.from(now)).param("id", existing.get().id()).update();
-            return UpsertOutcome.UNCHANGED;
+            // The content date, its age and the currentness are no cells of the row either.
+            int changed = jdbc.sql("UPDATE municipal_tariff_plans SET active=true,source_content_at=:content,"
+                            + "source_age_classification=:age,currentness=:currentness,updated_at=:now,version=version+1 "
+                            + "WHERE id=:id AND (active=false OR currentness<>:currentness "
+                            + "OR source_content_at IS DISTINCT FROM CAST(:content AS timestamptz) "
+                            + "OR source_age_classification IS DISTINCT FROM :age)")
+                    .param("content", contentAt == null ? null : Timestamp.from(contentAt)).param("age", age.name())
+                    .param("currentness", plan.currentness().name()).param("now", Timestamp.from(now))
+                    .param("id", existing.get().id()).update();
+            return changed == 0 ? UpsertOutcome.UNCHANGED : UpsertOutcome.UPDATED;
         }
         UUID id = existing.map(Existing::id).orElseGet(UUID::randomUUID);
         if (existing.isEmpty()) {

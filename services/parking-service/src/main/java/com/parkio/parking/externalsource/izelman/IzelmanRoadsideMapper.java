@@ -26,6 +26,15 @@ public class IzelmanRoadsideMapper {
                 IzelmanCsvReader.recordHash(row));
     }
 
+    /** True when the row names a coordinate that cannot be read; an empty cell is no such coordinate. */
+    public boolean hasUnreadableCoordinate(Map<String, String> row) {
+        return unreadable(row.get("ENLEM"), 90) || unreadable(row.get("BOYLAM"), 180);
+    }
+
+    private static boolean unreadable(String value, double limit) {
+        return value != null && !value.isBlank() && IzelmanFacilityMapper.coordinate(value, -limit, limit) == null;
+    }
+
     private static String safe(String value) {
         return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
