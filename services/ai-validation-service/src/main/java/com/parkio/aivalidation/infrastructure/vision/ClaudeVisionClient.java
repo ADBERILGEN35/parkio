@@ -411,7 +411,7 @@ public class ClaudeVisionClient implements VisionProviderClient, AutoCloseable {
     /** {@code error.type} of the error response, such as {@code authentication_error}. */
     private static String errorType(AnthropicServiceException ex) {
         try {
-            return ex.errorType().map(ErrorType::asString).orElse(null);
+            return ex.type().map(ErrorType::asString).orElse(null);
         } catch (RuntimeException unreadable) {
             return null;
         }
