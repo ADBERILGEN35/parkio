@@ -225,7 +225,7 @@ jobs:
 
       - name: Attest SBOMs
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "sbom/*.cdx.json"
 
@@ -599,7 +599,7 @@ jobs:
       # org has attestations enabled.
       - name: Attest image provenance
         if: ${{ needs.version.outputs.publish == 'true' && !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ steps.refs.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
