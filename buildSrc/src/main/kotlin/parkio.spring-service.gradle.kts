@@ -41,6 +41,9 @@ val jacksonBomVersion: String = project.findProperty("jacksonBomVersion") as Str
 // `jackson-bom.version` is the Jackson 3 BOM; Jackson 2 is `jackson-2-bom.version`.
 extra["jackson-2-bom.version"] = jacksonBomVersion
 
+// Embedded Tomcat above the Spring Boot BOM's version for a CVE fix (see gradle.properties).
+extra["tomcat.version"] = project.findProperty("tomcatVersion") as String
+
 dependencyManagement {
     imports {
         mavenBom("org.springframework.cloud:spring-cloud-dependencies:$springCloudVersion")
