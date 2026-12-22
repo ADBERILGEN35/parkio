@@ -181,6 +181,21 @@ describe('NearbySpotsMap', () => {
     expect(onViewCenterChange).toHaveBeenLastCalledWith({ lat: 38.4237, lng: 27.1428 }, expect.any(Number), false);
   });
 
+  it('gives the ordinary longitude of a point tapped on a repeated world (WM-18)', () => {
+    mapProps.length = 0;
+    const onPickCenter = vi.fn();
+    renderWithProviders(
+      <NearbySpotsMap center={{ lat: 38.42, lng: 27.14 }} spots={spots} onPickCenter={onPickCenter} />,
+    );
+    const { onClick } = mapProps.at(-1) as { onClick: (event: { lngLat: { lat: number; lng: number } }) => void };
+
+    act(() => onClick({ lngLat: { lat: 38.42, lng: 387.14 } }));
+
+    expect(onPickCenter).toHaveBeenCalledTimes(1);
+    expect(onPickCenter.mock.calls[0][0]).toBe(38.42);
+    expect(onPickCenter.mock.calls[0][1]).toBeCloseTo(27.14, 6);
+  });
+
   it('counts a zoom with the + and − buttons as the user moving the map (S4 of #1012)', () => {
     mapProps.length = 0;
     const onViewCenterChange = vi.fn();

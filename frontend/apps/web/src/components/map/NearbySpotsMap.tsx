@@ -1,5 +1,5 @@
 import { mapUnsupportedReason } from './maplibreSetup';
-import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
+import { haversineMeters, wrapLongitude, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { Icon, cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -711,7 +711,8 @@ export function NearbySpotsMap({
         onClick={(event) => {
           onSelectSpot?.(null);
           onSelectMunicipalFacility?.(null);
-          onPickCenter(event.lngLat.lat, event.lngLat.lng);
+          // A map zoomed out far repeats the world, and counts on: 387 for a tap at 27.
+          onPickCenter(event.lngLat.lat, wrapLongitude(event.lngLat.lng));
         }}
         onMoveEnd={(event) => {
           const { latitude: lat, longitude: lng } = event.viewState;
