@@ -67,6 +67,9 @@ recorded here so that "Security CI green" is not mistaken for "zero findings".
 
 ### 3a. brace-expansion 1.x DoS - HIGH - **narrow suppression with expiry**
 
+**Closed 2026-12-23:** the lockfile holds 1.1.21 and 5.x, which Trivy reports no finding for, and the entry
+is gone from `.trivyignore.yaml`. The rest of this section is the record of the time.
+
 | Field | Value |
 |---|---|
 | Finding | `CVE-2026-14257` - denial of service via crafted brace patterns |
