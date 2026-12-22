@@ -14,7 +14,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 NAME = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*")
-SUFFIXES = ("_total", "_count", "_sum", "_max", "_bucket", "_seconds", "_bytes", "_info")
+# What Micrometer adds to the name of a counter or a timer.
+SUFFIX = re.compile(r"(_total|_info|(_seconds|_bytes)(_count|_sum|_max|_bucket)?)$")
 # Exported by Micrometer's and Spring's own bindings, the exporters, Prometheus and Alertmanager.
 FOREIGN = re.compile(
     r"^(up|ALERTS|ALERTS_FOR_STATE|scrape_\w+|probe_\w+|node_\w+|kafka_\w+|alertmanager_\w+|prometheus_\w+|jvm_\w+"
@@ -27,22 +28,15 @@ min_over_time minute month nan offset on or predict_linear present_over_time qua
 sort_desc sqrt stddev stdvar sum sum_over_time time timestamp topk unless vector without year Inf NaN""".split())
 
 
-def base(name):
-    """The name without the endings that the exposition format adds."""
-    while name.endswith(SUFFIXES):
-        name = name[: name.rindex("_")]
-    return name
-
-
 def exported(root):
     """Every string of the services that can be a metric name, and every word of the scripts that write textfiles."""
     names = set()
     for path in list(root.glob("services/*/src/main/java/**/*.java")) + list(root.glob("platform/**/src/main/java/**/*.java")):
         for text in STRING.findall(path.read_text(encoding="utf-8")):
-            names.add(base(re.sub(r"[.-]", "_", text)))
+            names.add(re.sub(r"[.-]", "_", text))
     for path in root.glob("scripts/**/*"):
         if path.suffix in {".sh", ".py"} and not path.name.startswith(("test_", "test-")):
-            names.update(base(word) for word in NAME.findall(path.read_text(encoding="utf-8", errors="replace")))
+            names.update(NAME.findall(path.read_text(encoding="utf-8", errors="replace")))
     return names
 
 
@@ -92,10 +86,15 @@ class PrometheusMetricNamesTest(unittest.TestCase):
 
     def unknown(self, names):
         return sorted(name for name in names if name not in self.recorded and not FOREIGN.match(name)
-                      and base(name) not in self.known)
+                      and name not in self.known and SUFFIX.sub("", name) not in self.known)
 
     def test_the_parser_finds_the_metrics_of_an_expression(self):
         self.assertEqual({"a_total", "b:c"}, metrics('sum by (le) (rate(a_total{x="y_z"}[5m])) / on(k) b:c > 0.5'))
+
+    def test_a_wrong_ending_is_not_an_exported_name(self):
+        self.assertEqual([], self.unknown({"login_failures_total", "parkio_media_rejected_count_total"}))
+        wrong = ["login_failures_count", "parkio_media_rejected_total"]
+        self.assertEqual(wrong, self.unknown(set(wrong)))
 
     def test_rules_read_exported_metrics(self):
         for file, rule in rules(ROOT):
