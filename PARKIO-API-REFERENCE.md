@@ -124,7 +124,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Create spot 🔑 | `POST /parking/spots` | `CreateSpotRequest` → `Spot`; 422 `MEDIA_NOT_READY` if photo not uploaded/clean yet; 422 `ILLEGAL_SPOT_REJECTED` for illegal legalStatus |
 | Verify spot 🔑 | `POST /parking/spots/{spotId}/verify` | `{result: 'AVAILABLE'\|'FILLED'\|'INVALID'\|'ILLEGAL_OR_RISKY'\|'WRONG_VEHICLE_SIZE'}` → `PublicSpot` (owners cannot verify own spot; once per user) |
 | Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (terminal `FILLED`) |
-| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters) |
+| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null |
 
 ### Media
 | Call | Endpoint | Notes |

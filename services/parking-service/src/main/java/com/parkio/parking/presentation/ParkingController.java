@@ -349,7 +349,10 @@ public class ParkingController {
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
             @RequestParam(value = "limit", required = false) Integer limit) {
         UUID ownerUserId = requireUserId(userId);
-        return parkingService.listMySpots(ownerUserId, limit).stream().map(SpotResponse::from).toList();
+        return parkingService.listMySpots(ownerUserId, limit).stream()
+                .map(parkingService::publicView)
+                .map(SpotResponse::from)
+                .toList();
     }
 
     @Operation(summary = "Get current user's parking spot by id")
@@ -359,7 +362,7 @@ public class ParkingController {
     public SpotResponse getMySpot(@RequestHeader(value = USER_ID_HEADER, required = false) String userId,
                                   @PathVariable("spotId") UUID spotId) {
         UUID ownerUserId = requireUserId(userId);
-        return SpotResponse.from(parkingService.getMySpot(ownerUserId, spotId));
+        return SpotResponse.from(parkingService.publicView(parkingService.getMySpot(ownerUserId, spotId)));
     }
 
     /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */
