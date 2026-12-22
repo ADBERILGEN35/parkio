@@ -13,8 +13,8 @@ in it without a change here.
 One class has a shard to itself: AccountExistenceTimingPostgresIT takes about 13 minutes, the other
 integration tests of auth-service about 3 together. The shards share out *parts*: a part is a whole
 task, or, for that module, the class alone or the task without the class. `record` reads which of
-that module's classes left results and fails the job unless they are the ones it had to run (in the
-one full run: this class and others); `verify` fails unless both parts ran.
+that module's classes left results. It fails the job when a part it had to run left none, or when a
+part it did not have to run left some. `verify` fails unless both parts ran.
 
   integration_shards.py plan --event EVENT --ref REF
       Prints `shards=<JSON list>` for $GITHUB_OUTPUT: the matrix of this run.
@@ -42,7 +42,7 @@ TASK = "integrationTest"
 FULL = "all"
 REST = "rest"
 # The class with a shard to itself. It sends 5,500 registrations and 1,100 sign-ins, about 12,100 real password
-# hashes, and compares medians that may differ by less than 5 ms; fewer samples are no way to make it shorter. Each
+# hashes, and compares medians that may differ by less than 5 ms; do not shorten it by taking fewer samples. Each
 # part of its module's task is written as the Gradle arguments that run it, and both name the class from here.
 # services/auth-service/build.gradle.kts reads the property. Nothing but these shards may set it.
 TIMING_TASK = f":services:auth-service:{TASK}"
@@ -50,7 +50,7 @@ TIMING_CLASS = "com.parkio.auth.presentation.AccountExistenceTimingPostgresIT"
 TIMING_ALONE = f"{TIMING_TASK} --tests {TIMING_CLASS}"
 TIMING_LEFT_OUT = f"{TIMING_TASK} -Pparkio.integrationTest.withoutClass={TIMING_CLASS}"
 NAMED: dict[str, tuple[str, ...]] = {
-    # Minutes in run 51134912322: parking 10 and user 1; auth-service 3 without the timing class, media 2 and
+    # Minutes in run 51134912322: parking 10 and user 2; auth-service 3 without the timing class, media 2 and
     # ai-validation 1; the timing class 13.
     "parking-user": (":services:parking-service:integrationTest", ":services:user-service:integrationTest"),
     "auth-media-ai": (TIMING_LEFT_OUT, ":services:media-service:integrationTest",
