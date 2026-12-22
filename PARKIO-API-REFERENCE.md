@@ -171,7 +171,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint |
 |---|---|
 | Report | `POST /moderation/reports` `{targetType: 'PARKING_SPOT'\|'USER'\|'MEDIA', targetId, reason, description?}` (409 `DUPLICATE_REPORT`) |
-| My reports | `GET /moderation/reports/me` |
+| My reports | `GET /moderation/reports/me` → the newest 100, newest first; older ones are not listed |
 | Decisions about me | `GET /moderation/cases/me` → `[{id, reason, resolutionAction, resolvedAt, appealable, appealStatus}]`, newest first, at most 50 |
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
