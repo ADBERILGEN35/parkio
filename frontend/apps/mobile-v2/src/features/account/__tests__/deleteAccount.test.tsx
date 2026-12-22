@@ -308,6 +308,17 @@ describe('the deletion screen', () => {
     expect(useAuthStore.getState().status).toBe('authenticated');
   });
 
+  it('says that the last super admin cannot be deleted, and stays signed in', async () => {
+    mockHasPushRegistration.mockReturnValue(true);
+    gateway({ [DELETE]: () => refused(409, 'LAST_SUPER_ADMIN') });
+    await openAndSubmit();
+    expect(await screen.findByText(tr['apiError.LAST_SUPER_ADMIN'])).toBeTruthy();
+    expect(screen.queryByText(tr['accountDeletion.unknown'])).toBeNull();
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(outcome()).toBeNull();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['no answer', () => Promise.reject(new Error('Network Error'))],
     ['a server error', () => refused(503, 'DURABLE_RECORDING_UNAVAILABLE')],

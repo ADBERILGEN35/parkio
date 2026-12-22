@@ -53,6 +53,7 @@ are `account-deletion-copy.json` in `@parkio/types`; they follow the policy matr
 | 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs this device out by the normal sign-out, then a signed-out page says that the deletion has started |
 | 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
 | 429 | the message and wait of the password change |
+| 409 `LAST_SUPER_ADMIN` | the message of the error catalogue; still signed in |
 | 5xx, 409 `CONFLICT`, no answer | says that it is not known whether the request arrived; the person can send it again |
 | after that, any request of the app finds the session refused | cleans up as after a 202; signed-out page: the deletion has probably started |
 | 401 without an earlier unanswered request | an ordinary end of the session |
