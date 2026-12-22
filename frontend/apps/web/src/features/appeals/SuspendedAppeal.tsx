@@ -65,7 +65,7 @@ export function SuspendedAppeal({ onSignIn }: SuspendedAppealProps) {
 }
 
 function SignInAgain({ end, onSignIn }: { end: 'notSuspended' | 'statusChanged'; onSignIn: () => void }) {
-  const { t } = useTranslation(['auth']);
+  const { t } = useTranslation(['auth', 'errors']);
   const signIn = useRef<HTMLButtonElement>(null);
   // What was in focus (the form or the list) is gone: the way on takes it.
   useEffect(() => signIn.current?.focus(), []);
@@ -73,7 +73,7 @@ function SignInAgain({ end, onSignIn }: { end: 'notSuspended' | 'statusChanged';
   return (
     <section className="flex flex-col gap-sm">
       <p role="alert" className="m-0 text-body-md text-on-surface">
-        {end === 'notSuspended' ? t('auth:suspended.appeal.notSuspended') : t('auth:suspended.appeal.statusChanged')}
+        {end === 'notSuspended' ? t('errors:code.ACCOUNT_NOT_SUSPENDED') : t('auth:suspended.appeal.statusChanged')}
       </p>
       <Button ref={signIn} className="self-start" onClick={onSignIn}>
         {t('auth:login.submit')}

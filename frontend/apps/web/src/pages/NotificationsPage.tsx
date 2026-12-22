@@ -333,6 +333,12 @@ const FOLLOW_UPS: Readonly<Record<string, FollowUp>> = {
   spotClaimUndone: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
   moderationPenalty: { type: 'WARNING', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
   appealAccepted: { type: 'SYSTEM', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
+  appealAcceptedNotRestored: {
+    type: 'SYSTEM',
+    fallback: '/reports',
+    icon: 'balance',
+    labelKey: 'notifications.viewDecision',
+  },
   parkingSessionReminder1: { type: 'SYSTEM', fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
   parkingSessionReminder2: { type: 'SYSTEM', fallback: '/map', icon: 'map', labelKey: 'notifications.openMap' },
 };
