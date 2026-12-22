@@ -847,7 +847,7 @@ describe('SpotDetailPage with a community warning (D-B1)', () => {
 
     const field = await screen.findByLabelText('Verify — what did you observe?');
     expect(field).toHaveAccessibleDescription(
-      'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+      'If one driver reports "Filled" or a problem, the spot is shown with a warning; if two drivers do, it leaves the map.',
     );
     expect(screen.queryByText(/A driver reported/)).not.toBeInTheDocument();
   });
