@@ -25,12 +25,17 @@ import integration_shards as shards  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "backend-integration.yml"
 CONVENTION = ROOT / "buildSrc" / "src" / "main" / "kotlin" / "parkio.spring-service.gradle.kts"
+AUTH = ROOT / "services" / "auth-service"
 # The twelve tasks `./gradlew --dry-run integrationTest` scheduled on 2026-12-05 (Gradle 8.14.6).
 MODULES = (":platform:parkio-platform", ":services:ai-validation-service", ":services:analytics-service",
            ":services:auth-service", ":services:gamification-service", ":services:gateway-service",
            ":services:media-service", ":services:moderation-service", ":services:notification-service",
            ":services:parking-service", ":services:user-service", ":tools:dlt-redrive")
 FULL = [f"{module}:integrationTest" for module in MODULES]
+PARTS = shards.parts(FULL)
+TIMING = "com.parkio.auth.presentation.AccountExistenceTimingPostgresIT"
+OTHERS = ("com.parkio.auth.application.ErasureRestoreReplayPostgresIT",
+          "com.parkio.auth.infrastructure.persistence.AdminEpochPostgresIT")
 
 
 def dry_run_log(tasks=FULL, success=True) -> str:
@@ -51,9 +56,10 @@ def gradle_log(outcomes: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def record(shard: str, full=FULL, selected=None, ran=None) -> dict:
+def record(shard: str, full=None, selected=None, ran=None) -> dict:
+    full = (FULL if shard == shards.FULL else PARTS) if full is None else full
     selected = shards.select(shard, list(full)) if selected is None else selected
-    ran = {task: "" for task in selected} if ran is None else ran
+    ran = {shards.task_of(part): "" for part in selected} if ran is None else ran
     return {"shard": shard, "all": list(full), "selected": selected, "reuse_check": shards.runs_reuse_check(selected),
             "ran": ran}
 
@@ -66,7 +72,8 @@ class Plan(unittest.TestCase):
     def test_pull_requests_run_the_shards(self):
         for ref in ("refs/pull/840/merge", "refs/heads/api"):
             with self.subTest(ref=ref):
-                self.assertEqual(shards.plan("pull_request", ref), ["parking-user", "auth-media-ai", "rest"])
+                self.assertEqual(shards.plan("pull_request", ref),
+                                 ["parking-user", "auth-media-ai", "auth-timing", "rest"])
 
     def test_the_run_that_may_save_the_dependency_cache_runs_everything_in_one_job(self):
         self.assertEqual(shards.plan("workflow_dispatch", "refs/heads/api"), ["all"])
@@ -79,7 +86,7 @@ class Plan(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(shards.main(["plan", "--event", "pull_request", "--ref", "refs/pull/1/merge"]), 0)
-        self.assertEqual(out.getvalue(), 'shards=["parking-user","auth-media-ai","rest"]\n')
+        self.assertEqual(out.getvalue(), 'shards=["parking-user","auth-media-ai","auth-timing","rest"]\n')
 
 
 class Select(unittest.TestCase):
@@ -92,42 +99,55 @@ class Select(unittest.TestCase):
         with self.assertRaisesRegex(shards.ShardError, "no integrationTest task"):
             shards.scheduled(dry_run_log(tasks=[]))
 
-    def test_the_shards_split_the_full_set_into_disjoint_parts(self):
-        parts = {shard: shards.select(shard, FULL) for shard in shards.SHARDS}
-        self.assertEqual(parts["parking-user"], [":services:parking-service:integrationTest",
-                                                 ":services:user-service:integrationTest"])
-        self.assertEqual(parts["auth-media-ai"], [":services:ai-validation-service:integrationTest",
-                                                  ":services:auth-service:integrationTest",
-                                                  ":services:media-service:integrationTest"])
-        self.assertEqual(len(parts["rest"]), 7)
-        union = [task for part in parts.values() for task in part]
-        self.assertEqual(sorted(union), FULL)
+    def test_the_shards_split_the_full_set_into_disjoint_shares(self):
+        shares = {shard: shards.select(shard, PARTS) for shard in shards.SHARDS}
+        self.assertEqual(shares["parking-user"], [":services:parking-service:integrationTest",
+                                                  ":services:user-service:integrationTest"])
+        self.assertEqual(shares["auth-media-ai"], [
+            ":services:ai-validation-service:integrationTest",
+            f":services:auth-service:integrationTest -Pparkio.integrationTest.withoutClass={TIMING}",
+            ":services:media-service:integrationTest"])
+        self.assertEqual(shares["auth-timing"], [f":services:auth-service:integrationTest --tests {TIMING}"])
+        self.assertEqual(len(shares["rest"]), 7)
+        union = [part for share in shares.values() for part in share]
+        self.assertEqual(sorted(union), PARTS)
         self.assertEqual(len(union), len(set(union)))
+
+    def test_only_the_timing_class_cuts_a_task_in_two_and_only_in_the_shards(self):
+        auth = ":services:auth-service:integrationTest"
+        self.assertEqual([part for part in PARTS if " " not in part], [task for task in FULL if task != auth])
+        self.assertEqual([shards.task_of(part) for part in PARTS if " " in part], [auth, auth])
+        self.assertEqual({shards.task_of(part) for part in PARTS}, set(FULL))
         self.assertEqual(shards.select("all", FULL), FULL)
 
     def test_a_new_module_lands_in_the_rest_shard(self):
-        full = sorted(FULL + [":services:new-service:integrationTest"])
+        full = sorted(PARTS + [":services:new-service:integrationTest"])
         self.assertIn(":services:new-service:integrationTest", shards.select("rest", full))
         for shard in shards.NAMED:
             self.assertNotIn(":services:new-service:integrationTest", shards.select(shard, full))
 
     def test_a_named_task_the_build_no_longer_has_fails_closed(self):
-        full = [task for task in FULL if "media-service" not in task]
+        full = shards.parts([task for task in FULL if "media-service" not in task])
         with self.assertRaisesRegex(shards.ShardError, "media-service:integrationTest, which"):
             shards.select("auth-media-ai", full)
+        full = shards.parts([task for task in FULL if "auth-service" not in task])
+        for shard in ("auth-media-ai", "auth-timing"):
+            with self.subTest(shard=shard), self.assertRaisesRegex(shards.ShardError, f"shard {shard} names .*, which"):
+                shards.select(shard, full)
 
     def test_an_empty_rest_or_an_unknown_shard_fails_closed(self):
         named = sorted(task for tasks in shards.NAMED.values() for task in tasks)
         with self.assertRaisesRegex(shards.ShardError, "shard rest has no task"):
             shards.select("rest", named)
         with self.assertRaisesRegex(shards.ShardError, "unknown shard"):
-            shards.select("parking", FULL)
+            shards.select("parking", PARTS)
 
     def test_the_reuse_check_runs_in_exactly_one_shard_of_each_plan(self):
         for event, ref in (("pull_request", "refs/pull/1/merge"), ("workflow_dispatch", "refs/heads/api")):
             with self.subTest(event=event):
                 planned = shards.plan(event, ref)
-                checkers = [shard for shard in planned if shards.runs_reuse_check(shards.select(shard, FULL))]
+                full = PARTS if event == "pull_request" else FULL
+                checkers = [shard for shard in planned if shards.runs_reuse_check(shards.select(shard, full))]
                 self.assertEqual(checkers, ["rest"] if event == "pull_request" else ["all"])
 
 
@@ -150,6 +170,30 @@ class Record(unittest.TestCase):
             with self.subTest(outcome=outcome):
                 self.assertTrue(shards.ran_problems(selected[:1], {selected[0]: outcome}))
 
+    def test_the_part_of_a_task_counts_as_the_task_in_the_log(self):
+        for part in (shards.TIMING_ALONE, shards.TIMING_LEFT_OUT):
+            with self.subTest(part=part):
+                self.assertEqual(shards.ran_problems([part], {shards.TIMING_TASK: ""}), [])
+                self.assertEqual(shards.ran_problems([part], {}), [f"{shards.TIMING_TASK} did not run"])
+                self.assertEqual(shards.ran_problems([part], {shards.TIMING_TASK: "UP-TO-DATE"}),
+                                 [f"{shards.TIMING_TASK} ended UP-TO-DATE, it did not execute"])
+
+    def test_the_results_must_be_those_of_the_part_the_shard_ran(self):
+        nested = f"{TIMING}$Nested"
+        near = f"{TIMING}Two"  # another class, however alike its name is
+        for part, right, wrong in (
+                (shards.TIMING_TASK, ([TIMING, *OTHERS], [TIMING, nested, *OTHERS]), ([], [TIMING], [*OTHERS], [near, *OTHERS])),
+                (shards.TIMING_ALONE, ([TIMING], [TIMING, nested]), ([], [*OTHERS], [TIMING, *OTHERS], [TIMING, near])),
+                (shards.TIMING_LEFT_OUT, ([*OTHERS], [*OTHERS, near]), ([], [TIMING], [TIMING, *OTHERS], [nested, *OTHERS]))):
+            for classes in right:
+                with self.subTest(part=part, classes=classes):
+                    self.assertEqual(shards.timing_problems([part], classes), [])
+            for classes in wrong:
+                with self.subTest(part=part, classes=classes):
+                    self.assertEqual(len(shards.timing_problems([part], classes)), 1)
+        # The other shards have nothing to prove here.
+        self.assertEqual(shards.timing_problems(shards.select("rest", PARTS), []), [])
+
 
 class Verify(unittest.TestCase):
     def test_shards_that_together_ran_every_task_once_pass(self):
@@ -161,7 +205,22 @@ class Verify(unittest.TestCase):
         del records["auth-media-ai"]
         problems = shards.verify(list(shards.SHARDS), records, {"rest"})
         self.assertIn("shard auth-media-ai left no record", problems)
-        self.assertIn(":services:auth-service:integrationTest ran in no shard", problems)
+        self.assertIn(f"{shards.TIMING_LEFT_OUT} ran in no shard", problems)
+        self.assertIn(":services:media-service:integrationTest ran in no shard", problems)
+
+    def test_either_part_of_the_split_task_alone_is_not_the_whole_of_it(self):
+        # Both parts are the same Gradle task; the task that ran in one shard must not cover for the other part.
+        for shard, part in (("auth-timing", shards.TIMING_ALONE), ("auth-media-ai", shards.TIMING_LEFT_OUT)):
+            with self.subTest(missing=part):
+                records = pr_records()
+                kept = [other for other in records[shard]["selected"] if other != part]
+                records[shard] = record(shard, selected=kept)
+                self.assertEqual(shards.verify(list(shards.SHARDS), records, {"rest"}), [f"{part} ran in no shard"])
+        records = pr_records()
+        records["auth-media-ai"] = record("auth-media-ai", selected=[*records["auth-media-ai"]["selected"],
+                                                                     shards.TIMING_ALONE])
+        self.assertEqual(shards.verify(list(shards.SHARDS), records, {"rest"}),
+                         [f"{shards.TIMING_ALONE} ran in shard auth-media-ai and in shard auth-timing"])
 
     def test_a_record_outside_the_matrix_or_without_its_run_fails(self):
         records = pr_records()
@@ -185,7 +244,7 @@ class Verify(unittest.TestCase):
 
     def test_shards_that_saw_different_full_sets_fail(self):
         records = pr_records()
-        records["parking-user"] = record("parking-user", full=FULL[:-1])
+        records["parking-user"] = record("parking-user", full=PARTS[:-1])
         self.assertIn("shard parking-user saw another full set than shard auth-media-ai",
                       shards.verify(["auth-media-ai", "parking-user", "rest"], records, {"rest"}))
 
@@ -231,24 +290,71 @@ class CommandLine(unittest.TestCase):
         code, _ = self.main("select", "--shard", shard, "--dry-run", str(self.work / "dry-run.log"),
                             "--record", str(directory), env={"GITHUB_OUTPUT": str(output)})
         self.assertEqual(code, 0)
-        tasks = (directory / "tasks.txt").read_text(encoding="utf-8").split()
+        arguments = (directory / "tasks.txt").read_text(encoding="utf-8").splitlines()
         reuse = output.read_text(encoding="utf-8") == "reuse-check=true\n"
         self.assertEqual(reuse, shard in ("rest", "all"))
         log = self.work / f"{shard}.gradle.log"
-        log.write_text(gradle_log({task: "" for task in tasks}), encoding="utf-8")
-        self.assertEqual(self.main("record", "--gradle-log", str(log), "--record", str(directory))[0], 0)
+        log.write_text(gradle_log({argument: "" for argument in arguments if argument.startswith(":")}), encoding="utf-8")
+        root = self.checkout(shard, {"auth-timing": [TIMING], "auth-media-ai": OTHERS,
+                                     "all": [TIMING, *OTHERS]}.get(shard, []))
+        self.assertEqual(self.main("record", "--gradle-log", str(log), "--record", str(directory),
+                                   "--root", str(root))[0], 0)
         if reuse and reuse_passed:
             (directory / shards.REUSE_MARKER).write_text("passed\n", encoding="utf-8")
         (directory / "tasks.txt").unlink()  # the workflow uploads plan.json and the marker only
         return directory
+
+    def checkout(self, name: str, classes) -> Path:
+        """A checkout in which auth-service's integrationTest left the results of these classes."""
+        root = self.work / "checkouts" / name
+        results = root / "services" / "auth-service" / "build" / "test-results" / "integrationTest"
+        results.mkdir(parents=True)
+        for test_class in classes:
+            (results / f"TEST-{test_class}.xml").write_text("<testsuite/>", encoding="utf-8")
+        return root
+
+    def test_select_writes_one_gradle_argument_a_line(self):
+        # The workflow reads tasks.txt with mapfile and passes each line as one argument.
+        for shard, lines in (("auth-timing", [":services:auth-service:integrationTest", "--tests", TIMING]),
+                             ("auth-media-ai", [":services:ai-validation-service:integrationTest",
+                                                ":services:auth-service:integrationTest",
+                                                f"-Pparkio.integrationTest.withoutClass={TIMING}",
+                                                ":services:media-service:integrationTest"]),
+                             ("all", FULL)):
+            with self.subTest(shard=shard):
+                directory = self.work / "select" / shard
+                self.assertEqual(self.main("select", "--shard", shard, "--dry-run", str(self.work / "dry-run.log"),
+                                           "--record", str(directory))[0], 0)
+                self.assertEqual((directory / "tasks.txt").read_text(encoding="utf-8").splitlines(), lines)
+
+    def test_record_fails_when_the_results_are_not_those_the_shard_had_to_run(self):
+        message = {"auth-timing": f"this shard runs {TIMING} alone",
+                   "auth-media-ai": f"this shard runs {shards.TIMING_TASK} without {TIMING}",
+                   "all": f"this shard runs all of {shards.TIMING_TASK}, {TIMING} included"}
+        for shard, classes in (("auth-timing", [TIMING, *OTHERS]), ("auth-timing", []),
+                               ("auth-media-ai", [TIMING, *OTHERS]), ("auth-media-ai", [TIMING]), ("auth-media-ai", []),
+                               ("all", OTHERS), ("all", [TIMING]), ("all", [])):
+            with self.subTest(shard=shard, classes=classes):
+                name = f"{shard}-{len(classes)}"
+                directory = self.work / "wrong" / name
+                self.assertEqual(self.main("select", "--shard", shard, "--dry-run", str(self.work / "dry-run.log"),
+                                           "--record", str(directory))[0], 0)
+                log = self.work / f"{name}.gradle.log"
+                log.write_text(gradle_log({shards.task_of(part): "" for part in shards.select(shard, PARTS)}),
+                               encoding="utf-8")
+                code, out = self.main("record", "--gradle-log", str(log), "--record", str(directory),
+                                      "--root", str(self.checkout(name, classes)))
+                self.assertEqual(code, 1)
+                self.assertIn(message[shard], out)
+                self.assertNotIn("ran", json.loads((directory / "plan.json").read_text(encoding="utf-8")))
 
     def test_the_pull_request_shards_pass_verify(self):
         for shard in shards.SHARDS:
             self.run_shard(shard)
         code, out = self.main("verify", "--shards", json.dumps(list(shards.SHARDS)), "--records", str(self.work / "records"))
         self.assertEqual(code, 0, out)
-        self.assertIn("all 12 integrationTest tasks ran, each in exactly one of 3 shard(s) "
-                      "(parking-user 2, auth-media-ai 3, rest 7); the reuse check passed in rest.", out)
+        self.assertIn("all 12 integrationTest tasks ran in 13 part(s), each part in exactly one of 4 shard(s) "
+                      "(parking-user 2, auth-media-ai 3, auth-timing 1, rest 7); the reuse check passed in rest.", out)
 
     def test_the_full_run_passes_verify(self):
         self.run_shard("all")
@@ -280,7 +386,8 @@ class CommandLine(unittest.TestCase):
         self.flatten(self.run_shard("all"))
         code, out = self.verify_records(["all"])
         self.assertEqual(code, 0, out)
-        self.assertIn("each in exactly one of 1 shard(s) (all 12); the reuse check passed in all.", out)
+        self.assertIn("all 12 integrationTest tasks ran in 12 part(s), each part in exactly one of 1 shard(s) (all 12); "
+                      "the reuse check passed in all.", out)
 
     def test_the_reuse_marker_counts_only_when_present_in_the_single_artifact_layout(self):
         self.flatten(self.run_shard("all", reuse_passed=False))
@@ -292,7 +399,7 @@ class CommandLine(unittest.TestCase):
         self.flatten(self.run_shard("rest"))
         code, out = self.verify_records(list(shards.SHARDS))
         self.assertEqual(code, 1)
-        self.assertIn("a flat plan.json (shard 'rest') is the layout of one downloaded record, but this run's matrix has 3 shards", out)
+        self.assertIn("a flat plan.json (shard 'rest') is the layout of one downloaded record, but this run's matrix has 4 shards", out)
         for shard in shards.SHARDS:
             self.assertIn(f"shard {shard} left no record", out)
 
@@ -354,6 +461,33 @@ class Wiring(unittest.TestCase):
         self.assertIs(job["strategy"]["fail-fast"], False)
         self.assertEqual(job["if"], "needs.detect.outputs.run == 'true'")
         self.assertIn("scripts/ci/integration_shards\\.py", detect["steps"][1]["env"]["PATH_REGEX"])
+
+    def test_the_one_full_run_has_more_time_than_a_shard(self):
+        # It does the work of all shards; a limit of 45 minutes cut it off on 2026-12-16 and 2026-12-22.
+        self.assertEqual(self.jobs["integration-test"]["timeout-minutes"],
+                         f"${{{{ matrix.shard == '{shards.FULL}' && 75 || 45 }}}}")
+
+    def test_the_timing_class_is_an_integration_test_of_auth_service(self):
+        self.assertEqual(shards.TIMING_CLASS, TIMING)
+        source = AUTH.joinpath("src", "test", "java", *TIMING.split(".")).with_suffix(".java").read_text(encoding="utf-8")
+        self.assertRegex(source, r'(?m)^@Tag\("integration"\)$')
+        self.assertRegex(source, r"(?m)^class AccountExistenceTimingPostgresIT \{$")
+
+    def test_only_the_shards_leave_a_class_out(self):
+        # Set anywhere else, the property would quietly take a class out of the nightly run, a release or a local run.
+        name = shards.TIMING_LEFT_OUT.split("-P")[1].split("=")[0]
+        self.assertEqual(name, "parkio.integrationTest.withoutClass")
+        build = (AUTH / "build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn(f'providers.gradleProperty("{name}").orNull?.let {{ filter.excludeTestsMatching(it) }}', build)
+        files = [path for folder in (".github", "scripts", "docker", "buildSrc/src", "services", "platform", "tools")
+                 for pattern in ("*.yml", "*.yaml", "*.sh", "*.ps1", "*.py", "*.kts", "*.properties", "Dockerfile*")
+                 for path in (ROOT / folder).rglob(pattern)
+                 if not {"node_modules", "build", ".gradle"} & set(path.relative_to(ROOT).parts)]
+        files += [ROOT / "build.gradle.kts", ROOT / "settings.gradle.kts", ROOT / "gradle.properties"]
+        naming = sorted(path.relative_to(ROOT).as_posix() for path in files
+                        if name in path.read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(naming, ["scripts/ci/integration_shards.py", "scripts/ci/test_integration_shards.py",
+                                  "services/auth-service/build.gradle.kts"])
 
     def test_each_shard_keeps_the_serialized_docker_run(self):
         # #411 / N-19: one worker and one test fork per runner, under Docker contention.
