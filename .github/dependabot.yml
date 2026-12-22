@@ -125,7 +125,7 @@ updates:
       # expo-doctor stays put until the SDK upgrade, patches included: 1.19.12 and 1.21 report a
       # Hermes memory regression that SDK 57 fixes, so the mobile jobs fail on SDK 56 (#1021).
       - dependency-name: "expo-doctor"
-      # The React Native CLI follows React Native: 20 is the line for 0.81 to 0.85 (#1023).
+      # The React Native CLI follows React Native: 20 is the line for 0.81 to 0.88, 21 for 0.89 (#1023).
       - dependency-name: "@react-native-community/cli*"
         update-types: ["version-update:semver-major"]
       # The mobile app ships a MapLibre bundle that a script builds with esbuild, and
