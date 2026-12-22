@@ -58,7 +58,7 @@ test.describe('WEB-MUNI-03 municipal filters flag default', () => {
     await page.goto('/map?lat=38.4237&lng=27.1428');
 
     // The map, not the sign-in page (#736): its results panel, its URL and its place search.
-    await expect(page.getByRole('complementary', { name: 'Search results', exact: true })).toBeVisible({
+    await expect(page.getByRole('region', { name: 'Search results', exact: true })).toBeVisible({
       timeout: 15_000,
     });
     await expect(page).toHaveURL((url) => url.pathname === '/map');
