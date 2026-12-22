@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   AUTH_USER_STATUSES,
+  type AdminAuditDetails,
   type AdminAuditEvent,
   type AdminAuditListParams,
   type AdminDashboard,
@@ -81,7 +82,7 @@ export const adminRoleChangeBodySchema = z
   .object({
     role: adminRoleNameSchema,
     action: z.enum(['GRANT', 'REVOKE']),
-    reason: z.string().nullable().optional(),
+    reason: z.string().min(1),
   })
   .strict() satisfies z.ZodType<AdminRoleChangeBody>;
 
@@ -121,6 +122,19 @@ export const adminSessionResponseSchema = z
   })
   .strip() satisfies z.ZodType<AdminSession>;
 
+const adminAuditDetailsSchema = z
+  .object({
+    // Open strings: auth-service can add roles, codes, origins and case reasons.
+    role: z.string().nullable().optional(),
+    revokedCount: nonNegativeIntegerSchema.nullable().optional(),
+    sessionId: uuidSchema.nullable().optional(),
+    errorCode: z.string().nullable().optional(),
+    origin: z.string().nullable().optional(),
+    caseId: uuidSchema.nullable().optional(),
+    caseReason: z.string().nullable().optional(),
+  })
+  .strip() satisfies z.ZodType<AdminAuditDetails>;
+
 export const adminAuditEventResponseSchema = z
   .object({
     id: uuidSchema,
@@ -133,6 +147,9 @@ export const adminAuditEventResponseSchema = z
     result: adminAuditResultSchema,
     reason: z.string().nullable(),
     correlationId: z.string().nullable(),
+    actorEmail: z.string().nullable().optional(),
+    targetEmail: z.string().nullable().optional(),
+    details: adminAuditDetailsSchema.nullable().optional(),
   })
   .strip() satisfies z.ZodType<AdminAuditEvent>;
 

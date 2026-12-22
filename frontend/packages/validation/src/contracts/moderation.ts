@@ -116,6 +116,7 @@ export const moderationCaseResponseSchema = z
     spotEndedAt: instantSchema.nullable().optional(),
     // An open string: parking-service can add end reasons.
     spotEndReason: z.string().nullable().optional(),
+    approvalTooLate: z.boolean().optional(),
   })
   .strip() satisfies z.ZodType<ModerationCase>;
 
