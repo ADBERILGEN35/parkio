@@ -196,6 +196,21 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
   });
 
+  it('calls a full car park full (E2E-WB-29)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      availableSpaces: 0,
+      capacityTotal: 60,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-full')).toHaveTextContent('Full');
+    expect(screen.getByTestId('municipal-occupancy-available')).toHaveTextContent('0');
+  });
+
   it('downgrades live occupancy older than the freshness bound and shows its age (#669)', async () => {
     stubFacility({
       contributingSourceKeys: ['istanbul-ispark-parks'],

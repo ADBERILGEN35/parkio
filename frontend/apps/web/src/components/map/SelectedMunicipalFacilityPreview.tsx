@@ -14,6 +14,7 @@ import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
+import { municipalSpacesText } from '@/lib/municipalOccupancyText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -66,6 +67,7 @@ export function SelectedMunicipalFacilityPreview({
   const dataSourceHeadingKey =
     dataSourceLabels.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource';
   const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
+  const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
   const showParkHere = isAuthenticated && parkHereEnabled;
 
   return (
@@ -132,6 +134,11 @@ export function SelectedMunicipalFacilityPreview({
                 {t(`municipal.access.${facility.accessClassification}`)}
               </span>
             ) : null}
+            {hasReading && facility.availableSpaces === 0 ? (
+              <SoftBadge tone="danger" data-testid="municipal-full">
+                {t('municipal.full')}
+              </SoftBadge>
+            ) : null}
             <span
               className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
               data-testid="municipal-occupancy-status"
@@ -160,11 +167,8 @@ export function SelectedMunicipalFacilityPreview({
                 {t('municipal.availability')}
               </dt>
               <dd className="m-0" data-testid="municipal-availability-copy">
-                {occupancyKind === 'live' || occupancyKind === 'aging'
-                  ? t(`municipal.${availabilityCopyKey}`, {
-                      available: facility.availableSpaces,
-                      capacity: facility.capacityTotal ?? '—',
-                    })
+                {hasReading
+                  ? municipalSpacesText(facility, t)
                   : occupancyKind === 'stale_live' && facility.capacityTotal != null
                     ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
                         capacity: facility.capacityTotal,

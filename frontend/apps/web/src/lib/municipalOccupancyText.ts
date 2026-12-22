@@ -1,0 +1,54 @@
+import {
+  municipalOccupancyPresentationKind,
+  type MunicipalFreshnessClock,
+  type MunicipalOccupancyPresentationKind,
+} from '@parkio/geo';
+import type { MunicipalFacility } from '@parkio/types';
+import type { TFunction } from 'i18next';
+import { municipalOccupancyAgeLabel } from './municipalOccupancyAge';
+
+export interface MunicipalOccupancyText {
+  kind: MunicipalOccupancyPresentationKind;
+  /** A reading that still holds says there is no free place. */
+  full: boolean;
+  /** One line for a list row or an accessible name. */
+  text: string;
+  /** For the map pin; null when there is no number to show. */
+  short: string | null;
+}
+
+/** "57 boş / 200 kapasite", or "Dolu · 200 kapasite" without a free place. */
+export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): string {
+  const { availableSpaces: available, capacityTotal: capacity } = facility;
+  if (available === 0) {
+    const full = t('municipal.full', { ns: 'map' });
+    return capacity == null ? full : `${full} · ${t('municipal.capacityOnly', { ns: 'map', capacity })}`;
+  }
+  return capacity == null
+    ? t('municipal.spacesOnly', { ns: 'map', available })
+    : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
+}
+
+/**
+ * What a list row, a map pin and their accessible names say about a car park's occupancy. Only a
+ * live or ageing reading gives a number, and an ageing one says how old it is; an out-of-date or
+ * missing one is called that.
+ */
+export function municipalOccupancyText(
+  facility: MunicipalFacility,
+  clock: MunicipalFreshnessClock | undefined,
+  t: TFunction,
+): MunicipalOccupancyText {
+  const kind = municipalOccupancyPresentationKind(facility, clock);
+  if (kind !== 'live' && kind !== 'aging') {
+    const key = kind === 'stale_live' ? 'municipal.occupancyStale' : 'municipal.occupancyUnknown';
+    return { kind, full: false, text: t(key, { ns: 'map' }), short: null };
+  }
+  const full = facility.availableSpaces === 0;
+  const spaces = municipalSpacesText(facility, t);
+  const short = full ? t('municipal.full', { ns: 'map' }) : String(facility.availableSpaces);
+  if (kind === 'live') return { kind, full, text: spaces, short };
+  const age =
+    municipalOccupancyAgeLabel(facility, kind, clock) ?? t('municipal.freshness.aging', { ns: 'map' });
+  return { kind, full, text: `${spaces} · ${age}`, short: `~${short}` };
+}

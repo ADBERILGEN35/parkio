@@ -113,6 +113,30 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('42 open / 100 spaces');
   });
 
+  it('calls a full car park full, and only while the reading holds (E2E-WB-29)', () => {
+    const full = makeMunicipalFacility({
+      availableSpaces: 0,
+      capacityTotal: 60,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+    });
+    const { unmount } = renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={full} onClose={() => undefined} />,
+    );
+    expect(screen.getByTestId('municipal-full')).toHaveTextContent('Full');
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Full · 60 spaces');
+
+    unmount();
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={{ ...full, availabilityFreshness: 'STALE' }}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.queryByTestId('municipal-full')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-availability-copy')).not.toHaveTextContent('Full');
+  });
+
   it('shows stale-live copy for İZUM STALE, not static-source copy', () => {
     renderWithProviders(
       <SelectedMunicipalFacilityPreview

@@ -47,6 +47,34 @@ const readers = [
   ['nearby roadside segments', '/parking/roadside/nearby', () => parkingApi().getNearbyRoadsideSegments(near)],
 ] as const;
 
+describe('discovery readers and an answer that does not come (E2E-WB-38)', () => {
+  /** The timeout each reader sends its request with. */
+  async function timeoutOf(read: (client: ReturnType<typeof createApiClient>) => Promise<unknown>) {
+    const client = createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() });
+    let timeout: number | undefined;
+    client.defaults.adapter = (config) => {
+      timeout = config.timeout;
+      return Promise.reject(new Error('not sent'));
+    };
+    await read(client).catch(() => undefined);
+    return timeout;
+  }
+
+  it.each([
+    ['nearby spots', (client) => createParkingApi(client).getNearbySpots(near)],
+    ['nearby car parks', (client) => createParkingApi(client).getNearbyMunicipalFacilities(near)],
+    ['the map car parks', (client) => createParkingApi(client).getNearbyMunicipalFacilitiesWithRoadsideFlag(near)],
+    ['nearby roadside segments', (client) => createParkingApi(client).getNearbyRoadsideSegments(near)],
+    ['public Explore', (client) => createPublicExploreApi(client).list(near)],
+  ] as Array<[string, (client: ReturnType<typeof createApiClient>) => Promise<unknown>]>)(
+    '%s: gives a list search up after 10 s, not after the 30 s of other requests',
+    async (_, read) => {
+      expect(await timeoutOf(read)).toBe(10_000);
+      expect(await timeoutOf((client) => createParkingApi(client).getSpot(item.id))).toBe(30_000);
+    },
+  );
+});
+
 describe('discovery readers and a malformed 200 answer', () => {
   for (const [reader, path, read] of readers) {
     it.each(malformedLists)(`${reader}: %s fails like a failed request`, async (_, answer) => {

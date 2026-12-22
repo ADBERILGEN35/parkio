@@ -1035,7 +1035,7 @@ describe('PublicExplorePage', () => {
       // (WCAG 2.4.11; Asana 1219147334320125). The list is the only way to the facilities.
       expect(screen.queryByTestId('municipal-facility-marker')).not.toBeInTheDocument();
       expect(mapRenders.at(-1)?.municipalFacilities).toEqual([]);
-      await user.click(within(list).getByRole('button', { name: facility.displayName }));
+      await user.click(within(list).getByRole('button', { name: new RegExp(facility.displayName) }));
       expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
     });
 
@@ -1060,6 +1060,50 @@ describe('PublicExplorePage', () => {
 
       expect(screen.getByRole('alert')).toHaveTextContent("The map couldn't load.");
       expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
+    });
+
+    it('lists the occupancy with each car park (E2E-WB-29)', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(
+            discoveryResponse({
+              facilities: [facility, { ...farFacility, availabilityFreshness: 'STALE' }],
+            }),
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findAllByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('fail-map-style'));
+
+      const [free, stale] = within(screen.getByRole('list')).getAllByRole('button');
+      expect(free).toHaveAccessibleName('Konak Katli Otoparki 42 open / 100 spaces');
+      expect(stale).toHaveAccessibleName('Alsancak Liman Otoparki Occupancy out of date');
+    });
+
+    // E2E-WB-40: a captive portal or a misrouted proxy answers 200 with something else.
+    it.each([
+      ['an object', () => HttpResponse.json({ unexpected: true })],
+      ['a web page', () => HttpResponse.html('<html><body>Sign in to the Wi-Fi</body></html>')],
+    ])('keeps the page and offers a retry when the answer is %s', async (_, answer) => {
+      let wellFormed = false;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          wellFormed ? HttpResponse.json(discoveryResponse()) : answer(),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+      expect(await screen.findByRole('alert', undefined, { timeout: 4000 })).toHaveTextContent(
+        'Parking data is temporarily unavailable.',
+      );
+      expect(screen.getByTestId('public-explore-map')).toBeInTheDocument();
+
+      wellFormed = true;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByTestId('municipal-facility-marker')).toBeInTheDocument();
     });
 
     it('takes the map back when its style loads after all (WMAP-11)', async () => {

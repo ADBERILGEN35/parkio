@@ -303,6 +303,77 @@ describe('MunicipalFacilityResults', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  describe('occupancy in the rows (E2E-WB-29)', () => {
+    const observedAt = '2026-12-22T10:00:00Z';
+    const observedMs = Date.parse(observedAt);
+    const live = (id: string, availableSpaces: number, ageMinutes: number) => {
+      const at = new Date(observedMs - ageMinutes * 60_000).toISOString();
+      return makeMunicipalFacility({
+        id,
+        displayName: id,
+        availableSpaces,
+        capacityTotal: 200,
+        freshness: 'LIVE',
+        availabilityFreshness: ageMinutes < 5 ? 'LIVE' : ageMinutes < 15 ? 'AGING' : 'STALE',
+        lastUpdatedAt: at,
+        availabilityObservationTimestamp: at,
+      });
+    };
+
+    it('tells a free, a full, an ageing, an out-of-date and an unknown car park apart', async () => {
+      const facilities = [
+        live('Free', 57, 1),
+        live('Packed', 0, 1),
+        live('Older', 20, 7),
+        live('Stale', 30, 40),
+        makeMunicipalFacility({ id: 'Static', displayName: 'Static' }),
+      ];
+      const { container } = renderResults({
+        search: queryResult({ isSuccess: true, status: 'success', data: facilities }),
+        facilities,
+        totalCount: facilities.length,
+        freshnessClock: { nowMs: observedMs, receivedAtMs: observedMs },
+      });
+
+      const rows = screen.getAllByTestId('municipal-facility-result');
+      const expected = [
+        '57 open / 200 spaces',
+        'Full · 200 spaces',
+        '20 open / 200 spaces · 7m ago',
+        'Occupancy out of date',
+        'Occupancy unknown',
+      ];
+      expect(rows.map((row) => within(row).getByTestId('municipal-result-occupancy').textContent)).toEqual(expected);
+      rows.forEach((row, index) => expect(row.getAttribute('aria-label')).toContain(`, ${expected[index]}`));
+      expect(rows[3]).not.toHaveTextContent('30');
+      expect((await axe(container)).violations).toEqual([]);
+    });
+  });
+
+  it('offers to ask again when the first load fails (E2E-WB-38)', () => {
+    const refetch = vi.fn();
+    renderResults({
+      search: queryResult({ isError: true, status: 'error', error: new Error('boom'), refetch }),
+      facilities: [],
+      totalCount: 0,
+    });
+    const error = screen.getByTestId('municipal-facility-error');
+    fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows every filter chip instead of scrolling some out of sight (E2E-WE-39)', () => {
+    const sourceLabel = 'Izmir Buyuksehir Belediyesi / IZUM';
+    renderResults({ availableSourceLabels: [sourceLabel], availableFacilityTypes: ['ON_STREET', 'OFF_STREET'] });
+    const filters = screen.getByTestId('municipal-facility-filters');
+    // No layout in jsdom: a row that wraps has no hidden end.
+    expect(filters).toHaveClass('flex-wrap');
+    expect(filters.className).not.toMatch(/overflow-x|hide-scrollbar/);
+    const source = within(filters).getByTestId('municipal-filter-source');
+    expect(source).toHaveAttribute('title', 'İzmir Büyükşehir Belediyesi / İZUM');
+    expect(source.innerHTML).not.toMatch(/max-w-\[/);
+  });
+
   it('counts aged live facilities as out of date in the summary (#669)', () => {
     const observedAt = '2026-11-30T10:00:00Z';
     const osm = makeMunicipalFacility({ id: 'fac-osm' });
