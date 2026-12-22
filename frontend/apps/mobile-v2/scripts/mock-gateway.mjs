@@ -868,11 +868,16 @@ function route(req, res, method, path, url, body) {
   }
 
   // ── Notifications ──
+  // Like notification-service: the 50 most recent, or `limit` (at most 100) older than the cursor.
   if (path === '/notifications/me' && method === 'GET') {
-    send(res, 200, (notifications.get(user.id) ?? []).slice(0, 50));
+    const list = notifications.get(user.id) ?? [];
+    const beforeId = url.searchParams.get('beforeId');
+    const start = beforeId ? list.findIndex((item) => item.id === beforeId) + 1 : 0;
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 50), 1), 100);
+    send(res, 200, list.slice(start, start + limit));
     return;
   }
-  // Like notification-service: every unread notification, not only the 50 the list returns.
+  // Like notification-service: every unread notification, not only the ones the list returns.
   if (path === '/notifications/me/unread-count' && method === 'GET') {
     const unread = (notifications.get(user.id) ?? []).filter((item) => item.status !== 'READ');
     send(res, 200, { count: unread.length });

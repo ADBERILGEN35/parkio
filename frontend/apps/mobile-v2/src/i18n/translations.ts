@@ -774,6 +774,11 @@ export const tr = {
     'Okunmamış bir bildiriminiz bu listedeki son 50 bildirimden daha eski. Onu “Tümünü okundu işaretle” ile kapatabilirsiniz.',
   'notifications.olderUnread':
     'Okunmamış {count} bildiriminiz bu listedeki son 50 bildirimden daha eski. Hepsini “Tümünü okundu işaretle” ile kapatabilirsiniz.',
+  'notifications.unreadAmongOlderOne': 'Okunmamış bildiriminiz daha eski bildirimler arasında.',
+  'notifications.unreadAmongOlder': 'Okunmamış {count} bildiriminiz daha eski bildirimler arasında.',
+  'notifications.emptyFilterSoFar': 'Yüklenen bildirimler arasında bu filtreye uyan yok.',
+  'notifications.loadOlder': 'Daha eski bildirimleri göster',
+  'notifications.loadOlderError': 'Daha eski bildirimleriniz yüklenemedi.',
   'notifications.unreadCount': '{count} okunmamış bildirim',
   'notifications.loadError': 'Bildirimleriniz yüklenemedi.',
   'notifications.markAllReadError': 'Bildirimleriniz okundu olarak işaretlenemedi.',
@@ -2083,6 +2088,11 @@ export const en: Record<TranslationKey, string> = {
     'Your unread notification is older than the latest 50 shown here. You can clear it with “Mark all read”.',
   'notifications.olderUnread':
     'Your {count} unread notifications are older than the latest 50 shown here. You can clear them with “Mark all read”.',
+  'notifications.unreadAmongOlderOne': 'Your unread notification is among the older ones.',
+  'notifications.unreadAmongOlder': 'Your {count} unread notifications are among the older ones.',
+  'notifications.emptyFilterSoFar': 'None of the notifications loaded so far match this filter.',
+  'notifications.loadOlder': 'Show older notifications',
+  'notifications.loadOlderError': 'Your older notifications could not be loaded.',
   'notifications.unreadCount': 'Unread notifications: {count}',
   'notifications.loadError': 'Your notifications could not be loaded.',
   'notifications.markAllReadError': 'Your notifications could not be marked as read.',

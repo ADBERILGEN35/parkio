@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
@@ -18,6 +19,7 @@ import { notificationsKeys } from '@/data/keys';
 import {
   NOTIFICATIONS_REFRESH_MS,
   myNotificationsQueryOptions,
+  type NotificationPages,
 } from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
@@ -94,18 +96,19 @@ export default function NotificationsScreen() {
   const now = useNowTick(60_000);
   const { colors } = theme;
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
     ...myNotificationsQueryOptions(),
     refetchInterval: NOTIFICATIONS_REFRESH_MS,
   });
-  // The badge's count, fetched with the list. It also covers notifications older than the list's 50.
+  // The badge's count, fetched with the list. It also covers older ones the list has not loaded.
   const unreadCount = useUnreadNotificationCount({ withList: true });
 
   const markRead = useMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
     onSuccess: (updated) => {
-      queryClient.setQueryData<AppNotification[]>(notificationsKeys.all, (current) =>
-        current?.map((item) => (item.id === updated.id ? updated : item)),
+      queryClient.setQueryData<NotificationPages>(
+        notificationsKeys.all,
+        (current) => current && { ...current, pages: replaceNotification(current.pages, updated) },
       );
       // The count comes from the server, which now counts one fewer.
       void queryClient.invalidateQueries({ queryKey: notificationsKeys.unreadCount() });
@@ -113,8 +116,8 @@ export default function NotificationsScreen() {
   });
 
   /**
-   * One request marks every unread notification read on the server, the older ones beyond the
-   * list's 50 included, so the count reaches zero. Then the list and the count are fetched again.
+   * One request marks every unread notification read on the server, the older ones the list has not
+   * loaded included, so the count reaches zero. Then the list and the count are fetched again.
    * When it fails, the screen says why under the action, which stays to try again (#753).
    */
   const markAllRead = useMutation({
@@ -125,7 +128,8 @@ export default function NotificationsScreen() {
   const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
 
   const state = queryScreenState(query);
-  const notifications = useMemo(() => query.data ?? [], [query.data]);
+  const pages = query.data?.pages;
+  const notifications = useMemo(() => joinNotificationPages(pages ?? []), [pages]);
   const unread = useMemo(() => notifications.filter(isUnreadNotification), [notifications]);
 
   const filtered = useMemo(() => {
@@ -139,7 +143,7 @@ export default function NotificationsScreen() {
     }
   }, [notifications, unread, filter]);
 
-  // Offered while anything is unread, the 50 shown or older ones the server still counts.
+  // Offered while anything is unread, the ones shown or older ones the server still counts.
   const canMarkAllRead = (unreadCount ?? 0) > 0 || unread.length > 0;
 
   const open = (notification: AppNotification) => {
@@ -158,6 +162,41 @@ export default function NotificationsScreen() {
       queryClient.refetchQueries({ queryKey: notificationsKeys.unreadCount() }),
     ]).finally(() => setPulling(false));
   };
+
+  /** What an empty list says; while older ones are not loaded, that these are not all of them. */
+  const emptyTitle = () => {
+    const olderUnread = unreadCount ?? 0;
+    if (filter === 'unread' && olderUnread === 0) return t('notifications.emptyUnread');
+    if (filter === 'unread' && query.hasNextPage) {
+      return olderUnread === 1
+        ? t('notifications.unreadAmongOlderOne')
+        : t('notifications.unreadAmongOlder', { count: olderUnread });
+    }
+    if (filter === 'unread') {
+      // A server without paging: the count says there are older ones, the list cannot show them.
+      return olderUnread === 1
+        ? t('notifications.olderUnreadOne')
+        : t('notifications.olderUnread', { count: olderUnread });
+    }
+    return query.hasNextPage ? t('notifications.emptyFilterSoFar') : t('notifications.empty');
+  };
+
+  const olderNotifications = query.hasNextPage ? (
+    <View style={styles.older}>
+      {query.isFetchNextPageError ? (
+        <AppText variant="bodySm" color={colors.error} accessibilityRole="alert">
+          {t('notifications.loadOlderError')}
+        </AppText>
+      ) : null}
+      <Button
+        label={t('notifications.loadOlder')}
+        variant="tonal"
+        size="sm"
+        loading={query.isFetchingNextPage}
+        onPress={() => void query.fetchNextPage()}
+      />
+    </View>
+  ) : null;
 
   const filters: { key: Filter; label: string }[] = [
     { key: 'all', label: t('notifications.filter.all') },
@@ -229,18 +268,10 @@ export default function NotificationsScreen() {
           onRetry={() => void query.refetch()}
         />
       ) : filtered.length === 0 ? (
-        <EmptyState
-          title={
-            filter !== 'unread'
-              ? t('notifications.empty')
-              : (unreadCount ?? 0) > 0
-                ? // Unread ones older than the list's 50: the count says so, the list cannot show them.
-                  unreadCount === 1
-                  ? t('notifications.olderUnreadOne')
-                  : t('notifications.olderUnread', { count: unreadCount ?? 0 })
-                : t('notifications.emptyUnread')
-          }
-        />
+        <>
+          <EmptyState title={emptyTitle()} />
+          {olderNotifications ? <View style={styles.list}>{olderNotifications}</View> : null}
+        </>
       ) : (
         <FlatList
           data={filtered}
@@ -248,6 +279,7 @@ export default function NotificationsScreen() {
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 28 }]}
           refreshing={pulling}
           onRefresh={refresh}
+          ListFooterComponent={olderNotifications}
           renderItem={({ item }) => {
             const isUnread = isUnreadNotification(item);
             const copy = localizeNotification(item, t);
@@ -304,6 +336,7 @@ const styles = StyleSheet.create({
   markAllTrace: { paddingHorizontal: 6, paddingBottom: 4, fontFamily: 'Courier' },
   loading: { padding: 20, gap: 10 },
   list: { padding: 20, paddingTop: 8, gap: 10 },
+  older: { gap: 6, paddingTop: 4 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
