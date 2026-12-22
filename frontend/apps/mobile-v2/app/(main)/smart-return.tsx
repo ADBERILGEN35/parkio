@@ -336,7 +336,7 @@ function HomePickerModal({
             style={styles.pickerMap}
           />
           <View pointerEvents="none" style={styles.pickerPin}>
-            <MaterialCommunityIcons name="home-map-marker" size={42} color={colors.primaryInk} />
+            <MaterialCommunityIcons name="home-map-marker" size={42} color={colors.primary} />
           </View>
           <View style={styles.pickerLocate}>
             <IconButton

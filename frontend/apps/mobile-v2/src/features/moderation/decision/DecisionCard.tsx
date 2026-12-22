@@ -176,7 +176,7 @@ export function DecisionCard({
               {t('decision.confidence.title')}
             </AppText>
             <AppText variant="titleMd" tabular>
-              {formatConfidencePercent(confidenceScore)}
+              {t('common.percent', { value: confidencePercent(confidenceScore) })}
             </AppText>
             <AppText variant="labelSm" color={colors.onSurfaceVariant}>
               {t('decision.confidence.supporting')}
@@ -190,10 +190,6 @@ export function DecisionCard({
       </Card>
     </View>
   );
-}
-
-function formatConfidencePercent(score: number): string {
-  return `${confidencePercent(score)}%`;
 }
 
 function buildTechnicalRows({
@@ -235,7 +231,7 @@ function buildTechnicalRows({
       ? [
           {
             label: t('decision.technical.providerConfidence'),
-            value: formatConfidencePercent(technical.providerConfidence),
+            value: t('common.percent', { value: confidencePercent(technical.providerConfidence) }),
           },
         ]
       : []),

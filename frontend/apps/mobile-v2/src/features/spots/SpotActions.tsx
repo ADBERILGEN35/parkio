@@ -389,6 +389,8 @@ export function SpotActions({
 }
 
 const styles = StyleSheet.create({
+  // One line even with larger system text: the peek has a fixed height, and a second line would hide
+  // the claim button below it. On a 360 pt screen both labels fit up to about 1.4 times the text size.
   peekRow: { flexDirection: 'row', gap: 8 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // With larger system text the two labels no longer fit side by side and go below each other.

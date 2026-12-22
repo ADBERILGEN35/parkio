@@ -71,7 +71,9 @@ describe('LocationStep address search', () => {
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
     expect(screen.getByText('Merkez, Manisa')).toBeTruthy();
-    fireEvent.press(screen.getByText('Merkez, Balıkesir'));
+    // Heard apart as well as seen apart.
+    expect(screen.getByLabelText('Synthetic Gar, Merkez, Manisa')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, Merkez, Balıkesir'));
     expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, Merkez, Balıkesir');
   });
 
@@ -79,7 +81,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
     expect(screen.queryByText('Pin elle düzeltildi')).toBeNull();
 
@@ -99,7 +101,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     expect(useShareDraftStore.getState().addressText).toBe('Synthetic Gar, North Quarter');
 
     fireEvent.press(screen.getByText('Konumuma git'));
@@ -114,7 +116,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
 
     act(() => mockMap.onMoveEnd?.({ lat: 38.4192, lng: 27.1287, byGesture: true }));
 
@@ -125,7 +127,7 @@ describe('LocationStep address search', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getAllByLabelText('Synthetic Gar')[0]);
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
 
     act(() => mockMap.onMoveEnd?.({ lat: 38.4302, lng: 27.1401, byGesture: true }));
 

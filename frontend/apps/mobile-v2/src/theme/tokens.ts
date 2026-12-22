@@ -214,3 +214,14 @@ export function freshnessColor(fraction: number, theme: Theme): string {
   }
   return theme.mode === 'dark' ? '#FFB4AB' : '#BA1A1A';
 }
+
+/**
+ * The colour of a countdown written next to its ring: the same three steps, in the shades that stay
+ * readable as text (the ring's own blue and amber are too faint on some surfaces).
+ */
+export function freshnessTextColor(fraction: number, theme: Theme): string {
+  if (fraction > 0.66) {
+    return theme.colors.primaryInk;
+  }
+  return fraction > 0.33 ? theme.colors.tertiary : theme.colors.error;
+}

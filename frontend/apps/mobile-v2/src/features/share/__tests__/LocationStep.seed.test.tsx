@@ -71,7 +71,7 @@ describe('LocationStep when the first GPS fix arrives late', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getByLabelText('Synthetic Gar'));
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     await act(async () => mockDevice.pending[0]?.(GPS_FIX));
     expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.5, longitude: 27.5 });
     expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
@@ -89,7 +89,7 @@ describe('LocationStep when the first GPS fix arrives late', () => {
     const first = renderWithProviders(<LocationStep />);
     await flush();
     fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), 'Synthetic');
-    fireEvent.press(screen.getByLabelText('Synthetic Gar'));
+    fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
     first.unmount();
     renderWithProviders(<LocationStep />);
     await flush();

@@ -251,7 +251,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
                 key={place.id}
                 onPress={() => pickPlace(place)}
                 accessibilityRole="button"
-                accessibilityLabel={place.primary}
+                accessibilityLabel={placeFullText(place)}
                 style={({ pressed }) => [styles.placeRow, pressed && { opacity: 0.6 }]}
               >
                 <MaterialCommunityIcons name="map-marker-outline" size={17} color={colors.onSurfaceVariant} />
