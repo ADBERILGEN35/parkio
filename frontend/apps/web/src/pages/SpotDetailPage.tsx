@@ -35,6 +35,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
+import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
   useOwnSpotQuery,
@@ -846,6 +847,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">
               {t('spotDetail.ownSpotBody')}
             </p>
+            <LateRejectionNote spot={spot} />
           </div>
         </div>
       ) : (
