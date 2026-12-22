@@ -8,9 +8,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.aivalidation.infrastructure.config.VisionProperties;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ProtocolException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -131,6 +131,13 @@ class ClaudeVisionClientTest {
         properties.getClaude().setRequestTimeout(Duration.ofMillis(700));
         properties.getClaude().setMaxRetries(1);
         properties.getClaude().setMaxRetryDelay(Duration.ofMillis(300));
+        return properties;
+    }
+
+    /** A request timeout no test reaches, for tests where the server ends the call. */
+    private VisionProperties patientProperties() {
+        VisionProperties properties = properties();
+        properties.getClaude().setRequestTimeout(Duration.ofSeconds(10));
         return properties;
     }
 
@@ -468,7 +475,7 @@ class ClaudeVisionClientTest {
                 .contains("status=404 errorType=not_found_error");
     }
 
-    /** Every documented error type, the HTTP status it comes with and the resulting category. */
+    /** The documented error types, one unknown type, their HTTP status and the resulting category. */
     @ParameterizedTest
     @CsvSource({
             "400, invalid_request_error, HTTP_4XX",
@@ -476,6 +483,7 @@ class ClaudeVisionClientTest {
             "402, billing_error, HTTP_4XX",
             "403, permission_error, HTTP_4XX",
             "404, not_found_error, HTTP_4XX",
+            "409, conflict_error, HTTP_4XX",
             "413, request_too_large, HTTP_4XX",
             "429, rate_limit_error, HTTP_429",
             "500, api_error, HTTP_5XX",
@@ -560,12 +568,12 @@ class ClaudeVisionClientTest {
     void connectionCutInTheResponseBodyIsTimeoutAndRetriedOnce() {
         fallback = cutInBody(verdictText("LIKELY_PARKING", 0.9, "CLEAR_USABLE_SPACE"));
 
-        VisionProviderException failure = failureOf(() -> client().analyze(IMAGE, "image/jpeg"));
+        VisionProviderException failure =
+                failureOf(() -> client(patientProperties()).analyze(IMAGE, "image/jpeg"));
 
         assertThat(failure.category()).isEqualTo(VisionProviderException.Category.TIMEOUT);
-        // The cut itself, not the request timeout: that one is an InterruptedIOException.
-        assertThat(failure).rootCause().isInstanceOf(IOException.class)
-                .isNotInstanceOf(InterruptedIOException.class);
+        // OkHttp's "unexpected end of stream": the cut itself. A request timeout ends in a SocketException.
+        assertThat(failure).rootCause().isInstanceOf(ProtocolException.class);
         assertThat(requests).hasSize(2);
     }
 
@@ -573,7 +581,7 @@ class ClaudeVisionClientTest {
     void connectionCutInTheResponseBodyRecoversOnTheRetry() {
         scripted.add(cutInBody(verdictText("NOT_A_PARKING_SPOT", 0.9, "UNRELATED_SUBJECT")));
 
-        assertThat(client().analyze(IMAGE, "image/jpeg").verdict()).isEqualTo("LIKELY_PARKING");
+        assertThat(client(patientProperties()).analyze(IMAGE, "image/jpeg").verdict()).isEqualTo("LIKELY_PARKING");
         assertThat(requests).hasSize(2);
     }
 
