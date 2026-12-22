@@ -16,7 +16,8 @@
 #      unchanged, and minio-setup must succeed with the new mc
 #   3  return A, before media-service runs again: the copy goes back into the volume. The old server
 #      must return the state of step 1 and take a write. Then the upgrade is done once more
-#   4  the mirror restores into the new server; the new server takes writes and a delete
+#   4  the mirror restores into the new server, and the new mc mirrors like the backup does; the new
+#      server takes writes and a delete
 #   5  the old server on the upgraded volume must fail to read what the new one wrote. If that ever
 #      changes, this drill fails so that the runbook gets corrected
 #   6  the new server on that volume again: everything is readable, so step 5 did no damage
@@ -173,6 +174,8 @@ echo "4. new server: restore the mirror, write, delete"
 mc_run "${NEW_MC_IMAGE}" '
   mc mb main/restored >/dev/null; mc mirror --overwrite /work/mirror main/restored >/dev/null
   for k in a.jpg b.jpg big.bin small.txt; do mc cat main/restored/$k | cmp - /work/in/$k; done
+  mc mirror --overwrite main/media /work/mirror-new >/dev/null
+  for k in a.jpg b.jpg big.bin small.txt; do cmp /work/mirror-new/$k /work/in/$k; done
   mc cp --attr "Content-Type=image/jpeg;Owner=u2" /work/in/after.jpg main/media/after.jpg >/dev/null
   mc rm main/media/b.jpg >/dev/null'
 
