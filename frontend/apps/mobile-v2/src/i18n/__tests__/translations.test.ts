@@ -111,13 +111,19 @@ describe('Turkish voice and glossary (#680)', () => {
     ['share.title', 'Park yeri paylaş'],
     ['map.empty.cta', 'Park yeri paylaş'],
     ['parkingSession.start.cta', 'Park ettim'],
-    ['spot.claim', 'Park ettim'],
+    ['spot.claim', 'Buraya park ettim'],
     ['spot.claim.confirmCta', 'Buraya park ettim'],
     ['parkedCar.parkHere.cta', 'Buraya park ettim'],
+    ['map.municipal.type.onStreet', 'Cadde üzeri'],
+    ['assistant.titleFallback.onStreet', 'Cadde üzeri otopark'],
+    ['decision.badge.SYSTEM_MIGRATION', 'Sistem geçişi'],
     ['tabs.mySpots', 'Yerlerim'],
     ['mySpots.title', 'Yerlerim'],
     ['notifications.title', 'Bildirimler'],
     ['profile.menu.reports', 'Raporlarım'],
+    ['profile.menu.notifications', 'Tercihler'],
+    ['profile.prefs.title', 'Tercihler'],
+    ['profile.prefs.analytics', 'Anonim ürün analitikleri (isteğe bağlı)'],
     ['reports.title', 'Raporlarım'],
     ['profile.menu.analytics', 'Analitik'],
     ['mod.analytics.title', 'Analitik'],
@@ -128,6 +134,36 @@ describe('Turkish voice and glossary (#680)', () => {
     ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
   ] as const)('names %s "%s"', (key, term) => {
     expect(tr[key]).toBe(term);
+  });
+
+  it.each([
+    ['publicExplore.contribute.cta', 'Share a spot'],
+    ['authGate.contribute.title', 'Share a spot'],
+    ['publicExplore.teaser.community', '{count} community parking spots in this area'],
+    ['authGate.community.body', 'Sign in to see community parking spots.'],
+    ['spot.claim', 'I parked here'],
+    ['spot.claim.confirmCta', 'I parked here'],
+    ['profile.menu.notifications', 'Preferences'],
+    ['profile.prefs.title', 'Preferences'],
+    ['profile.prefs.analytics', 'Anonymous product analytics (optional)'],
+  ] as const)('names %s "%s" in English', (key, term) => {
+    expect(en[key]).toBe(term);
+  });
+
+  // "Report" is for problems (a report to the moderators); a parking place is shared.
+  it('does not call a shared parking spot a report in English', () => {
+    const sharedAsReport =
+      /report a parking spot|community-reported parking|spots others report|open-spot report|your report (?:was sent for|gets)|verify someone else.s report/iu;
+    expect(Object.entries(en).filter(([, value]) => sharedAsReport.test(value))).toEqual([]);
+  });
+
+  it('has one word for the same thing', () => {
+    // The trust score belongs to a person; a spot has its own reliability.
+    expect(tr['mySpots.confidence']).not.toMatch(/Güven puanı/);
+    expect(Object.entries(tr).filter(([, value]) => /arabayla|migrasyon/iu.test(value))).toEqual([]);
+    expect(tr['impact.stat.dailyViews']).toBe('günlük görüntüleme');
+    // The percent sign comes before the number in Turkish.
+    expect(Object.entries(tr).filter(([, value]) => /\{percent\}\s?%/u.test(value))).toEqual([]);
   });
 
   it('uses none of the retired names', () => {

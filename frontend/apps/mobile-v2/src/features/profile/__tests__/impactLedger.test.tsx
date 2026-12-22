@@ -102,7 +102,7 @@ describe('refund rows in the points history', () => {
     expect(screen.getByLabelText(/^Ceza: spam, .+, 15 puan düşüldü$/)).toBeTruthy();
     expect(screen.getByLabelText(/^Ceza: riskli paylaşım, .+, 0 puan$/)).toBeTruthy();
     expect(await screen.findByLabelText('20 sonuç')).toBeTruthy();
-    expect(screen.getByLabelText('40 görüntüleme')).toBeTruthy();
+    expect(screen.getByLabelText('40 günlük görüntüleme')).toBeTruthy();
     expect(screen.getByLabelText(/ yarıçap$/)).toBeTruthy();
     expect(screen.getByLabelText('Seviye ilerlemesi')).toBeTruthy();
     expect(en['impact.ledger.earned']).toBe('{points} points earned');

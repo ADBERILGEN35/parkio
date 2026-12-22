@@ -19,7 +19,15 @@ args="$(bash "$ROOT/scripts/ci/candidate-web-build-args.sh")"
 grep -q '^VITE_APP_ENV=hosted-beta$' <<<"$args" && grep -q '^VERIFY_REQUIRE_PUBLIC_EXPLORE=true$' <<<"$args" \
   && grep -q '^VERIFY_REQUIRE_MUNICIPAL=true$' <<<"$args" && ! grep -q 'MAPTILER_KEY' <<<"$args" \
   && [ "$(wc -l <<<"$args")" -eq 11 ] && ok "web build args from the bake" || ko "web build args from the bake"
-printf 'VITE_APP_ENV=hosted-beta\nVITE_API_BASE_URL=https://api.parkio.dev/api/v1\nVITE_PUBLIC_EXPLORE_ENABLED=true\nVITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=maybe\n' > "$TMP/bad.env"
+# D-F4: the web build calls the API on the web host. A bake file on another address is refused, the API host included.
+grep -qx 'VITE_API_BASE_URL=https://app.parkio.dev/api/v1' <<<"$args" && ok "web build args name the web host's API" || ko "web build args name the web host's API"
+for other_api in https://api.parkio.dev/api/v1 https://app.parkio.dev/api/v2 https://app.beta.example.com/api/v1; do
+  sed "s|^VITE_API_BASE_URL=.*|VITE_API_BASE_URL=$other_api|" "$ROOT/docker/web-hosted-beta.release-bake.env" > "$TMP/other-api.env"
+  if ! grep -qx "VITE_API_BASE_URL=$other_api" "$TMP/other-api.env" \
+    || PARKIO_WEB_BAKE="$TMP/other-api.env" bash "$ROOT/scripts/ci/candidate-web-build-args.sh" >/dev/null 2>&1; then
+    ko "a bake file on $other_api is refused"; else ok "a bake file on $other_api is refused"; fi
+done
+printf 'VITE_APP_ENV=hosted-beta\nVITE_API_BASE_URL=https://app.parkio.dev/api/v1\nVITE_PUBLIC_EXPLORE_ENABLED=true\nVITE_WEB_MUNICIPAL_DISCOVERY_ENABLED=maybe\n' > "$TMP/bad.env"
 if PARKIO_WEB_BAKE="$TMP/bad.env" bash "$ROOT/scripts/ci/candidate-web-build-args.sh" >/dev/null 2>&1; then ko "bad bake refused"; else ok "bad bake refused"; fi
 # Verified app links (D-G2): both arguments only when set (fake low-entropy values), neither when unset,
 # and release.yml, the candidate workflows and both candidate builders name the same two values.

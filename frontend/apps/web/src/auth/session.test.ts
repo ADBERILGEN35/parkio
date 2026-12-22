@@ -11,7 +11,7 @@ import {
   type AuthApi,
 } from '@parkio/api-client';
 import type { AuthResponse, LogoutOutcome, User } from '@parkio/types';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createAuthStore, type AuthStore } from './auth-store';
 import type { CrossTabSessionSync } from './crossTabSync';
 import {
@@ -1093,6 +1093,8 @@ describe('a sign-out while a refresh is in flight', () => {
     private readonly held: Record<Kind, Exchange[]> = { refresh: [], logout: [], login: [] };
     private unavailable = 0;
     private logins = 0;
+    /** Whether auth-service knows `expectedUserId`; an older one ignores it. */
+    bindsSignOut = true;
 
     readonly api: Pick<AuthApi, 'csrf' | 'logout' | 'refresh'> = {
       // Not held or counted: these tests follow the cookie, which the CSRF token never changes.
@@ -1122,10 +1124,14 @@ describe('a sign-out while a refresh is in flight', () => {
           }
           return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
         }),
-      logout: () =>
+      logout: (_refreshToken, { expectedUserId } = {}) =>
         this.request<LogoutOutcome>('logout', (cookie) => {
           if (!cookie) {
             return { fail: new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')) };
+          }
+          if (this.bindsSignOut && expectedUserId && this.accepted.has(cookie) && this.owners.get(cookie)?.id !== expectedUserId) {
+            // The live session of another account than the one signing out: it stays, cookie included.
+            return { value: { revoked: false } };
           }
           // Revokes the presented cookie if it is still active; a rotated one is already spent.
           this.accepted.delete(cookie);
@@ -1339,6 +1345,20 @@ describe('a sign-out while a refresh is in flight', () => {
   /** What the browser's BroadcastChannel does with a sign-out in `from`. */
   function deliverSignOut(to: Tab) {
     to.sync.emitRemoteDestruction();
+  }
+
+  /** What the browser does in its other tabs when one of them stores a pending sign-out. */
+  function deliverPendingSignOut() {
+    const key = 'parkio.signOutPending';
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+  }
+
+  /** A later page load over the same browser storage and cookie. */
+  async function nextPageLoad() {
+    const visit = openTab(false);
+    setRefreshHandler(visit.session.refreshThroughSdk);
+    await visit.session.bootstrap('protected');
+    return visit;
   }
 
   beforeEach(() => {
@@ -2206,6 +2226,624 @@ describe('a sign-out while a refresh is in flight', () => {
 
       expect(tabA.store.getState().user).toBeNull();
       expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id, displayName: 'Driver B' });
+    });
+  });
+
+  /**
+   * Tab A still shows account X after Y signed in in tab B: the browser's one refresh cookie is Y's
+   * now. A sign-out in tab A is X's, so it must not take Y's session along.
+   */
+  describe('a sign-out in a tab whose account another one has replaced', () => {
+    async function supersededTab() {
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+      return { tabA, tabB };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])("ends only this tab and leaves the other account's session alone (%s)", async (_label, withLocks) => {
+      if (withLocks) installLocks();
+      const { tabA, tabB } = await supersededTab();
+
+      await expect(tabA.session.logout()).resolves.toEqual({ backendSucceeded: true });
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(server.sent).toEqual(['login cookie-1', 'logout login-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+      // Y's tab renews its session, and a page load restores it.
+      await expect(tabB.session.refreshThroughSdk()).resolves.toBe('access-2');
+      const nextVisit = openTab(false);
+      setRefreshHandler(nextVisit.session.refreshThroughSdk);
+      await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('authenticated');
+      expect(nextVisit.store.getState().user?.id).toBe(replacementUser.id);
+    });
+
+    it('names the account on a page served over plain HTTP, which has no crypto.randomUUID', async () => {
+      vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const { tabA } = await supersededTab();
+      const values = new Set<string | null>();
+      for (let i = 0; i < 2; i += 1) {
+        server.hold('logout');
+        void tabA.session.logout();
+        await settle();
+        values.add(localStorage.getItem('parkio.signOutPending'));
+        const revoke = server.take('logout');
+        revoke.handle();
+        revoke.answer();
+        await settle();
+        await tabA.session.signIn(() => server.signInAs(user, `access-again-${i}`));
+      }
+
+      // Two sign-outs, two values, each with the account after the space.
+      expect([...values].map((value) => value?.split(' ')[1])).toEqual([user.id, user.id]);
+    });
+
+    // A request this tab sent with X's token gets its 401 after the sign-out, and the SDK refreshes.
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('never turns the signed-out tab into the other account (%s)', async (_label, withLocks) => {
+      if (withLocks) installLocks();
+      const { tabA } = await supersededTab();
+      server.hold('logout');
+      const signingOut = tabA.session.logout();
+      const lateRefresh = tabA.session.refreshThroughSdk();
+      await settle();
+      const revoke = server.take('logout');
+      revoke.handle();
+      revoke.answer();
+      await signingOut;
+
+      await expect(lateRefresh).resolves.toBeNull();
+      tabA.session.handleSdkUnauthorized();
+      await expect(tabA.session.refreshThroughSdk()).resolves.toBeNull();
+      tabA.session.handleSdkUnauthorized();
+
+      expect(tabA.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(server.sent.filter((request) => request.startsWith('refresh'))).toEqual([]);
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+
+      // A sign-in in this tab ends that, as after any sign-out.
+      await tabA.session.signIn(() => server.signInAs(user, 'access-a'));
+      await expect(tabA.session.refreshThroughSdk()).resolves.toMatch(/^access-/);
+      expect(tabA.store.getState().user?.id).toBe(user.id);
+    });
+
+    // The sign-out is pending in the browser's storage while the server cannot be reached. Every tab
+    // retries it, and each retry has to stay the sign-out of X.
+    it("keeps the other account signed in when the sign-out is retried by its tab or a page load", async () => {
+      installLocks();
+      const { tabA, tabB } = await supersededTab();
+      server.hold('logout');
+      const signingOut = tabA.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: false });
+      expect(localStorage.getItem('parkio.signOutPending')).not.toBeNull();
+
+      const nextVisit = openTab(false);
+      setRefreshHandler(nextVisit.session.refreshThroughSdk);
+      await expect(nextVisit.session.bootstrap('protected')).resolves.toBe('authenticated');
+      expect(nextVisit.store.getState().user?.id).toBe(replacementUser.id);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+
+      await expect(tabB.session.refreshThroughSdk()).resolves.toMatch(/^access-/);
+      expect(tabB.store.getState().user?.id).toBe(replacementUser.id);
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it("lets a refresh of the other account's tab finish when the sign-out overlaps it", async () => {
+      installLocks();
+      const { tabA, tabB } = await supersededTab();
+      server.hold('refresh');
+      const refreshing = tabB.session.refreshThroughSdk();
+      await settle();
+      const signingOut = tabA.session.logout();
+      await settle();
+
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await settle();
+
+      await expect(refreshing).resolves.toBe('access-2');
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+      expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-2', user: { id: replacementUser.id } });
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+    });
+
+    it("ends another tab still on the signed-out account at its next refresh, not the other account's", async () => {
+      installLocks();
+      const { tabA } = await supersededTab();
+      const tabC = openTab(true);
+      server.hold('logout');
+      const signingOut = tabA.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await signingOut;
+
+      await expect(tabC.session.refreshThroughSdk()).resolves.toBeNull();
+
+      expect(tabC.store.getState()).toMatchObject({ user: null, signedOutForAnotherAccount: true });
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it("keeps the other account's pending registration profile", async () => {
+      const { tabA } = await supersededTab();
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+
+      await tabA.session.logout();
+
+      expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id });
+    });
+
+    // The suspended page after a refused sign-in: the store holds no user, and the tab's own account
+    // is the last one it held.
+    it('stays bound to the account this tab held after a sign-in of a third one was refused', async () => {
+      const { tabA } = await supersededTab();
+      await tabA.session.logout();
+      tabA.session.handleAccountNotActive();
+      expect(tabA.store.getState()).toMatchObject({ lifecycle: 'account-restricted', user: null });
+
+      await expect(tabA.session.logout()).resolves.toEqual({ backendSucceeded: true });
+
+      expect(tabA.store.getState().lifecycle).toBe('anonymous');
+      expect(server.liveCookieInBrowser).toBe(true);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+    });
+
+    // Its tabs show an account that the visitor signed out of, whoever the cookie belongs to by now.
+    it('signs the other tabs of the signed-out account out at once, and only those', async () => {
+      const { tabA, tabB } = await supersededTab();
+      const tabC = openTab(true);
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+      server.hold('logout');
+      const signingOut = tabA.session.logout();
+      deliverPendingSignOut();
+
+      expect(tabC.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(tabB.store.getState()).toMatchObject({ accessToken: 'access-b', user: { id: replacementUser.id } });
+      await settle();
+      const revoke = server.take('logout');
+      revoke.handle();
+      revoke.answer();
+      await signingOut;
+
+      // A late 401 of a request that tab C sent does not turn it into the other account.
+      await expect(tabC.session.refreshThroughSdk()).resolves.toBeNull();
+      expect(tabC.store.getState().lifecycle).toBe('anonymous');
+      expect(server.sent.filter((request) => request.startsWith('refresh'))).toEqual([]);
+      expect(tabC.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id });
+      expect(server.liveCookieInBrowser).toBe(true);
+      // A sign-in there starts a session again.
+      await tabC.session.signIn(() => server.signInAs(user, 'access-c'));
+      await expect(tabC.session.refreshThroughSdk()).resolves.toMatch(/^access-/);
+    });
+
+    // The signed-out tab closed before the server answered, so every tab heard of the sign-out. The
+    // other account's session was not signed out of, and its cookie stays.
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])("keeps the other account's session when its refresh answers after the signed-out tab closed (%s)", async (_label, locks) => {
+      if (locks) installLocks();
+      const { tabA, tabB } = await supersededTab();
+      server.hold('refresh');
+      const refreshing = tabB.session.refreshThroughSdk();
+      await settle();
+      // With Web Locks the sign-out's request waits for the refresh anyway.
+      if (!locks) server.hold('logout');
+      void tabA.session.logout();
+      await settle();
+      window.dispatchEvent(new Event('pagehide'));
+      deliverSignOut(tabB);
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await refreshing;
+
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it("keeps the other account's session when a third one's sign-out is pending as this tab's refresh answers (no Web Locks)", async () => {
+      const { tabA } = await supersededTab();
+      server.hold('refresh');
+      const refreshing = tabA.session.refreshThroughSdk();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      await tabA.session.logout();
+      const tabC = openTab(false);
+      await tabC.session.signIn(() => server.signInAs({ ...user, id: 'user-third' }, 'access-third'));
+      server.hold('logout');
+      const signingOut = tabC.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await signingOut;
+
+      refresh.answer();
+      await expect(refreshing).resolves.toBeNull();
+
+      expect(tabA.store.getState().lifecycle).toBe('anonymous');
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it('no longer listens for sign-outs in other tabs once its session handling has ended', () => {
+      const tab = openTab(true);
+      tab.session.dispose();
+      localStorage.setItem('parkio.signOutPending', `value ${user.id}`);
+
+      deliverPendingSignOut();
+
+      expect(tab.store.getState().user?.id).toBe(user.id);
+    });
+
+    it('tells no tab of a late 401 after the sign-out', async () => {
+      const { tabA } = await supersededTab();
+      await tabA.session.logout();
+
+      tabA.session.handleSdkUnauthorized();
+
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+    });
+
+    // The other account's tab retries the pending sign-out before its refresh, and is itself signed out
+    // by another tab meanwhile.
+    it('sends no refresh for a tab whose session ended while it retried the sign-out', async () => {
+      installLocks();
+      const { tabA, tabB } = await supersededTab();
+      server.hold('logout');
+      const signingOut = tabA.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await signingOut;
+      server.hold('logout');
+      const refreshing = tabB.session.refreshThroughSdk();
+      await settle();
+      deliverSignOut(tabB);
+      const revoke = server.take('logout');
+      revoke.handle();
+      revoke.answer();
+
+      await expect(refreshing).resolves.toBeNull();
+      expect(server.sent.filter((request) => request.startsWith('refresh'))).toEqual([]);
+    });
+
+    it('signs every tab out, as before, with an auth-service that does not know the account check', async () => {
+      const { tabA } = await supersededTab();
+      server.bindsSignOut = false;
+
+      await expect(tabA.session.logout()).resolves.toEqual({ backendSucceeded: true });
+
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tabA.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // The browser remembers one pending sign-out. When the visitor signs out of two accounts, in a tab of
+  // each, neither may be forgotten: the cookie ends, whichever of the two it belongs to.
+  describe('two sign-outs of different accounts that overlap', () => {
+    async function twoAccounts() {
+      const oldTab = openTab(true);
+      const newTab = openTab(false);
+      await newTab.session.signIn(() => server.signInAsB());
+      return { oldTab, newTab };
+    }
+
+    async function expectNoSessionLeft() {
+      const visit = await nextPageLoad();
+      expect(visit.store.getState()).toMatchObject({ lifecycle: 'anonymous', user: null });
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(localStorage.getItem('parkio.signOutPending')).toBeNull();
+    }
+
+    it('ends the session when both wait for a refresh (Web Locks)', async () => {
+      installLocks();
+      const { oldTab, newTab } = await twoAccounts();
+      server.hold('refresh');
+      const refreshing = newTab.session.refreshThroughSdk();
+      await settle();
+      const signingOut = [newTab.session.logout(), oldTab.session.logout()];
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+
+      await expect(refreshing).resolves.toBeNull();
+      await expect(Promise.all(signingOut)).resolves.toEqual([{ backendSucceeded: true }, { backendSucceeded: true }]);
+      expect(server.liveCookieInBrowser).toBe(false);
+      await expectNoSessionLeft();
+    });
+
+    it.each([
+      ['new account first', true],
+      ['old account first', false],
+    ])('ends the session when the first request is lost (%s)', async (_label, newFirst) => {
+      installLocks();
+      const { oldTab, newTab } = await twoAccounts();
+      const [first, second] = newFirst ? [newTab, oldTab] : [oldTab, newTab];
+      server.hold('logout');
+      const signingOutFirst = first.session.logout();
+      await settle();
+      const signingOutSecond = second.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+
+      await expect(signingOutFirst).resolves.toEqual({ backendSucceeded: false });
+      await expect(signingOutSecond).resolves.toEqual({ backendSucceeded: true });
+      expect(server.liveCookieInBrowser).toBe(false);
+      await expectNoSessionLeft();
+    });
+
+    it.each([
+      ['both requests are lost', true],
+      ['both pages close before the requests reach the server', false],
+    ])('ends the session at the next page load when %s', async (_label, fail) => {
+      const { oldTab, newTab } = await twoAccounts();
+      server.hold('logout');
+      server.hold('logout');
+      void newTab.session.logout();
+      void oldTab.session.logout();
+      await settle();
+      if (fail) {
+        server.take('logout').fail(new NetworkError('Network Error'));
+        server.take('logout').fail(new NetworkError('Network Error'));
+        await settle();
+      }
+
+      await expectNoSessionLeft();
+    });
+
+    it('tells the other tabs at once', async () => {
+      const { oldTab, newTab } = await twoAccounts();
+      server.hold('logout');
+      server.hold('logout');
+      void newTab.session.logout();
+      void oldTab.session.logout();
+
+      expect(oldTab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    // Without Web Locks a refresh of the first account can answer after all of this, and puts that
+    // account's cookie back in the browser.
+    it("ends the first account's session that a late refresh brings back while the second one's sign-out is pending", async () => {
+      const oldTab = openTab(true);
+      const newTab = openTab(false);
+      server.hold('refresh');
+      const refreshing = oldTab.session.refreshThroughSdk();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      await oldTab.session.logout();
+      await newTab.session.signIn(() => server.signInAsB());
+      server.hold('logout');
+      const signingOut = newTab.session.logout();
+      await settle();
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await signingOut;
+
+      refresh.answer();
+      await expect(refreshing).resolves.toBeNull();
+
+      expect(server.liveCookieInBrowser).toBe(false);
+      await expectNoSessionLeft();
+    });
+  });
+
+  // Without Web Locks a refresh can answer after a sign-out or a sign-in in its tab, and puts the
+  // cookie of its own account back. The revoke that follows names that account.
+  describe('the revoke of a cookie that a late refresh put back (no Web Locks)', () => {
+    it.each([
+      ['a sign-out', (tab: Tab) => tab.session.logout()],
+      ["another account's sign-in", (tab: Tab) => tab.session.signIn(() => server.signInAsB())],
+    ])('names the account of the refresh after %s', async (_label, act) => {
+      const tab = openTab(true);
+      server.hold('refresh');
+      const refreshing = tab.session.refreshThroughSdk();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      await act(tab);
+      const logout = vi.spyOn(server.api, 'logout');
+      refresh.answer();
+      await refreshing;
+
+      expect(logout).toHaveBeenCalledExactlyOnceWith(undefined, { expectedUserId: user.id });
+      expect(server.liveCookieInBrowser).toBe(false);
+    });
+  });
+
+  // The other tabs hear of a sign-out once the server has said whose session the cookie held. Whenever
+  // that answer does not come, they sign out too.
+  describe('what the other tabs hear of a sign-out', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function signOutHeldAtTheServer() {
+      const tab = openTab(true);
+      server.hold('logout');
+      const signingOut = tab.session.logout();
+      await settle();
+      expect(tab.store.getState().lifecycle).toBe('anonymous');
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      return { tab, signingOut };
+    }
+
+    it('names the account to the server and tells them once its session is revoked', async () => {
+      const logout = vi.spyOn(server.api, 'logout');
+      const { tab, signingOut } = await signOutHeldAtTheServer();
+      expect(logout).toHaveBeenCalledExactlyOnceWith(undefined, { expectedUserId: user.id });
+
+      const revoke = server.take('logout');
+      revoke.handle();
+      revoke.answer();
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+      expect(server.liveCookieInBrowser).toBe(false);
+    });
+
+    it('takes a pending registration profile of any account along then, as before', async () => {
+      const tab = openTab(true);
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+
+      await tab.session.logout();
+
+      expect(getPendingProfile()).toBeNull();
+    });
+
+    // An account registered in this browser and waiting for its e-mail link keeps its name.
+    it('leaves the pending registration profile when the tab held no session', async () => {
+      const tab = openTab(true);
+      await tab.session.logout();
+      setPendingProfile({ displayName: 'Driver B' }, replacementUser.id);
+      tab.session.handleAccountNotActive();
+
+      await tab.session.logout();
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(2);
+      expect(getPendingProfile()).toMatchObject({ ownerUserId: replacementUser.id });
+    });
+
+    it('tells them when the server cannot be reached', async () => {
+      const { tab, signingOut } = await signOutHeldAtTheServer();
+
+      server.take('logout').fail(new NetworkError('Network Error'));
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: false });
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells them when the page goes away before the answer', async () => {
+      const { tab } = await signOutHeldAtTheServer();
+
+      window.dispatchEvent(new Event('pagehide'));
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells them after five seconds without an answer, and only once', async () => {
+      const tab = openTab(true);
+      server.hold('logout');
+      vi.useFakeTimers();
+      const signingOut = tab.session.logout();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+
+      const revoke = server.take('logout');
+      revoke.handle();
+      revoke.answer();
+      await signingOut;
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells them when this tab ends its session handling before the answer', async () => {
+      const { tab } = await signOutHeldAtTheServer();
+
+      tab.session.dispose();
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells them of an earlier sign-out when the visitor signs in and out again before its answer', async () => {
+      const { tab } = await signOutHeldAtTheServer();
+      await tab.session.signIn(() => server.signInAs(user, 'access-again'));
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      server.hold('logout');
+
+      void tab.session.logout();
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+
+    // Without Web Locks a sign-in does not wait for the sign-out before it. News that arrived after it
+    // would end the new session.
+    it.each([
+      ['the request fails', () => server.take('logout').fail(new NetworkError('Network Error'))],
+      ['the page goes away', () => void window.dispatchEvent(new Event('pagehide'))],
+    ])('tells them nothing once another tab has signed in and %s', async (_label, happen) => {
+      const { tab } = await signOutHeldAtTheServer();
+      const tabB = openTab(false);
+      await tabB.session.signIn(() => server.signInAsB());
+
+      happen();
+      await settle();
+
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    it('tells them at once when this tab does not know its account', async () => {
+      const tab = openTab(false);
+      tab.store.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+      const logout = vi.spyOn(server.api, 'logout');
+      server.hold('logout');
+
+      void tab.session.logout();
+      await settle();
+
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+      expect(logout).toHaveBeenCalledExactlyOnceWith(undefined, { expectedUserId: undefined });
+    });
+
+    // The sign-out waits for its turn behind a sign-in in another tab: that session is not the one
+    // this tab signed out of, so its tabs hear nothing.
+    it('tells them nothing when a sign-in in another tab came first (Web Locks)', async () => {
+      installLocks({ nextHolderFirst: true });
+      const tabA = openTab(true);
+      const tabB = openTab(false);
+      server.hold('login');
+      const signingIn = tabB.session.signIn(() => server.signInAsB());
+      await settle();
+      const signingOut = tabA.session.logout();
+      await settle();
+      const login = server.take('login');
+      login.handle();
+      login.answer();
+      await signingIn;
+      await signingOut;
+
+      expect(server.sent).toEqual(['login cookie-1']);
+      expect(tabA.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+    });
+
+    // Another tab still on the account refreshed first, and revoked the cookie for this sign-out.
+    it('tells them when another tab has already revoked the session for it (Web Locks)', async () => {
+      installLocks();
+      const tabA = openTab(true);
+      const tabB = openTab(true);
+      server.hold('refresh');
+      const refreshing = tabB.session.refreshThroughSdk();
+      await settle();
+      const signingOut = tabA.session.logout();
+      await settle();
+      const refresh = server.take('refresh');
+      refresh.handle();
+      refresh.answer();
+      await expect(refreshing).resolves.toBeNull();
+      await expect(signingOut).resolves.toEqual({ backendSucceeded: true });
+
+      expect(server.sent).toEqual(['refresh cookie-1', 'logout cookie-2']);
+      expect(server.liveCookieInBrowser).toBe(false);
+      expect(tabA.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Spot } from '@parkio/types';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
@@ -64,7 +65,7 @@ function renderActions(variant: 'peek' | 'bar') {
 }
 
 /**
- * #810: the map's spot sheet offered "Doğrula" and "Park ettim" on the user's own spot, and
+ * #810: the map's spot sheet offered "Doğrula" and "Buraya park ettim" on the user's own spot, and
  * both end in OWNER_CANNOT_VERIFY / OWNER_CANNOT_CLAIM. The owner is told why instead.
  */
 describe('SpotActions on the viewer’s own spot (#810)', () => {
@@ -83,9 +84,19 @@ describe('SpotActions on the viewer’s own spot (#810)', () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText('Doğrula')).toBeNull();
-    expect(screen.queryByText('Park ettim')).toBeNull();
+    expect(screen.queryByText('Buraya park ettim')).toBeNull();
     // The server refuses a report of one's own spot.
     expect(screen.queryByLabelText('Bildir')).toBeNull();
+  });
+
+  // In two equal halves the claim label is cut off on a 360 pt screen.
+  it.each(['peek', 'bar'] as const)('gives the longer claim label its own width in the %s row', async (variant) => {
+    (parkingApi.getMySpots as jest.Mock).mockResolvedValue([]);
+    renderActions(variant);
+    const claim = StyleSheet.flatten((await screen.findByRole('button', { name: 'Buraya park ettim' })).props.style);
+    expect(claim).toMatchObject({ flexGrow: 1, flexShrink: 1 });
+    expect(claim).not.toHaveProperty('flex');
+    expect(claim).not.toHaveProperty('flexBasis');
   });
 
   it('keeps verify and claim on a spot someone else shared', async () => {
@@ -97,7 +108,7 @@ describe('SpotActions on the viewer’s own spot (#810)', () => {
 
     await waitFor(() => expect(parkingApi.getMySpots).toHaveBeenCalled());
     expect(await screen.findByText('Doğrula')).toBeTruthy();
-    expect(screen.getByText('Park ettim')).toBeTruthy();
+    expect(screen.getByText('Buraya park ettim')).toBeTruthy();
     expect(
       screen.queryByText(
         'Bu park yerini siz paylaştınız. Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız.',

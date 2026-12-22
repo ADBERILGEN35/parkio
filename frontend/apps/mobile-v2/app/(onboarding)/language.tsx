@@ -59,7 +59,7 @@ export default function LanguageScreen() {
                 styles.option,
                 {
                   backgroundColor: colors.surface,
-                  borderColor: selected ? colors.primary : colors.outlineVariant,
+                  borderColor: selected ? colors.primary : colors.controlBorder,
                   borderWidth: selected ? 2 : 1,
                 },
                 theme.mode === 'light' ? shadows.ambientSoft : null,
@@ -74,7 +74,7 @@ export default function LanguageScreen() {
               <MaterialCommunityIcons
                 name={selected ? 'radiobox-marked' : 'radiobox-blank'}
                 size={22}
-                color={selected ? colors.primary : colors.outline}
+                color={selected ? colors.primaryInk : colors.outline}
               />
             </PressableScale>
           );

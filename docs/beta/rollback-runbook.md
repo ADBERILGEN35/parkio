@@ -98,7 +98,8 @@ because it starts web without a server config.
 
 ## Web images built for another API (H2)
 
-The rollback, the deploy and `scripts/parkio-prod-compose.sh` refuse a web image whose baked `VITE_API_BASE_URL` is not the one the env intends: web's `VITE_API_BASE_URL` build argument, on `PARKIO_DOMAIN` ("web API endpoint check failed; nothing was started").
+The rollback, the deploy and `scripts/parkio-prod-compose.sh` refuse a web image whose baked `VITE_API_BASE_URL` is not the one the env intends: web's `VITE_API_BASE_URL` build argument, on `PARKIO_DOMAIN` or on the web host's `/api/v1` ("web API endpoint check failed; nothing was started").
+- **Not refused.** An image built for the other of these two addresses of the same environment. The web app moved from the API host to the web host (D-F4), and a rollback to an earlier image needs no env change: `docs/operations/web-same-origin-api.md`.
 - **Why.** A web image built for another environment would send this deploy's users to that environment's API. That includes the production pin on a hosted-beta host.
 - **No break-glass.** The check has none, and the map and conf.d break-glasses do not skip it.
 - **The fix.** Start a web image built for this env's API, or correct the env's `VITE_API_BASE_URL` and `PARKIO_DOMAIN` if they are wrong.

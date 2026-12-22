@@ -64,7 +64,7 @@ export default function SuspendedScreen() {
               void Linking.openURL(`mailto:${SUPPORT_CONTACT_EMAIL}`).catch(() => undefined);
             }}
           >
-            <AppText variant="titleMd" align="center" color={colors.primary}>
+            <AppText variant="titleMd" align="center" color={colors.primaryInk}>
               {SUPPORT_CONTACT_EMAIL}
             </AppText>
           </PressableScale>

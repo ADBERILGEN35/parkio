@@ -24,6 +24,17 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions, 
   );
 }
 
+const ONE_DECIMAL = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+
+/** `1572864` → `1.5 MB`, with the app language's decimal mark (`1,5 MB` in Turkish). */
+export function formatFileSize(bytes: number, locale?: ParkioLocale): string {
+  if (bytes < 1024) return `${bytes} B`;
+  // Rounded before the unit is chosen: a size just under 1 MB is "1.0 MB", not "1,024.0 KB".
+  const kb = Math.round((bytes / 1024) * 10) / 10;
+  if (kb < 1024) return `${formatNumber(kb, ONE_DECIMAL, locale)} KB`;
+  return `${formatNumber(bytes / 1024 / 1024, ONE_DECIMAL, locale)} MB`;
+}
+
 /** `STREET_PARKING` → `Street parking`. Tolerant of unknown enum values. */
 export function humanizeEnum(value: string): string {
   const words = value.toLowerCase().split('_').join(' ');
@@ -58,8 +69,8 @@ export function enumLabel(
  */
 export function vehicleFitCaption(value: string, t: EnumTranslate): string | undefined {
   const key = `vehicleOptions.${value}`;
-  const translated = t(key, { ns: 'common', defaultValue: '' });
-  return translated && translated !== key ? translated : undefined;
+  // Most options have none, by design: asked for with `t`, each would be logged as a missing key.
+  return i18n.exists(key, { ns: 'common' }) ? t(key, { ns: 'common' }) : undefined;
 }
 
 /**

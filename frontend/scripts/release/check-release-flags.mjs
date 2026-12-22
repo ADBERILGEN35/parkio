@@ -14,10 +14,18 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../.
 export const EAS_FILE = 'frontend/apps/mobile-v2/eas.json';
 export const POLICY_FILE = 'docs/operations/mobile-release-policy.md';
 
-/** The web build of each environment, as the release policy's flag table lists them. */
+/**
+ * The web build of each environment, as the release policy's flag table lists them. `api` is the one
+ * API of an environment that mobile builds mirror, at its two addresses: mobile calls the API host,
+ * the web build calls it on the web host (D-F4, docs/operations/web-same-origin-api.md).
+ */
 export const WEB_ENVIRONMENTS = [
   { environment: 'development', web: 'frontend/apps/web/.env.example' },
-  { environment: 'hosted-beta', web: 'docker/web-hosted-beta.release-bake.env' },
+  {
+    environment: 'hosted-beta',
+    web: 'docker/web-hosted-beta.release-bake.env',
+    api: { apiHost: 'https://api.parkio.dev/api/v1', webHost: 'https://app.parkio.dev/api/v1' },
+  },
   { environment: 'invite-production', web: 'docker/.env.invite-production.example' },
 ];
 
@@ -158,9 +166,9 @@ function compareWithWeb(drift, label, mobile, target, webEnvs) {
   if (mobile.EXPO_PUBLIC_APP_ENV !== target.appEnv) {
     drift.push(`${label}: EXPO_PUBLIC_APP_ENV=${show(mobile.EXPO_PUBLIC_APP_ENV)}, expected ${target.appEnv}`);
   }
-  if (target.compareApi && mobile.EXPO_PUBLIC_API_BASE_URL !== web.VITE_API_BASE_URL) {
+  if (target.compareApi && mobile.EXPO_PUBLIC_API_BASE_URL !== environment.api.apiHost) {
     drift.push(
-      `${label}: EXPO_PUBLIC_API_BASE_URL=${show(mobile.EXPO_PUBLIC_API_BASE_URL)}, but ${environment.web} VITE_API_BASE_URL=${show(web.VITE_API_BASE_URL)}`,
+      `${label}: EXPO_PUBLIC_API_BASE_URL=${show(mobile.EXPO_PUBLIC_API_BASE_URL)}, but the ${target.environment} API host is ${environment.api.apiHost}`,
     );
   }
   for (const flag of FEATURE_FLAGS) {
@@ -188,6 +196,11 @@ export function findReleaseFlagDrift({ webEnvs, envExamples = {}, easProfiles, p
       if (onOff(web[flag.web]) === undefined) {
         drift.push(`${environment.web}: ${flag.web} must be true or false, got ${show(web[flag.web])}`);
       }
+    }
+    if (environment.api && web.VITE_API_BASE_URL !== environment.api.webHost) {
+      drift.push(
+        `${environment.web}: VITE_API_BASE_URL=${show(web.VITE_API_BASE_URL)}, but the ${environment.environment} API on the web host is ${environment.api.webHost}`,
+      );
     }
   }
 

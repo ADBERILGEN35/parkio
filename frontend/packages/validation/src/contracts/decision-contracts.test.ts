@@ -153,6 +153,10 @@ describe('decision and appeal answers', () => {
       const ended = { ...staffCase, spotEndedAt: spotEndReason ? instant : null, spotEndReason };
       expect(moderationCaseResponseSchema.parse(ended)).toEqual(ended);
     }
+    for (const approvalTooLate of [true, false]) {
+      const decided = { ...staffCase, status: 'RESOLVED', resolutionAction: 'APPROVE', approvalTooLate };
+      expect(moderationCaseResponseSchema.parse(decided)).toEqual(decided);
+    }
   });
 
   it('marks a refund in the points history, and reads a row without the mark', () => {

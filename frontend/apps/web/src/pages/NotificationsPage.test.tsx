@@ -356,7 +356,13 @@ describe('NotificationsPage', () => {
     expect(screen.getByText(`spot:/spots/${spotId}`)).toBeInTheDocument();
   });
 
-  it('opens My reports from an accepted appeal, filed under Moderation', async () => {
+  it.each([
+    ['appealAccepted', 'Your appeal was accepted.'],
+    [
+      'appealAcceptedNotRestored',
+      'Your appeal was accepted and the suspension decision was reversed. If a later decision has suspended your account, that suspension stays in force.',
+    ],
+  ])('opens My reports from an accepted appeal (%s), filed under Moderation', async (messageKey, body) => {
     useNotificationHandlers([
       ...makeNotifications(),
       {
@@ -365,7 +371,7 @@ describe('NotificationsPage', () => {
         channel: 'IN_APP',
         title: 'İtiraz güncellemesi',
         body: 'İtirazınız kabul edildi.',
-        metadata: { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' },
+        metadata: { messageKey, outcome: 'accepted', deeplink: '/reports' },
         status: 'SENT',
         createdAt: '2026-06-11T09:00:00Z',
         readAt: null,
@@ -374,9 +380,9 @@ describe('NotificationsPage', () => {
     renderNotifications();
     const user = userEvent.setup();
 
-    expect(await screen.findByText('Your appeal was accepted.')).toBeInTheDocument();
+    expect(await screen.findByText(body)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Moderation/ }));
-    const row = screen.getByText('Your appeal was accepted.').closest('li')!;
+    const row = screen.getByText(body).closest('li')!;
     expect(within(row).getByText('Moderation')).toBeInTheDocument();
     await user.click(within(row).getByRole('button', { name: 'View the decision' }));
 

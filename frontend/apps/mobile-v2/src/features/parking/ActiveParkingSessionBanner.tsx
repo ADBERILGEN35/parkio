@@ -215,7 +215,7 @@ export function ActiveParkingSessionBanner() {
       >
         <View style={styles.row}>
           <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-            <MaterialCommunityIcons name="car-outline" size={18} color={colors.primary} />
+            <MaterialCommunityIcons name="car-outline" size={18} color={colors.primaryInk} />
           </View>
           <View style={styles.labels}>
             <AppText variant="bodySm" numberOfLines={1} style={styles.title}>

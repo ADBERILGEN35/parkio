@@ -205,7 +205,7 @@ async function installMocks(
 ) {
   await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
   // Nothing leaves the machine: every other host is aborted. Later routes take precedence, so the API
-  // mock below still answers a built image's https://api.parkio.dev/api/v1 calls.
+  // mock below still answers a built image's https://app.parkio.dev/api/v1 calls.
   await page.route(
     (url) => url.hostname !== 'localhost' && url.hostname !== '127.0.0.1',
     (route) => route.abort(),
@@ -293,6 +293,72 @@ for (const locale of ['tr', 'en'] as const) {
         expect(unmocked, `${target.name} (${locale}): API calls without a populated mock`).toEqual([]);
       });
     }
+  });
+}
+
+/**
+ * The page of a suspended account and, behind its password, the decisions about the account with the
+ * appeal form. The server refuses the account's refresh, so any signed-in route shows the page.
+ */
+const suspendedCase = (n: number, fields: Record<string, unknown>) => ({
+  id: `0b8f6c3a-0000-0000-0000-00000000f11${n}`, reason: 'SPAM_BEHAVIOR', resolvedAt: NOW, targetType: 'USER',
+  spotId: null, ...fields,
+});
+const SUSPENDED_CASES = [
+  suspendedCase(1, { resolutionAction: 'SUSPEND_USER', appealable: true, appealStatus: null, appealDeadline: '2999-01-01T00:00:00Z' }),
+  suspendedCase(2, { resolutionAction: 'DEDUCT_POINTS', appealable: false, appealStatus: 'REJECTED', appealDeadline: null }),
+];
+const SUSPENDED_TEXT = {
+  tr: { title: 'Hesabınız aktif değil', email: 'E-posta', password: 'Şifre' },
+  en: { title: 'Your account is not active', email: 'Email', password: 'Password' },
+} as const;
+
+for (const locale of ['tr', 'en'] as const) {
+  test(`account-suspended and its decisions (${locale})`, async ({ page }, testInfo) => {
+    const unmocked: string[] = [];
+    await installMocks(page, locale, false, unmocked, { 'GET /moderation/cases/me': SUSPENDED_CASES });
+    // Registered after installMocks, so they take precedence over its answers.
+    await page.route('**/api/v1/auth/refresh-token', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'USER_NOT_ACTIVE', message: 'Account is not active.', traceId: 'a11y', timestamp: NOW }),
+      }),
+    );
+    await page.route('**/api/v1/auth/appeal-session', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...session, accessToken: 'appeal-a11y', refreshTokenExpiresAt: null, user: { ...user, status: 'SUSPENDED', roles: [] },
+        }),
+      }),
+    );
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { level: 1, name: SUSPENDED_TEXT[locale].title })).toBeVisible();
+    const openAppeal = page.getByRole('main').locator('form button[type="submit"]');
+    await expect(openAppeal, 'account-suspended: the form that opens the appeal').toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await measurePage(page, testInfo, 'account-suspended', locale);
+    await keyboardWalk(page, testInfo, 'account-suspended', locale);
+
+    await page.getByLabel(SUSPENDED_TEXT[locale].email).fill(user.email);
+    await page.getByLabel(SUSPENDED_TEXT[locale].password, { exact: true }).fill('Testtest-testtest-1A');
+    await openAppeal.click();
+    const decisions = page.getByRole('main').getByRole('listitem');
+    await expect(decisions, 'suspended-decisions: both decisions are listed').toHaveCount(SUSPENDED_CASES.length);
+    await measurePage(page, testInfo, 'suspended-decisions', locale);
+    await keyboardWalk(page, testInfo, 'suspended-decisions', locale);
+
+    await decisions.first().getByRole('button').click();
+    await expect(page.locator('main textarea'), 'suspended-appeal: the form is open').toBeVisible();
+    // The pressed button fades from one colour pair to the other; halfway its text has little contrast.
+    await decisions.first().evaluate((item) =>
+      Promise.allSettled(item.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+    await measurePage(page, testInfo, 'suspended-appeal', locale);
+    await keyboardWalk(page, testInfo, 'suspended-appeal', locale);
+    expect(unmocked, `account-suspended (${locale}): API calls without a populated mock`).toEqual([]);
   });
 }
 

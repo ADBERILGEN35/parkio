@@ -63,16 +63,21 @@ export default function CheckEmailScreen() {
       <View style={styles.hero}>
         <PulseMotif size={170} style={styles.pulse} />
         <View style={[styles.iconBubble, { backgroundColor: theme.colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="email-outline" size={30} color={theme.colors.primary} />
+          <MaterialCommunityIcons name="email-outline" size={30} color={theme.colors.primaryInk} />
         </View>
       </View>
       <AppText variant="bodyLg" align="center" color={theme.colors.onSurfaceVariant}>
-        {t('auth.checkEmail.body', { email })}
+        {t('auth.checkEmail.body')}
       </AppText>
-      {/* The email links to the web app only; there is no code to enter in this app. */}
+      {/* The email leads to the web app only; there is no code to enter in this app. */}
       <AppText variant="bodyMd" align="center" color={theme.colors.onSurfaceVariant}>
         {t('auth.checkEmail.openLink')}
       </AppText>
+      {email ? (
+        <AppText variant="titleMd" align="center">
+          {email}
+        </AppText>
+      ) : null}
       <Button
         label={
           cooldown > 0

@@ -79,8 +79,9 @@ source "$ROOT/scripts/lib/web-map-guard.sh"
 # shellcheck source=lib/web-conf-d-guard.sh
 source "$ROOT/scripts/lib/web-conf-d-guard.sh"
 # H2 (owner decision 2026-10-05): the same model then goes to the API endpoint check. The web image
-# must call the API the env intends (web's VITE_API_BASE_URL build argument, on PARKIO_DOMAIN). It
-# has no break-glass, so it runs even when both checks above are skipped.
+# must call the API the env intends (web's VITE_API_BASE_URL build argument), on PARKIO_DOMAIN or on
+# the web host's /api route of the same environment (D-F4). It has no break-glass, so it runs even
+# when both checks above are skipped.
 # shellcheck source=lib/web-api-endpoint-guard.sh
 source "$ROOT/scripts/lib/web-api-endpoint-guard.sh"
 # shellcheck source=lib/deploy-image-provenance.sh

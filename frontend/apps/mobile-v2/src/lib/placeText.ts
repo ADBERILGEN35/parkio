@@ -1,8 +1,12 @@
 import { haversineMeters } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 
-type PlaceText = Pick<GeocodeResult, 'primary' | 'secondary'>;
-type PlaceHit = Pick<GeocodeResult, 'primary' | 'secondary' | 'displayName' | 'lat' | 'lng'>;
+/** The province (il) of a place, when the server knows it; older servers do not send it. */
+interface WithProvince {
+  province?: string | null;
+}
+type PlaceText = Pick<GeocodeResult, 'primary' | 'secondary'> & WithProvince;
+type PlaceHit = Pick<GeocodeResult, 'primary' | 'secondary' | 'displayName' | 'lat' | 'lng'> & WithProvince;
 
 /** Turkish lower case by hand, as in upperCase.ts: the engine's Intl data is not relied on. */
 function folded(text: string): string {
@@ -14,11 +18,26 @@ function sameText(a: string, b: string): boolean {
 }
 
 /**
- * The line under a place name. The provider can repeat the name there ("Alsancak Mahallesi" over
- * "Alsancak Mahallesi, İzmir"), so a leading copy of the whole name, also one with a comma in it,
- * is left out; the rest of the line stays as the provider sent it.
+ * The line under a place name: the provider's own line, then the province when neither the line
+ * nor the name has it. The provider's line names only the town where there is one ("Çeşme"), and
+ * many provinces have a town or district called "Merkez".
  */
 export function placeSecondaryLine(place: PlaceText): string {
+  const line = providerLine(place);
+  const province = (place.province ?? '').trim();
+  const named = [...place.primary.split(','), ...line.split(',')];
+  if (!province || named.some((part) => sameText(part.trim(), province))) {
+    return line;
+  }
+  return line ? `${line}, ${province}` : province;
+}
+
+/**
+ * The provider can repeat the name in its line ("Alsancak Mahallesi" over "Alsancak Mahallesi,
+ * İzmir"), so a leading copy of the whole name, also one with a comma in it, is left out; the rest
+ * of the line stays as the provider sent it.
+ */
+function providerLine(place: PlaceText): string {
   const primary = place.primary.trim();
   const line = (place.secondary ?? '').trim();
   if (!primary || !sameText(line.slice(0, primary.length), primary)) {

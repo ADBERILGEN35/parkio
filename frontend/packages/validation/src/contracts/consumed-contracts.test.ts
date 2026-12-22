@@ -654,7 +654,7 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
   {
     name: 'admin role change',
     schema: adminRoleChangeBodySchema,
-    payload: { role: 'MODERATOR', action: 'GRANT' },
+    payload: { role: 'MODERATOR', action: 'GRANT', reason: 'new moderator' },
   },
   {
     name: 'register device token',
@@ -690,6 +690,36 @@ describe('geocoding search contract', () => {
     });
     expect(geocodeSearchResponseSchema.parse({ results: [] })).toEqual({ results: [] });
     expect(geocodeSearchResponseSchema.safeParse({ results: [], degraded: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('admin audit contract', () => {
+  const pageOf = (event: unknown) => ({ content: [event], page: 0, size: 20, totalElements: 1, totalPages: 1 });
+
+  it('reads the addresses and the details, an open string this build does not know included', () => {
+    for (const details of [
+      { role: 'A_ROLE_ADDED_LATER' },
+      { revokedCount: 0 },
+      { sessionId: id },
+      { errorCode: 'A_CODE_ADDED_LATER' },
+      { origin: 'A_PLACE_ADDED_LATER', caseId: id, caseReason: 'A_REASON_ADDED_LATER' },
+      null,
+    ]) {
+      const event = { ...adminAudit, actorEmail: 'admin@example.test', targetEmail: null, details };
+      expect(adminAuditPageResponseSchema.parse(pageOf(event)).content).toEqual([event]);
+    }
+  });
+
+  it('reads an event from an older server, without them', () => {
+    expect(adminAuditPageResponseSchema.parse(pageOf(adminAudit)).content).toEqual([adminAudit]);
+  });
+
+  it('sends a role change only with a reason', () => {
+    const change = { role: 'MODERATOR', action: 'GRANT', reason: 'new moderator' };
+    expect(adminRoleChangeBodySchema.safeParse(change).success).toBe(true);
+    for (const reason of ['', null, undefined]) {
+      expect(adminRoleChangeBodySchema.safeParse({ ...change, reason }).success).toBe(false);
+    }
   });
 });
 

@@ -262,10 +262,10 @@ describe('MapScreen morning prompt (#682 SHARE-09)', () => {
     mockMutations.leftByCar = failingMutation(pastTimeError());
     const view = renderWithProviders(<MapScreen />);
 
-    fireEvent.press(await view.findByText('Evet, arabayla'));
+    fireEvent.press(await view.findByText('Evet, araçla'));
 
     expect(await view.findByText('Seçtiğiniz saat geçti. İleri bir saat seçin.')).toBeTruthy();
-    expect(view.getByText('Evet, arabayla')).toBeTruthy();
+    expect(view.getByText('Evet, araçla')).toBeTruthy();
     expect(shownMarks()).toEqual([]);
   });
 
@@ -284,10 +284,10 @@ describe('MapScreen morning prompt (#682 SHARE-09)', () => {
     mockMutations.leftByCar.mutateAsync.mockResolvedValue({ ...mockSettings, todayStatus: 'LEFT_BY_CAR' } as never);
     const view = renderWithProviders(<MapScreen />);
 
-    fireEvent.press(await view.findByText('Evet, arabayla'));
+    fireEvent.press(await view.findByText('Evet, araçla'));
 
     await waitFor(() => expect(shownMarks()).toEqual([['sr-prompt-shown', '2026-11-30']]));
-    await waitFor(() => expect(view.queryByText('Evet, arabayla')).toBeNull());
+    await waitFor(() => expect(view.queryByText('Evet, araçla')).toBeNull());
     expect(mockMutations.leftByCar.mutateAsync).toHaveBeenCalledWith('today 18:30');
   });
 });
@@ -321,7 +321,7 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
     serveSmartReturn({ ...yesterdaysPlan, todayStatus: 'NOT_BY_CAR', todayExpectedReturnAt: null });
     const view = renderWithProviders(<MapScreen />);
 
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 
   it("drops yesterday's plan banner at local midnight, and asks about the new day from 05:00", async () => {
@@ -330,24 +330,24 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
     const view = renderWithProviders(<MapScreen />);
 
     expect(await view.findByText('Akıllı Dönüş 18:30')).toBeTruthy();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // 00:00:01: the plan is gone, and the morning prompt waits for the morning.
     await act(async () => {
       jest.advanceTimersByTime(31_000);
     });
     expect(view.queryByText('Akıllı Dönüş 18:30')).toBeNull();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // 04:59:59, then 05:00:00.
     await act(async () => {
       jest.advanceTimersByTime(5 * 60 * 60 * 1000 - 2_000);
     });
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
     await act(async () => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 
   it('a map opened after midnight waits for 05:00 to ask', async () => {
@@ -361,12 +361,12 @@ describe('MapScreen Smart Return across the local day boundary (#717)', () => {
       });
     }
     expect(usersApi.getSmartReturn).toHaveBeenCalled();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     await act(async () => {
       jest.advanceTimersByTime(2 * 60 * 60 * 1000);
     });
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 });
 
@@ -435,11 +435,11 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
     // Back at 04:30: still too early.
     await sleepUntil(new Date(2026, 10, 30, 4, 30, 0));
     await settle();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // Back at 07:00: asks at once.
     await sleepUntil(new Date(2026, 10, 30, 7, 0, 0));
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 
   it('asks from 05:00 when yesterday ended without an answer, on a map left open across midnight', async () => {
@@ -449,32 +449,32 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
     const view = renderWithProviders(<MapScreen />);
     await settle();
     expect(usersApi.getSmartReturn).toHaveBeenCalled();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // From 23:59:33 to 04:59:59: still nothing.
     await act(async () => {
       jest.advanceTimersByTime(5 * 60 * 60 * 1000 + 26_000);
     });
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // The first check at or after 05:00 asks.
     await act(async () => {
       jest.advanceTimersByTime(31_000);
     });
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 
   it('stays closed for the rest of the day once dismissed', async () => {
     jest.useFakeTimers({ now: new Date(2026, 10, 30, 7, 0, 0) });
     serveSmartReturn({ ...mockSettings, lastPromptDate: '2026-11-29' });
     const view = renderWithProviders(<MapScreen />);
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
 
     await act(async () => {
       view.UNSAFE_getByType(Modal).props.onRequestClose();
     });
     expect(stored.get('sr-prompt-shown')).toBe('2026-11-30');
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     // Back in the app at 09:00, and the settings refetch with a change.
     await sleepUntil(new Date(2026, 10, 30, 9, 0, 0));
@@ -483,7 +483,7 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
       await view.queryClient.refetchQueries();
     });
     await settle();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
   });
 });
 
@@ -544,7 +544,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     expect(await view.findByText('Kayıtlı evinizin yakınındaki park yerleri gösteriliyor.')).toBeTruthy();
     await settle();
     expect(mockFlyTo).toHaveBeenCalledWith(expect.objectContaining({ lat: 38.4237, lng: 27.1428 }));
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
   });
 
   it('asks once the visitor dismisses the return outcome', async () => {
@@ -554,7 +554,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
 
     fireEvent.press(within(outcome).getByLabelText('Kapat'));
 
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
     expect(view.queryByTestId('smart-return-outcome')).toBeNull();
   });
 
@@ -568,7 +568,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     // The phone is locked with the map open, and Parkio is opened again at 08:30.
     await sleepUntil(new Date(2026, 11, 2, 8, 30, 0));
 
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
     expect(view.queryByTestId('smart-return-outcome')).toBeNull();
   });
 
@@ -584,21 +584,21 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
 
     expect(view.queryByTestId('smart-return-outcome')).toBeNull();
     // Before 05:00, so the morning prompt waits.
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
   });
 
   it('a fresh tap shows the return outcome first, also over a prompt that is open', async () => {
     mockRoute.params = {};
     const view = renderWithProviders(<MapScreen />);
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
 
     tapReturnNotification();
 
     expect(await view.findByTestId('smart-return-outcome')).toBeTruthy();
-    expect(view.queryByText('Evet, arabayla')).toBeNull();
+    expect(view.queryByText('Evet, araçla')).toBeNull();
 
     fireEvent.press(within(view.getByTestId('smart-return-outcome')).getByLabelText('Kapat'));
-    expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await view.findByText('Evet, araçla')).toBeTruthy();
   });
 
   // #788: a warm app last active the evening before. The tap's route param can render before
@@ -629,7 +629,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
       const view = await tapNextMorningBeforeTheClockIsReadAgain();
 
       expect(view.getByTestId('smart-return-outcome')).toBeTruthy();
-      expect(view.queryByText('Evet, arabayla')).toBeNull();
+      expect(view.queryByText('Evet, araçla')).toBeNull();
     });
 
     it('still ends it when the app goes to the background', async () => {
@@ -638,7 +638,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
       await sleepUntil(new Date(2026, 11, 2, 8, 30, 0));
 
       expect(view.queryByTestId('smart-return-outcome')).toBeNull();
-      expect(await view.findByText('Evet, arabayla')).toBeTruthy();
+      expect(await view.findByText('Evet, araçla')).toBeTruthy();
     });
 
     it('still ends it when the local day changes later', async () => {
@@ -661,7 +661,7 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     expect(mockRoute.params.smartReturn).toBeUndefined();
 
     const later = renderWithProviders(<MapScreen />);
-    expect(await later.findByText('Evet, arabayla')).toBeTruthy();
+    expect(await later.findByText('Evet, araçla')).toBeTruthy();
     expect(later.queryByTestId('smart-return-outcome')).toBeNull();
   });
 });

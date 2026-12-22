@@ -36,7 +36,7 @@
 | Runtime target | 32 services: 31 steady-running plus `minio-setup` one-shot |
 | Excluded | `alertmanager`, `loki`, `promtail`, `tempo` |
 | Public Compose ports | Caddy `80/tcp`, `443/tcp`, `443/udp`; all admin binds are loopback |
-| API | `https://api.parkio.dev/api/v1` for web and mobile |
+| API | `https://app.parkio.dev/api/v1` for web (same origin), `https://api.parkio.dev/api/v1` for mobile |
 | Architecture | `linux/amd64` enforced on every targeted service |
 | Configured memory | 14,336 MiB including one-shot setup; 2,048 MiB below a 16-GiB host |
 
@@ -80,7 +80,7 @@ Deploy and rollback manifests record `deploymentProfile`, `runtimeServices`, `di
 
 | Platform | Variable | Local value | Azure hosted-beta value | Production value/requirement | Source |
 |---|---|---|---|---|---|
-| Web | `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | `https://api.parkio.dev/api/v1` | explicit HTTPS release URL; no implicit production fallback | `frontend/apps/web/.env.example`, `frontend/apps/web/src/config/env.ts`, Azure env template |
+| Web | `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | release image: `https://app.parkio.dev/api/v1`; env file: `https://api.parkio.dev/api/v1` | explicit HTTPS release URL; no implicit production fallback | `frontend/apps/web/.env.example`, `frontend/apps/web/src/config/env.ts`, Azure env template |
 | Mobile | `EXPO_PUBLIC_API_BASE_URL` | Android emulator `http://10.0.2.2:8080/api/v1` | `https://api.parkio.dev/api/v1` | current EAS production profile uses the canonical URL; production-like builds fail if unset | `frontend/apps/mobile/eas.json`, `frontend/apps/mobile/src/config/env.ts` |
 | Caddy/backend edge | `PARKIO_DOMAIN` | operator/local Compose domain as selected | `api.parkio.dev` | explicit public API hostname | `docker/caddy/Caddyfile`, Azure env template |
 | Media edge | `PARKIO_MEDIA_DOMAIN` | local/internal MinIO as selected | `media.parkio.dev` | explicit public media hostname | `docker/caddy/Caddyfile`, Azure env template |

@@ -469,7 +469,8 @@ export function withoutComments(source: string, fileName = 'source.tsx'): string
  * Every string literal of the app's source that is an icon name of the full font. Names reach
  * `<Icon name>` through props, maps and ternaries, so the scan does not look for `<Icon` but for
  * the literals the names come from; a word that is also an icon name only costs one glyph.
- * Comments are left out (withoutComments): an icon named in a comment ships no glyph.
+ * Comments are left out (withoutComments): an icon named in a comment ships no glyph. So is the event
+ * that a listener is added or removed for ('storage'), which can never reach an icon.
  */
 export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlySet<string>): string[] {
   const found = new Set<string>();
@@ -480,7 +481,7 @@ export function iconNamesInSource(roots: readonly string[], fontNames: ReadonlyS
     }
     if (!/\.tsx?$/.test(file) || /\.(test|spec)\.tsx?$/.test(file)) return;
     const source = withoutComments(readFileSync(file, 'utf8'), file);
-    for (const match of source.matchAll(/(['"`])([a-z0-9_]+)\1/g)) {
+    for (const match of source.matchAll(/(?<!\b(?:add|remove)EventListener\(\s*)(['"`])([a-z0-9_]+)\1/g)) {
       if (fontNames.has(match[2])) found.add(match[2]);
     }
   };

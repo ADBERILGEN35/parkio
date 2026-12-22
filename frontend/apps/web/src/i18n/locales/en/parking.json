@@ -226,6 +226,7 @@
     "target": "Target:",
     "reportedSpot": "The spot you reported",
     "caseOpened": "Case opened",
+    "caseClosed": "Case closed",
     "recorded": "Recorded",
     "caseLabel": "Case:",
     "appealHelp": "If you disagree with this decision, you can appeal it once.",
@@ -442,6 +443,10 @@
         "appealAccepted": {
           "points_one": "{{count}} point was given back.",
           "points_other": "{{count}} points were given back."
+        },
+        "appealAcceptedNotRestored": {
+          "body": "Your appeal was accepted and the suspension decision was reversed.",
+          "laterSuspension": "If a later decision has suspended your account, that suspension stays in force."
         },
         "moderationCaseResolved": {
           "title": "Update",

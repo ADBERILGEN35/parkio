@@ -116,6 +116,22 @@ describe('registration field errors', () => {
     expect(stashPendingProfile).not.toHaveBeenCalled();
   });
 
+  // The server keeps the no-break spaces that JavaScript's trim() removes.
+  it('asks for a name only when nothing is left of it on the server', async () => {
+    await renderRegister();
+    fill({ name: '\u00a0', email: 'driver@parkio.test', password: STRONG });
+    await submitRegistration();
+    expect(field(NAME).getByText(tr['auth.register.nameLength'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['common.requiredField'])).toBeNull();
+
+    fill({ name: '\u3000 ' });
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: tr['auth.register.cta'] }));
+    });
+    expect(field(NAME).getByText(tr['common.requiredField'])).toBeOnTheScreen();
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
   it('marks every empty field at once', async () => {
     await renderRegister();
     await act(async () => {

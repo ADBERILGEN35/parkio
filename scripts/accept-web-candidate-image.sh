@@ -14,14 +14,18 @@ cd "$ROOT"
 IMAGE="${1:?image ref required}"
 PORT="${2:-18081}"
 NAME="parkio-web-candidate-accept-$$"
-API="https://api.parkio.dev/api/v1"
+API="https://app.parkio.dev/api/v1"
 BASE="http://127.0.0.1:${PORT}"
 
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 echo "=== start candidate $IMAGE on :$PORT ==="
-docker run -d --name "$NAME" -p "127.0.0.1:${PORT}:80" "$IMAGE" >/dev/null
+# The image starts only with its CSP origins. The production list, plus the web host by name: the API is
+# on the page's own origin there, but this page is on 127.0.0.1.
+docker run -d --name "$NAME" -p "127.0.0.1:${PORT}:80" \
+  -e PARKIO_WEB_CSP_CONNECT_SRC="'self' https://app.parkio.dev https://api.parkio.dev https://media.parkio.dev https://api.maptiler.com" \
+  "$IMAGE" >/dev/null
 
 for i in $(seq 1 30); do
   if curl -fsS "$BASE/" >/dev/null 2>&1; then break; fi

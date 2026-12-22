@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ParkioApiError } from '@parkio/api-client';
-import type { AnalyticsMetricType, ParkioLocale } from '@parkio/types';
+import type { AnalyticsDateRange, AnalyticsMetricType, ParkioLocale } from '@parkio/types';
 import {
   Button,
   Card,
@@ -14,7 +14,7 @@ import {
 import { userAnalyticsLookupSchema, type UserAnalyticsLookupValues } from '@parkio/validation';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -28,8 +28,8 @@ import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /**
  * Platform analytics dashboard (ADMIN via manifest policy + gateway). KPI
- * cards plus plain tables — no chart library yet. None of the analytics
- * endpoints take query parameters, so there is nothing to filter client-side.
+ * cards plus plain tables — no chart library yet. The daily tables take a range
+ * of days; the other endpoints have no query parameters and count everything.
  */
 export function AnalyticsPage() {
   const { t } = useTranslation('analytics');
@@ -128,17 +128,92 @@ function OverviewCard() {
   );
 }
 
+const DAY_MS = 86_400_000;
+/** Days the tables show first: the whole history is long, and rarely what is asked. */
+const DEFAULT_RANGE_DAYS = 30;
+/** analytics-service refuses a longer range. */
+const MAX_RANGE_DAYS = 366;
+
+type DayRange = Required<AnalyticsDateRange>;
+type RangeProblem = 'missing' | 'reversed' | 'tooLong';
+
+/** The UTC day of an instant, as analytics-service names it (`2026-12-09`). */
+function utcDay(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+function lastDays(days: number): DayRange {
+  const now = Date.now();
+  return { from: utcDay(now - (days - 1) * DAY_MS), to: utcDay(now) };
+}
+
+/** Why the server would refuse a range; null for one it accepts. Both days are included. */
+function rangeProblem({ from, to }: DayRange): RangeProblem | null {
+  const days = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+  if (Number.isNaN(days)) return 'missing';
+  if (days < 1) return 'reversed';
+  return days > MAX_RANGE_DAYS ? 'tooLong' : null;
+}
+
+/** The daily rows and the points given back or taken back, for one range of UTC days. */
 function DailyCard() {
   const { analyticsApi } = useParkioSdk();
   const { t } = useTranslation('analytics');
+  const [range, setRange] = useState(() => lastDays(DEFAULT_RANGE_DAYS));
+  const [draft, setDraft] = useState(range);
+  const [problem, setProblem] = useState<RangeProblem | null>(null);
+  const problemId = useId();
 
   const query = useQuery({
-    queryKey: analyticsKeys.daily(),
-    queryFn: analyticsApi.getDailyAnalytics,
+    queryKey: analyticsKeys.daily(range.from, range.to),
+    queryFn: () => analyticsApi.getDailyAnalytics(range),
   });
+  const refunds = useQuery({
+    queryKey: analyticsKeys.pointsRefunds(range.from, range.to),
+    queryFn: () => analyticsApi.getDailyPointsRefunds(range),
+  });
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const found = rangeProblem(draft);
+    setProblem(found);
+    if (found) return;
+    if (draft.from !== range.from || draft.to !== range.to) {
+      setRange(draft);
+      return;
+    }
+    // The same range again asks again.
+    void query.refetch();
+    void refunds.refetch();
+  };
+  const dayInput = (day: keyof DayRange) => (
+    <Input
+      type="date"
+      label={t(`daily.${day}`)}
+      value={draft[day]}
+      onChange={(event) => setDraft({ ...draft, [day]: event.target.value })}
+      aria-invalid={problem ? true : undefined}
+      aria-describedby={problem ? problemId : undefined}
+    />
+  );
 
   return (
     <Card title={t('daily.title')}>
+      <form onSubmit={onSubmit} noValidate className="mb-md flex flex-col gap-sm">
+        <div className="flex flex-col gap-sm md:flex-row md:items-end">
+          {dayInput('from')}
+          {dayInput('to')}
+          <Button type="submit" variant="secondary">
+            {t('daily.show')}
+          </Button>
+        </div>
+        {problem ? (
+          <p id={problemId} role="alert" className="m-0 text-label-sm text-error">
+            {t(`daily.problem.${problem}`, { days: MAX_RANGE_DAYS })}
+          </p>
+        ) : null}
+      </form>
+
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
       ) : query.isError ? (
@@ -162,6 +237,35 @@ function DailyCard() {
               </Td>
               <Td>{formatNumber(row.eventCount)}</Td>
               <Td>{formatNumber(row.sumValue)}</Td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+
+      <h3 className="mb-sm mt-lg text-body-md font-semibold text-on-surface">{t('refunds.title')}</h3>
+      {refunds.isPending ? (
+        <LoadingState label={t('common:actions.loading')} />
+      ) : refunds.isError ? (
+        <RetryableErrorAlert error={refunds.error} onRetry={refunds.refetch} retrying={refunds.isFetching} />
+      ) : refunds.data.length === 0 ? (
+        <p className="m-0 text-body-md text-on-surface-variant">{t('refunds.empty')}</p>
+      ) : (
+        <DataTable
+          headers={[
+            t('daily.headers.date'),
+            t('refunds.headers.penaltyRefunds'),
+            t('refunds.headers.penaltyRefundPoints'),
+            t('refunds.headers.rewardReversals'),
+            t('refunds.headers.rewardReversalPoints'),
+          ]}
+        >
+          {newestDayFirst(refunds.data).map((row) => (
+            <tr key={row.date} className="border-t border-outline-variant/30">
+              <Td>{formatUtcDay(row.date)}</Td>
+              <Td>{formatNumber(row.penaltyRefunds)}</Td>
+              <Td>{formatNumber(row.penaltyRefundPoints)}</Td>
+              <Td>{formatNumber(row.rewardReversals)}</Td>
+              <Td>{formatNumber(row.rewardReversalPoints)}</Td>
             </tr>
           ))}
         </DataTable>
@@ -356,10 +460,10 @@ function UserLookupCard() {
   );
 }
 
-/** Today's rows first; the server sends the whole history oldest first. */
-function newestDayFirst<T extends { date: string; metricType: string }>(rows: T[]): T[] {
+/** The newest day first; the server sends the oldest first. */
+function newestDayFirst<T extends { date: string; metricType?: string }>(rows: T[]): T[] {
   return [...rows].sort((a, b) =>
-    a.date === b.date ? a.metricType.localeCompare(b.metricType) : a.date < b.date ? 1 : -1,
+    a.date === b.date ? (a.metricType ?? '').localeCompare(b.metricType ?? '') : a.date < b.date ? 1 : -1,
   );
 }
 

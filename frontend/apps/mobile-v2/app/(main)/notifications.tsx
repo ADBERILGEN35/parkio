@@ -267,7 +267,7 @@ export default function NotificationsScreen() {
                 >
                   {isUnread && <View style={[styles.accent, { backgroundColor: colors.primary }]} />}
                   <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>
-                    <MaterialCommunityIcons name={TYPE_ICON[item.type]} size={18} color={colors.primary} />
+                    <MaterialCommunityIcons name={TYPE_ICON[item.type]} size={18} color={colors.primaryInk} />
                   </View>
                   <View style={styles.cardLabels}>
                     <AppText

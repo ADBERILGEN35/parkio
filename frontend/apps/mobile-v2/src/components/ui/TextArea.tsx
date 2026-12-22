@@ -28,7 +28,7 @@ export function TextArea({
   const [focused, setFocused] = useState(false);
   useAnnounceOnIos(error);
   const length = value?.length ?? 0;
-  const borderColor = error ? colors.error : focused ? colors.primary : colors.outlineVariant;
+  const borderColor = error ? colors.error : focused ? colors.primary : colors.controlBorder;
 
   return (
     <View style={styles.container}>

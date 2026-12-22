@@ -30,6 +30,7 @@ jest.mock('expo-image-manipulator', () => {
 });
 
 import { File, Paths } from 'expo-file-system';
+import { PhotoTooSmallError } from '../photoTooSmall';
 import { prepareImage, resetDraftPhotoCopySeq, isAppOwnedDraftPhotoUri } from '../prepareImage';
 
 describe('prepareImage', () => {
@@ -117,6 +118,25 @@ describe('prepareImage size', () => {
   it('never enlarges a small photo, also when no size was reported', async () => {
     Object.assign(mockDecoded, { width: 640, height: 480 });
     expect(await prepareImage({ uri: 'file://small.jpg' })).toMatchObject({ width: 640, height: 480 });
+  });
+
+  it('keeps the shorter side of a wide panorama at the size the server asks for', async () => {
+    expect(await prepared({ width: 8000, height: 1000 })).toMatchObject({ width: 3840, height: 480 });
+    expect(await prepared({ width: 600, height: 6000 })).toMatchObject({ width: 480, height: 4800 });
+  });
+
+  it.each([
+    [{ width: 479, height: 2000 }],
+    [{ width: 2000, height: 479 }],
+    [{ width: 300, height: 300 }],
+  ])('refuses a photo the server would refuse as too small (%p), before writing a draft copy', async (decoded) => {
+    const copy = jest.spyOn(File.prototype, 'copy');
+    try {
+      await expect(prepared(decoded)).rejects.toBeInstanceOf(PhotoTooSmallError);
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      copy.mockRestore();
+    }
   });
 
   it('uses the decoded size, not a reported size taken before rotation', async () => {

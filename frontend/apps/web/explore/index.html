@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      The API is on the page's own origin (D-F4), and a same-origin request sends the full page URL as
+      its referrer by default. Reset, verification and invite links carry a one-time token in that URL.
+    -->
+    <meta name="referrer" content="strict-origin" />
     <title>Parkio</title>
     <meta
       name="description"

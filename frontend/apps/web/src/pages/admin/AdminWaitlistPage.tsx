@@ -55,7 +55,7 @@ function downloadCsv(filename: string, csv: string) {
  */
 export function AdminWaitlistPage() {
   const { waitlistApi } = useParkioSdk();
-  const { t } = useTranslation('admin');
+  const { t, i18n } = useTranslation('admin');
   const [params, setParams] = useSearchParams();
   const [exportError, setExportError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
@@ -109,6 +109,8 @@ export function AdminWaitlistPage() {
       const result = await waitlistApi.exportConfirmedCsv({
         confirmedFrom: confirmedFrom || undefined,
         confirmedTo: confirmedTo || undefined,
+        // The server separates the columns as spreadsheets in this language expect.
+        lang: i18n.language,
       });
       // The row count, when the server sends it, decides; otherwise the file's own lines do.
       const empty =

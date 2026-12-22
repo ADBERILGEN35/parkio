@@ -283,6 +283,31 @@ describe('localizeNotification', () => {
     });
   });
 
+  it('says of an accepted suspension appeal that lifted nothing what was reversed and what still applies', async () => {
+    const accepted = {
+      messageKey: 'appealAcceptedNotRestored',
+      outcome: 'accepted',
+      deeplink: '/reports',
+    };
+    const givenBack = { ...accepted, points: '15', previousScore: '50', newScore: '60' };
+    expect(localizeNotification(stored('SYSTEM', accepted))).toEqual({
+      title: 'Appeal update',
+      body: 'Your appeal was accepted and the suspension decision was reversed. If a later decision has suspended your account, that suspension stays in force.',
+    });
+    expect(localizeNotification(stored('SYSTEM', givenBack)).body).toBe(
+      'Your appeal was accepted and the suspension decision was reversed. 15 points were given back. Your trust score increased from 50 to 60. If a later decision has suspended your account, that suspension stays in force.',
+    );
+
+    await initI18n('tr');
+    expect(localizeNotification(stored('SYSTEM', accepted))).toEqual({
+      title: 'İtiraz güncellemesi',
+      body: 'İtirazınız kabul edildi ve askıya alma kararı geri alındı. Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.',
+    });
+    expect(localizeNotification(stored('SYSTEM', givenBack)).body).toBe(
+      'İtirazınız kabul edildi ve askıya alma kararı geri alındı. 15 puanınız iade edildi. Güven puanınız 50 değerinden 60 değerine yükseldi. Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor.',
+    );
+  });
+
   it("says that a claim of the user's spot was taken back, and what it had earned", async () => {
     const undone = {
       messageKey: 'spotClaimUndone',
@@ -307,6 +332,8 @@ describe('localizeNotification', () => {
     ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', newScore: '1000', previousScore: '9' }],
     ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'NEW_CODE', points: '5' }],
     ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', newScore: '60' }],
+    ['SYSTEM', { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted', points: 'many' }],
+    ['SYSTEM', { messageKey: 'appealAcceptedNotRestored', outcome: 'accepted', newScore: '60' }],
     ['SYSTEM', { messageKey: 'spotClaimUndone', points: '-5' }],
   ] as const)('keeps the server text of a %s notice whose facts it cannot read (%o)', (type, metadata) => {
     expect(localizeNotification(stored(type, metadata as Record<string, string>))).toEqual({
@@ -345,6 +372,7 @@ describe('localizeNotification', () => {
 
   it('files an accepted appeal under Moderation, and a claim taken back not', () => {
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAccepted' }))).toBe(true);
+    expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAcceptedNotRestored' }))).toBe(true);
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'spotClaimUndone' }))).toBe(false);
   });
 

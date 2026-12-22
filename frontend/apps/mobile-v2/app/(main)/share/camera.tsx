@@ -9,6 +9,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
 import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
+import { PhotoTooSmallError, prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, prepareImage } from '@/features/share/prepareImage';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
@@ -116,7 +117,9 @@ export default function ShareCameraScreen() {
       router.back();
     } catch (error) {
       console.warn('[share] prepare camera image failed', error);
-      toast.show(t('common.error.generic'), 'error');
+      toast.show(prepareFailureMessage(error, t), 'error');
+      // Using the same photo again gets the same answer: back to the camera for another one.
+      if (error instanceof PhotoTooSmallError) setCaptured(null);
     } finally {
       if (mountedRef.current) setBusy(false);
     }

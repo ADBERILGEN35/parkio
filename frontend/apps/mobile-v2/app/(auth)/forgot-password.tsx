@@ -57,7 +57,7 @@ export default function ForgotPasswordScreen() {
       <AuthScreen title={t('auth.forgot.sentTitle')}>
         <View style={styles.center}>
           <View style={[styles.iconBubble, { backgroundColor: theme.colors.primaryFixed }]}>
-            <MaterialCommunityIcons name="email-check-outline" size={30} color={theme.colors.primary} />
+            <MaterialCommunityIcons name="email-check-outline" size={30} color={theme.colors.primaryInk} />
           </View>
           <AppText variant="bodyLg" align="center" color={theme.colors.onSurfaceVariant}>
             {t('auth.forgot.sentBody')}

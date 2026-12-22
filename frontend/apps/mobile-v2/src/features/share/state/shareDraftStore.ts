@@ -49,6 +49,7 @@ export const PHOTO_ALREADY_USED_CODES: readonly string[] = ['DUPLICATE_MEDIA', '
 export const PHOTO_REFUSED_CODES: readonly string[] = [
   'EMPTY_FILE',
   'FILE_TOO_LARGE',
+  'IMAGE_TOO_SMALL',
   'INVALID_CLAIMED_REGION',
   'INVALID_IMAGE',
   'MEDIA_INFECTED',
@@ -136,11 +137,21 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null, retryAt?: number | null) => void;
   /** The server refused the uploaded picture as used before: back to the photo step for another. */
   markPhotoAlreadyUsed: () => void;
+  /**
+   * The server no longer has the uploaded picture: the draft's own copy is uploaded again. False
+   * when the phone has no copy either; the draft is then back at the photo step.
+   */
+  uploadPhotoAgain: () => boolean;
   setUploadKey: (uploadKey: string) => void;
   setMediaId: (mediaId: string | null) => void;
-  /** `source` defaults to 'manual' for a manual move and to 'gps' otherwise. */
-  setLocation: (location: DraftLocation, options?: { manual?: boolean; source?: PinSource }) => void;
-  setGpsAccuracy: (accuracy: number | null) => void;
+  /**
+   * `source` defaults to 'manual' for a manual move and to 'gps' otherwise. `accuracy` is that of
+   * the fix that places the pin; without one the draft says nothing about its accuracy.
+   */
+  setLocation: (
+    location: DraftLocation,
+    options?: { manual?: boolean; source?: PinSource; accuracy?: number | null },
+  ) => void;
   /** Typed address text: it describes the pin wherever the user puts it. */
   setAddressText: (addressText: string) => void;
   /** A picked place suggestion: its text and the pin move to it together. */
@@ -408,6 +419,19 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         step: 'photo',
       }),
 
+    uploadPhotoAgain: () => {
+      const current = get().photo;
+      const upload = { mediaId: null, uploadPhase: 'idle' as const, uploadProgress: 0, uploadErrorCode: null };
+      if (!current || !draftPhotoExists(current.uri)) {
+        update({ ...upload, photo: null, step: 'photo' });
+        return false;
+      }
+      // Under its old key the server would replay the first upload's answer: the lost picture.
+      const { uploadKey: _spentKey, ...unkeyed } = current;
+      update({ ...upload, photo: unkeyed });
+      return true;
+    },
+
     setUploadKey: (uploadKey) => {
       const current = get().photo;
       if (current) {
@@ -426,9 +450,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         // A pin put back on the phone's fix is no longer corrected by hand.
         manualLocationEdited: options?.manual ? true : options?.source === 'gps' ? false : get().manualLocationEdited,
         pinSource: options?.source ?? (options?.manual ? 'manual' : 'gps'),
+        gpsAccuracy: options?.accuracy ?? null,
       }),
-
-    setGpsAccuracy: (gpsAccuracy) => set({ gpsAccuracy }),
 
     setAddressText: (addressText) => update({ addressText, addressPlace: null }),
 
@@ -439,6 +462,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         location: place,
         manualLocationEdited: true,
         pinSource: 'address',
+        gpsAccuracy: null,
       }),
 
     setDescription: (description) => update({ description }),

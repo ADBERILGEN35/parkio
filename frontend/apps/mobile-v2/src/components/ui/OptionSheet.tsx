@@ -110,13 +110,13 @@ export function OptionSheet<T extends string>({
                   <MaterialCommunityIcons
                     name={option.icon}
                     size={20}
-                    color={danger ? colors.error : isSelected ? colors.primary : colors.onSurfaceVariant}
+                    color={danger ? colors.error : isSelected ? colors.primaryInk : colors.onSurfaceVariant}
                   />
                 )}
                 <View style={styles.optionLabels}>
                   <AppText
                     variant="bodyLg"
-                    color={isSelected && !danger ? colors.primary : fg}
+                    color={isSelected && !danger ? colors.primaryInk : fg}
                     numberOfLines={2}
                   >
                     {option.label}
@@ -128,7 +128,7 @@ export function OptionSheet<T extends string>({
                   ) : null}
                 </View>
                 {isSelected && (
-                  <MaterialCommunityIcons name="check-circle" size={20} color={colors.primary} />
+                  <MaterialCommunityIcons name="check-circle" size={20} color={colors.primaryInk} />
                 )}
               </PressableScale>
             );

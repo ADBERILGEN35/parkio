@@ -1,5 +1,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Directory, File, Paths } from 'expo-file-system';
+import { MEDIA_MIN_SHORT_SIDE_PX, meetsMinimumPhotoSize } from '@parkio/validation';
+import { PhotoTooSmallError } from './photoTooSmall';
 import type { DraftPhoto } from './state/shareDraftStore';
 
 /** Longest edge after preparation — plenty for AI validation + display. */
@@ -16,7 +18,9 @@ let draftCopySeq = 0;
  * Prepare a captured/picked image for upload: downscale to ≤1600px, re-encode
  * as JPEG (which also drops EXIF client-side — the server strips it again,
  * defense in depth), then copy into the document dir so a persisted draft
- * survives cache eviction and cold starts.
+ * survives cache eviction and cold starts. A wide panorama is reduced less, so that its shorter
+ * side stays large enough for the server; a photo that is too small as taken is refused with
+ * {@link PhotoTooSmallError} before anything is uploaded.
  *
  * Each prepared image gets a unique durable filename so React Native Image does
  * not reuse a cached bitmap when the user replaces the photo.
@@ -31,10 +35,12 @@ export async function prepareImage(input: {
   const decoded = await ImageManipulator.manipulate(input.uri).renderAsync();
   let resized: typeof decoded | null = null;
   try {
-    if (Math.max(decoded.width, decoded.height) > MAX_EDGE) {
-      resized = await ImageManipulator.manipulate(decoded)
-        .resize(decoded.height > decoded.width ? { height: MAX_EDGE } : { width: MAX_EDGE })
-        .renderAsync();
+    if (!meetsMinimumPhotoSize(decoded.width, decoded.height)) {
+      throw new PhotoTooSmallError(decoded.width, decoded.height);
+    }
+    const target = reducedSize(decoded.width, decoded.height);
+    if (target) {
+      resized = await ImageManipulator.manipulate(decoded).resize(target).renderAsync();
     }
     const output = resized ?? decoded;
     const saved = await output.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
@@ -44,6 +50,24 @@ export async function prepareImage(input: {
     resized?.release();
     decoded.release();
   }
+}
+
+/** The one side to resize to (the other follows), or null when the photo is small enough already. */
+function reducedSize(width: number, height: number): { width: number } | { height: number } | null {
+  const portrait = height > width;
+  const longSide = Math.max(width, height);
+  const shortSide = Math.min(width, height);
+  if (longSide <= MAX_EDGE) {
+    return null;
+  }
+  // The platform rounds the side that follows down, so it must land above the minimum, not on it.
+  if ((shortSide * MAX_EDGE) / longSide > MEDIA_MIN_SHORT_SIDE_PX + 1) {
+    return portrait ? { height: MAX_EDGE } : { width: MAX_EDGE };
+  }
+  if (shortSide === MEDIA_MIN_SHORT_SIDE_PX) {
+    return null;
+  }
+  return portrait ? { width: MEDIA_MIN_SHORT_SIDE_PX } : { height: MEDIA_MIN_SHORT_SIDE_PX };
 }
 
 function nextDraftPhotoFileName(): string {

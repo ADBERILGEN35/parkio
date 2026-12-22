@@ -31,6 +31,7 @@ import {
 import {
   ALLOWED_IMAGE_TYPES,
   isAllowedImageType,
+  meetsMinimumPhotoSize,
   type CreateSpotFormValues,
 } from '@parkio/validation';
 import {
@@ -40,6 +41,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ComponentProps,
   type DragEvent,
   type ReactNode,
   type RefObject,
@@ -49,21 +51,25 @@ import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { useAuthStoreApi } from '@/auth/store';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { enumLabel, vehicleFitCaption } from '@/lib/format';
+import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { type GeocodeResult } from '@/lib/geocoding';
+import { dropShareDraft, keepShareDraft } from '@/lib/shareDraft';
 import { hasFormChanges, isUploadWizardDirty } from '@/lib/uploadDirty';
 import { showError, showSuccess } from '@/lib/toast';
 import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/validation/localized-schemas';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
+import { readShareDraft, type ShareDraft } from './UploadPageDraft';
 import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
+import { PIN_MAX_ACCURACY_M, readBrowserPosition, type BrowserPosition } from './UploadPagePosition';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -84,6 +90,16 @@ const FORM_DEFAULTS: DefaultValues<CreateSpotFormValues> = {
   suitableVehicleTypes: [],
   violationReasons: [],
 };
+
+/** What the Location step says about "Use my location", by its state. */
+const LOCATE_NOTE_KEYS = {
+  locating: 'map:locating',
+  placed: 'upload.locationPlaced',
+  approximate: 'upload.locationApproximate',
+  denied: 'map:geoDenied',
+  failed: 'map:geoFailed',
+  unavailable: 'map:geoUnavailable',
+} as const;
 
 const STEP_DESC_KEYS = [
   'upload.stepPhotoDesc',
@@ -132,18 +148,28 @@ const LEGAL_STATUS_META: Record<
 /**
  * Refusals of the photo itself, where only another photo goes on. Media-service refuses a photo
  * this account already used (older servers: any earlier upload; newer ones answer with the
- * existing media and refuse only a photo that was rejected) and a multi-scan JPEG too large to
- * check. The wizard re-encodes photos, so the second one is rare.
+ * existing media and refuse only a photo that was rejected), a multi-scan JPEG too large to check
+ * and a photo under the least size. The wizard re-encodes photos and checks their size before the
+ * upload, so the last two are rare.
  */
 const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'DUPLICATE_MEDIA',
   'PROGRESSIVE_IMAGE_TOO_LARGE',
+  'IMAGE_TOO_SMALL',
   // Parking-service: the reused media is already the photo of one of this account's spots.
   'MEDIA_ALREADY_USED',
 ]);
 
 function needsAnotherPhoto(error: unknown): boolean {
   return isParkioApiError(error) && PHOTO_REFUSAL_CODES.has(error.code);
+}
+
+/**
+ * The uploaded photo is no longer on the server (D-E1): a photo that no spot uses is deleted there
+ * after a while. The chosen photo is still here, so it is uploaded again.
+ */
+function isPhotoGone(error: unknown): boolean {
+  return isParkioApiError(error) && error.code === 'MEDIA_UNAVAILABLE';
 }
 
 /**
@@ -155,12 +181,10 @@ function detailsAtFault(error: unknown): boolean {
   return (
     (error.status === 400 || error.status === 422) &&
     !needsAnotherPhoto(error) &&
+    !isPhotoGone(error) &&
     mapUploadError(error) === null
   );
 }
-
-/** Refusals of the photo's state, not of the details: still in the security scan, or gone. */
-const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDIA_UNAVAILABLE']);
 
 /**
  * A 422 answer to the spot's creation that refuses what was entered (D-X2, WSHARE-30). The page's
@@ -168,14 +192,15 @@ const PHOTO_STATE_CODES: ReadonlySet<string> = new Set(['MEDIA_NOT_READY', 'MEDI
  * repeats it. The box is scrolled into view instead (its panel is an alert, so it is announced),
  * which a small screen would otherwise leave below the fold. Only the creation's answers count, so
  * with the photo kept: a 422 on the upload refuses the photo (media-service's INVALID_IMAGE,
- * IMAGE_TOO_SMALL, MEDIA_INFECTED) and keeps its toast, as every other failure does.
+ * MEDIA_INFECTED) and keeps its toast, as every other failure does. So does a photo still in the
+ * security scan (MEDIA_NOT_READY), which is not about the details either.
  */
 function refusedDetails(error: unknown, photoKept: boolean): boolean {
   return (
     photoKept &&
     isParkioApiError(error) &&
     error.status === 422 &&
-    !PHOTO_STATE_CODES.has(error.code) &&
+    error.code !== 'MEDIA_NOT_READY' &&
     detailsAtFault(error)
   );
 }
@@ -213,6 +238,25 @@ function acceptDecimalComma(value: unknown): unknown {
   return typeof value === 'string' ? value.trim().replace(',', '.') : value;
 }
 
+/** The ids of the texts that describe a field, as `aria-describedby` takes them. */
+function describedBy(...ids: (string | false | undefined)[]): string | undefined {
+  return ids.filter(Boolean).join(' ') || undefined;
+}
+
+/** What the server stores of each text; `createCreateSpotFormSchema` refuses a longer one. */
+const ADDRESS_MAX_LENGTH = 512;
+const DESCRIPTION_MAX_LENGTH = 1000;
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || String(value).trim() === '';
+}
+
+/** Something to keep over an ended session: an input that was only shown holds '', which is nothing. */
+function hasEnteredDetails(values: object): boolean {
+  const filled = (from: object) => Object.fromEntries(Object.entries(from).filter(([, value]) => value !== ''));
+  return hasFormChanges(filled(values), filled(FORM_DEFAULTS));
+}
+
 /** A finite coordinate from a form value; an empty field is "not set", not 0. */
 function parseCoordinate(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -223,14 +267,6 @@ function parseCoordinate(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-/** `1536000` → `1.5 MB`. */
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
 /**
@@ -250,6 +286,16 @@ export function UploadPage() {
   // One create key per draft: a retry of the same request reuses it, an edit replaces it (#676).
   const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
+  const authStore = useAuthStoreApi();
+  // What this account had entered when its session ended here (D-P19). It lives in the page again:
+  // the browser keeps no copy.
+  const [restored] = useState(() => readShareDraft(authStore.getState().user?.id));
+  const [showRestored, setShowRestored] = useState(false);
+  useEffect(() => {
+    dropShareDraft();
+    // Set once the page is shown: a screen reader announces a live region's text when it changes.
+    setShowRestored(restored !== null);
+  }, [restored]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
@@ -290,7 +336,7 @@ export function UploadPage() {
   }, [submitError, submitTry, uploadedMedia]);
   const [createdSpot, setCreatedSpot] = useState<Spot | null>(null);
   // Human-readable label for the current pin source (place name or map point).
-  const [locationLabel, setLocationLabel] = useState<string | null>(null);
+  const [locationLabel, setLocationLabel] = useState(restored?.locationLabel ?? null);
 
   // Cancel an in-flight media upload if the wizard unmounts mid-transfer.
   useEffect(() => {
@@ -307,10 +353,12 @@ export function UploadPage() {
     trigger,
     setValue,
     getValues,
+    getFieldState,
+    setFocus,
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
     resolver: zodResolver(createSpotSchema),
-    defaultValues: FORM_DEFAULTS,
+    defaultValues: { ...FORM_DEFAULTS, ...restored?.values } as typeof FORM_DEFAULTS,
   });
 
   const values = watch();
@@ -334,6 +382,23 @@ export function UploadPage() {
   });
   const blocker = useUnsavedChangesGuard({ when: wizardDirty });
 
+  // Until the first submit react-hook-form checks a field on "Continue" only: a message would stay
+  // after its field was put right, and a screen reader would still hear "invalid entry".
+  const recheck = (...names: (keyof CreateSpotFormValues)[]) => {
+    const refused = names.filter((name) => getFieldState(name).invalid);
+    if (refused.length > 0) void trigger(refused);
+  };
+
+  // "All vehicles" stands alone, as in the mobile app: it clears the sizes, and a size clears it.
+  const handleVehicleType = ({ target }: ChangeEvent<HTMLInputElement>) => {
+    const chosen = getValues('suitableVehicleTypes');
+    if (target.checked && chosen.length > 1 && chosen.includes('ANY')) {
+      const kept = chosen.filter((type) => (type === 'ANY') === (target.value === 'ANY'));
+      setValue('suitableVehicleTypes', kept, { shouldDirty: true });
+    }
+    recheck('suitableVehicleTypes');
+  };
+
   // Editing a coordinate field or clicking the map both count as a manual edit.
   const markManual = () => setValue('manualLocationEdited', true, { shouldDirty: true });
 
@@ -344,32 +409,101 @@ export function UploadPage() {
     latValue !== null && lngValue !== null && Math.abs(latValue) <= 90 && Math.abs(lngValue) <= 180;
   const pickerLat = hasCoords ? latValue : null;
   const pickerLng = hasCoords ? lngValue : null;
-  const locationMissing = !hasCoords && Boolean(errors.latitude || errors.longitude);
+  // A typed coordinate that is wrong has its own message, by its field.
+  const locationMissing =
+    isBlank(values.latitude) && isBlank(values.longitude) && Boolean(errors.latitude || errors.longitude);
   const locationErrorRef = useRef<HTMLParagraphElement>(null);
+  const coordinatesRef = useRef<HTMLDetailsElement>(null);
+  const addressId = useId();
+  const addressCountId = useId();
+  const vehicleTypesId = useId();
   const fileErrorRef = useRef<HTMLParagraphElement>(null);
 
   // The address the wizard filled from a place search; replaced or cleared when the pin moves,
   // so a spot is never published with the street of a place it is not at.
-  const autoAddressRef = useRef<string | null>(null);
+  const autoAddressRef = useRef(restored?.autoAddress ?? null);
   const addressIsAutoFilled = () => {
     const current = getValues('addressText') ?? '';
     return current.trim() === '' || current === autoAddressRef.current;
   };
 
   // The coordinates of the place picked from the search, until the pin leaves it.
-  const placeRef = useRef<[number, number] | null>(null);
-  const leavePlace = () => {
+  const placeRef = useRef(restored?.place ?? null);
+  const leavePlace = (label: string | null = t('upload.selectedMapPoint')) => {
     placeRef.current = null;
     if (autoAddressRef.current !== null && addressIsAutoFilled()) {
       setValue('addressText', '', { shouldValidate: true, shouldDirty: true });
       autoAddressRef.current = null;
     }
-    setLocationLabel(t('upload.selectedMapPoint'));
+    setLocationLabel(label);
   };
 
-  const handlePick = (lat: number, lng: number) => {
+  const placePin = (lat: number, lng: number) => {
     setValue('latitude', Number(lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+  };
+
+  // The browser's position. Only the last question counts: a point the user sets in the
+  // meantime, or another step, drops an answer that is still on its way.
+  const [mapView, setMapView] = useState<ComponentProps<typeof MapPicker>['view']>(null);
+  const [locateNote, setLocateNote] = useState<keyof typeof LOCATE_NOTE_KEYS | null>(null);
+  const locateRequestRef = useRef(0);
+  const dropLocate = () => {
+    locateRequestRef.current += 1;
+    setLocateNote(null);
+  };
+
+  const showPosition = ({ lat, lng, accuracy }: BrowserPosition, requestKey: number) => {
+    const approximate = accuracy > PIN_MAX_ACCURACY_M;
+    setMapView({ lat, lng, requestKey, approximate });
+    return approximate;
+  };
+
+  /** "Use my location": the pin goes to the position, or the map alone when that is only approximate. */
+  const locateMe = async () => {
+    const request = ++locateRequestRef.current;
+    setLocateNote('locating');
+    const position = await readBrowserPosition({ enableHighAccuracy: true, timeout: 15_000 });
+    if (request !== locateRequestRef.current) return;
+    if (typeof position === 'string') {
+      setLocateNote(position);
+      return;
+    }
+    if (showPosition(position, request)) {
+      setLocateNote('approximate');
+      return;
+    }
+    placePin(position.lat, position.lng);
+    // A pin put back on the position is no longer moved by hand, as in the mobile app.
+    setValue('manualLocationEdited', false, { shouldDirty: true });
+    leavePlace(null);
+    setLocateNote('placed');
+  };
+
+  // The step asks for the position by itself once, to open the map there instead of over the whole
+  // city. It sets no pin: a spot shared from somewhere else must not be published at the user's own
+  // position by "Continue" alone. A refusal stays quiet, as nobody pressed anything.
+  const askedPositionRef = useRef(false);
+  useEffect(() => {
+    if (step !== STEP_LOCATION) return;
+    if (!askedPositionRef.current && isBlank(getValues('latitude')) && isBlank(getValues('longitude'))) {
+      askedPositionRef.current = true;
+      const request = ++locateRequestRef.current;
+      void readBrowserPosition({ enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 }).then((position) => {
+        if (request !== locateRequestRef.current || typeof position === 'string') return;
+        showPosition(position, request);
+      });
+    }
+    return () => {
+      locateRequestRef.current += 1;
+      setLocateNote(null);
+    };
+  }, [step, getValues]);
+
+  const handlePick = (lat: number, lng: number) => {
+    dropLocate();
+    setMapView(null);
+    placePin(lat, lng);
     markManual();
     leavePlace();
   };
@@ -377,7 +511,10 @@ export function UploadPage() {
   // A typed coordinate leaves the searched place like a map click, once its value really differs
   // (every key fires this; "38.460" for 38.46 is no move).
   const handleTypedCoordinate = () => {
+    dropLocate();
+    setMapView(null);
     markManual();
+    recheck('latitude', 'longitude');
     const place = placeRef.current;
     if (
       place &&
@@ -395,9 +532,10 @@ export function UploadPage() {
    * Does NOT submit/create anything.
    */
   const handleSelectPlace = (result: GeocodeResult) => {
-    setValue('latitude', Number(result.lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('longitude', Number(result.lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('manualLocationEdited', true, { shouldDirty: true });
+    dropLocate();
+    setMapView({ lat: result.lat, lng: result.lng, requestKey: locateRequestRef.current });
+    placePin(result.lat, result.lng);
+    markManual();
     if (addressIsAutoFilled()) {
       // addressText is capped at 512 chars by the schema.
       const address = result.displayName.slice(0, 512);
@@ -407,6 +545,25 @@ export function UploadPage() {
     setLocationLabel(result.secondary || result.primary);
     placeRef.current = [Number(result.lat.toFixed(6)), Number(result.lng.toFixed(6))];
   };
+
+  // The server ended the session under the wizard: the details stay for the user's return, the
+  // photo does not (D-P19). lib/shareDraft says who may find them, and when they go.
+  useEffect(
+    () =>
+      authStore.subscribe((state, previous) => {
+        if (!previous.user || state.user || createdSpot) return;
+        if (!state.sessionEndedElsewhere && !state.sessionRenewalRefused) return;
+        const entered = getValues();
+        if (!hasEnteredDetails(entered)) return;
+        keepShareDraft(previous.user.id, {
+          values: entered,
+          locationLabel,
+          autoAddress: autoAddressRef.current,
+          place: placeRef.current,
+        } satisfies ShareDraft);
+      }),
+    [authStore, createdSpot, getValues, locationLabel],
+  );
 
   // Object-URL preview for the chosen file (guarded — jsdom lacks createObjectURL).
   useEffect(() => {
@@ -461,8 +618,11 @@ export function UploadPage() {
       .then((prepared) => {
         if (token !== photoTokenRef.current) return;
         const check = photoSchema.safeParse({ file: prepared.file });
-        if (check.success) setPreparedPhoto(prepared);
-        else setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+        if (!check.success) setFileError(check.error.issues[0]?.message ?? t('upload.invalidFile'));
+        // The server's own rule and its sentence, before the photo is sent (D-H7).
+        else if (!meetsMinimumPhotoSize(prepared.width, prepared.height))
+          setFileError(t('errors:code.IMAGE_TOO_SMALL'));
+        else setPreparedPhoto(prepared);
       })
       .catch(() => {
         if (token === photoTokenRef.current) setFileError(t('upload.photoUnreadable'));
@@ -504,10 +664,17 @@ export function UploadPage() {
       return ready;
     }
     if (current === STEP_LOCATION) {
-      const valid = await trigger(['latitude', 'longitude', 'addressText']);
-      // The coordinate inputs sit in a collapsed panel, so the visible message takes the focus.
-      if (!valid) requestAnimationFrame(() => locationErrorRef.current?.focus());
-      return valid;
+      if (await trigger(['latitude', 'longitude', 'addressText'])) return true;
+      const wrong = (['latitude', 'longitude'] as const).find((name) => getFieldState(name).invalid);
+      const typed = !isBlank(getValues('latitude')) || !isBlank(getValues('longitude'));
+      // The coordinate inputs sit in a collapsed panel. A wrong one is shown there; with no location
+      // at all the step's visible message takes the focus instead.
+      if (wrong && typed && coordinatesRef.current) coordinatesRef.current.open = true;
+      requestAnimationFrame(() => {
+        if (wrong && !typed) locationErrorRef.current?.focus();
+        else setFocus(wrong ?? 'addressText');
+      });
+      return false;
     }
     if (current === STEP_DETAILS) {
       // Full validation here also covers the illegal/risky → violation-reasons
@@ -548,28 +715,28 @@ export function UploadPage() {
     }
 
     let media = uploadedMedia;
-    try {
-      if (!media) {
-        setPhase('uploading');
-        setUploadPercent(0);
-        const controller = new AbortController();
-        uploadAbortRef.current = controller;
-        uploadKeyRef.current ??= createIdempotencyKey();
-        media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, uploadKeyRef.current, {
-          signal: controller.signal,
-          onUploadProgress: ({ loaded, total }) => {
-            if (total) setUploadPercent(Math.min(100, Math.floor((loaded / total) * 100)));
-          },
-        });
-        uploadAbortRef.current = null;
-        setUploadPercent(null);
-        setUploadedMedia(media);
-        showSuccess(t('upload.photoUploaded'));
-      }
-
+    const uploadPhoto = async () => {
+      setPhase('uploading');
+      setUploadPercent(0);
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      uploadKeyRef.current ??= createIdempotencyKey();
+      media = await mediaApi.uploadMedia((preparedPhoto as PreparedSpotPhoto).file, uploadKeyRef.current, {
+        signal: controller.signal,
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setUploadPercent(Math.min(100, Math.floor((loaded / total) * 100)));
+        },
+      });
+      uploadAbortRef.current = null;
+      setUploadPercent(null);
+      setUploadedMedia(media);
+      showSuccess(t('upload.photoUploaded'));
+      return media;
+    };
+    const createSpot = async ({ mediaId }: UploadMediaResponse) => {
       setPhase('creating');
       const body: CreateSpotRequest = {
-        mediaId: media.mediaId,
+        mediaId,
         latitude: formValues.latitude,
         longitude: formValues.longitude,
         addressText: formValues.addressText || undefined,
@@ -583,9 +750,21 @@ export function UploadPage() {
             ? formValues.violationReasons
             : undefined,
       };
-      const spot = await createSpotMutation.mutateAsync({
-        body,
-        idempotencyKey: createKey.keyFor(body),
+      return createSpotMutation.mutateAsync({ body, idempotencyKey: createKey.keyFor(body) });
+    };
+    // The next upload needs a new key: under the old one media-service replays its first answer,
+    // the photo that is gone.
+    const forgetUpload = () => {
+      media = null;
+      setUploadedMedia(null);
+      uploadKeyRef.current = null;
+    };
+    try {
+      const spot = await createSpot(media ?? (await uploadPhoto())).catch(async (error: unknown) => {
+        if (!isPhotoGone(error)) throw error;
+        // Once per press (D-E1): a second "gone" is told, and the next press uploads again.
+        forgetUpload();
+        return createSpot(await uploadPhoto());
       });
       createKey.reset();
       setCreatedSpot(spot);
@@ -598,6 +777,7 @@ export function UploadPage() {
         if (cancelRequestedRef.current) setUploadCancelled(true);
         return;
       }
+      if (isPhotoGone(error)) forgetUpload();
       setSubmitError(error);
       // One message per failure: the page names it, the toast only adds "check the details". A
       // refused-details answer has the box alone (refusedDetails).
@@ -660,6 +840,12 @@ export function UploadPage() {
       {leaveConfirmDialog}
     <WizardContainer>
       <WizardHeader step={step} headingRef={headingRef} />
+      <p
+        role="status"
+        className="m-0 mb-lg rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface empty:sr-only"
+      >
+        {showRestored && step === STEP_PHOTO && !file ? t('upload.detailsRestored') : ''}
+      </p>
 
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
@@ -798,6 +984,17 @@ export function UploadPage() {
               {/* Primary: address / place typeahead search */}
               <PlaceSearch onSelect={handleSelectPlace} />
 
+              <div className="flex flex-col items-start gap-xs">
+                <Button type="button" variant="secondary" onClick={() => void locateMe()}>
+                  <Icon name="my_location" className="text-[16px] leading-none" />
+                  {t('upload.useLocation')}
+                </Button>
+                {/* A live region: it stays in the page while empty, so its text is announced. */}
+                <p role="status" className="m-0 text-label-sm text-on-surface-variant empty:sr-only">
+                  {locateNote ? t(LOCATE_NOTE_KEYS[locateNote]) : ''}
+                </p>
+              </div>
+
               {locationLabel ? (
                 <p className="m-0 flex items-center gap-xs text-label-sm font-medium text-on-surface">
                   <Icon name="location_on" className="text-[16px] leading-none text-primary" />
@@ -806,7 +1003,7 @@ export function UploadPage() {
               ) : null}
 
               <div className="overflow-hidden rounded-2xl shadow-soft ring-1 ring-outline-variant/20">
-                <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} />
+                <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} view={mapView} />
               </div>
 
               <div className="flex flex-wrap items-center gap-sm">
@@ -835,14 +1032,19 @@ export function UploadPage() {
                 </p>
               ) : null}
 
-              <Input
-                label={t("upload.addressOptional")}
-                error={errors.addressText?.message}
-                {...register('addressText')}
-              />
+              <div className="flex flex-col gap-xs">
+                <Input
+                  id={addressId}
+                  label={t("upload.addressOptional")}
+                  error={errors.addressText?.message}
+                  aria-describedby={describedBy(errors.addressText && `${addressId}-error`, addressCountId)}
+                  {...register('addressText', { onChange: () => recheck('addressText') })}
+                />
+                <CharacterCount id={addressCountId} text={values.addressText} max={ADDRESS_MAX_LENGTH} />
+              </div>
 
               {/* Advanced: manual coordinate fallback for testers/developers */}
-              <details className="border-t border-outline-variant/30 pt-sm">
+              <details ref={coordinatesRef} className="border-t border-outline-variant/30 pt-sm">
                 <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                   <span className="inline-flex items-center gap-xs">
                     <Icon name="tune" className="text-[16px] leading-none" />
@@ -888,10 +1090,13 @@ export function UploadPage() {
                 label={t("upload.descriptionOptional")}
                 placeholder={t("upload.descriptionPlaceholder")}
                 error={errors.description?.message}
-                registration={register('description')}
+                registration={register('description', { onChange: () => recheck('description') })}
+                text={values.description}
+                max={DESCRIPTION_MAX_LENGTH}
               />
 
               <FieldGroup
+                id={vehicleTypesId}
                 label={t("upload.vehicleTypes")}
                 hint={t("upload.vehicleTypesHint")}
                 error={errors.suitableVehicleTypes?.message}
@@ -901,12 +1106,13 @@ export function UploadPage() {
                     <SelectionCard
                       key={type}
                       type="checkbox"
+                      errorId={errors.suitableVehicleTypes && `${vehicleTypesId}-error`}
                       value={type}
                       icon={VEHICLE_ICONS[type]}
                       label={enumLabel(type, t)}
                       // #811: the profile's name for the same size ("Small car" under "Hatchback").
                       description={vehicleFitCaption(type, t)}
-                      registration={register('suitableVehicleTypes')}
+                      registration={register('suitableVehicleTypes', { onChange: handleVehicleType })}
                     />
                   ))}
                 </div>
@@ -915,11 +1121,12 @@ export function UploadPage() {
               <SelectField
                 label={t("upload.parkingContext")}
                 error={errors.parkingContext?.message}
-                registration={register('parkingContext')}
+                registration={register('parkingContext', { onChange: () => recheck('parkingContext') })}
                 options={PARKING_CONTEXTS}
               />
 
               <FieldGroup
+                role="radiogroup"
                 label={t("upload.legalStatus")}
                 hint={t("upload.legalStatusHint")}
                 error={errors.legalStatus?.message}
@@ -934,7 +1141,7 @@ export function UploadPage() {
                       label={enumLabel(status, t, ['legalStatus'])}
                       description={t(LEGAL_STATUS_META[status].descriptionKey)}
                       tone={LEGAL_STATUS_META[status].tone}
-                      registration={register('legalStatus')}
+                      registration={register('legalStatus', { onChange: () => recheck('legalStatus') })}
                     />
                   ))}
                 </div>
@@ -1114,6 +1321,7 @@ function WizardHeader({
 }) {
   const { t } = useTranslation('media');
   const progress = ((step + 1) / TOTAL_STEPS) * 100;
+  const stepCountId = useId();
   const stepTitles = [
     t('upload.stepPhoto'),
     t('upload.stepLocation'),
@@ -1130,11 +1338,13 @@ function WizardHeader({
         <h1
           ref={headingRef}
           tabIndex={-1}
+          // Each new step moves the focus here: the title is read with its place in the four steps.
+          aria-describedby={stepCountId}
           className="m-0 text-headline-lg-mobile text-on-surface focus:outline-none md:text-headline-lg"
         >
           {stepTitles[step]}
         </h1>
-        <span className="text-label-md font-semibold text-on-surface-variant">
+        <span id={stepCountId} className="text-label-md font-semibold text-on-surface-variant">
           {t('upload.stepOf', { current: step + 1, total: TOTAL_STEPS })}
         </span>
       </div>
@@ -1412,23 +1622,67 @@ function SuccessPanel({ spot }: { spot: Spot }) {
 /* Field building blocks                                                      */
 /* ------------------------------------------------------------------------- */
 
+/** A field's message: announced when it appears, and read with the field through its `id`. */
+function FieldError({ id, error }: { id: string; error?: string }) {
+  if (!error) return null;
+  return (
+    <span id={id} role="alert" className="text-label-sm text-error">
+      {error}
+    </span>
+  );
+}
+
+/** How much of its limit a text uses. Nothing is cut off: a longer text is refused on "Continue". */
+function CharacterCount({ id, text = '', max }: { id: string; text?: string; max: number }) {
+  const { t } = useTranslation('media');
+  const count = text.trim().length;
+  return (
+    <span
+      id={id}
+      className={cn('self-end text-label-sm', count > max ? 'text-error' : 'text-on-surface-variant')}
+    >
+      {t('upload.characterCount', { count, max })}
+    </span>
+  );
+}
+
+/**
+ * A set of options under one name. A message belongs to a `radiogroup` as a whole; a plain
+ * `group` cannot be invalid, so there each checkbox carries it (`<id>-error`).
+ */
 function FieldGroup({
+  id: givenId,
+  role = 'group',
   label,
   hint,
   error,
   children,
 }: {
+  id?: string;
+  role?: 'group' | 'radiogroup';
   label: string;
   hint?: string;
   error?: string;
   children: ReactNode;
 }) {
+  const ownId = useId();
+  const id = givenId ?? ownId;
+  const errorId = `${id}-error`;
+  const radios = role === 'radiogroup';
   return (
-    <div className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
-      {hint ? <span className="text-label-sm text-on-surface-variant">{hint}</span> : null}
+    <div
+      role={role}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={describedBy(hint && `${id}-hint`, radios && error && errorId)}
+      aria-invalid={radios && error ? true : undefined}
+      className="flex flex-col gap-xs"
+    >
+      <span id={`${id}-label`} className="text-label-md font-semibold text-on-surface">{label}</span>
+      {hint ? (
+        <span id={`${id}-hint`} className="text-label-sm text-on-surface-variant">{hint}</span>
+      ) : null}
       <div className="mt-xs">{children}</div>
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
+      <FieldError id={errorId} error={error} />
     </div>
   );
 }
@@ -1450,6 +1704,7 @@ function SelectionCard({
   label,
   description,
   tone = 'primary',
+  errorId,
   registration,
 }: {
   type: 'checkbox' | 'radio';
@@ -1458,11 +1713,20 @@ function SelectionCard({
   label: string;
   description?: string;
   tone?: BadgeTone;
+  /** The message of a refused checkbox group. */
+  errorId?: string;
   registration: UseFormRegisterReturn;
 }) {
   return (
     <label className="cursor-pointer">
-      <input type={type} value={value} className="peer sr-only" {...registration} />
+      <input
+        type={type}
+        value={value}
+        className="peer sr-only"
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        {...registration}
+      />
       <span
         className={cn(
           'flex h-full flex-col gap-xs rounded-xl border border-outline-variant bg-surface p-md text-on-surface-variant transition-colors duration-std',
@@ -1517,10 +1781,15 @@ function SelectField({
   options: readonly string[];
 }) {
   const { t } = useTranslation('media');
+  const id = useId();
+  const errorId = `${id}-error`;
   return (
-    <label className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
+    <div className="flex flex-col gap-xs">
+      <label htmlFor={id} className="text-label-md font-semibold text-on-surface">{label}</label>
       <select
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         className={cn(
           'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
           'focus:outline-none focus:ring-2',
@@ -1535,8 +1804,8 @@ function SelectField({
           </option>
         ))}
       </select>
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
-    </label>
+      <FieldError id={errorId} error={error} />
+    </div>
   );
 }
 
@@ -1545,17 +1814,27 @@ function TextAreaField({
   placeholder,
   error,
   registration,
+  text,
+  max,
 }: {
   label: string;
   placeholder?: string;
   error?: string;
   registration: UseFormRegisterReturn;
+  text?: string;
+  max: number;
 }) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const countId = `${id}-count`;
   return (
-    <label className="flex flex-col gap-xs">
-      <span className="text-label-md font-semibold text-on-surface">{label}</span>
+    <div className="flex flex-col gap-xs">
+      <label htmlFor={id} className="text-label-md font-semibold text-on-surface">{label}</label>
       <textarea
+        id={id}
         rows={3}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(error && errorId, countId)}
         placeholder={placeholder}
         className={cn(
           'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
@@ -1564,7 +1843,8 @@ function TextAreaField({
         )}
         {...registration}
       />
-      {error ? <span className="text-label-sm text-error">{error}</span> : null}
-    </label>
+      <CharacterCount id={countId} text={text} max={max} />
+      <FieldError id={errorId} error={error} />
+    </div>
   );
 }

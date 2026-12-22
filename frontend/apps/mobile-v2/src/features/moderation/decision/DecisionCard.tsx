@@ -14,6 +14,7 @@ import {
   type RejectionPresentationVariant,
 } from '@/lib/getRejectionPresentation';
 import { useLocale, useT, type Translator } from '@/i18n/LocaleProvider';
+import { confidencePercent } from '@/lib/confidencePercent';
 import { formatDateTime } from '@/lib/time';
 import { useAuthStore } from '@/state/authStore';
 import { spacing } from '@/theme/tokens';
@@ -175,7 +176,7 @@ export function DecisionCard({
               {t('decision.confidence.title')}
             </AppText>
             <AppText variant="titleMd" tabular>
-              {formatConfidencePercent(confidenceScore)}
+              {t('common.percent', { value: confidencePercent(confidenceScore) })}
             </AppText>
             <AppText variant="labelSm" color={colors.onSurfaceVariant}>
               {t('decision.confidence.supporting')}
@@ -189,11 +190,6 @@ export function DecisionCard({
       </Card>
     </View>
   );
-}
-
-function formatConfidencePercent(score: number): string {
-  const normalized = score <= 1 ? score * 100 : score;
-  return `${Math.round(normalized)}%`;
 }
 
 function buildTechnicalRows({
@@ -235,7 +231,7 @@ function buildTechnicalRows({
       ? [
           {
             label: t('decision.technical.providerConfidence'),
-            value: formatConfidencePercent(technical.providerConfidence),
+            value: t('common.percent', { value: confidencePercent(technical.providerConfidence) }),
           },
         ]
       : []),

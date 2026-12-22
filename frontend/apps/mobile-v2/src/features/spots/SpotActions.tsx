@@ -27,7 +27,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 export interface SpotActionsProps {
   spotId: string;
-  /** peek = Doğrula + Park ettim side by side; bar = all three (detail/expanded). */
+  /** peek = Doğrula + Buraya park ettim side by side; bar = all three (detail/expanded). */
   variant: 'peek' | 'bar';
   /** Called after a state-changing action succeeds (close sheets, refresh). */
   onActionDone?: () => void;
@@ -54,7 +54,7 @@ const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconB
 
 /**
  * The three free spot actions (brief §2.1): Verify (result chooser), Claim
- * ("Park ettim" confirm), Report (reason + optional note). Owns its sheets and
+ * ("Buraya park ettim" confirm), Report (reason + optional note). Owns its sheets and
  * mutations; invalidates nearby/spot caches on success.
  *
  * The owner may neither verify nor claim their own spot (OWNER_CANNOT_VERIFY /
@@ -265,6 +265,19 @@ export function SpotActions({
     </AppText>
   );
 
+  const actionButtons = (
+    <>
+      <Button label={t('spot.verify')} size="md" onPress={() => setVerifyOpen(true)} style={styles.verify} />
+      <Button
+        label={t('spot.claim')}
+        size="md"
+        variant="tonal"
+        onPress={() => setClaimOpen(true)}
+        style={styles.claim}
+      />
+    </>
+  );
+
   return (
     <>
       {ownership === 'unknown' ? (
@@ -279,35 +292,11 @@ export function SpotActions({
         <View style={styles.barRow}>{ownSpotNote}</View>
       ) : variant === 'peek' ? (
         <View style={styles.peekRow}>
-          <Button
-            label={t('spot.verify')}
-            size="md"
-            onPress={() => setVerifyOpen(true)}
-            style={styles.flex}
-          />
-          <Button
-            label={t('spot.claim')}
-            size="md"
-            variant="tonal"
-            onPress={() => setClaimOpen(true)}
-            style={styles.flex}
-          />
+          {actionButtons}
         </View>
       ) : (
         <View style={styles.barRow}>
-          <Button
-            label={t('spot.verify')}
-            size="md"
-            onPress={() => setVerifyOpen(true)}
-            style={styles.flexGrow}
-          />
-          <Button
-            label={t('spot.claim')}
-            size="md"
-            variant="tonal"
-            onPress={() => setClaimOpen(true)}
-            style={styles.flexGrow}
-          />
+          <View style={styles.barActions}>{actionButtons}</View>
           <IconButton
             icon="flag-outline"
             variant="destructiveGhost"
@@ -400,8 +389,16 @@ export function SpotActions({
 }
 
 const styles = StyleSheet.create({
+  // One line even with larger system text: the peek has a fixed height, and a second line would hide
+  // the claim button below it. On a 360 pt screen both labels fit up to about 1.4 times the text size.
   peekRow: { flexDirection: 'row', gap: 8 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // With larger system text the two labels no longer fit side by side and go below each other.
+  barActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // Each button starts from the width of its own label: in two equal halves the longer claim
+  // label is cut off on a 360 pt screen while "Doğrula" has room to spare.
+  verify: { flexGrow: 1, paddingHorizontal: 10 },
+  claim: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 },
   flex: { flex: 1 },
   flexGrow: { flexGrow: 1, flexBasis: 0 },
 });
