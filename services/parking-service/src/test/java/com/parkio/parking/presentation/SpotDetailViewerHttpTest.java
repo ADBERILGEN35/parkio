@@ -151,7 +151,8 @@ class SpotDetailViewerHttpTest {
 
     @Test
     void theOwnerReadsTheSameCommunityWarningInTheirOwnSpotsAsEveryoneElse() throws Exception {
-        for (String[] report : new String[][] {{"FILLED", "MAYBE_TAKEN"}, {"ILLEGAL_OR_RISKY", "REPORTED_RISKY"}}) {
+        for (String[] report : new String[][] {
+                {"FILLED", "MAYBE_TAKEN", "FILLED"}, {"ILLEGAL_OR_RISKY", "REPORTED_RISKY", "SUSPICIOUS"}}) {
             UUID owner = UUID.randomUUID();
             UUID spotId = listedSpot(owner);
             for (ResultActions own : ownAnswers(owner, spotId)) {
@@ -164,10 +165,10 @@ class SpotDetailViewerHttpTest {
                 own.andExpect(jsonPath("$..communityWarning").value(contains(report[1])));
             }
 
-            // A second report takes the spot off the map: suspicious still, but no warning for anyone.
+            // A second report takes the spot off the map, and the warning with it.
             verify(spotId, UUID.randomUUID(), report[0]).andExpect(status().isOk());
             for (ResultActions own : ownAnswers(owner, spotId)) {
-                own.andExpect(jsonPath("$..status").value(contains("SUSPICIOUS")))
+                own.andExpect(jsonPath("$..status").value(contains(report[2])))
                         .andExpect(jsonPath("$..communityWarning").value(contains(nullValue())));
             }
         }
