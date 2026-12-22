@@ -6,7 +6,6 @@ import {
   isPendingModeration,
   type LegalStatus,
   type PublicSpot,
-  type Spot,
 } from '@parkio/types';
 import {
   Button,
@@ -56,30 +55,13 @@ import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
-import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
+import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
-
-/** Owner-only metrics that may appear on SpotResponse but not PublicSpotResponse. */
-type OptionalSpotMetrics = Partial<
-  Pick<Spot, 'confidenceScore' | 'verificationCount' | 'filledReportCount'>
->;
-
-function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
-  const raw = spot as PublicSpot & OptionalSpotMetrics;
-  return {
-    confidenceScore:
-      typeof raw.confidenceScore === 'number' ? raw.confidenceScore : undefined,
-    verificationCount:
-      typeof raw.verificationCount === 'number' ? raw.verificationCount : undefined,
-    filledReportCount:
-      typeof raw.filledReportCount === 'number' ? raw.filledReportCount : undefined,
-  };
-}
 
 /**
  * Spot Detail Premium (`/spots/:spotId`): immersive split layout inside AppShell —
@@ -258,7 +240,6 @@ function TrustStatusPanel({
 }) {
   const { t } = useTranslation('parking');
   const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
-  const metrics = readOptionalMetrics(spot);
   // A pending spot has not started its visibility window, so `expiresAt` is null —
   // showing it as a countdown would be a lie. A spot whose review failed never will.
   const awaitingReview = isPendingModeration(spot.status);
@@ -335,7 +316,6 @@ function TrustStatusPanel({
             // The owner sees the decision, never which staff account made it.
             rejection={{ ...spot.rejection, rejectedBy: null }}
             status={spot.status}
-            confidenceScore={metrics.confidenceScore}
           />
         </div>
       ) : null}
@@ -346,28 +326,6 @@ function TrustStatusPanel({
           label={t('spotDetail.parkingContext')}
           value={enumLabel(spot.parkingContext, t, ['parkingContext'])}
         />
-        {metrics.confidenceScore !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.confidence')}
-            value={
-              metrics.confidenceScore <= 1
-                ? formatNumber(metrics.confidenceScore, { style: 'percent' })
-                : String(metrics.confidenceScore)
-            }
-          />
-        ) : null}
-        {metrics.verificationCount !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.verificationsLabel')}
-            value={String(metrics.verificationCount)}
-          />
-        ) : null}
-        {metrics.filledReportCount !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.filledReportsLabel')}
-            value={String(metrics.filledReportCount)}
-          />
-        ) : null}
       </div>
 
       {spot.suitableVehicleTypes.length > 0 ? (
@@ -544,11 +502,10 @@ function SpotAttributesSection({ spot }: { spot: PublicSpot }) {
 
 /**
  * Compact community signal — not a verification timeline (no history endpoint).
- * Uses only timestamps and optional counts from the spot record.
+ * Uses only the timestamps of the spot record.
  */
 function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
-  const metrics = readOptionalMetrics(spot);
 
   return (
     <PremiumSection
@@ -568,20 +525,6 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
               : lifetimeText(spot, Date.now(), t)
           }
         />
-        {metrics.verificationCount !== undefined ? (
-          <SignalRow
-            icon="verified"
-            label={t("spotDetail.verificationCount")}
-            value={String(metrics.verificationCount)}
-          />
-        ) : null}
-        {metrics.filledReportCount !== undefined ? (
-          <SignalRow
-            icon="report"
-            label={t("spotDetail.filledReportCount")}
-            value={String(metrics.filledReportCount)}
-          />
-        ) : null}
       </div>
       <p className="m-0 mt-md text-label-sm text-on-surface-variant">
         {t('spotDetail.freshnessNote')}
