@@ -72,7 +72,7 @@ export function AccountSuspendedPage() {
             fallback={
               <div className="flex flex-col items-center gap-md text-center">
                 <p role="alert" className="m-0 text-body-md text-on-surface">
-                  {t('auth:suspended.appeal.unavailable')}
+                  {t('auth:suspended.appeal.fileFailed')}
                 </p>
                 <Button variant="secondary" onClick={() => window.location.reload()}>
                   <Icon name="refresh" className="text-[16px] leading-none" />
