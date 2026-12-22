@@ -27,7 +27,8 @@
 # migration has been scheduled.
 # Security CI (Trivy) does not read this file. It reports high and critical findings that have a fix,
 # in shipped packages and images, not in development packages. An entry whose major holds the only fix
-# of an advisory names it (checked on 2026-12-22).
+# of an advisory names it (checked on 2026-12-22), except for the Expo SDK: glob 13 of SDK 56 has
+# GHSA-qxr8-q827-836c (moderate), and SDK 57 accepts the fixed 14.0.6.
 # The majors added by owner decision O4 (V3) are migration projects, not weekly
 # updates: Java base images beyond 21 LTS, Gradle 9, kafka-clients 4 and Babel 8 on
 # the Expo toolchain.
@@ -108,7 +109,8 @@ updates:
       # there first, as the other workflows do.
       - dependency-name: "sigstore/cosign-installer"
         update-types: ["version-update:semver-major"]
-      # pnpm/action-setup has no entry: 6 passed its checks and only waited for a release (#880).
+      # pnpm/action-setup has no entry: 6 worked wherever a pull request runs it and only waited for a
+      # release (#880).
 
   - package-ecosystem: npm
     directory: "/frontend"
@@ -182,12 +184,13 @@ updates:
       - dependency-name: "msw"
         update-types: ["version-update:semver-major"]
       # jsdom 31: 122 web unit tests fail (#1068). jsdom 26 brings parse5 7, which has
-      # GHSA-wp8c-jm64-5g84 (high).
+      # GHSA-wp8c-jm64-5g84 (high), fixed in 8.1.1. jsdom 27.0.1 and later accept that version; 27 to 30
+      # have not been tried.
       - dependency-name: "jsdom"
         update-types: ["version-update:semver-major"]
       # zod 4 (#1067) and @hookform/resolvers 7 each fail the type check. The schemas and the forms
-      # move together. zod 3 is shipped and has GHSA-mrhx-c7xc-m3w5 (high, memory use on huge arrays),
-      # fixed in 4.6.6 only. Security CI does not report it.
+      # move together. GitHub lists GHSA-mrhx-c7xc-m3w5 (high, fixed in 4.6.6) for zod 3, but its CVE
+      # was rejected on 2026-10-28 as expected behaviour, so Security CI does not report it.
       - dependency-name: "zod"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@hookform/resolvers"
