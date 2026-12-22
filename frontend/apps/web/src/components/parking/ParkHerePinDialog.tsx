@@ -67,10 +67,12 @@ export function ParkHerePinDialog({ children, found, center, saving, onSave, onC
         <div className="mt-sm flex flex-wrap gap-sm">
           <Button
             type="button"
-            className="min-w-0 flex-1"
-            disabled={!place || saving}
+            className="min-w-0 flex-1 aria-disabled:opacity-60"
+            disabled={!place}
+            // Stays focusable while it saves, so that the keyboard is still here when saving fails.
+            aria-disabled={saving}
             aria-busy={saving}
-            onClick={() => place && onSave(place)}
+            onClick={() => place && !saving && onSave(place)}
           >
             <Icon name="local_parking" className="text-[18px] leading-none" />
             {saving ? t('parkingSession.start.saving') : t('parkingSession.start.pinSave')}

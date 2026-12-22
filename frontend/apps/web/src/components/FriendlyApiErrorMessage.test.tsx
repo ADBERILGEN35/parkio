@@ -19,11 +19,11 @@ function Box() {
 }
 
 describe('FriendlyApiErrorMessage for an expected refusal', () => {
-  const refusal = (status: number) =>
+  const refusal = (status: number, code = 'ALREADY_VERIFIED') =>
     new ParkioApiError(status, {
       timestamp: '2026-06-11T09:00:00Z',
       status,
-      code: 'ALREADY_VERIFIED',
+      code,
       message: 'Internal text',
       traceId: 'trace-1',
     } as never);
@@ -37,13 +37,14 @@ describe('FriendlyApiErrorMessage for an expected refusal', () => {
   });
 
   it.each([
-    ['a refusal the page has no sentence for', 409, () => null],
-    ['a session that was not accepted', 401, () => 'Something mapped.'],
-    ['a server failure', 503, () => 'Something mapped.'],
-  ])('keeps the code and the trace id on %s', (_, status, mapper) => {
-    renderWithProviders(<FriendlyApiErrorMessage error={refusal(status)} mapper={mapper} />);
+    ['a refusal the page has no sentence for', 409, 'ALREADY_VERIFIED', () => null],
+    ['a refusal the page only guesses at by its status', 403, 'FORBIDDEN', () => 'Something mapped.'],
+    ['a session that was not accepted', 401, 'MISSING_TOKEN', () => 'Something mapped.'],
+    ['a server failure', 503, 'SERVICE_UNAVAILABLE', () => 'Something mapped.'],
+  ])('keeps the code and the trace id on %s', (_, status, code, mapper) => {
+    renderWithProviders(<FriendlyApiErrorMessage error={refusal(status, code)} mapper={mapper} />);
 
-    expect(screen.getByRole('alert')).toHaveTextContent('ALREADY_VERIFIED');
+    expect(screen.getByRole('alert')).toHaveTextContent(code);
     expect(screen.getByRole('alert')).toHaveTextContent('trace-1');
   });
 });

@@ -183,8 +183,10 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const button = (
     <Button
       type="button"
-      className={compact ? 'shrink-0' : 'mt-md w-full'}
-      disabled={busy}
+      className={cn('aria-disabled:opacity-60', compact ? 'shrink-0' : 'mt-md w-full')}
+      // Not `disabled`: a focused button that becomes disabled drops the focus, and the dialog could not
+      // give it back. A press while it is busy does nothing (`inFlightRef`).
+      aria-disabled={busy}
       aria-busy={busy}
       aria-label={t('parkingSession.start.a11y')}
       data-testid="park-here-cta"

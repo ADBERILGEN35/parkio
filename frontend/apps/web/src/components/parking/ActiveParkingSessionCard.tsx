@@ -396,7 +396,7 @@ export function ActiveParkingBar({ session }: { session: ParkingSessionResponse 
       <span className="min-w-0 flex-1 tabular-nums">
         {t('parkingSession.elapsed', { duration: formatElapsedFromStartedAt(session.startedAt, now) })}
       </span>{' '}
-      <span className="shrink-0 font-semibold text-primary">{t('parkingSession.findMyCar')}</span>
+      <span className="shrink-0 font-semibold text-primary">{t('preview.showOnMap')}</span>
     </Link>
   );
 }

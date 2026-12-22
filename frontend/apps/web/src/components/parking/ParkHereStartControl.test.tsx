@@ -157,7 +157,7 @@ describe('ParkHereStartControl', () => {
     await user.click(screen.getByTestId('park-here-cta'));
 
     expect(await screen.findByText('Locating…')).toBeInTheDocument();
-    expect(screen.getByTestId('park-here-cta')).toBeDisabled();
+    expect(screen.getByTestId('park-here-cta')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('park-here-cta')).toHaveAttribute('aria-busy', 'true');
 
     resolveGeo?.({ coords: { latitude: 38.42, longitude: 27.14 } } as GeolocationPosition);
@@ -205,13 +205,25 @@ describe('ParkHereStartControl', () => {
   });
 
   it('closes the refused-location dialog on Escape, without saving, and gives the focus back', async () => {
+    let refuse: PositionErrorCallback | null | undefined;
+    let asked = 0;
     stubGeolocation({
-      getCurrentPosition: (_s, error) => error?.({ code: 1, PERMISSION_DENIED: 1, TIMEOUT: 3 } as GeolocationPositionError),
+      getCurrentPosition: (_s, error) => {
+        asked += 1;
+        refuse = error;
+      },
     });
     renderControl();
     const user = userEvent.setup();
     const cta = screen.getByTestId('park-here-cta');
     await user.click(cta);
+    // While the browser asks: still focusable, as a focused button that becomes disabled drops the keyboard.
+    await waitFor(() => expect(cta).toHaveAttribute('aria-disabled', 'true'));
+    expect(cta).toBeEnabled();
+    expect(cta).toHaveFocus();
+    await user.click(cta);
+    expect(asked).toBe(1);
+    act(() => refuse?.({ code: 1, PERMISSION_DENIED: 1, TIMEOUT: 3 } as GeolocationPositionError));
 
     const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
@@ -263,10 +275,15 @@ describe('ParkHereStartControl', () => {
 
   it('keeps the marked place when saving fails, so that it can be saved again', async () => {
     let attempts = 0;
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
     stubGeolocation(undefined);
     server.use(
-      http.post(`${API_BASE}/parking/sessions`, () => {
+      http.post(`${API_BASE}/parking/sessions`, async () => {
         attempts += 1;
+        await answered;
         return attempts === 1
           ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 })
           : HttpResponse.json(createdSession, { status: 201 });
@@ -277,9 +294,17 @@ describe('ParkHereStartControl', () => {
     await user.click(screen.getByTestId('park-here-cta'));
     const dialog = await screen.findByRole('dialog', { name: 'Where is your car?' });
     await user.click(within(dialog).getByTestId('picker'));
-    await user.click(within(dialog).getByRole('button', { name: 'Save this place' }));
+    const save = within(dialog).getByRole('button', { name: 'Save this place' });
+    await user.click(save);
+    // Focusable while it saves, and a second press sends nothing.
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).toBeEnabled();
+    await user.click(save);
+    answer();
 
     await waitFor(() => expect(toast.showError).toHaveBeenCalledWith("Couldn't start your parking session. Try again."));
+    expect(attempts).toBe(1);
+    expect(save).toHaveFocus();
     expect(within(dialog).getByTestId('picker')).toHaveAttribute('data-pin', '38.5,27.2');
     await user.click(within(dialog).getByRole('button', { name: 'Save this place' }));
     await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));
@@ -432,13 +457,13 @@ describe('ParkHereStartControl', () => {
     const { queryClient } = renderControl();
     const user = userEvent.setup();
     await user.click(screen.getByTestId('park-here-cta'));
-    expect(screen.getByTestId('park-here-cta')).toBeDisabled();
+    expect(screen.getByTestId('park-here-cta')).toHaveAttribute('aria-disabled', 'true');
 
     runtime.authStore.getState().clearSession();
     resolveGeo?.({ coords: { latitude: 38.42, longitude: 27.14 } } as GeolocationPosition);
 
     await waitFor(() => {
-      expect(screen.getByTestId('park-here-cta')).not.toBeDisabled();
+      expect(screen.getByTestId('park-here-cta')).toHaveAttribute('aria-disabled', 'false');
     });
     expect(startCalls).toBe(0);
     expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeUndefined();

@@ -70,18 +70,18 @@ describe('AppShell parking bar (D-P18)', () => {
   it('shows the running time and the way back to the car on another page, from the record already read', async () => {
     // No handler serves /parking/sessions/active: a request of the bar's own would fail the test.
     const { queryClient, router } = renderShell('/upload');
-    expect(screen.queryByRole('link', { name: /Find my car/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Show on map/ })).not.toBeInTheDocument();
 
     act(() => {
       queryClient.setQueryData(parkingKeys.activeSession(), parked);
     });
-    const back = await screen.findByRole('link', { name: /^Parked for 1:05:0\d.*Find my car$/ });
+    const back = await screen.findByRole('link', { name: /^Parked for 1:05:0\d.*Show on map$/ });
     expect(screen.getByRole('main')).toContainElement(back);
 
     await userEvent.setup().click(back);
     expect(router.state.location.pathname).toBe('/map');
     // The map has the car's own card.
-    expect(screen.queryByRole('link', { name: /Find my car/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Show on map/ })).not.toBeInTheDocument();
   });
 
   it('goes away when the record ends', async () => {
@@ -89,12 +89,12 @@ describe('AppShell parking bar (D-P18)', () => {
     act(() => {
       queryClient.setQueryData(parkingKeys.activeSession(), parked);
     });
-    await screen.findByRole('link', { name: /Find my car/ });
+    await screen.findByRole('link', { name: /Show on map/ });
 
     act(() => {
       queryClient.setQueryData(parkingKeys.activeSession(), null);
     });
-    await waitFor(() => expect(screen.queryByRole('link', { name: /Find my car/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Show on map/ })).not.toBeInTheDocument());
   });
 });
 
