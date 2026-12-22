@@ -386,6 +386,8 @@ function ParkingHistoryRow({
       title: t('parkingSession.share.title', { ns: 'map' }),
       lead: t('parkingSession.share.messageLead', { ns: 'map' }),
     });
+    // The share sheet can outlast the session, and the link tells where this account's car was.
+    if (!isStillSignedIn()) return;
     if (result.ok) {
       if (result.method === 'clipboard') {
         showSuccess(t('parkingSession.share.copied', { ns: 'map' }));
