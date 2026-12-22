@@ -1,6 +1,6 @@
 [versions]
 # Plugin versions consumed by buildSrc (the convention plugin).
-springBoot = "4.1.2"
+springBoot = "4.1.4"
 springDependencyManagement = "1.1.7"
 # JJWT is not part of the Spring Boot BOM, so it needs an explicit version.
 jjwt = "0.13.0"
@@ -10,7 +10,7 @@ minio = "8.6.0"
 # 2.60.0+ pulls grpc-netty-shaded ≥1.76 (CVE-2025-55163 fixed in 1.75.0).
 # Stays at 2.60.0: the live acceptance plan relies on this client's source (n02-gcs-provider-acceptance-plan.md
 # §3), and another version reopens those facts. 2.73.0 and later also need a newer Gson, Jackson 2, gRPC or
-# OpenTelemetry than the Spring Boot 4.1.2 BOM sets.
+# OpenTelemetry than the Spring Boot 4.1.4 BOM sets.
 googleCloudStorage = "2.60.0"
 # A CVE floor. The services run the version the BOM sets (1.84.1), so a higher value here changes nothing.
 grpcNettyShaded = "1.76.0"
@@ -25,7 +25,7 @@ springdoc = "3.2.0"
 # Resilience4j (circuit breaker / bulkhead / rate limiter). Not in the Spring Boot BOM,
 # so it needs an explicit version; resilience4j-spring-boot4 2.4.0 targets the Spring Boot 4 line.
 resilience4j = "2.4.0"
-# The same version Spring Boot 4.1.2 manages; tools/dlt-redrive has no BOM. A higher value here would test
+# The same version Spring Boot 4.1.4 manages; tools/dlt-redrive has no BOM. A higher value here would test
 # the platform on a version the services do not run.
 kafkaClients = "4.2.2"
 # CycloneDX Gradle plugin — generates a per-service CycloneDX SBOM (build/reports/bom.json).
