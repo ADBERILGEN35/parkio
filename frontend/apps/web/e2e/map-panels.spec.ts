@@ -133,6 +133,41 @@ test.describe('/map panels', () => {
     });
   }
 
+  for (const { width, height, open } of [
+    { width: 360, height: 740, open: 'card' },
+    { width: 740, height: 360, open: 'card' },
+    { width: 1024, height: 768, open: 'card' },
+    { width: 720, height: 450, open: 'search options' },
+  ]) {
+    test(`show every marker the keyboard reaches at ${width}x${height}, with the ${open} open`, async ({ page }) => {
+      await openMap(page, { width, height });
+      if (open === 'card') {
+        await marker(page, 1).focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeFocused();
+      } else {
+        await page.getByRole('button', { name: 'Filters and search options' }).focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('button', { name: 'Search nearby' })).toBeVisible();
+      }
+      for (const { addressText } of spots) {
+        const selector = `[aria-label^="Community parking spot near ${addressText},"]`;
+        await page.locator(selector).focus();
+        // Once the map rests: on the way the marker may show for a moment.
+        await page.locator(selector).evaluate(async (element) => {
+          let last = NaN;
+          for (let same = 0; same < 10; ) {
+            await new Promise(requestAnimationFrame);
+            const { top } = element.getBoundingClientRect();
+            same = top === last ? same + 1 : 0;
+            last = top;
+          }
+        });
+        expect(await coveredBy(page, selector), addressText).toBe('');
+      }
+    });
+  }
+
   test('take the keyboard through search and results to a marker, its card and back', async ({ page }) => {
     await openMap(page, { width: 360, height: 740 });
     await page.getByRole('combobox', { name: 'Search location' }).focus();

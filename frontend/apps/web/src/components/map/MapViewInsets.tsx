@@ -15,6 +15,8 @@ function uncovered(map: MapRef, insets: Partial<MapViewInsets>) {
   return {
     x: (left + right) / 2,
     y: (top + bottom) / 2,
+    width: right - left,
+    height: bottom - top,
     holds: (x: number, y: number) =>
       x >= left + MARKER_MARGIN &&
       x <= right - MARKER_MARGIN &&
@@ -22,6 +24,12 @@ function uncovered(map: MapRef, insets: Partial<MapViewInsets>) {
       y <= bottom - MARKER_MARGIN,
   };
 }
+
+/** Steps from the middle of the free part, in parts of its size, nearest first. */
+const STEPS = [0, -0.2, 0.2, -0.35, 0.35];
+const LANDINGS = STEPS.flatMap((dx) => STEPS.map((dy) => [dx, dy] as const)).sort(
+  (a, b) => Math.hypot(...a) - Math.hypot(...b),
+);
 
 const sameInsets = (a: MapViewInsets, b: MapViewInsets) =>
   a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
@@ -69,25 +77,12 @@ export function CenterInUncovered({
   useEffect(() => {
     if (!map) return;
     const before = appliedRef.current;
+    const kept = before?.map === map ? before.kept : null;
     const center: [number, number] | null =
       longitude === null || latitude === null ? null : [longitude, latitude];
-    const done = () => {
+    const picked = center !== null && center.join() !== kept;
+    const settle = (panelMoved: boolean) => {
       appliedRef.current = { map, insets, kept: center && center.join() };
-    };
-    if (before?.map !== map) {
-      done();
-      map.jumpTo({ padding: insets });
-      return;
-    }
-    if (flight.current.restart && !sameInsets(before.insets, insets)) {
-      done();
-      flight.current.restart();
-      return;
-    }
-    const panelMoved = !sameInsets({ ...before.insets, top: insets.top }, insets);
-    const picked = center !== null && center.join() !== before.kept;
-    const apply = () => {
-      done();
       const from = uncovered(map, map.getPadding());
       const to = uncovered(map, insets);
       const at = center && map.project(center);
@@ -102,19 +97,29 @@ export function CenterInUncovered({
       map.easeTo({ padding: insets, ...(covered && center ? { center } : {}), duration: 280 });
       adjustingRef.current = map.isMoving();
     };
+    const afterMove = (panelMoved: boolean) => {
+      const run = () => settle(panelMoved);
+      map.once('moveend', run);
+      return () => {
+        map.off('moveend', run);
+      };
+    };
+    const firstView = before?.map !== map;
+    if (firstView || (flight.current.restart && !sameInsets(before.insets, insets))) {
+      appliedRef.current = { map, insets, kept: center && kept };
+      if (firstView) map.jumpTo({ padding: insets });
+      else flight.current.restart?.();
+      // Where a place chosen meanwhile lies shows when the page's own move has ended.
+      return picked ? afterMove(false) : undefined;
+    }
+    const panelMoved = !sameInsets({ ...before.insets, top: insets.top }, insets);
     if (!panelMoved && !picked) {
-      done();
+      appliedRef.current = { map, insets, kept: center && kept };
       return;
     }
     // The user is moving the map: their move ends first.
-    if (!map.isMoving() || adjustingRef.current) {
-      apply();
-      return;
-    }
-    map.once('moveend', apply);
-    return () => {
-      map.off('moveend', apply);
-    };
+    if (map.isMoving() && !adjustingRef.current) return afterMove(panelMoved);
+    settle(panelMoved);
   }, [flight, insets, latitude, longitude, map]);
 
   return null;
@@ -138,15 +143,29 @@ export function FocusedMarkerInView({ insets }: { insets: MapViewInsets }) {
       const target = event.target as Element;
       const marker = target.closest('.maplibregl-marker');
       if (!marker || !target.matches(':focus-visible')) return;
+      // To reach a marker outside the map the browser has scrolled the clipped map box. MapLibre takes
+      // that back, but only after this event: the marker would seem to be in view.
+      container.scrollTop = 0;
+      container.scrollLeft = 0;
       const origin = container.getBoundingClientRect();
       const box = marker.getBoundingClientRect();
       const x = box.left + box.width / 2 - origin.left;
       const y = box.top + box.height / 2 - origin.top;
       const free = uncovered(map, insetsRef.current);
-      const top = free.holds(x, y) ? document.elementFromPoint(x + origin.left, y + origin.top) : null;
-      if (top && container.contains(top)) return;
+      // The page's cards and search panel are not in the insets everywhere: look what lies on top.
+      const clear = (atX: number, atY: number) => {
+        const top = document.elementFromPoint(atX + origin.left, atY + origin.top);
+        return top !== null && container.contains(top);
+      };
+      if (free.holds(x, y) && clear(x, y)) return;
+      const [toX, toY] = LANDINGS.map(([dx, dy]) => [free.x + dx * free.width, free.y + dy * free.height]).find(
+        ([atX, atY]) =>
+          [-HALF_MARKER, HALF_MARKER].every(
+            (by) => clear(atX + by, atY + by) && clear(atX + by, atY - by),
+          ),
+      ) ?? [free.x, free.y];
       // The key press goes with the move: the page counts a move with a browser event as the user's.
-      map.panBy([x - free.x, y - free.y], { duration: 200 }, { originalEvent: event });
+      map.panBy([x - toX, y - toY], { duration: 200 }, { originalEvent: event });
     };
     container.addEventListener('focusin', onFocusIn);
     return () => container.removeEventListener('focusin', onFocusIn);

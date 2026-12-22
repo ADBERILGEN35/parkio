@@ -187,6 +187,55 @@ describe('CenterInUncovered', () => {
   });
 });
 
+describe('CenterInUncovered with a place selected already', () => {
+  const COVERED = { latitude: 560, longitude: 180 };
+
+  function Page({ insets, place }: { insets: MapViewInsets; place: MapPoint | null }) {
+    return (
+      <>
+        <CenterInUncovered insets={insets} flight={flight} keepInView={place} />
+        <Recenter lat={370} lng={180} zoom={15} flight={flight} />
+      </>
+    );
+  }
+  const flight = { current: { restart: null } as MapFlight };
+  beforeEach(() => {
+    flight.current = { restart: null };
+  });
+
+  it('brings it in once the first view is there', () => {
+    render(<Page insets={HALF_SHEET} place={COVERED} />);
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+
+    act(() => map.endMove());
+
+    expect(map.easeTo).toHaveBeenCalledTimes(2);
+    expect(map.easeTo).toHaveBeenLastCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it('brings it in again when it is chosen anew', () => {
+    const { rerender } = render(<Page insets={HALF_SHEET} place={COVERED} />);
+    act(() => map.endMove());
+    act(() => map.endMove());
+    rerender(<Page insets={HALF_SHEET} place={null} />);
+    map.easeTo.mockClear();
+
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+
+  it("brings it in after the page's own move, when it was chosen during that move", () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
+
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [180, 370] }));
+    act(() => map.endMove());
+
+    expect(map.easeTo).toHaveBeenLastCalledWith({ padding: HALF_SHEET, center: [180, 560], duration: 280 });
+  });
+});
+
 describe('FocusedMarkerInView', () => {
   /** A marker of 44 px around the given point, with a button as the page's markers have. */
   function addMarker(x: number, y: number) {
@@ -223,6 +272,20 @@ describe('FocusedMarkerInView', () => {
     );
   });
 
+  it('is not misled by the scroll with which the browser reaches a marker outside the map', () => {
+    const button = addMarker(180, 850);
+    const { container } = map.state;
+    // The browser has scrolled the clipped map box by the time the focus event comes; MapLibre undoes it later.
+    button.parentElement!.getBoundingClientRect = () => new DOMRect(158, 828 - container.scrollTop, 44, 44);
+    container.scrollTop = 600;
+    document.elementFromPoint = () => button;
+    render(<FocusedMarkerInView insets={HALF_SHEET} />);
+
+    button.focus();
+
+    expect(map.panBy).toHaveBeenCalledWith([0, 850 - 236], { duration: 200 }, expect.anything());
+  });
+
   it("brings out a marker that lies in the free part, but under one of the page's cards", () => {
     const button = addMarker(180, 200);
     const card = document.createElement('div');
@@ -232,6 +295,21 @@ describe('FocusedMarkerInView', () => {
     button.focus();
 
     expect(map.panBy).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a marker past a card that covers the middle of the free part', () => {
+    const button = addMarker(180, 600);
+    const card = document.createElement('div');
+    // The card covers everything below 200: the middle of the free part, at 236, too.
+    document.elementFromPoint = (_, y) => (y < 200 ? map.state.container : card);
+    render(<FocusedMarkerInView insets={HALF_SHEET} />);
+
+    button.focus();
+
+    const [[x, y]] = map.panBy.mock.calls[0] as unknown as [[number, number]];
+    expect(180 - x).toBeCloseTo(180);
+    expect(600 - y).toBeGreaterThan(88 + 20);
+    expect(600 - y).toBeLessThan(200 - 20);
   });
 
   it('leaves the map still for a marker in plain view', () => {
