@@ -1,5 +1,5 @@
 import { Button, Icon, SkeletonBlock, cn } from '@parkio/ui';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ActiveParkingSessionDetailsProps } from './ActiveParkingSessionDetails';
 import { useParkingParts } from './parkingParts';
@@ -7,8 +7,7 @@ import { useParkingParts } from './parkingParts';
 /** The running parking record on the map. Its file loads once there is a record to show. */
 export function ActiveParkingSessionCard(props: ActiveParkingSessionDetailsProps) {
   const { t } = useTranslation('common');
-  const { parts, failed, retry } = useParkingParts();
-  const [retried, setRetried] = useState(false);
+  const { parts, failed, retried, retry } = useParkingParts();
   const place = useRef<HTMLDivElement>(null);
   return (
     <div ref={place} tabIndex={-1} className="outline-none">
@@ -19,7 +18,6 @@ export function ActiveParkingSessionCard(props: ActiveParkingSessionDetailsProps
           onRetry={() => {
             // The pressed button goes away: the keyboard stays with the card, not at the page's start.
             place.current?.focus();
-            setRetried(true);
             retry();
           }}
         />
@@ -28,10 +26,10 @@ export function ActiveParkingSessionCard(props: ActiveParkingSessionDetailsProps
         // card fades in as it does after the record itself has been read.
         <div
           role="status"
-          aria-label={t('actions.loading')}
-          className={retried ? 'pointer-events-auto rounded-3xl glass-panel p-md shadow-deep' : 'sr-only'}
+          className={retried ? 'pointer-events-auto rounded-3xl glass-panel p-md shadow-deep' : undefined}
         >
-          <SkeletonBlock className="h-64 w-full" rounded="2xl" />
+          <span className="sr-only">{t('actions.loading')}</span>
+          {retried ? <SkeletonBlock className="h-64 w-full" rounded="2xl" /> : null}
         </div>
       )}
     </div>

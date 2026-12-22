@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import { useCallback, useEffect, useState } from 'react';
 import { offerReloadWhenGone } from '@/app/onDemandFile';
+import { failedFileState } from '@/lib/chunkReload';
 import { importAgain } from '@/lib/importAgain';
 import { showErrorWithReload } from '@/lib/toast';
 
@@ -13,7 +14,6 @@ type ParkingParts = Pick<typeof import('./parkingOnDemand'), 'ActiveParkingSessi
 
 let loaded: ParkingParts | null = null;
 let asked: Promise<ParkingParts> | null = null;
-let failures = 0;
 
 function ask(): Promise<ParkingParts> {
   asked ??= importAgain<ParkingParts>(async () => {
@@ -29,20 +29,17 @@ function ask(): Promise<ParkingParts> {
 /** The parts once their file is there; they stay for the tab. */
 export const loadedParkingParts = () => loaded;
 
+/** Asks for the file, for what is shown next. A failure is reported and rejects; the next call asks again. */
+export const loadParkingParts = () => offerReloadWhenGone(ask);
+
 /**
- * Asks for the file, for what is shown next. A failure is reported and rejects; the next call asks
- * again. When that fails too, the page offers its reload, which also helps when a file that this
- * one imports has failed (see `importAgain`).
+ * Offers the reload of the page to a driver who has asked again in vain: it also helps when a file
+ * that this one imports has failed (see `importAgain`). For a file that is gone, `loadParkingParts`
+ * has offered it.
  */
-export async function loadParkingParts(): Promise<ParkingParts> {
-  try {
-    return await offerReloadWhenGone(ask);
-  } catch (error: unknown) {
-    failures += 1;
-    if (failures > 1 && navigator.onLine) {
-      showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
-    }
-    throw error;
+export async function offerReloadAfterRetry(error: unknown): Promise<void> {
+  if (navigator.onLine && (await failedFileState(error)) === 'failed') {
+    showErrorWithReload(i18n.t('common:appUpdate.notLoaded'), i18n.t('common:appUpdate.reload'));
   }
 }
 
@@ -53,6 +50,7 @@ export const preloadParkingParts = () => void ask().catch(() => undefined);
 export function useParkingParts() {
   const [parts, setParts] = useState(loadedParkingParts);
   const [failed, setFailed] = useState(false);
+  const [retried, setRetried] = useState(false);
   const missing = parts === null;
 
   useEffect(() => {
@@ -60,12 +58,20 @@ export function useParkingParts() {
     let shown = true;
     loadParkingParts().then(
       (arrived) => shown && setParts(arrived),
-      () => shown && setFailed(true),
+      (error: unknown) => {
+        if (!shown) return;
+        setFailed(true);
+        if (retried) void offerReloadAfterRetry(error);
+      },
     );
     return () => {
       shown = false;
     };
-  }, [failed, missing]);
+  }, [failed, missing, retried]);
 
-  return { parts, failed, retry: useCallback(() => setFailed(false), []) };
+  const retry = useCallback(() => {
+    setRetried(true);
+    setFailed(false);
+  }, []);
+  return { parts, failed, retried, retry };
 }

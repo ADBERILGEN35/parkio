@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation } from 'react-router-dom';
 import { focusPageContent } from '@/components/routeFocus';
 import { useHeldParkingSession } from '@/data/hooks/useHeldParkingSession';
+import { importAgain } from '@/lib/importAgain';
 import { DesktopNav } from './DesktopNav';
 import { MobileNav } from './MobileNav';
 
@@ -11,7 +12,7 @@ import { MobileNav } from './MobileNav';
 // of the card's file, as a file of its own is so small that the build folds it into the start-up files.
 // The bar is an extra: when its file cannot be loaded, the page goes on without it.
 const ActiveParkingBar = lazy<ComponentType<{ session: ParkingSessionResponse }>>(() =>
-  import('@/components/parking/parkingOnDemand').then(
+  importAgain(() => import('@/components/parking/parkingOnDemand')).then(
     (module) => ({ default: module.ActiveParkingBar }),
     () => ({ default: () => null }),
   ),

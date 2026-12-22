@@ -8,6 +8,9 @@ let requests = 0;
  * request, so a retry of `load` alone never works there. An error that names no file (WebKit) is
  * passed on. So is the first failure when the second request fails too: the file is gone, the
  * connection is, or a file that this one imports has failed, and then only a reload helps.
+ *
+ * The answer to the new address is the built file itself, so what `load` gives has to be named as
+ * the file's own exports are.
  */
 export async function importAgain<T>(
   load: () => Promise<T>,

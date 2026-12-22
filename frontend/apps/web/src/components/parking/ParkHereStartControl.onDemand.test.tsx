@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -11,13 +11,14 @@ import { ParkHereStartControl } from './ParkHereStartControl';
  * The dialog's file, which stays for the tab once it is there: these tests run in this order, in a
  * file of their own.
  */
-const file = vi.hoisted(() => ({ fails: true, answered: Promise.resolve() }));
+const file = vi.hoisted(() => ({ fails: true, asked: 0, answered: Promise.resolve() }));
 
 vi.mock('./parkingOnDemand', async (importOriginal) => {
   const { ParkHerePinDialog } = await importOriginal<typeof import('./parkingOnDemand')>();
   return {
     ActiveParkingSessionDetails: () => null,
     get ParkHerePinDialog() {
+      file.asked += 1;
       if (file.fails) throw new TypeError('Failed to fetch dynamically imported module: /assets/Pin.js');
       return ParkHerePinDialog;
     },
@@ -36,9 +37,10 @@ vi.mock('@/app/onDemandFile', async (importOriginal) => {
 
 vi.mock('@/components/map/lazyMaps', () => ({ LazyMapPicker: () => <div>map</div> }));
 
-
 beforeEach(() => {
+  file.asked = 0;
   vi.spyOn(toast, 'showError').mockReset().mockImplementation(() => undefined);
+  vi.spyOn(toast, 'showErrorWithReload').mockReset().mockImplementation(() => undefined);
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
   // The failed file is still on the server: a failed request, not a new release.
   server.use(http.head('*/assets/Pin.js', () => new HttpResponse(null)));
@@ -60,30 +62,82 @@ function holdFile() {
   return () => act(async () => answer());
 }
 
-it('says so when the dialog does not arrive, and can be pressed again', async () => {
+const NOT_ARRIVED =
+  "Couldn't open the window for marking your car's place. Check your connection and press “I parked” again.";
+
+/** Long enough for the check of a failed file, which the test server answers at once. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+it('asks for the dialog at the press, while the location is still being found', async () => {
+  const getCurrentPosition = vi.fn();
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
   const { cta } = renderControl();
+  expect(file.asked).toBe(0);
   await userEvent.setup().click(cta);
 
-  await waitFor(() =>
-    expect(toast.showError).toHaveBeenCalledWith(
-      "Couldn't open the window for marking your car's place. Check your connection and press “I parked” again.",
-    ),
-  );
+  await waitFor(() => expect(file.asked).toBe(1));
+  expect(getCurrentPosition).toHaveBeenCalledOnce();
+  expect(cta).toHaveTextContent('Locating…');
+});
+
+it('says so when the dialog does not arrive, can be pressed again, and then offers the reload', async () => {
+  const { cta } = renderControl();
+  const user = userEvent.setup();
+  await user.click(cta);
+
+  await waitFor(() => expect(toast.showError).toHaveBeenCalledWith(NOT_ARRIVED));
   expect(cta).toHaveAttribute('aria-disabled', 'false');
   expect(cta).toHaveFocus();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await settle();
+  expect(toast.showErrorWithReload).not.toHaveBeenCalled();
+
+  await user.click(cta);
+  await waitFor(() =>
+    expect(toast.showErrorWithReload).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Part of Parkio could not be loaded/),
+      'Reload',
+    ),
+  );
+  expect(toast.showError).toHaveBeenCalledTimes(2);
 });
 
 it('says nothing to a driver who signed out while the dialog loaded', async () => {
-  const answer = holdFile();
   const { cta, runtime } = renderControl();
-  await userEvent.setup().click(cta);
+  const user = userEvent.setup();
+  await user.click(cta);
+  await waitFor(() => expect(toast.showError).toHaveBeenCalledOnce());
+
+  const answer = holdFile();
+  await user.click(cta);
   expect(cta).toHaveAttribute('aria-busy', 'true');
   act(() => resetAuth(runtime));
   await answer();
 
   await waitFor(() => expect(cta).toHaveAttribute('aria-disabled', 'false'));
-  expect(toast.showError).not.toHaveBeenCalled();
+  await settle();
+  expect(toast.showError).toHaveBeenCalledOnce();
+  expect(toast.showErrorWithReload).not.toHaveBeenCalled();
+});
+
+it('stops waiting for a dialog that takes too long', async () => {
+  const answer = holdFile();
+  const { cta } = renderControl();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(cta);
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+    // The location is not being looked for any more.
+    expect(cta).toHaveTextContent('Loading…');
+    expect(toast.showError).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(toast.showError).toHaveBeenCalledExactlyOnceWith(NOT_ARRIVED);
+    expect(cta).toHaveAttribute('aria-disabled', 'false');
+  } finally {
+    vi.useRealTimers();
+  }
+  await answer();
 });
 
 it('stays busy until the dialog is there, which then takes the focus and gives it back', async () => {

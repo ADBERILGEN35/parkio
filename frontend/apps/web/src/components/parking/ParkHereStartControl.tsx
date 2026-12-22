@@ -20,15 +20,18 @@ import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
 import { acquireBrowserPosition } from './acquireBrowserPosition';
 import type { PinQuestion } from './ParkHerePinDialog';
-import { loadParkingParts, loadedParkingParts, preloadParkingParts } from './parkingParts';
+import { loadParkingParts, loadedParkingParts, offerReloadAfterRetry, preloadParkingParts } from './parkingParts';
 
-export type ParkHerePhase = 'idle' | 'locating' | 'saving';
+export type ParkHerePhase = 'idle' | 'locating' | 'loading' | 'saving';
 
 /**
  * Above this the car could be shown in another street: a desktop without GPS is often located by its
  * network, kilometres off.
  */
 const MAX_ACCURACY_METERS = 100;
+
+/** How long a press waits for the dialog's file. One that comes later is there for the next press. */
+const DIALOG_WAIT_MS = 10_000;
 
 export interface ParkHereStartControlProps {
   className?: string;
@@ -52,8 +55,9 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const [phase, setPhase] = useState<ParkHerePhase>('idle');
   const [question, setQuestion] = useState<PinQuestion | null>(null);
   const inFlightRef = useRef(false);
+  const missedDialogRef = useRef(false);
 
-  const busy = phase === 'locating' || phase === 'saving';
+  const busy = phase !== 'idle';
 
   const start = useCallback(async (marked?: LatLng) => {
     if (inFlightRef.current) return;
@@ -61,14 +65,23 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
 
     // The button stays busy until the dialog is there, so the dialog takes the focus from the button.
     const ask = async (next: PinQuestion) => {
-      const arrived = await loadParkingParts().then(
-        () => true,
-        () => false,
-      );
+      if (!loadedParkingParts()) setPhase('loading');
+      let failure: unknown;
+      await Promise.race([
+        loadParkingParts().catch((error: unknown) => {
+          failure = error;
+        }),
+        new Promise((resolve) => setTimeout(resolve, DIALOG_WAIT_MS)),
+      ]);
       setPhase('idle');
       if (!authStore.getState().isAuthenticated) return;
-      if (arrived) setQuestion(next);
-      else showError(t('parkingSession.start.pinFailed'));
+      if (loadedParkingParts()) {
+        setQuestion(next);
+        return;
+      }
+      showError(t('parkingSession.start.pinFailed'));
+      if (failure && missedDialogRef.current) void offerReloadAfterRetry(failure);
+      missedDialogRef.current = true;
     };
 
     try {
@@ -162,9 +175,11 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const label =
     phase === 'locating'
       ? t('parkingSession.start.locating')
-      : phase === 'saving'
-        ? t('parkingSession.start.saving')
-        : t('parkingSession.start.cta');
+      : phase === 'loading'
+        ? t('common:actions.loading')
+        : phase === 'saving'
+          ? t('parkingSession.start.saving')
+          : t('parkingSession.start.cta');
 
   const PinDialog = loadedParkingParts()?.ParkHerePinDialog;
   const button = (
