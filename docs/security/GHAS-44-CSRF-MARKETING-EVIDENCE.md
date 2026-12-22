@@ -27,9 +27,9 @@ GitHub Advanced Security check-run `109092933811` on head `9159c794…` conclude
 | `POST /api/v1/auth/login` | no | sets (browser path) | `validateOriginIfPresent` |
 | `POST /api/v1/auth/refresh-token` | yes (non-mobile) | rotates | **`validateOrigin` required** |
 | `POST /api/v1/auth/logout` | yes (non-mobile) | clears | **`validateOrigin` required** |
-| `POST /api/v1/auth/logout-all` | ignores cookie; needs Bearer | clears cookies if browser | **`validateOrigin` required** when non-mobile |
-| `POST /api/v1/auth/reset-password` | no | clears | `validateOriginIfPresent` |
-| `POST /api/v1/auth/change-password` | Bearer | clears | `validateOriginIfPresent` |
+| `POST /api/v1/auth/logout-all` | ignores cookie; needs Bearer | no | **`validateOrigin` required** when non-mobile |
+| `POST /api/v1/auth/reset-password` | no | no | `validateOriginIfPresent` |
+| `POST /api/v1/auth/change-password` | Bearer | no | `validateOriginIfPresent` |
 
 Cookie attributes (production defaults): **HttpOnly**, **Secure**, **SameSite=Strict**, host-only, path-scoped to `/api/v1/auth/refresh-token` and `/api/v1/auth/logout`.
 

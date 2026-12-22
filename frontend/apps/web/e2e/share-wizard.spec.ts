@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { E2E_PASSWORD } from './fixtures/credentials';
+import { E2E_NEW_PASSWORD, E2E_PASSWORD } from './fixtures/credentials';
 import { createTestPng, testPhotoFile } from './fixtures/photo';
 
 /**
@@ -61,6 +61,10 @@ async function installBackend(
     if (!backend.signedIn) return refused();
     if (method === 'POST' && path === '/auth/refresh-token') return session();
     if (method === 'GET' && path === '/auth/me') return json(backend.signedIn);
+    if (method === 'POST' && path === '/auth/change-password') {
+      backend.signedIn = null;
+      return route.fulfill({ status: 204 });
+    }
     if (method === 'GET' && path === '/notifications/me/unread-count') return json({ count: 0 });
     if (method === 'POST' && path === '/media/upload') {
       backend.uploads += 1;
@@ -342,6 +346,27 @@ test.describe('a session that ends while sharing', () => {
     await expect(page.getByText(/Oturumunuz sona erdi/)).toBeVisible();
     await expect.poll(() => storedDraft(page)).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem('parkio.signedOutEverywhere'))).toBeNull();
+  });
+
+  test('a password change in another tab keeps them for the way back', async ({ page, context }) => {
+    const backend = await installBackend(page);
+    await openWizard(page);
+    await choosePhoto(page);
+    await pressNext(page);
+    await page.getByLabel('Adres (isteğe bağlı)').fill('4 numaralı kapı');
+    const otherTab = await context.newPage();
+    await installBackend(otherTab, backend);
+
+    await otherTab.goto('/profile');
+    await otherTab.getByLabel('Mevcut şifre').fill(E2E_PASSWORD);
+    await otherTab.getByLabel('Yeni şifre', { exact: true }).fill(E2E_NEW_PASSWORD);
+    await otherTab.getByLabel('Yeni şifreyi onayla').fill(E2E_NEW_PASSWORD);
+    await otherTab.getByRole('button', { name: 'Şifreyi değiştir' }).click();
+
+    await expect(page).toHaveURL(/\/login\?/);
+    await expect(page.getByText(/Oturumunuz sona erdi/)).toBeVisible();
+    await signIn(page, FIRST.email);
+    await expect(page.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
   });
 
   test('another account that signs out of all devices leaves them to their owner', async ({ page, context }) => {

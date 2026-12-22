@@ -49,7 +49,10 @@ beforeEach(() => {
   signInAs(runtime, ['USER']);
   vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
   vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
-  server.use(http.get(`${API_BASE}/users/me`, () => HttpResponse.json(profile)));
+  server.use(
+    http.get(`${API_BASE}/users/me`, () => HttpResponse.json(profile)),
+    http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 204 })),
+  );
 });
 
 afterEach(() => {

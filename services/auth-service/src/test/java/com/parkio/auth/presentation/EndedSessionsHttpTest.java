@@ -2,10 +2,12 @@ package com.parkio.auth.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,12 +17,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.LoginFailureTracker;
+import com.parkio.auth.application.PasswordResetLimiter;
 import com.parkio.auth.application.admin.AdminApplicationService;
+import com.parkio.auth.application.command.ForgotPasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
 import com.parkio.auth.application.command.LogoutCommand;
 import com.parkio.auth.application.command.RegisterCommand;
 import com.parkio.auth.application.command.VerifyEmailCommand;
 import com.parkio.auth.application.port.EmailVerificationSender;
+import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.application.port.RefreshTokenHasher;
 import com.parkio.auth.application.port.RefreshTokenRepository;
 import com.parkio.auth.application.result.AuthResult;
@@ -38,6 +43,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -94,6 +101,12 @@ class EndedSessionsHttpTest {
 
     @MockitoBean
     private EmailVerificationSender emailVerificationSender;
+
+    @MockitoBean
+    private PasswordResetEmailSender passwordResetEmailSender;
+
+    @MockitoBean
+    private PasswordResetLimiter passwordResetLimiter;
 
     @BeforeEach
     void seedUserRole() {
@@ -283,53 +296,105 @@ class EndedSessionsHttpTest {
                 .andExpect(status().isNoContent());
     }
 
-    @Test
-    void signingOutEverywhereKeepsTheCookieOfAnotherAccount() throws Exception {
-        AuthResult caller = registerVerifiedAndLogin(uniqueEmail("everywhere-caller"));
-        AuthResult other = registerVerifiedAndLogin(uniqueEmail("everywhere-cookie-owner"));
+    /** The web requests that end every session of an account. A browser sends none of them the refresh cookie. */
+    private enum EndsEverySession { CHANGE_PASSWORD, LOGOUT_ALL, RESET_PASSWORD }
 
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/logout-all")
-                        .header("X-Gateway-Auth", GATEWAY_SECRET)
-                        .header("Origin", ALLOWED_ORIGIN)
-                        .header("Authorization", "Bearer " + caller.accessToken())
-                        .cookie(new Cookie(REFRESH_COOKIE, other.refreshToken())))
-                .andExpect(status().isNoContent())
-                .andReturn();
+    /**
+     * The answer can arrive after another account has signed in on the browser. Expiring the refresh cookie would
+     * then sign that account out, and the request does not show whose cookie the browser holds.
+     */
+    @ParameterizedTest
+    @EnumSource(EndsEverySession.class)
+    void endingEverySessionLeavesTheBrowsersCookieAlone(EndsEverySession action) throws Exception {
+        AuthResult session = registerVerifiedAndLogin(uniqueEmail("cookie-stays"));
 
-        assertThat(clearsRefreshCookie(result)).isFalse();
-        assertThat(tokenOf(other).isRevoked()).isFalse();
-        assertThat(tokenOf(caller).isRevoked()).isTrue();
+        MvcResult result = mockMvc.perform(fromTheWeb(action, session)).andExpect(status().isNoContent()).andReturn();
+
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(cookie -> cookie.startsWith(REFRESH_COOKIE + "="));
+        assertThat(tokenOf(session).isRevoked()).isTrue();
     }
 
-    @Test
-    void signingOutEverywhereClearsTheCallersOwnCookie() throws Exception {
-        AuthResult caller = registerVerifiedAndLogin(uniqueEmail("everywhere-own-cookie"));
+    /** The cookie left behind is refused once, by the next page load, which drops it. It ends nothing else. */
+    @ParameterizedTest
+    @EnumSource(EndsEverySession.class)
+    void theCookieLeftBehindIsRefusedAndDroppedAndEndsNothing(EndsEverySession action) throws Exception {
+        String email = uniqueEmail("cookie-left");
+        AuthResult ended = registerVerifiedAndLogin(email);
+        UUID userId = ended.user().id();
+        mockMvc.perform(fromTheWeb(action, ended)).andExpect(status().isNoContent());
+        String password = action == EndsEverySession.LOGOUT_ALL ? PASSWORD : NEW_PASSWORD;
+        AuthResult signedInAgain = authService.login(new LoginCommand(email, password, null));
+        long epoch = authService.sessionEpoch(userId);
 
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/logout-all")
-                        .header("X-Gateway-Auth", GATEWAY_SECRET)
-                        .header("Origin", ALLOWED_ORIGIN)
-                        .header("Authorization", "Bearer " + caller.accessToken())
-                        .cookie(new Cookie(REFRESH_COOKIE, caller.refreshToken())))
+        MvcResult result = mockMvc.perform(cookieRequest("/api/v1/auth/refresh-token", ended))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"))
+                .andReturn();
+
+        assertThat(clearsRefreshCookie(result)).isTrue();
+        assertThat(tokenOf(signedInAgain).isRevoked()).isFalse();
+        assertThat(authService.sessionEpoch(userId)).isEqualTo(epoch);
+        assertThat(sessionEndEvents(userId)).hasSize(1);
+    }
+
+    /** The web app signs its browser out after such an answer: the cookie left behind goes then. */
+    @ParameterizedTest
+    @EnumSource(EndsEverySession.class)
+    void aWebSignOutAfterwardsDropsTheCookieLeftBehind(EndsEverySession action) throws Exception {
+        AuthResult ended = registerVerifiedAndLogin(uniqueEmail("cookie-signed-out"));
+        mockMvc.perform(fromTheWeb(action, ended)).andExpect(status().isNoContent());
+
+        MvcResult result = mockMvc.perform(webLogout(ended, expectedUser(ended.user().id())))
                 .andExpect(status().isNoContent())
                 .andReturn();
 
         assertThat(clearsRefreshCookie(result)).isTrue();
     }
 
+    private MockHttpServletRequestBuilder fromTheWeb(EndsEverySession action, AuthResult session) {
+        MockHttpServletRequestBuilder request = switch (action) {
+            case CHANGE_PASSWORD -> post("/api/v1/auth/change-password")
+                    .header("Authorization", "Bearer " + session.accessToken())
+                    .content("{\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}".formatted(PASSWORD, NEW_PASSWORD));
+            case LOGOUT_ALL -> post("/api/v1/auth/logout-all")
+                    .header("Authorization", "Bearer " + session.accessToken());
+            case RESET_PASSWORD -> post("/api/v1/auth/reset-password")
+                    .content("{\"token\":\"%s\",\"newPassword\":\"%s\"}"
+                            .formatted(resetToken(session.user().email()), NEW_PASSWORD));
+        };
+        return request
+                .header("X-Gateway-Auth", GATEWAY_SECRET)
+                .header("Origin", ALLOWED_ORIGIN)
+                .contentType("application/json");
+    }
+
+    private String resetToken(String email) {
+        clearInvocations(passwordResetEmailSender);
+        when(passwordResetLimiter.tryAcquire(anyString())).thenReturn(true);
+        authService.forgotPassword(new ForgotPasswordCommand(email));
+        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+        verify(passwordResetEmailSender).sendResetLink(eq(email), token.capture(), any());
+        return token.getValue();
+    }
+
     private MockHttpServletRequestBuilder webLogout(AuthResult signedIn, String body) throws Exception {
+        return cookieRequest("/api/v1/auth/logout", signedIn).contentType("application/json").content(body);
+    }
+
+    /** A browser's request to an endpoint that the refresh cookie is sent to. */
+    private MockHttpServletRequestBuilder cookieRequest(String path, AuthResult signedIn) throws Exception {
         MvcResult csrf = mockMvc.perform(get("/api/v1/auth/csrf")
                         .header("X-Gateway-Auth", GATEWAY_SECRET)
                         .header("Origin", ALLOWED_ORIGIN))
                 .andExpect(status().isOk())
                 .andReturn();
         String token = objectMapper.readTree(csrf.getResponse().getContentAsString()).get("token").asText();
-        return post("/api/v1/auth/logout")
+        return post(path)
                 .header("X-Gateway-Auth", GATEWAY_SECRET)
                 .header("Origin", ALLOWED_ORIGIN)
                 .header("X-XSRF-TOKEN", token)
-                .cookie(new Cookie(REFRESH_COOKIE, signedIn.refreshToken()), csrf.getResponse().getCookie("XSRF-TOKEN"))
-                .contentType("application/json")
-                .content(body);
+                .cookie(new Cookie(REFRESH_COOKIE, signedIn.refreshToken()), csrf.getResponse().getCookie("XSRF-TOKEN"));
     }
 
     private static String expectedUser(UUID userId) {

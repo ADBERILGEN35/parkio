@@ -72,7 +72,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * {@code 127.0.0.1} attacker document does not attach the localhost Strict cookie
  * (verified from the server-received Cookie header); forged
  * {@code X-Parkio-Client: mobile} with a browser Origin stays on the cookie path; rejected
- * cross-site attempts leave the refresh row for legitimate logout (no reuse/epoch bump).
+ * cross-site attempts leave the refresh row for legitimate logout (no reuse/epoch bump); the
+ * refresh cookie goes with neither logout-all nor change-password, and an answer of theirs that
+ * arrives after another account has signed in leaves that account's cookie in place.
  *
  * <p><b>Not proven:</b> gateway CORS/credentials, TLS sibling hosts, production
  * non-exposure of {@code X-Gateway-Auth} (lab pages inject the test secret). Missing Origin
@@ -155,6 +157,11 @@ class CookieCsrfChromiumAcceptanceIT {
         String email = "csrf-browser-" + UUID.randomUUID() + "@example.com";
         registerAndVerify(email);
 
+        String lateEmail = "csrf-late-" + UUID.randomUUID() + "@example.com";
+        registerAndVerify(lateEmail);
+        String nextEmail = "csrf-next-" + UUID.randomUUID() + "@example.com";
+        registerAndVerify(nextEmail);
+
         String authBase = "http://localhost:" + authPort;
         LAB.rewritePages(authBase, GATEWAY_SECRET);
 
@@ -177,6 +184,8 @@ class CookieCsrfChromiumAcceptanceIT {
         env.put("PARKIO_CSRF_APP_ORIGIN", LAB.appOrigin());
         env.put("PARKIO_CSRF_EVIL_ORIGIN", LAB.evilOrigin());
         env.put("PARKIO_CSRF_EMAIL", email);
+        env.put("PARKIO_CSRF_LATE_EMAIL", lateEmail);
+        env.put("PARKIO_CSRF_NEXT_EMAIL", nextEmail);
         env.put("PARKIO_CSRF_PASSWORD", PASSWORD);
         env.put("PARKIO_CSRF_RESULT_FILE", resultFile.toAbsolutePath().toString());
         env.put("PARKIO_CSRF_PLAYWRIGHT_PACKAGE", playwrightPackage.toAbsolutePath().toString());
@@ -200,6 +209,15 @@ class CookieCsrfChromiumAcceptanceIT {
         assertThat(result.path("checks").path("crossSiteRefreshStatus").asInt()).isNotEqualTo(200);
         assertThat(result.path("checks").path("crossSiteLogoutStatus").asInt())
                 .isNotIn(200, 204);
+
+        assertThat(LAB.sessionEndingPosts()).extracting(LabRequest::path)
+                .containsExactly("/api/v1/auth/logout-all", "/api/v1/auth/change-password");
+        assertThat(LAB.sessionEndingPosts()).allSatisfy(post ->
+                assertThat(post.cookieHeader())
+                        .as("server-received Cookie on %s", post.path())
+                        .doesNotContain("parkio_refresh="));
+        assertThat(result.path("checks").path("nextAccountCookieKept").asBoolean()).isTrue();
+        assertThat(result.path("checks").path("nextAccountRefresh").asInt()).isEqualTo(200);
 
         List<LabRequest> crossSitePosts = LAB.crossSitePosts();
         assertThat(crossSitePosts).extracting(LabRequest::path)
@@ -291,6 +309,11 @@ class CookieCsrfChromiumAcceptanceIT {
                         || "/api/v1/auth/logout".equals(request.getRequestURI()))) {
                 LAB.recordCrossSitePost(request.getRequestURI(), request.getHeader("Cookie"));
             }
+            if ("POST".equalsIgnoreCase(request.getMethod())
+                    && ("/api/v1/auth/logout-all".equals(request.getRequestURI())
+                        || "/api/v1/auth/change-password".equals(request.getRequestURI()))) {
+                LAB.recordSessionEndingPost(request.getRequestURI(), request.getHeader("Cookie"));
+            }
             if (origin != null
                     && (origin.equals(LAB.appOrigin()) || origin.equals(LAB.evilOrigin()))) {
                 response.setHeader("Access-Control-Allow-Origin", origin);
@@ -320,6 +343,7 @@ class CookieCsrfChromiumAcceptanceIT {
         private final String appOrigin;
         private final String evilOrigin;
         private final List<LabRequest> crossSitePosts = new CopyOnWriteArrayList<>();
+        private final List<LabRequest> sessionEndingPosts = new CopyOnWriteArrayList<>();
         private volatile byte[] appHtml;
         private volatile byte[] evilHtml;
 
@@ -371,6 +395,14 @@ class CookieCsrfChromiumAcceptanceIT {
 
         List<LabRequest> crossSitePosts() {
             return List.copyOf(crossSitePosts);
+        }
+
+        void recordSessionEndingPost(String path, String cookieHeader) {
+            sessionEndingPosts.add(new LabRequest(path, cookieHeader == null ? "" : cookieHeader));
+        }
+
+        List<LabRequest> sessionEndingPosts() {
+            return List.copyOf(sessionEndingPosts);
         }
 
         void rewritePages(String authBase, String gatewaySecret) {

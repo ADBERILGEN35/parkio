@@ -219,9 +219,14 @@ restore after suspension does not resurrect old access tokens.
 
 `POST /api/v1/auth/logout-all` (authenticated; identified by the access token, not the
 refresh cookie/body token) revokes every active refresh-token family for the caller with reason
-`LOGOUT`, bumps the session epoch, and clears both refresh cookie paths for web, unless the
-presented cookie is a live session of another account (another tab signed in since). It is
-idempotent.
+`LOGOUT` and bumps the session epoch. It is idempotent.
+
+`logout-all`, `change-password` and `reset-password` leave the browser's refresh cookie in place. A
+browser never sends them the cookie (its paths are `refresh-token` and `logout`), and their answer can
+arrive after another account has signed in there, whose cookie it would expire. The cookie left behind
+holds a revoked token: the next `refresh-token` answers `401 INVALID_REFRESH_TOKEN` and the next `logout`
+`204`, both clear it, and neither ends another session. After a `logout-all` or a `change-password` the web
+app sends that `logout` at once.
 
 `POST /api/v1/auth/logout` takes an optional `expectedUserId` in its body: when the presented
 refresh token is a live session of another account, it ends nothing, keeps the cookie and
@@ -255,7 +260,7 @@ The token is hashed before lookup, must be unexpired and unused, and is marked
 consumed in the same credential-rotation flow. The existing `PasswordPolicy` is
 enforced, so reset cannot weaken registration rules. On success, auth-service
 updates the password hash, revokes every active refresh-token family with reason
-`PASSWORD_CHANGED`, bumps `session_epoch`, and clears refresh-cookie paths. Old
+`PASSWORD_CHANGED` and bumps `session_epoch`. Old
 access tokens are rejected by the gateway once its epoch cache refreshes. Reusing
 or presenting an expired reset token returns the generic `INVALID_RESET_TOKEN`;
 the raw token and hash are not included in responses or production logs.
@@ -268,8 +273,8 @@ exactly like it, see
 `docs/architecture/login-throttling.md`), applies the same password policy to the
 new password, refuses one equal to the current password (`400 PASSWORD_UNCHANGED`,
 nothing is revoked), then performs the
-same session invalidation as reset-password: all refresh families are revoked,
-`session_epoch` is bumped, and refresh cookies are cleared. The current browser
+same session invalidation as reset-password: all refresh families are revoked and
+`session_epoch` is bumped. The current browser
 must sign in again after a successful change; this intentionally avoids leaving a
 possibly compromised current session alive.
 

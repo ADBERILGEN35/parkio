@@ -1172,6 +1172,13 @@ describe('a sign-out while a refresh is in flight', () => {
       this.jar = cookie;
     }
 
+    /** A password change, or a sign-out of all devices: the browser keeps its cookie, which holds nothing now. */
+    endEverySessionOf(account: User) {
+      for (const [cookie, owner] of this.owners) {
+        if (owner.id === account.id) this.accepted.delete(cookie);
+      }
+    }
+
     /** Whether the browser holds a refresh cookie that the server would still accept. */
     get liveCookieInBrowser(): boolean {
       return this.jar !== null && this.accepted.has(this.jar);
@@ -2844,6 +2851,96 @@ describe('a sign-out while a refresh is in flight', () => {
       expect(server.sent).toEqual(['refresh cookie-1', 'logout cookie-2']);
       expect(server.liveCookieInBrowser).toBe(false);
       expect(tabA.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // The answer to a password change, a reset or a sign-out of all devices can arrive late: whoever
+  // has signed in on this browser by then stays signed in.
+  describe('once the server has ended every session of an account', () => {
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('signs out this tab and the account\'s other tabs, and drops the cookie left behind (%s)', async (_label, withLocks) => {
+      if (withLocks) installLocks();
+      const tab = openTab(true);
+      const otherTab = openTab(true);
+      server.endEverySessionOf(user);
+
+      tab.session.destroyLocalSession();
+      deliverPendingSignOut();
+
+      expect(tab.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(otherTab.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      await settle();
+      expect(tab.sync.broadcastSessionDestruction).toHaveBeenCalledTimes(1);
+      expect(server.sent).toEqual(['logout cookie-1']);
+      expect(server.jar).toBeNull();
+      // Nothing is left to ask the server on the next page load.
+      const visit = await nextPageLoad();
+      expect(visit.store.getState().lifecycle).toBe('anonymous');
+      expect(server.sent).toEqual(['logout cookie-1']);
+    });
+
+    it.each([
+      ['Web Locks', true],
+      ['no Web Locks', false],
+    ])('signs out only this tab when another account has signed in in another one (%s)', async (_label, withLocks) => {
+      if (withLocks) installLocks();
+      const tab = openTab(true);
+      const nextAccountsTab = openTab(false);
+      await nextAccountsTab.session.signIn(() => server.signInAsB());
+      server.endEverySessionOf(user);
+
+      tab.session.destroyLocalSession();
+      deliverPendingSignOut();
+      await settle();
+
+      expect(tab.store.getState()).toMatchObject({ accessToken: null, user: null, lifecycle: 'anonymous' });
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(nextAccountsTab.store.getState().user?.id).toBe(replacementUser.id);
+      expect(server.liveCookieInBrowser).toBe(true);
+      // Nor does a late 401 here turn this tab into that account.
+      await expect(tab.session.refreshThroughSdk()).resolves.toBeNull();
+      expect(tab.store.getState().lifecycle).toBe('anonymous');
+      await expect(nextAccountsTab.session.refreshThroughSdk()).resolves.toMatch(/^access-/);
+    });
+
+    it('tells nobody in a tab that a sign-out in another one has signed out', async () => {
+      const tab = openTab(true);
+      const signedOutTab = openTab(true);
+      const signingOut = signedOutTab.session.logout();
+      deliverPendingSignOut();
+      await signingOut;
+      await signedOutTab.session.signIn(() => server.signInAsB());
+      expect(tab.store.getState().lifecycle).toBe('anonymous');
+      server.endEverySessionOf(user);
+
+      tab.session.destroyLocalSession();
+      await settle();
+
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(server.sent).toEqual(['logout cookie-1', 'login without a cookie']);
+      expect(server.liveCookieInBrowser).toBe(true);
+    });
+
+    // A reset link opens in a tab of its own, which does not know whose link it is.
+    it.each([
+      ['holds no session', () => undefined],
+      ['was refused a sign-in', (tab: Tab) => tab.session.handleAccountNotActive()],
+    ])('asks and tells nobody in a tab that %s', async (_label, happen) => {
+      const nextAccountsTab = openTab(false);
+      await nextAccountsTab.session.signIn(() => server.signInAsB());
+      const tab = openTab(false);
+      await tab.session.bootstrap('public');
+      happen(tab);
+
+      tab.session.destroyLocalSession();
+      await settle();
+
+      expect(tab.store.getState().lifecycle).toBe('anonymous');
+      expect(tab.sync.broadcastSessionDestruction).not.toHaveBeenCalled();
+      expect(server.sent).toEqual(['login cookie-1']);
+      expect(server.liveCookieInBrowser).toBe(true);
     });
   });
 

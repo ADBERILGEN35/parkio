@@ -1257,16 +1257,6 @@ public class AuthApplicationService {
         return true;
     }
 
-    /** Whether {@code rawRefreshToken} is a live session of an account other than {@code userId} (C27). */
-    @Transactional(readOnly = true)
-    public boolean isLiveSessionOfAnotherAccount(String rawRefreshToken, UUID userId) {
-        Instant now = clock.instant();
-        return refreshTokens.findByTokenHash(refreshTokenHasher.hash(rawRefreshToken))
-                .filter(token -> token.isActive(now))
-                .map(token -> !token.userId().equals(userId))
-                .orElse(false);
-    }
-
     /**
      * Global "log out everywhere" for the authenticated user: revokes every active
      * refresh token across all of the user's families and bumps the session epoch so

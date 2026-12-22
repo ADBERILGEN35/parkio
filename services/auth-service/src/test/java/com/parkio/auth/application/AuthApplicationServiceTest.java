@@ -2553,8 +2553,6 @@ class AuthApplicationServiceTest {
 
         assertThat(revoked).isFalse();
         assertThat(tokenOf(session).isRevoked()).isFalse();
-        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), UUID.randomUUID())).isTrue();
-        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), session.user().id())).isFalse();
     }
 
     @Test
@@ -2566,7 +2564,6 @@ class AuthApplicationServiceTest {
         // The session has ended: whatever account the client expects, nothing is left to protect.
         assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
         assertThat(service.logout(new LogoutCommand("never-issued", UUID.randomUUID()))).isTrue();
-        assertThat(service.isLiveSessionOfAnotherAccount(session.refreshToken(), UUID.randomUUID())).isFalse();
     }
 
     // --- Appeal session (C1) ---------------------------------------------------------------
