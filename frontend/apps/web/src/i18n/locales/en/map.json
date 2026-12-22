@@ -289,7 +289,6 @@
       "alreadyLeft": "I already left",
       "confirmBusy": "Confirming…",
       "confirmSuccess": "Thanks — your parking session stays active.",
-      "requiredBeforeFind": "Confirm whether you're still parked before finding your car.",
       "leaveTitle": "Leave parking?",
       "leaveBody": "You won't be able to navigate back to this parking location after leaving.",
       "leaveConfirmAria": "Confirm leaving parking after the still-parked check",

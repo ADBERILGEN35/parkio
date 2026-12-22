@@ -852,7 +852,7 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
   it('shows the running record with a link to it, no forms to verify or claim, and no countdown', async () => {
     useSpotHandlers();
     serveSpotWith(claimedByMe);
-    serveActiveSession({});
+    serveActiveSession({ claimUndoableUntil: new Date(Date.now() + 4 * 60_000).toISOString() });
     renderSpotDetail();
 
     expect(await screen.findByText('You parked here.')).toBeInTheDocument();
@@ -860,6 +860,7 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
       'href',
       '/map',
     );
+    expect(screen.getByText(/^Marked it by mistake\? Cancel before .+ and the spot opens again\.$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit verification' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'I parked here' })).not.toBeInTheDocument();
     expect(screen.queryByText(/can no longer be verified or claimed/)).not.toBeInTheDocument();

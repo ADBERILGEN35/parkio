@@ -3,7 +3,7 @@ import type { ParkingSessionResponse, StartParkingSessionRequest } from '@parkio
 import type { QueryClient } from '@tanstack/react-query';
 import type { ParkioSdk } from '@/app/sdk';
 import {
-  invalidateParkingSessionHistory,
+  removeFromParkingSessionHistory,
   setActiveParkingSession,
   syncAfterParkingSessionTerminal,
 } from '@/data/parking/sessionCache';
@@ -65,8 +65,8 @@ export function createDeleteParkingSessionMutationOptions(sdk: ParkioSdk, queryC
   return {
     mutationFn: (sessionId: string): Promise<void> =>
       sdk.parkingApi.deleteParkingSession(sessionId),
-    onSuccess: async () => {
-      await invalidateParkingSessionHistory(queryClient);
+    onSuccess: (_answer: void, sessionId: string) => {
+      removeFromParkingSessionHistory(queryClient, sessionId);
     },
   };
 }
@@ -77,8 +77,8 @@ export function createDeleteParkingSessionHistoryMutationOptions(
 ) {
   return {
     mutationFn: (): Promise<void> => sdk.parkingApi.deleteParkingSessionHistory(),
-    onSuccess: async () => {
-      await invalidateParkingSessionHistory(queryClient);
+    onSuccess: () => {
+      removeFromParkingSessionHistory(queryClient);
     },
   };
 }

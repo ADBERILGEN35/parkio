@@ -10,7 +10,12 @@ import {
   useCompleteParkingSessionMutation,
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
-import { refetchActiveParkingSession, setActiveParkingSession } from '@/data/parking/sessionCache';
+import {
+  readEndedParkingSession,
+  refetchActiveParkingSession,
+  refreshClaimedSpot,
+  setActiveParkingSession,
+} from '@/data/parking/sessionCache';
 import {
   isAmbiguousParkingTransport,
   isStaleParkingSessionConflict,
@@ -57,6 +62,15 @@ export interface ActiveParkingSessionActions {
   confirmAlreadyLeft: () => void;
 }
 
+/** What a request that ended the record did, as the server says; `null` when its answer was lost. */
+function endedMessageKey(op: 'complete' | 'cancel', ended: ParkingSessionResponse | null): string {
+  const cancelled = ended ? ended.status === 'CANCELLED' : op === 'cancel';
+  if (!cancelled) return 'parkingSession.complete.success';
+  if (ended?.claimUndoResult === 'SPOT_REOPENED') return 'parkingSession.cancel.spotReopened';
+  if (ended?.claimUndoResult === 'SPOT_STAYS_TAKEN') return 'parkingSession.cancel.spotStaysTaken';
+  return 'parkingSession.cancel.success';
+}
+
 /**
  * Find / Open in Maps / Share / Complete / Cancel / stale confirm for an ACTIVE
  * Parking Session. Uses PR1 mutation hooks only — never calls the SDK from UI.
@@ -101,8 +115,9 @@ export function useActiveParkingSessionActions(options: {
     phase === 'completing' ||
     phase === 'cancelling' ||
     phase === 'confirming-active';
-  const mapsDisabled = terminalBusy || !destinationValid || requiresActiveConfirmation;
-  const shareDisabled = terminalBusy || !destinationValid || requiresActiveConfirmation;
+  // The 24 h question never stands between the driver and the car (D-P17).
+  const mapsDisabled = terminalBusy || !destinationValid;
+  const shareDisabled = terminalBusy || !destinationValid;
 
   const keepSession = useCallback(() => {
     if (
@@ -141,17 +156,13 @@ export function useActiveParkingSessionActions(options: {
   }, []);
 
   const findMyCar = useCallback(() => {
-    if (terminalBusy || requiresActiveConfirmation) return;
+    if (terminalBusy) return;
     trackReturnToCarStarted();
     onFocusCar();
-  }, [onFocusCar, requiresActiveConfirmation, terminalBusy]);
+  }, [onFocusCar, terminalBusy]);
 
   const openInMaps = useCallback(() => {
     if (mapsDisabled) {
-      if (requiresActiveConfirmation) {
-        showInfo(t('parkingSession.stale.requiredBeforeFind'));
-        return;
-      }
       if (!destinationValid) {
         showError(t('parkingSession.maps.invalidCoordinates'));
       }
@@ -162,21 +173,10 @@ export function useActiveParkingSessionActions(options: {
     if (!opened) {
       showError(t('parkingSession.maps.failed'));
     }
-  }, [
-    destinationValid,
-    mapsDisabled,
-    requiresActiveConfirmation,
-    session.latitude,
-    session.longitude,
-    t,
-  ]);
+  }, [destinationValid, mapsDisabled, session.latitude, session.longitude, t]);
 
   const share = useCallback(async () => {
     if (shareDisabled) {
-      if (requiresActiveConfirmation) {
-        showInfo(t('parkingSession.stale.requiredBeforeFind'));
-        return;
-      }
       if (!destinationValid) {
         showError(t('parkingSession.share.invalidCoordinates'));
       }
@@ -200,14 +200,7 @@ export function useActiveParkingSessionActions(options: {
       return;
     }
     showErrorWithCopyableText(t('parkingSession.share.copyByHand'), result.url);
-  }, [
-    destinationValid,
-    requiresActiveConfirmation,
-    session.latitude,
-    session.longitude,
-    shareDisabled,
-    t,
-  ]);
+  }, [destinationValid, session.latitude, session.longitude, shareDisabled, t]);
 
   const reconcileAfterTerminal = useCallback(
     async (
@@ -263,11 +256,7 @@ export function useActiveParkingSessionActions(options: {
           return;
         }
 
-        showSuccess(
-          op === 'complete'
-            ? t('parkingSession.complete.success')
-            : t('parkingSession.cancel.success'),
-        );
+        showSuccess(t(endedMessageKey(op, result)));
         trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
         setPhase('idle');
       } catch (error) {
@@ -284,6 +273,7 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'stale');
           if (sessionIdRef.current !== targetId) return;
           if (outcome === 'cleared') {
+            refreshClaimedSpot(queryClient, session.spotId);
             showInfo(t('parkingSession.terminal.alreadyEnded'));
             setPhase('idle');
             return;
@@ -297,11 +287,11 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'ambiguous');
           if (sessionIdRef.current !== targetId) return;
           if (outcome === 'cleared') {
-            showSuccess(
-              op === 'complete'
-                ? t('parkingSession.complete.success')
-                : t('parkingSession.cancel.success'),
-            );
+            refreshClaimedSpot(queryClient, session.spotId);
+            // Only a claim has more to tell than that the record ended.
+            const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;
+            if (sessionIdRef.current !== targetId) return;
+            showSuccess(t(endedMessageKey(op, ended)));
             setPhase('idle');
             return;
           }
@@ -332,7 +322,7 @@ export function useActiveParkingSessionActions(options: {
         inFlightRef.current = false;
       }
     },
-    [cancelMutation, completeMutation, reconcileAfterTerminal, session.id, t],
+    [cancelMutation, completeMutation, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t],
   );
 
   const confirmComplete = useCallback(async () => {

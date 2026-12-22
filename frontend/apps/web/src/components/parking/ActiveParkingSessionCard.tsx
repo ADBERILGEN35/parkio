@@ -2,6 +2,7 @@ import type { ParkingSessionResponse, ParkingSource } from '@parkio/types';
 import { Button, Icon, cn } from '@parkio/ui';
 import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { claimUndoTime } from '@/data/parking/claimUndo';
 import { formatElapsedFromStartedAt } from '@/lib/parkingSessionElapsed';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 import { useActiveParkingSessionActions } from './useActiveParkingSessionActions';
@@ -43,12 +44,13 @@ export function ActiveParkingSessionCard({
   const now = useNowTicker(session.status === 'ACTIVE');
   const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
   const sourceKey = sourceLabelKey(session.parkingSource);
+  // Shown and asked by this device's clock; what a cancel does is the server's answer.
+  const undoTime = claimUndoTime(session.claimUndoableUntil, now);
   const actions = useActiveParkingSessionActions({ session, onFocusCar });
   const stalePromptId = useId();
   const staleLeaveBodyId = useId();
   const completeBodyId = useId();
   const cancelBodyId = useId();
-  const stillParkedRef = useRef<HTMLButtonElement>(null);
   const keepStaleLeaveRef = useRef<HTMLButtonElement>(null);
   const keepCompleteRef = useRef<HTMLButtonElement>(null);
   const keepCancelRef = useRef<HTMLButtonElement>(null);
@@ -125,13 +127,13 @@ export function ActiveParkingSessionCard({
 
       <div className="mt-md flex flex-col gap-sm">
         {showStaleConfirm ? (
-          <InlineConfirmPanel
+          // A question beside the actions, not a dialog over them: it can wait while the driver
+          // finds the car (D-P17). Leaving and cancelling wait for its answer.
+          <div
+            role="group"
+            aria-labelledby={stalePromptId}
+            data-testid="active-parking-stale-confirm"
             className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
-            testId="active-parking-stale-confirm"
-            labelledBy={stalePromptId}
-            onDismiss={actions.keepSession}
-            dismissDisabled={staleConfirmBusy}
-            initialFocusRef={stillParkedRef}
           >
             <p
               id={stalePromptId}
@@ -145,7 +147,6 @@ export function ActiveParkingSessionCard({
             </p>
             <div className="flex flex-wrap gap-sm">
               <Button
-                ref={stillParkedRef}
                 type="button"
                 className="min-w-0 flex-1"
                 onClick={() => void actions.confirmStillParked()}
@@ -168,8 +169,10 @@ export function ActiveParkingSessionCard({
                 {t('parkingSession.stale.alreadyLeft')}
               </Button>
             </div>
-          </InlineConfirmPanel>
-        ) : showStaleLeaveConfirm ? (
+          </div>
+        ) : null}
+
+        {showStaleLeaveConfirm ? (
           <InlineConfirmPanel
             className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
             testId="active-parking-stale-leave-confirm"
@@ -222,10 +225,7 @@ export function ActiveParkingSessionCard({
           </Button>
         )}
 
-        {!showStaleConfirm &&
-        !showStaleLeaveConfirm &&
-        !showCompleteConfirm &&
-        !showCancelConfirm ? (
+        {!showStaleLeaveConfirm && !showCompleteConfirm && !showCancelConfirm ? (
           <div className="flex flex-wrap gap-sm">
             <Button
               type="button"
@@ -322,7 +322,13 @@ export function ActiveParkingSessionCard({
                 name="warning"
                 className="mt-px shrink-0 text-[16px] leading-none text-tertiary"
               />
-              {t('parkingSession.cancel.confirmBody')}
+              {t(
+                undoTime
+                  ? 'parkingSession.cancel.confirmBodyUndo'
+                  : session.spotId
+                    ? 'parkingSession.cancel.confirmBodyStaysTaken'
+                    : 'parkingSession.cancel.confirmBody',
+              )}
             </p>
             <div className="flex flex-wrap gap-sm">
               <Button
@@ -350,18 +356,25 @@ export function ActiveParkingSessionCard({
             </div>
           </InlineConfirmPanel>
         ) : showStaleConfirm || showStaleLeaveConfirm || showCompleteConfirm ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full text-on-surface-variant"
-            onClick={actions.beginCancel}
-            disabled={busy}
-            aria-expanded={false}
-            aria-label={t('parkingSession.cancel.a11y')}
-            data-testid="active-parking-cancel"
-          >
-            {t('parkingSession.cancel.cta')}
-          </Button>
+          <>
+            {undoTime ? (
+              <p className="m-0 text-center text-label-sm text-on-surface-variant">
+                {t('parkingSession.cancel.undoUntil', { time: undoTime })}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full text-on-surface-variant"
+              onClick={actions.beginCancel}
+              disabled={busy}
+              aria-expanded={false}
+              aria-label={t('parkingSession.cancel.a11y')}
+              data-testid="active-parking-cancel"
+            >
+              {t('parkingSession.cancel.cta')}
+            </Button>
+          </>
         )}
       </div>
     </div>
