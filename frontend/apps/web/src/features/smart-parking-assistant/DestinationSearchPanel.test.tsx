@@ -90,7 +90,7 @@ describe('DestinationSearchPanel', () => {
       expect(screen.getByRole('combobox')).toHaveAttribute('aria-controls', list.id);
       const found = await within(list).findByRole('group', { name: 'Search results' });
       expect(within(list).getByRole('group', { name: 'Saved places' })).toHaveTextContent('Evim');
-      // The province tells two places of one name apart (E2E-WC-27).
+      // The province tells two places of one name apart.
       expect(within(found).getByRole('option')).toHaveTextContent('Derik, Mardin');
       expect(within(list).queryByRole('heading')).not.toBeInTheDocument();
       expect(within(list).queryByRole('status')).not.toBeInTheDocument();

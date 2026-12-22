@@ -7,8 +7,8 @@ const ANSWER_CACHE_MS = 150_000;
  * The device time an Explore answer dates from. The browser's cache can hand over an answer built up
  * to {@link ANSWER_CACHE_MS} before `readAtMs`, so its figures are aged from the server's
  * `generatedAt` when that is earlier. A larger difference is a wrong device clock, not a longer
- * cache: it counts for no more than the cache can explain. Never later than `readAtMs`, so the
- * figures never look fresher than they are.
+ * cache: it counts for no more than the cache can explain. Never later than `readAtMs`; a device
+ * clock that is behind can still hide the time in the cache.
  */
 export function publicExploreAnswerTime(readAtMs: number, generatedAt: string | null | undefined): number {
   const generatedMs = generatedAt ? Date.parse(generatedAt) : Number.NaN;

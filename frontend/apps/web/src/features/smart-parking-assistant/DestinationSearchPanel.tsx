@@ -92,7 +92,8 @@ export function DestinationSearchPanel({
         latitude: r.lat,
         longitude: r.lng,
         placeIdentity: null,
-        subtitle: placeAreaLabel(r),
+        // Saved with the place, so a result without a town line does not bring its full address.
+        subtitle: r.secondary ? placeAreaLabel(r) : null,
       })),
     [autocomplete.results],
   );

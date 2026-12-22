@@ -206,8 +206,22 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       lastUpdatedAt: observedAt,
       availabilityObservationTimestamp: observedAt,
     });
+    const { unmount } = renderDetail(`/facilities/${FACILITY_ID}`);
+    const badge = await screen.findByTestId('municipal-full');
+    expect(badge).toHaveTextContent('Full');
+
+    // An ageing "full" is no longer certain, and does not look as if it were.
+    unmount();
+    stubFacility({
+      availableSpaces: 0,
+      capacityTotal: 60,
+      freshness: 'AGING',
+      availabilityFreshness: 'AGING',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
     renderDetail(`/facilities/${FACILITY_ID}`);
-    expect(await screen.findByTestId('municipal-full')).toHaveTextContent('Full');
+    expect((await screen.findByTestId('municipal-full')).className).not.toBe(badge.className);
     expect(screen.getByTestId('municipal-occupancy-available')).toHaveTextContent('0');
   });
 

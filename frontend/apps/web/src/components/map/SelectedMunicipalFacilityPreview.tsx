@@ -135,7 +135,7 @@ export function SelectedMunicipalFacilityPreview({
               </span>
             ) : null}
             {hasReading && facility.availableSpaces === 0 ? (
-              <SoftBadge tone="danger" data-testid="municipal-full">
+              <SoftBadge tone={occupancyKind === 'live' ? 'danger' : 'warning'} data-testid="municipal-full">
                 {t('municipal.full')}
               </SoftBadge>
             ) : null}

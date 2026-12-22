@@ -127,7 +127,11 @@ function FacilityOccupancySection({
         </SoftBadge>
 
         {isLive && facility.availableSpaces === 0 ? (
-          <SoftBadge tone="danger" className="w-fit" data-testid="municipal-full">
+          <SoftBadge
+            tone={occupancyKind === 'live' ? 'danger' : 'warning'}
+            className="w-fit"
+            data-testid="municipal-full"
+          >
             {t('municipal.full')}
           </SoftBadge>
         ) : null}
