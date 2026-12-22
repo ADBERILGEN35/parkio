@@ -172,6 +172,7 @@ updates:
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
       # The web runtime stays on nginx's stable line (even minor, 1.30 today). 1.31 is the
-      # mainline line; #879 proposed it. The next stable line, 1.32, is still proposed.
+      # mainline line; #879 proposed it. When mainline 1.33 appears, ignore that line here
+      # too: Dependabot would otherwise propose it instead of the next stable line, 1.32.
       - dependency-name: "nginx"
         versions: [">= 1.31, < 1.32"]
