@@ -1551,6 +1551,35 @@ class AuthApplicationServiceTest {
         assertThat(service.verifyEmail(new VerifyEmailCommand(resent)).emailVerified()).isTrue();
     }
 
+    /** AU-7: nothing went out, so the address gets its hour back and the next registration mails a link. */
+    @Test
+    void aRefusedRegistrationMailGivesTheAddressItsHourBack() {
+        registrationMailLimiter.oneMailAnHour = true;
+        emailVerificationSender.failure = EmailDeliveryException.refused("provider 429 (rate_limited)");
+        service.register(new RegisterCommand("refused-mail@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = null;
+
+        service.register(new RegisterCommand("refused-mail@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("refused-mail@example.com")).isEqualTo(1);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(
+                emailVerificationSender.tokenFor("refused-mail@example.com"))).emailVerified()).isTrue();
+    }
+
+    /** After a time-out the mail may be in the mailbox, so the hour goes on, as for a reset. */
+    @Test
+    void aRegistrationMailThatMayHaveGoneOutKeepsTheHour() {
+        registrationMailLimiter.oneMailAnHour = true;
+        emailVerificationSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+        service.register(new RegisterCommand("unclear-mail@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = null;
+
+        service.register(new RegisterCommand("unclear-mail@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("unclear-mail@example.com")).isZero();
+    }
+
     @Test
     void resetPasswordEnforcesPolicyConsumesTokenRevokesRefreshAndBumpsEpoch() {
         AuthResult session = registerVerifiedAndLogin("reset@example.com");
@@ -3378,11 +3407,19 @@ class AuthApplicationServiceTest {
     private static final class FakeRegistrationMailLimiter implements RegistrationMailLimiter {
         private final java.util.Set<String> blocked = new java.util.HashSet<>();
         private final Map<String, Integer> asked = new HashMap<>();
+        private final java.util.Set<String> running = new java.util.HashSet<>();
+        /** The real rule: a second mail to an address waits until the first one's hour is over or given back. */
+        private boolean oneMailAnHour;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             asked.merge(normalizedEmail, 1, Integer::sum);
-            return !blocked.contains(normalizedEmail);
+            return !blocked.contains(normalizedEmail) && (!oneMailAnHour || running.add(normalizedEmail));
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            running.remove(normalizedEmail);
         }
     }
 

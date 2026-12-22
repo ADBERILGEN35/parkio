@@ -130,7 +130,7 @@ Privilege boundaries / enforcement notes:
   for an account without a password sends the choose-a-password link instead, and
   sign-in refuses it like a wrong password, at the same pace. One registration mail
   per address per `parkio.auth.registration.notice-cooldown` (default `PT1H`), keyed
-  by a keyed digest. `parkio.auth.registration.enumeration-safe=false` restores
+  by a keyed digest and given back when the mail provider refuses the mail. `parkio.auth.registration.enumeration-safe=false` restores
   `409 EMAIL_ALREADY_EXISTS`.
 - Invites (D-D4): an invite is checked before anything about the address, reserved
   at registration for the account created or taken over, and spent when that account

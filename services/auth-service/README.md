@@ -370,7 +370,9 @@ the message may still have gone out, so the cooldown stays and a repeated reques
 cannot send a second one.
 Admin resend still maps delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
 Register commits the account first and sends afterwards: a failed delivery is logged,
-the answer stays `201`, and the link can be requested again.
+the answer stays `201`, and the link can be requested again. The registration cooldown
+(one mail per address and hour) is given back under the same rule, so registering again
+after a refusal mails a new link.
 
 | Outcome | Account / token state |
 |---|---|

@@ -600,14 +600,17 @@ public class AuthApplicationService {
         }
         AuthUser account = registration.account();
         try {
-            if (registration.path() == RegistrationPath.NOTICE) {
-                accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
-            } else if (registration.path() == RegistrationPath.CLEARED) {
-                passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
-                        account.preferredLocale());
-            } else {
-                emailVerificationSender.sendVerificationLink(email, rawVerificationToken, account.preferredLocale());
-            }
+            releasingWhenRefused(() -> registrationMailLimiter.release(email), () -> {
+                if (registration.path() == RegistrationPath.NOTICE) {
+                    accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
+                } else if (registration.path() == RegistrationPath.CLEARED) {
+                    passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
+                            account.preferredLocale());
+                } else {
+                    emailVerificationSender.sendVerificationLink(
+                            email, rawVerificationToken, account.preferredLocale());
+                }
+            });
         } catch (RuntimeException ex) {
             log.warn("Registration e-mail not sent, a link can be requested again; emailRef={}, cause={}",
                     emailRef(email), ex.getClass().getSimpleName());

@@ -791,7 +791,7 @@ class AdminApplicationServiceTest {
                 Duration.ZERO,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                 new NoopRegistrationInviteRepository(),
-                email -> true,
+                org.mockito.Mockito.mock(com.parkio.auth.application.RegistrationMailLimiter.class),
                 (email, locale) -> { },
                 com.parkio.auth.application.LoginThrottleKeys.ephemeral(),
                 true);
