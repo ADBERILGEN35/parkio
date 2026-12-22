@@ -692,8 +692,8 @@ describe('UploadPage', () => {
       Reflect.deleteProperty(navigator, 'geolocation');
     });
 
-    const useMyLocation = () => screen.getByRole('button', { name: 'Use my location' });
-    const locatedStatus = () => useMyLocation().parentElement!.querySelector('[role="status"]');
+    const locateButton = () => screen.getByRole('button', { name: 'Use my location' });
+    const locatedStatus = () => locateButton().parentElement!.querySelector('[role="status"]');
     const map = () => screen.getByTestId('picker');
 
     it('asks for the position once on the step, and only shows the map there: the pin is for the user to set', async () => {
@@ -734,7 +734,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await completePhotoStep(user);
 
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       expect(locatedStatus()).toHaveTextContent('Locating...');
       await act(async () => requests[1]!.found(20));
 
@@ -760,7 +760,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await completePhotoStep(user);
 
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await act(async () => requests[1]!.found(1500));
 
       await waitFor(() =>
@@ -775,12 +775,12 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await completePhotoStep(user);
 
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await act(async () => requests[1]!.refused(1));
       await waitFor(() =>
         expect(locatedStatus()).toHaveTextContent('Location permission was not granted. You can search manually.'),
       );
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await act(async () => requests[2]!.refused(3));
       await waitFor(() => expect(locatedStatus()).toHaveTextContent('We could not determine your location.'));
 
@@ -795,7 +795,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await completePhotoStep(user);
 
-      await user.click(useMyLocation());
+      await user.click(locateButton());
 
       await waitFor(() => expect(locatedStatus()).toHaveTextContent(/not available in this browser/));
     });
@@ -804,7 +804,7 @@ describe('UploadPage', () => {
       renderUpload();
       const user = userEvent.setup();
       await completePhotoStep(user);
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
 
       await act(async () => {
@@ -822,7 +822,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await completePhotoStep(user);
       await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await clickNext(user);
       expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
 
@@ -842,7 +842,7 @@ describe('UploadPage', () => {
       // A chosen place is shown close up too.
       expect(map()).toHaveAttribute('data-view', '38.46,27.1');
 
-      await user.click(useMyLocation());
+      await user.click(locateButton());
       await act(async () => requests[1]!.found(20));
 
       await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
