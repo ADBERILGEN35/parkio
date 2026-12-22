@@ -45,7 +45,7 @@ TEMPLATE = re.compile(r"\$\{\{.*?\}\}")
 UNSUPPORTED_GLOB = re.compile(r"[?+\[\]]")
 API_PAUSES = (5, 10)
 LOG_PAUSES = (5, 10, 20, 40, 80)
-LOG_RETRY_SECONDS = 240  # for all logs together: the workflow leaves the gate 10 minutes after its wait
+LOG_RETRY_SECONDS = 240  # for all logs together: the workflow leaves 20 minutes after the wait, for these and the PR's own version
 LOG_ERRORS = (OSError, http.client.HTTPException, subprocess.SubprocessError)  # OSError covers URLError
 
 
