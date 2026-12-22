@@ -127,6 +127,27 @@ describe('the share details kept over an ended session (D-P19)', () => {
       expect(window.sessionStorage).toHaveLength(0);
     });
 
+    // A password change or reset there: nobody pressed "Sign out". Told as that tab's session tells it.
+    it('is kept when the server ended every session of its account', async () => {
+      server.use(http.post(`${API_BASE}/auth/logout`, () => new HttpResponse(null, { status: 503 })));
+      const otherTab = createTestAppRuntime();
+      otherTab.authStore.getState().setSession('test-access-token', user(OWNER));
+      otherTab.authSession.destroyLocalSession();
+      const told = window.localStorage.getItem(PENDING);
+      expect(told).toContain(OWNER);
+      otherTab.dispose();
+      auth().setSession('test-access-token', user(OWNER));
+      window.localStorage.setItem(PENDING, told!);
+
+      tellOfSignOut(told);
+      expect(auth().user).toBeNull();
+      expect(keptShareDraft(OWNER)).toEqual({ description: 'Near the gate' });
+
+      // A press of "Sign out" there still counts.
+      tellOfSignOut(`sign-out-1 ${OWNER}`);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
     it.each([
       ['its account', OWNER, false],
       ['another account', 'account-2', true],

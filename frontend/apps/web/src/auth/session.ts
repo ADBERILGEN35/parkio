@@ -69,7 +69,8 @@ export interface AuthSession {
    * holds no session cannot tell whose the browser's is: it asks the server nothing and tells no tab.
    */
   destroyLocalSession(): void;
-  logout(): Promise<LogoutResult>;
+  /** `endedByServer`: nobody pressed "Sign out", see {@link destroyLocalSession}. */
+  logout(options?: { readonly endedByServer?: boolean }): Promise<LogoutResult>;
   dispose(): void;
 }
 
@@ -87,6 +88,9 @@ export interface AuthSession {
  * retry of it pass that on, so they cannot end the session of an account that has signed in on this
  * browser since. There is room for one sign-out: one that takes the place of another account's names
  * none, and its revoke ends the browser's session whichever of the two it belongs to.
+ *
+ * It starts with `ended:` where the server had ended the account's sessions and nobody pressed "Sign
+ * out": the account's other tabs then keep what was typed in the share form (lib/shareDraft).
  */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 
@@ -118,10 +122,11 @@ function signedOutAccount(value: string | null): string | undefined {
  * Marks a new sign-out, of `accountId`, pending. Returns its value, or null if the flag could not be
  * written.
  */
-function markSignOutPending(accountId: string | undefined): string | null {
+function markSignOutPending(accountId: string | undefined, endedByServer = false): string | null {
   const pending = pendingSignOut();
   const takesAnothersPlace = pending !== null && signedOutAccount(pending) !== accountId;
-  const value = accountId && !takesAnothersPlace ? `${newSignOutValue()} ${accountId}` : newSignOutValue();
+  const signOut = `${endedByServer ? 'ended:' : ''}${newSignOutValue()}`;
+  const value = accountId && !takesAnothersPlace ? `${signOut} ${accountId}` : signOut;
   try {
     window.localStorage.setItem(SIGN_OUT_PENDING_KEY, value);
     return value;
@@ -826,13 +831,13 @@ export function createAuthSession({
     destroyLocalSession() {
       const { accessToken, user } = authStore.getState();
       if (accessToken || user) {
-        void session.logout();
+        void session.logout({ endedByServer: true });
       } else {
         teardown(false);
       }
     },
 
-    logout() {
+    logout({ endedByServer } = {}) {
       const state = authStore.getState();
       if (
         state.lifecycle === 'anonymous' &&
@@ -853,7 +858,7 @@ export function createAuthSession({
       const signingOut: Promise<LogoutResult> = (async () => {
         // Before the request: a tab closed while it waits or is in flight must not restore the
         // session.
-        const signOut = markSignOutPending(accountId);
+        const signOut = markSignOutPending(accountId, endedByServer);
         const expectedUserId = signOut === null ? accountId : signedOutAccount(signOut);
         signedOutHere = true;
         // An earlier sign-out's news does not wait for this one's answer.

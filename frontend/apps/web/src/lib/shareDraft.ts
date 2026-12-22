@@ -10,7 +10,7 @@ import type { AuthStore } from '@/auth/auth-store';
  */
 const SHARE_DRAFT_KEY = 'parkio.shareDraft';
 
-/** Set by auth/session for a sign-out pressed in any tab, until the server confirms it or an account signs in. */
+/** Set by auth/session for a sign-out in any tab, until the server confirms it or an account signs in. */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 
 /**
@@ -22,8 +22,12 @@ const SIGNED_OUT_EVERYWHERE_KEY = 'parkio.signedOutEverywhere';
 /** This tab's account pressed "Sign out" in another tab since an account last signed in here. */
 let signedOutInAnotherTab = false;
 
-/** Whether a sign-out can be `account`'s. Under both keys its second word names the account, if it is known. */
-const canBeOf = (signOut: string, account: string | undefined) => (signOut.split(' ')[1] ?? account) === account;
+/**
+ * Whether `account` can have pressed this sign-out. Under both keys its second word names the account,
+ * if it is known. One that starts with `ended:` nobody pressed: the server ended the account's sessions.
+ */
+const canBeOf = (signOut: string, account: string | undefined) =>
+  !signOut.startsWith('ended:') && (signOut.split(' ')[1] ?? account) === account;
 
 /** The session ended because `account` pressed "Sign out": to this tab it looks as if the server had ended it. */
 function signOutPressed(account: string | undefined): boolean {
