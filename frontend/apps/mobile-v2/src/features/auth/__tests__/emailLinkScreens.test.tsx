@@ -59,8 +59,11 @@ describe('email link screens', () => {
     expect(shown).not.toMatch(/bağlantı|doğrula|hesa[bp]|şifre/i);
     expect(shown).not.toMatch(/\blink\b|verif|account|password/i);
     expect(shown).not.toContain('{');
-    // A resend reaches only an address that still waits for verification.
-    expect(texts['auth.checkEmail.resent']).toMatch(/^(Bu adres hâlâ doğrulanmayı bekliyorsa|If this address still needs verification)/);
+    // A resend reaches only an address that still waits for verification. One sentence: a toast shows
+    // three lines for a few seconds, and more text would be cut on a small screen.
+    expect(texts['auth.checkEmail.resent']).toMatch(
+      /^(Bu adres hâlâ doğrulanmayı bekliyorsa|If this address still needs verification),? [^.]+\.$/,
+    );
   });
 
   it('check email leads to sign-in, not to a code screen', () => {

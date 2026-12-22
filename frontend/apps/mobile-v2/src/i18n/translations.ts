@@ -257,7 +257,7 @@ export const tr = {
   'auth.checkEmail.resend': 'Tekrar gönder',
   'auth.checkEmail.resendIn': 'Tekrar gönder ({time})',
   'auth.checkEmail.resent':
-    'Bu adres hâlâ doğrulanmayı bekliyorsa gelen kutunuzdaki bağlantıyı kontrol edin. Zaten doğruladıysanız giriş yapın.',
+    'Bu adres hâlâ doğrulanmayı bekliyorsa gelen kutunuzdaki bağlantıyı kontrol edin.',
   'auth.checkEmail.wrongEmail': 'Yanlış adres mi? Değiştir',
   'auth.checkEmail.openLink': 'Ardından bu uygulamaya dönüp giriş yapın.',
   'auth.verify.title': 'E-posta doğrulama',
@@ -1592,7 +1592,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.checkEmail.resend': 'Resend',
   'auth.checkEmail.resendIn': 'Resend ({time})',
   'auth.checkEmail.resent':
-    'If this address still needs verification, check your inbox for a link. If you already verified, sign in instead.',
+    'If this address still needs verification, check your inbox for a link.',
   'auth.checkEmail.wrongEmail': 'Wrong address? Change it',
   'auth.checkEmail.openLink': 'Then come back to this app and sign in.',
   'auth.verify.title': 'Email verification',
