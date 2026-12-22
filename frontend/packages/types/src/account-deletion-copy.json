@@ -24,8 +24,8 @@
     "en": "The photos you uploaded"
   },
   "gonePoints": {
-    "tr": "Puanlarınız, seviyeniz ve bildirim ayarlarınız",
-    "en": "Your points, your level and your notification settings"
+    "tr": "Puanlarınız, seviyeniz, güven puanınız ve bildirim ayarlarınız",
+    "en": "Your points, your level, your trust score and your notification settings"
   },
   "staysTitle": {
     "tr": "Adınız olmadan kalır",
@@ -64,12 +64,12 @@
     "en": "It is not clear whether your request reached us. You can try again; sending the same request twice does no harm."
   },
   "sessionEndedTitle": {
-    "tr": "Oturumunuz kapandı",
-    "en": "You are signed out"
+    "tr": "Hesabınızın silinmesi büyük olasılıkla başladı",
+    "en": "The deletion of your account has probably started"
   },
   "sessionEndedBody": {
-    "tr": "Silme isteğinizin bize ulaşıp ulaşmadığı belli değil. Öğrenmek için giriş yapmayı deneyin: silme başladıysa giriş ekranı bunu söyler.",
-    "en": "It is not clear whether your deletion request reached us. To find out, try to sign in: if the deletion has started, the sign-in screen says so."
+    "tr": "Silme isteğinize yanıt alamadık, ama ardından oturumunuz kapandı. Emin olmak için giriş yapmayı deneyin: giriş yapabiliyorsanız hesabınız silinmedi.",
+    "en": "We got no answer to your deletion request, but you were signed out after it. To be sure, try to sign in: if you can, your account was not deleted."
   },
   "startedTitle": {
     "tr": "Hesabınızın silinmesi başladı",
