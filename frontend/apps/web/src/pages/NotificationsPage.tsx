@@ -9,12 +9,13 @@ import {
   cn,
 } from '@parkio/ui';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
+import { focusTarget, isFocusLost } from '@/components/routeFocus';
 import { notificationsKeys } from '@/data/keys';
 import {
   myNotificationsQueryOptions,
@@ -73,11 +74,23 @@ export function NotificationsPage() {
   const canMarkAllRead =
     (unreadCount.data ?? 0) > 0 || (notifications?.some(isUnreadNotification) ?? false);
 
+  // Once it has worked, the button is gone: the keyboard goes on from the heading beside it.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pressedMarkAll = useRef(false);
+  useEffect(() => {
+    if (!pressedMarkAll.current) return;
+    pressedMarkAll.current = false;
+    if (headingRef.current && isFocusLost()) focusTarget(headingRef.current);
+  }, [canMarkAllRead]);
+
   return (
     <div className="mx-auto w-full max-w-3xl min-w-0 px-md py-lg text-on-background md:px-xl">
       <header className="mb-lg flex min-w-0 flex-wrap items-end justify-between gap-sm">
         <div className="min-w-0">
-          <h1 className="m-0 break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">
+          <h1
+            ref={headingRef}
+            className="m-0 break-words text-headline-lg-mobile text-on-surface md:text-headline-lg"
+          >
             {t('notifications.title')}
           </h1>
           <p className="m-0 mt-xs text-body-md text-on-surface-variant">
@@ -87,7 +100,10 @@ export function NotificationsPage() {
         {canMarkAllRead ? (
           <Button
             variant="outline"
-            onClick={() => markAllRead.mutate()}
+            onClick={() => {
+              pressedMarkAll.current = true;
+              markAllRead.mutate();
+            }}
             disabled={markAllRead.isPending}
           >
             <Icon name="done_all" className="text-[18px] leading-none" />
@@ -181,8 +197,23 @@ function NotificationsBoard({
   const unread = visible.filter(isUnreadNotification);
   const read = visible.filter((n) => !isUnreadNotification(n));
 
+  // A row marked as read moves to the earlier ones, or leaves the list of the unread, and its button
+  // goes away with it. The keyboard follows the row, or stays at its place in the list, or below it.
+  const boardRef = useRef<HTMLDivElement>(null);
+  const markedRead = useRef<{ id: string; index: number } | null>(null);
+  useEffect(() => {
+    const marked = markedRead.current;
+    if (!marked) return;
+    markedRead.current = null;
+    if (!isFocusLost()) return;
+    const rows = boardRef.current?.querySelectorAll<HTMLElement>('ul > li') ?? [];
+    const place = [...unread, ...read].findIndex((n) => n.id === marked.id);
+    const target = rows[place < 0 ? marked.index : place] ?? footerRef.current;
+    if (target) focusTarget(target);
+  });
+
   return (
-    <div className="flex flex-col gap-md">
+    <div ref={boardRef} className="flex flex-col gap-md">
       {/* Filter chips — contained horizontal scroller (no document overflow) */}
       <div
         className="flex w-full min-w-0 gap-sm overflow-x-auto overscroll-x-contain hide-scrollbar [-webkit-overflow-scrolling:touch]"
@@ -231,8 +262,14 @@ function NotificationsBoard({
         <Surface level="card" className="flex flex-col gap-md p-md md:p-lg">
           {unread.length > 0 ? (
             <Group label={t('notifications.groupNew')} count={unread.length}>
-              {unread.map((n) => (
-                <NotificationItem key={n.id} notification={n} />
+              {unread.map((n, index) => (
+                <NotificationItem
+                  key={n.id}
+                  notification={n}
+                  onMarkedRead={() => {
+                    markedRead.current = { id: n.id, index };
+                  }}
+                />
               ))}
             </Group>
           ) : null}
@@ -296,7 +333,14 @@ function Group({ label, count, children }: { label: string; count: number; child
   );
 }
 
-function NotificationItem({ notification }: { notification: AppNotification }) {
+function NotificationItem({
+  notification,
+  onMarkedRead,
+}: {
+  notification: AppNotification;
+  /** It was marked as read here; the row is about to move. */
+  onMarkedRead?: () => void;
+}) {
   const { notificationsApi } = useParkioSdk();
   const { t } = useTranslation('parking');
   const queryClient = useQueryClient();
@@ -308,6 +352,7 @@ function NotificationItem({ notification }: { notification: AppNotification }) {
   const markRead = useMutation<AppNotification, unknown, boolean>({
     mutationFn: () => notificationsApi.markRead(notification.id),
     onSuccess: (updated, quiet) => {
+      onMarkedRead?.();
       queryClient.setQueryData<NotificationPages>(
         notificationsKeys.all,
         (current) => current && { ...current, pages: replaceNotification(current.pages, updated) },

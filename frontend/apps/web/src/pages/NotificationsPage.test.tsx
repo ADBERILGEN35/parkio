@@ -1,11 +1,12 @@
 import type { AppNotification } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
+import { notificationsKeys } from '@/data/keys';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
 import { createWebQueryClient } from '@/providers/query-client';
@@ -80,6 +81,9 @@ function LocationProbe({ label }: { label: string }) {
   return <div>{`${label}:${location.pathname}${location.search}`}</div>;
 }
 
+/** A focus the page moves after an update is there by now. */
+const afterAnyFocusChange = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
 describe('NotificationsPage', () => {
   it('renders grouped notifications with a single mark-as-read action for the unread item', async () => {
     useNotificationHandlers(makeNotifications());
@@ -133,6 +137,102 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('You earned points')).toBeInTheDocument();
     expect(screen.getByText('Welcome to Parkio')).toBeInTheDocument();
     expect(requests.getCount()).toBe(1);
+  });
+
+  it.each([
+    ['all of them', null, 'You earned points'],
+    // The row leaves this list: the next one takes its place.
+    ['the unread ones', /^Unread/, 'Another spot was verified'],
+  ])('keeps the keyboard at the row marked as read among %s', async (_name, filter, focused) => {
+    const all = makeNotifications();
+    all.splice(1, 0, { ...all[0]!, id: 'n-unread-2', title: 'Another spot was verified' });
+    useNotificationHandlers(all);
+    renderNotifications();
+    const user = userEvent.setup();
+    await screen.findByText('You earned points');
+    if (filter) await user.click(screen.getByRole('button', { name: filter }));
+
+    await user.click(screen.getAllByRole('button', { name: 'Mark as read' })[0]!);
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Mark as read' })).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText(focused).closest('li')).toHaveFocus());
+  });
+
+  it.each(['Mark as read', 'Mark all as read'])(
+    'leaves the keyboard where the user has moved it before "%s" is answered',
+    async (name) => {
+      const all = makeNotifications();
+      useNotificationHandlers(all);
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const markRead = async () => {
+        await answered;
+        Object.assign(all[0]!, { status: 'READ', readAt: '2026-06-11T10:30:00Z' });
+        return HttpResponse.json(all[0]);
+      };
+      server.use(
+        http.patch(`${API_BASE}/notifications/:id/read`, markRead),
+        http.patch(`${API_BASE}/notifications/me/read-all`, async () => {
+          await markRead();
+          return HttpResponse.json({ markedRead: 1 });
+        }),
+      );
+      renderNotifications();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name }));
+      const chip = screen.getByRole('button', { name: /^Unread/ });
+      chip.focus();
+      answer();
+
+      await waitFor(() => expect(screen.queryByRole('button', { name })).not.toBeInTheDocument());
+      await afterAnyFocusChange();
+      expect(chip).toHaveFocus();
+    },
+  );
+
+  it.each(['Mark as read', 'Mark all as read'])('moves the keyboard once after "%s", not at a later change', async (name) => {
+    const all = makeNotifications();
+    useNotificationHandlers(all);
+    server.use(
+      http.patch(`${API_BASE}/notifications/me/read-all`, () => {
+        Object.assign(all[0]!, { status: 'READ', readAt: '2026-06-11T10:30:00Z' });
+        return HttpResponse.json({ markedRead: 1 });
+      }),
+    );
+    const { queryClient } = renderNotifications();
+    const user = userEvent.setup();
+    await screen.findByText('You earned points');
+    expect(document.body).toHaveFocus();
+    await user.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByRole('button', { name })).not.toBeInTheDocument());
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+    act(() => (document.activeElement as HTMLElement).blur());
+
+    // One more arrives, and is read on another device.
+    for (const status of ['SENT', 'READ'] as const) {
+      all.splice(0, all.length, { ...makeNotifications()[0]!, id: 'n-late', status }, ...makeNotifications().slice(1));
+      await act(() => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }));
+      await waitFor(() =>
+        expect(screen.queryAllByRole('button', { name: 'Mark all as read' })).toHaveLength(status === 'SENT' ? 1 : 0),
+      );
+    }
+
+    await afterAnyFocusChange();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('puts the keyboard below the list when the last unread row leaves it', async () => {
+    useNotificationHandlers(makeNotifications());
+    renderNotifications();
+    const user = userEvent.setup();
+    await screen.findByText('You earned points');
+    await user.click(screen.getByRole('button', { name: /^Unread/ }));
+
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+
+    await waitFor(() => expect(screen.getByText(/notifications are loaded/)).toHaveFocus());
   });
 
   it('opens the Smart Return today flow from a prompt CTA', async () => {
@@ -636,6 +736,8 @@ describe('NotificationsPage and the nav badge', () => {
     // One request for all 120, not one per notification shown; then the list and count again.
     await waitFor(() => expect(within(desktopHeader()).queryByText('99+')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+    // The button is gone, so the keyboard goes on from the page's heading beside it.
+    expect(screen.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
     expect(requests).toEqual({ list: 2, readOne: 0, readAll: 1 });
   });

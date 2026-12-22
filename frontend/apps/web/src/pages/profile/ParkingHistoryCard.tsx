@@ -7,6 +7,7 @@ import type {
 import { Button, EmptyState, Icon, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -14,6 +15,7 @@ import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { shareParkingLocation } from '@/components/parking/shareParkingLocation';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { isFocusLost } from '@/components/routeFocus';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useParkingSessionHistoryQuery } from '@/data/hooks/useParkingSessionQueries';
 import {
@@ -124,6 +126,8 @@ export function ParkingHistoryCard() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const loadMoreInFlight = useRef(false);
   const emptyFocusRef = useRef<HTMLDivElement | null>(null);
+  const deleteAllRef = useRef<HTMLButtonElement | null>(null);
+  const deleteAllQuestionRef = useRef<HTMLDivElement | null>(null);
   const sectionBusy =
     sectionPhase === 'deleting' || deleteAll.isPending || deletingId !== null;
 
@@ -133,6 +137,16 @@ export function ParkingHistoryCard() {
   );
 
   const hasEligibleHistory = items.length > 0;
+
+  // The button and its question take each other's place, and the keyboard goes along.
+  const askDeleteAll = () => {
+    flushSync(() => setSectionPhase('confirming'));
+    deleteAllQuestionRef.current?.focus();
+  };
+  const closeDeleteAll = useCallback(() => {
+    flushSync(() => setSectionPhase('idle'));
+    if (isFocusLost()) deleteAllRef.current?.focus();
+  }, []);
 
   const focusAfterRowDelete = useCallback((neighborId: string | null) => {
     requestAnimationFrame(() => {
@@ -174,9 +188,9 @@ export function ParkingHistoryCard() {
       });
     } catch {
       if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));
-      setSectionPhase('idle');
+      closeDeleteAll();
     }
-  }, [deleteAll, deletingId, isAnotherSignedIn, isStillSignedIn, sectionPhase, t]);
+  }, [closeDeleteAll, deleteAll, deletingId, isAnotherSignedIn, isStillSignedIn, sectionPhase, t]);
 
   return (
     <SettingsSectionCard
@@ -186,13 +200,14 @@ export function ParkingHistoryCard() {
       action={
         hasEligibleHistory && sectionPhase === 'idle' ? (
           <Button
+            ref={deleteAllRef}
             type="button"
             variant="ghost"
             className="text-on-surface-variant"
             disabled={sectionBusy}
             aria-label={t('parkingHistory.deleteAllA11y')}
             data-testid="parking-history-delete-all"
-            onClick={() => setSectionPhase('confirming')}
+            onClick={askDeleteAll}
           >
             {t('parkingHistory.deleteAll')}
           </Button>
@@ -201,7 +216,9 @@ export function ParkingHistoryCard() {
     >
       {sectionPhase === 'confirming' || sectionPhase === 'deleting' ? (
         <div
-          className="mb-md flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
+          ref={deleteAllQuestionRef}
+          tabIndex={-1}
+          className="mb-md flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           data-testid="parking-history-delete-all-confirm"
           role="group"
           aria-label={t('parkingHistory.deleteAllConfirmAria')}
@@ -231,7 +248,7 @@ export function ParkingHistoryCard() {
               className="min-w-0 flex-1"
               disabled={sectionBusy}
               data-testid="parking-history-keep-all"
-              onClick={() => setSectionPhase('idle')}
+              onClick={closeDeleteAll}
             >
               {t('parkingHistory.keepRecords')}
             </Button>
