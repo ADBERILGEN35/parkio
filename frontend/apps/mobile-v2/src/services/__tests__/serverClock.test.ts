@@ -1,4 +1,6 @@
+import { AppState } from 'react-native';
 import {
+  addSleptTime,
   installServerClock,
   recordServerDate,
   resetServerClock,
@@ -42,6 +44,56 @@ describe('serverClock', () => {
     expect(deadline?.onPhoneClockMs).toBe(Date.now() + 2 * MINUTE);
   });
 
+  it('ignores the old Date of an answer from the HTTP cache', () => {
+    recordServerDate(new Date(SERVER_NOW).toUTCString());
+    jest.advanceTimersByTime(5 * MINUTE);
+    recordServerDate(new Date(SERVER_NOW + MINUTE).toUTCString());
+    expect(serverNowMs()).toBe(SERVER_NOW + 5 * MINUTE);
+
+    // The header has whole seconds, so a fresh one can read a little behind: that one is taken.
+    recordServerDate(new Date(SERVER_NOW + 5 * MINUTE - 1000).toUTCString());
+    expect(serverNowMs()).toBe(SERVER_NOW + 5 * MINUTE - 1000);
+  });
+
+  it('takes a newer Date when the first one it saw was old', () => {
+    recordServerDate(new Date(SERVER_NOW - 5 * MINUTE).toUTCString());
+    recordServerDate(new Date(SERVER_NOW).toUTCString());
+    expect(serverNowMs()).toBe(SERVER_NOW);
+  });
+
+  describe('when the app comes back after the phone slept (the monotonic timer stood still)', () => {
+    const sleepFor = (ms: number) => jest.setSystemTime(Date.now() + ms);
+
+    it('adds the time the phone slept', () => {
+      recordServerDate(new Date(SERVER_NOW).toUTCString());
+      jest.advanceTimersByTime(MINUTE);
+      sleepFor(8 * MINUTE);
+      addSleptTime();
+      expect(serverNowMs()).toBe(SERVER_NOW + 9 * MINUTE);
+
+      jest.advanceTimersByTime(MINUTE);
+      sleepFor(2 * MINUTE);
+      addSleptTime();
+      expect(serverNowMs()).toBe(SERVER_NOW + 12 * MINUTE);
+    });
+
+    it('lets the next answer correct it when the phone clock was changed instead', () => {
+      recordServerDate(new Date(SERVER_NOW).toUTCString());
+      sleepFor(30 * MINUTE);
+      addSleptTime();
+      recordServerDate(new Date(SERVER_NOW + 2 * MINUTE).toUTCString());
+      expect(serverNowMs()).toBe(SERVER_NOW + 2 * MINUTE);
+    });
+
+    it('does not go back when the phone clock was set back', () => {
+      recordServerDate(new Date(SERVER_NOW).toUTCString());
+      jest.advanceTimersByTime(MINUTE);
+      sleepFor(-10 * MINUTE);
+      addSleptTime();
+      expect(serverNowMs()).toBe(SERVER_NOW + MINUTE);
+    });
+  });
+
   it('ignores a missing or unreadable Date header', () => {
     recordServerDate(undefined);
     recordServerDate('not a date');
@@ -51,6 +103,7 @@ describe('serverClock', () => {
 
   it('reads the Date header of every answer of the client it is installed on', () => {
     let onFulfilled: ((response: { headers?: unknown }) => unknown) | undefined;
+    const appState = jest.spyOn(AppState, 'addEventListener');
     installServerClock({
       interceptors: {
         response: {
@@ -66,5 +119,16 @@ describe('serverClock', () => {
 
     onFulfilled?.({ headers: { date: new Date(SERVER_NOW + MINUTE).toUTCString() } });
     expect(serverNowMs()).toBe(SERVER_NOW + MINUTE);
+
+    // Installed with it: the sleeping time is added when the app comes back.
+    expect(appState).toHaveBeenCalledTimes(1);
+    const [event, onChange] = appState.mock.calls[0]!;
+    expect(event).toBe('change');
+    jest.setSystemTime(Date.now() + 3 * MINUTE);
+    onChange('background');
+    expect(serverNowMs()).toBe(SERVER_NOW + MINUTE);
+    onChange('active');
+    expect(serverNowMs()).toBe(SERVER_NOW + 4 * MINUTE);
+    appState.mockRestore();
   });
 });
