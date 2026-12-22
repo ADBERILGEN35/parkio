@@ -489,6 +489,8 @@ describe('PublicExplorePage', () => {
       '2 parking facilities',
     );
     expect(screen.getByTestId('municipal-hidden-teaser')).toHaveTextContent('+5 more');
+    // At least 24 px high, as WCAG 2.5.8 asks of a target (X-17).
+    expect(screen.getByTestId('municipal-hidden-teaser')).toHaveClass('min-h-6');
     expect(screen.getAllByTestId('municipal-facility-marker')).toHaveLength(2);
   });
 

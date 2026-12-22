@@ -574,7 +574,7 @@ export function PublicExplorePage() {
                           onClick={() => {
                             requireAuth('/map', 'municipalMore');
                           }}
-                          className="shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+                          className="min-h-6 shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                         >
                           {t('explore:municipalMore', { count: municipalHiddenCount })}
                         </button>
