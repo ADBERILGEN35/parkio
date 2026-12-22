@@ -12,7 +12,8 @@ spring:
     producer:
       acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # Envelopes as JSON, text as it is: a dead letter is the text its listener received.
+      value-serializer: com.parkio.platform.messaging.EventValueSerializer
       properties:
         enable.idempotence: true
         delivery.timeout.ms: ${SPRING_KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:30000}

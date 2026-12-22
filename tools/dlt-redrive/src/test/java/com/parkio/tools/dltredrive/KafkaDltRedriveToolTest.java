@@ -15,6 +15,7 @@ class KafkaDltRedriveToolTest {
 
     private static final String TARGET = "parkio.parking.spot";
     private static final String DLT = "parkio.dlt.notification";
+    private static final String ENVELOPE = "{\"eventId\":\"event-1\",\"payload\":{}}";
 
     @Test
     void redriveRecordPreservesHeadersAndAddsAuditHeaders() {
@@ -29,7 +30,7 @@ class KafkaDltRedriveToolTest {
 
         assertThat(redriven.topic()).isEqualTo(TARGET);
         assertThat(redriven.key()).isEqualTo(bytes("key"));
-        assertThat(redriven.value()).isEqualTo(bytes("value"));
+        assertThat(redriven.value()).isEqualTo(bytes(ENVELOPE));
         assertThat(header(redriven.headers(), "eventId")).isEqualTo("event-1");
         assertThat(header(redriven.headers(), "traceparent")).startsWith("00-4bf92f");
         assertThat(header(redriven.headers(), "tracestate")).isEqualTo("vendor=value");
@@ -53,7 +54,7 @@ class KafkaDltRedriveToolTest {
         var redriven = KafkaDltRedriveTool.redriveRecord(options, matching);
         assertThat(redriven.topic()).isEqualTo(TARGET);
         assertThat(redriven.key()).isEqualTo(bytes("key"));
-        assertThat(redriven.value()).isEqualTo(bytes("value"));
+        assertThat(redriven.value()).isEqualTo(bytes(ENVELOPE));
         assertThat(header(redriven.headers(), "eventId")).isEqualTo("match-1");
         assertThat(header(redriven.headers(), KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER)).isEqualTo(TARGET);
     }
@@ -77,8 +78,21 @@ class KafkaDltRedriveToolTest {
     }
 
     @Test
+    void aValueThatIsNoJsonObjectRefusesTheEntireBatch() {
+        ConsumerRecord<byte[], byte[]> ok = record(0, 1L, TARGET);
+        ConsumerRecord<byte[], byte[]> poison = new ConsumerRecord<>(DLT, 0, 2L, bytes("key"),
+                bytes("\"{ this is not valid json\""));
+        poison.headers().add(new RecordHeader(KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, bytes(TARGET)));
+
+        assertThatThrownBy(() -> KafkaDltRedriveTool.requireBatchReadyToRedrive(List.of(ok, poison), options()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(DLT + "-0@2 cannot be redriven: its value is not a JSON object")
+                .hasMessageContaining("nothing was redriven");
+    }
+
+    @Test
     void absentOriginalTopicHeaderFailsClosed() {
-        ConsumerRecord<byte[], byte[]> missing = new ConsumerRecord<>(DLT, 0, 3L, bytes("key"), bytes("value"));
+        ConsumerRecord<byte[], byte[]> missing = new ConsumerRecord<>(DLT, 0, 3L, bytes("key"), bytes(ENVELOPE));
 
         assertThatThrownBy(() -> KafkaDltRedriveTool.requireOriginalTopicMatchesTarget(missing, TARGET))
                 .isInstanceOf(IllegalStateException.class)
@@ -88,7 +102,7 @@ class KafkaDltRedriveToolTest {
 
     @Test
     void duplicateConflictingOriginalTopicHeadersFailClosed() {
-        ConsumerRecord<byte[], byte[]> conflicting = new ConsumerRecord<>(DLT, 0, 4L, bytes("key"), bytes("value"));
+        ConsumerRecord<byte[], byte[]> conflicting = new ConsumerRecord<>(DLT, 0, 4L, bytes("key"), bytes(ENVELOPE));
         conflicting.headers().add(new RecordHeader(KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, bytes(TARGET)));
         conflicting.headers().add(new RecordHeader(KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, bytes("parkio.other.topic")));
 
@@ -100,7 +114,7 @@ class KafkaDltRedriveToolTest {
 
     @Test
     void blankOriginalTopicHeaderFailsClosed() {
-        ConsumerRecord<byte[], byte[]> blank = new ConsumerRecord<>(DLT, 0, 5L, bytes("key"), bytes("value"));
+        ConsumerRecord<byte[], byte[]> blank = new ConsumerRecord<>(DLT, 0, 5L, bytes("key"), bytes(ENVELOPE));
         blank.headers().add(new RecordHeader(KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, bytes("  ")));
 
         assertThatThrownBy(() -> KafkaDltRedriveTool.requireOriginalTopicMatchesTarget(blank, TARGET))
@@ -183,7 +197,7 @@ class KafkaDltRedriveToolTest {
     }
 
     private static ConsumerRecord<byte[], byte[]> record(int partition, long offset, String originalTopic) {
-        ConsumerRecord<byte[], byte[]> source = new ConsumerRecord<>(DLT, partition, offset, bytes("key"), bytes("value"));
+        ConsumerRecord<byte[], byte[]> source = new ConsumerRecord<>(DLT, partition, offset, bytes("key"), bytes(ENVELOPE));
         source.headers().add(new RecordHeader(KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, bytes(originalTopic)));
         return source;
     }
