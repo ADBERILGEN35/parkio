@@ -6,6 +6,8 @@ import static org.awaitility.Awaitility.await;
 
 import com.parkio.user.application.port.FavouriteDestinationRepository;
 import com.parkio.user.application.port.FavouriteParkingRepository;
+import com.parkio.user.application.port.RecentDestinationRepository;
+import com.parkio.user.application.port.RecentParkingRepository;
 import com.parkio.user.domain.exception.UserErrorCode;
 import com.parkio.user.domain.exception.UserException;
 import com.parkio.user.domain.place.FavouriteDestination;
@@ -32,6 +34,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,10 +52,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * transactions: the first has inserted and not committed yet when the second inserts. Before, the second request's
  * unique violation surfaced at the flush, outside its catch block, so it failed with 500 instead of returning the
  * winner's row. Now the second insert waits, inserts nothing after the commit, and the request answers with the
- * stored row. Changes of favourites take turns per user as well (the list lock), so there the first request is played
+ * stored row. Changes of favourites and recents take turns per user as well (the list lock), so there the first request is played
  * by an instance of the version before that lock, which can run beside this one during a release.
  *
- * <p>Two different requests of one user at the same time: neither passes a limit.
+ * <p>Two different requests of one user at the same time: neither passes a limit, and a full list of recents still
+ * takes a new entry.
  */
 @Tag("integration")
 @SpringBootTest
@@ -98,6 +103,12 @@ class ConcurrentPlaceInsertsPostgresIT {
     FavouriteDestinationRepository favouriteDestinationRows;
 
     @Autowired
+    RecentParkingRepository recentParkingRows;
+
+    @Autowired
+    RecentDestinationRepository recentDestinationRows;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -133,7 +144,8 @@ class ConcurrentPlaceInsertsPostgresIT {
     @Test
     void theSecondOfTwoIdenticalRecentsCountsAsAnotherUse() throws Exception {
         RecentParking loser = whileAnotherTransactionInsertsFirst(
-                () -> recents.record(AUTH_USER, RecentParkingTargetKind.MUNICIPAL_FACILITY, FACILITY),
+                () -> recentParkingRows.insertIfAbsent(RecentParking.create(
+                        PROFILE, RecentParkingTargetKind.MUNICIPAL_FACILITY, FACILITY, Instant.now())),
                 () -> recents.record(AUTH_USER, RecentParkingTargetKind.MUNICIPAL_FACILITY, FACILITY));
 
         assertThat(loser.useCount()).isEqualTo(2);
@@ -171,8 +183,8 @@ class ConcurrentPlaceInsertsPostgresIT {
     @Test
     void theSecondOfTwoIdenticalRecentDestinationsCountsAsAnotherUse() throws Exception {
         RecentDestination loser = whileAnotherTransactionInsertsFirst(
-                () -> recentDestinations.confirm(AUTH_USER, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN,
-                        null, null),
+                () -> recentDestinationRows.insertIfAbsent(RecentDestination.create(PROFILE, "Kordon", 38.43, 27.14,
+                        PlaceDestinationSource.MAP_PIN, null, null, Instant.now())),
                 () -> recentDestinations.confirm(AUTH_USER, "Kordon", 38.43, 27.14, PlaceDestinationSource.MAP_PIN,
                         null, null));
 
@@ -235,6 +247,59 @@ class ConcurrentPlaceInsertsPostgresIT {
         assertThat(count("saved_places")).isEqualTo(1);
     }
 
+    /** What another request of the same person may do to a full list of recents while a new one is confirmed. */
+    private enum Meanwhile { ANOTHER_NEW_ONE, THE_OLDEST_IS_REMOVED, ALL_ARE_REMOVED }
+
+    /**
+     * A full list drops its oldest entry for a new one. When another request removes that entry at the same time,
+     * the confirmation still succeeds and the list stays within its limit.
+     */
+    @ParameterizedTest
+    @EnumSource(Meanwhile.class)
+    void aNewRecentDestinationIsKeptWhateverHappensToTheFullListMeanwhile(Meanwhile meanwhile) throws Exception {
+        for (int i = 1; i <= RecentDestination.DEFAULT_MAX_PER_USER; i++) {
+            recentDestination(i);
+        }
+        ageRecents("recent_destinations");
+        UUID oldest = oldest("recent_destinations");
+
+        RecentDestination confirmed = whileAnotherTransactionIsOpen(() -> {
+            switch (meanwhile) {
+                case ANOTHER_NEW_ONE -> recentDestination(900);
+                case THE_OLDEST_IS_REMOVED -> recentDestinations.delete(AUTH_USER, oldest);
+                case ALL_ARE_REMOVED -> recentDestinations.clearAll(AUTH_USER);
+            }
+        }, () -> recentDestination(901));
+
+        assertThat(recentDestinations.list(AUTH_USER)).extracting(RecentDestination::id)
+                .contains(confirmed.id()).doesNotContain(oldest);
+        assertThat(count("recent_destinations")).isEqualTo(
+                meanwhile == Meanwhile.ALL_ARE_REMOVED ? 1 : RecentDestination.DEFAULT_MAX_PER_USER);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Meanwhile.class)
+    void aNewRecentCarParkIsKeptWhateverHappensToTheFullListMeanwhile(Meanwhile meanwhile) throws Exception {
+        for (int i = 1; i <= RecentParking.DEFAULT_MAX_PER_USER; i++) {
+            recentCarPark(i);
+        }
+        ageRecents("recent_parking");
+        UUID oldest = oldest("recent_parking");
+
+        RecentParking recorded = whileAnotherTransactionIsOpen(() -> {
+            switch (meanwhile) {
+                case ANOTHER_NEW_ONE -> recentCarPark(900);
+                case THE_OLDEST_IS_REMOVED -> recents.delete(AUTH_USER, oldest);
+                case ALL_ARE_REMOVED -> recents.clearAll(AUTH_USER);
+            }
+        }, () -> recentCarPark(901));
+
+        assertThat(recents.list(AUTH_USER)).extracting(RecentParking::id)
+                .contains(recorded.id()).doesNotContain(oldest);
+        assertThat(count("recent_parking")).isEqualTo(
+                meanwhile == Meanwhile.ALL_ARE_REMOVED ? 1 : RecentParking.DEFAULT_MAX_PER_USER);
+    }
+
     private SavedPlace custom(String label) {
         return savedPlaces.createCustom(AUTH_USER, label, 38.43, 27.14, PlaceDestinationSource.MAP_PIN, null, null);
     }
@@ -244,8 +309,28 @@ class ConcurrentPlaceInsertsPostgresIT {
                 PlaceIdentity.of("osm-nominatim", "N" + number), null);
     }
 
+    private RecentDestination recentDestination(int number) {
+        return recentDestinations.confirm(AUTH_USER, "Yer " + number, 38.43, 27.14, PlaceDestinationSource.GEOCODING,
+                PlaceIdentity.of("osm-nominatim", "N" + number), null);
+    }
+
+    private RecentParking recentCarPark(int number) {
+        return recents.record(AUTH_USER, RecentParkingTargetKind.MUNICIPAL_FACILITY, facility(number));
+    }
+
     private static UUID facility(int number) {
         return new UUID(0x4000L, number);
+    }
+
+    /** Puts the seeded entries a day back and a minute apart, so that the order does not depend on the clock. */
+    private void ageRecents(String table) {
+        jdbc.update("UPDATE " + table + " r SET last_used_at = now() - interval '1 day' + o.n * interval '1 minute'"
+                + " FROM (SELECT id, row_number() OVER (ORDER BY last_used_at, id) AS n FROM " + table + ") o"
+                + " WHERE o.id = r.id");
+    }
+
+    private UUID oldest(String table) {
+        return jdbc.queryForObject("SELECT id FROM " + table + " ORDER BY last_used_at LIMIT 1", UUID.class);
     }
 
     private static UserErrorCode errorOf(Callable<?> request) {

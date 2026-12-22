@@ -130,6 +130,8 @@ New custom places and favourites also take turns per user: after the fence, the
 transaction takes a second advisory lock for that user's lists (`UserOwnerFence.holdLists`)
 before it counts the entries, so two requests at once cannot both take the last place
 under a limit (20 custom places, 50 favourite destinations, 100 favourite car parks).
+Every change of the recents takes the same turn: a full list drops its oldest entry for
+a new one, which would fail with 409 if another request removed that entry meanwhile.
 The wait has the bound of the fence and the same `PROFILE_BUSY`.
 
 From the repository root:
