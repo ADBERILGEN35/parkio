@@ -21,7 +21,10 @@ describe('isListedSpot', () => {
     expect(isListedSpot({ status: 'ACTIVE' })).toBe(true);
     expect(isListedSpot({ status: 'VERIFIED' })).toBe(true);
     expect(isListedSpot({ status: 'SUSPICIOUS', communityWarning: 'MAYBE_TAKEN' })).toBe(true);
+    expect(isListedSpot({ status: 'SUSPICIOUS', communityWarning: 'SOMETHING_NEWER' })).toBe(true);
     expect(isListedSpot({ status: 'SUSPICIOUS', communityWarning: null })).toBe(false);
+    // An answer that cannot say it, such as the owner's own list: nothing says that it left the map.
+    expect(isListedSpot({ status: 'SUSPICIOUS' })).toBe(true);
     for (const status of ['FILLED', 'EXPIRED', 'REJECTED', 'REVIEW_FAILED', 'PENDING_REVIEW', 'PENDING_VALIDATION'] as const) {
       expect(isListedSpot({ status })).toBe(false);
     }

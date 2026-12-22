@@ -24,19 +24,32 @@ export interface FriendlyApiErrorMessageProps {
 }
 
 /**
- * Whether the server refused what the user asked for. A 401 did not get that far: the session, or the
- * server's own set-up, was not accepted, which support may have to look into.
+ * Refusals that are part of using a spot or sharing one: the page's sentence says all there is to know.
+ * Named by code, as some mappers also guess at others by their status alone.
  */
-function isRefusal(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 401;
-}
+const EXPECTED_REFUSALS: ReadonlySet<string> = new Set([
+  'SPOT_NOT_FOUND',
+  'SPOT_EXPIRED',
+  'SPOT_NOT_CLAIMABLE',
+  'SPOT_NOT_VERIFIABLE',
+  'ALREADY_VERIFIED',
+  'OWNER_CANNOT_CLAIM',
+  'OWNER_CANNOT_VERIFY',
+  'ACTIVE_PARKING_SESSION_EXISTS',
+  'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+  'DUPLICATE_REPORT',
+  'SPOT_REPORT_WINDOW_CLOSED',
+  'DUPLICATE_MEDIA',
+  'PROGRESSIVE_IMAGE_TOO_LARGE',
+  'MEDIA_QUOTA_EXCEEDED',
+]);
 
 /**
- * Single error renderer for the web app. A refusal the page expects, one its mapper has a sentence
- * for, is only that sentence: there is nothing to report to support. For any other ParkioApiError it
- * shows the shared error catalogue's message for its code (or the mapper's) together with the error
- * code and traceId; otherwise it shows `fallback`. With `onRetry` it is the RetryableErrorAlert, which
- * offers "Try again" under the message (E2E-WE-41).
+ * Single error renderer for the web app. An expected refusal that the page's mapper has a sentence for
+ * is only that sentence: there is nothing to report to support. For any other ParkioApiError it shows
+ * the shared error catalogue's message for its code (or the mapper's) together with the error code and
+ * traceId; otherwise it shows `fallback`. With `onRetry` it is the RetryableErrorAlert, which offers
+ * "Try again" under the message (E2E-WE-41).
  */
 export function FriendlyApiErrorMessage({
   error,
@@ -46,7 +59,7 @@ export function FriendlyApiErrorMessage({
   retrying = false,
 }: FriendlyApiErrorMessageProps) {
   if (!onRetry) {
-    const expected = isParkioApiError(error) && isRefusal(error.status) ? mapper?.(error) : null;
+    const expected = isParkioApiError(error) && EXPECTED_REFUSALS.has(error.code) ? mapper?.(error) : null;
     if (expected) return <ErrorMessage message={expected} />;
     return <ApiErrorAlert error={error} mapper={mapper} fallback={fallback} />;
   }

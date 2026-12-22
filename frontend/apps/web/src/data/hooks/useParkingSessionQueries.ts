@@ -13,12 +13,13 @@ import {
  * active card/marker on app open — no user interaction required.
  * Unauthenticated callers never hit the private endpoint.
  */
-export function useActiveParkingSessionQuery(options?: { enabled?: boolean }) {
+export function useActiveParkingSessionQuery(options?: { enabled?: boolean; refetchOnMount?: 'always' }) {
   const sdk = useParkioSdk();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     ...activeParkingSessionQueryOptions(sdk),
     enabled: (options?.enabled ?? true) && isAuthenticated,
+    ...(options?.refetchOnMount ? { refetchOnMount: options.refetchOnMount } : {}),
   });
 }
 

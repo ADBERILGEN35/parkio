@@ -86,16 +86,21 @@ function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
  * All data from `GET /parking/spots/{id}`; photo via parking-mediated signed URL only.
  */
 export function SpotDetailPage() {
+  const { spotId = '' } = useParams<{ spotId: string }>();
+  // Another spot opened from here, by a notification, starts afresh: nothing typed goes along to it.
+  return <SpotDetail key={spotId} spotId={spotId} />;
+}
+
+function SpotDetail({ spotId }: { spotId: string }) {
   const { t } = useTranslation('parking');
-  const { spotId } = useParams<{ spotId: string }>();
   // Back to the same map search the user came from; a copied link has none and opens the map plainly.
   // The result card hands over its distance too (VWB-01); a copied link has none and shows none.
   const { mapSearch, distanceMeters } = readMapLinkState(useLocation().state);
   const backToMap = { pathname: '/map', search: mapSearch };
 
-  const spotQuery = useSpotDetailQuery(spotId ?? '');
+  const spotQuery = useSpotDetailQuery(spotId);
   // Held here, so that what was typed stays when the spot ends and the page changes around the form.
-  const report = useSpotReport(spotId ?? '');
+  const report = useSpotReport(spotId);
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
   // A spot that expired or was taken answers 404; a malformed id never reaches the server.
   const gone =
@@ -683,7 +688,8 @@ const LINK_BUTTON_CLASSES =
  */
 function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation(['parking', 'map', 'common']);
-  const active = useActiveParkingSessionQuery();
+  // Read afresh: "no record" may have been read on the map, before the claim.
+  const active = useActiveParkingSessionQuery({ refetchOnMount: 'always' });
   const now = useNowTicker(true, REMAINING_TICK_MS);
   const running = active.data?.id === spot.parkingSessionId;
   const undoTime = running
@@ -696,20 +702,7 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
         <Icon name="local_parking" className="text-[18px] leading-none text-primary" />
         {t('spotDetail.claimedTitle')}
       </p>
-      {active.isPending ? (
-        <div role="status" aria-label={t('common:actions.loading')} className="w-full">
-          <SkeletonBlock className="h-10 w-full" rounded="xl" />
-        </div>
-      ) : active.data === undefined ? (
-        <>
-          <p role="alert" className="m-0 text-body-md text-on-surface-variant">
-            {t('spotDetail.claimedRecordFailed')}
-          </p>
-          <Button variant="secondary" onClick={() => void active.refetch()} aria-busy={active.isFetching}>
-            {t('common:actions.retry')}
-          </Button>
-        </>
-      ) : running ? (
+      {running ? (
         <>
           <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedBody')}</p>
           {undoTime ? (
@@ -720,6 +713,19 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
           <Link to="/map" className={LINK_BUTTON_CLASSES}>
             {t('spotDetail.openActiveSession')}
           </Link>
+        </>
+      ) : active.isPending || !active.isFetchedAfterMount ? (
+        <div role="status" aria-label={t('common:actions.loading')} className="w-full">
+          <SkeletonBlock className="h-10 w-full" rounded="xl" />
+        </div>
+      ) : active.isError ? (
+        <>
+          <p role="alert" className="m-0 text-body-md text-on-surface-variant">
+            {t('spotDetail.claimedRecordFailed')}
+          </p>
+          <Button variant="secondary" onClick={() => void active.refetch()} aria-busy={active.isFetching}>
+            {t('common:actions.retry')}
+          </Button>
         </>
       ) : (
         <>

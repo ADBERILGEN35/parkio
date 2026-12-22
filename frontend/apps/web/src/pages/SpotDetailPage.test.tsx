@@ -96,12 +96,15 @@ function useSpotHandlers() {
   );
 }
 
-function renderSpotDetail() {
+function renderSpotDetail(queryClient = createTestQueryClient()) {
+  const initialEntries = [`/spots/${SPOT_ID}`];
+  const runtime = createTestAppRuntime(queryClient, initialEntries);
+  signInAs(runtime, ['USER']);
   return renderWithProviders(
     <Routes>
       <Route path="/spots/:spotId" element={<SpotDetailPage />} />
     </Routes>,
-    { authRoles: ['USER'], initialEntries: [`/spots/${SPOT_ID}`] },
+    { runtime, initialEntries },
   );
 }
 
@@ -860,7 +863,7 @@ describe('SpotDetailPage with a community warning (D-B1)', () => {
 
   it('shows no countdown on a suspicious spot that left the map', async () => {
     useMySpots([ownSpot({ ...spot, status: 'SUSPICIOUS' })]);
-    serveSpotWith({ status: 'SUSPICIOUS', viewerOwnsSpot: true });
+    serveSpotWith({ status: 'SUSPICIOUS', viewerOwnsSpot: true, communityWarning: null });
     renderSpotDetail();
 
     expect(await screen.findAllByText(/^Not shown on the map/)).not.toHaveLength(0);
@@ -871,11 +874,12 @@ describe('SpotDetailPage with a community warning (D-B1)', () => {
 const PARKED_SESSION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const claimedByMe = { status: 'FILLED', viewerOwnsSpot: false, parkingSessionId: PARKED_SESSION_ID } as const;
 
-function serveActiveSession(session: Record<string, unknown> | null) {
+function serveActiveSession(session: Record<string, unknown> | null, delayMs = 0) {
   let calls = 0;
   server.use(
-    http.get(`${API_BASE}/parking/sessions/active`, () => {
+    http.get(`${API_BASE}/parking/sessions/active`, async () => {
       calls += 1;
+      if (delayMs) await delay(delayMs);
       return session === null
         ? new HttpResponse(null, { status: 204 })
         : HttpResponse.json({
@@ -943,6 +947,56 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
     expect(await screen.findByText("Couldn't check your parking record.")).toBeInTheDocument();
     await pressRetry();
     expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+  });
+
+  // A driver who comes from the map: it has read that no record was running.
+  async function claimAfterTheMap() {
+    serveSpotWith({ viewerOwnsSpot: false });
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        serveSpotWith(claimedByMe);
+        return HttpResponse.json({ ...spot, ...claimedByMe });
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(parkingKeys.activeSession(), null);
+    const saidEnded = vi.fn();
+    const watcher = new MutationObserver(() => {
+      if (document.body.textContent?.includes('record of yours has ended')) saidEnded();
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderSpotDetail(queryClient);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, I parked here' }));
+    return { saidEnded, stop: () => watcher.disconnect() };
+  }
+
+  it('never calls a record ended that was only read before the claim', async () => {
+    useSpotHandlers();
+    serveActiveSession({}, 300);
+    const { saidEnded, stop } = await claimAfterTheMap();
+
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+    expect(saidEnded).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('offers a retry when the record cannot be read after the claim', async () => {
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/sessions/active`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 }),
+      ),
+    );
+    const { saidEnded, stop } = await claimAfterTheMap();
+
+    expect(await screen.findByText("Couldn't check your parking record.")).toBeInTheDocument();
+    serveActiveSession({});
+    await pressRetry();
+    expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
+    expect(saidEnded).not.toHaveBeenCalled();
+    stop();
   });
 
   it('goes from the claim straight to the record', async () => {
@@ -1014,6 +1068,22 @@ describe('SpotDetailPage report of an ended spot (D-P6)', () => {
     expect(await screen.findByText('This spot ended too long ago to be reported.')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('SPOT_REPORT_WINDOW_CLOSED');
     expect(reports).toBe(1);
+  });
+
+  it('starts an empty report for another spot opened from this page', async () => {
+    const other = `${SPOT_ID.slice(0, -1)}7`;
+    useSpotHandlers();
+    server.use(
+      http.get(`${API_BASE}/parking/spots/:id`, ({ params }) =>
+        HttpResponse.json({ ...spot, id: params.id, viewerOwnsSpot: false }),
+      ),
+    );
+    const { router } = renderSpotDetail();
+    fireEvent.change(await screen.findByLabelText('Details (optional)'), { target: { value: 'Wrong street' } });
+
+    await act(() => router.navigate(`/spots/${other}`));
+
+    expect(await screen.findByLabelText('Details (optional)')).toHaveValue('');
   });
 
   it('keeps the report form when the spot ends while the page is open', async () => {
