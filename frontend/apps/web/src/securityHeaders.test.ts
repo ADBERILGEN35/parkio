@@ -25,4 +25,18 @@ describe('web production security headers', () => {
     expect(nginxConfig).toContain('add_header X-Frame-Options "DENY" always;');
     expect(nginxConfig).toContain('add_header Permissions-Policy');
   });
+
+  // The API is on the page's own origin (D-F4), where the header's strict-origin-when-cross-origin
+  // sends the whole page URL as the referrer, with the one-time token of a reset or verification link.
+  // The pages' own policy replaces the header's, and applies before the first script or style loads.
+  it.each(['index.html', 'explore/index.html'])('%s sends its origin only as the referrer, to every host', (page) => {
+    const html = readFileSync(resolve(appDir, page), 'utf8');
+
+    expect(html.match(/<meta name="referrer"[^>]*>/g)).toEqual(['<meta name="referrer" content="strict-origin" />']);
+    const policy = html.indexOf('<meta name="referrer"');
+    for (const tag of ['<link', '<script', '<style']) {
+      const first = html.indexOf(tag);
+      if (first >= 0) expect(policy).toBeLessThan(first);
+    }
+  });
 });
