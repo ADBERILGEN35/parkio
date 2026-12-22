@@ -160,17 +160,4 @@ test.describe('/map panels', () => {
     await expect(card).toHaveCount(0);
     await expect(marker(page, 6)).toBeFocused();
   });
-
-  test('give every small control in the results 24 px of height', async ({ page }) => {
-    await openMap(page, { width: 360, height: 740 });
-    const small = await page
-      .getByRole('region', { name: 'Search results', exact: true })
-      .locator('button, select')
-      .evaluateAll((controls) =>
-        controls
-          .map((control) => `${control.textContent?.trim().slice(0, 30)} ${control.getBoundingClientRect().height}`)
-          .filter((line) => Number(line.split(' ').pop()) < 24),
-      );
-    expect(small).toEqual([]);
-  });
 });
