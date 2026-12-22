@@ -155,7 +155,8 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.ops.district_coverage.anomalies` | counter | DATA-WP-18; labels: `anomaly_type` (`overlap`), `outcome` |
 
 Health indicator `municipalSources` always contributes **UP** (municipal data is
-non-critical). Details include enablement, scheduler flag, consecutive failures,
+non-critical). `/actuator/health` does not show its details; use the metrics, the dashboard and the
+[runbook](../operations/municipal-parking-source-runbook.md). The details include enablement, scheduler flag, consecutive failures,
 seconds since success, bounded `izumLastErrorCategory`, operational SLA state,
 occupancy freshness, and legacy `izumStatus` (`disabled`, `healthy`, `aging`,
 `stale`, `never_synced`, `failing`, `schema_mismatch`, …).

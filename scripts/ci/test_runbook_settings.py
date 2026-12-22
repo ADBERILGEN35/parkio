@@ -73,12 +73,18 @@ def production_names(root):
 
 
 def application_settings(root):
-    """name -> services whose application.yml reads it."""
-    readers = defaultdict(set)
+    """name -> services whose application.yml reads it.
+
+    A name inside another placeholder (${OWN:${PARKIO_RESEND_API_KEY:}}) is only the fallback for a setting of
+    another service, so it counts when no service reads it directly.
+    """
+    readers, fallbacks = defaultdict(set), defaultdict(set)
     for path in root.glob("services/*/src/main/resources/application.yml"):
-        for name in PLACEHOLDER.findall(path.read_text(encoding="utf-8")):
-            readers[name].add(path.parents[3].name)
-    return readers
+        text = path.read_text(encoding="utf-8")
+        for match in PLACEHOLDER.finditer(text):
+            nested = text[: match.start()].endswith(":")
+            (fallbacks if nested else readers)[match[1]].add(path.parents[3].name)
+    return defaultdict(set, {**fallbacks, **readers})
 
 
 def paragraphs(text):
@@ -132,7 +138,10 @@ class RunbookSettingsTest(unittest.TestCase):
 
     @staticmethod
     def overlay_names(overlay):
+        # A file of the production set is no way around it: what it maps for one service is no help to the other.
         path = ROOT / "docker" / overlay
+        if f"docker/{overlay}" in (ROOT / "docker/compose.production.files").read_text(encoding="utf-8").split():
+            return set()
         return set().union(*mapped_names(path).values()) if path.exists() else set()
 
     def test_every_setting_a_document_names_reaches_the_container(self):
@@ -168,6 +177,11 @@ class RunbookSettingsTest(unittest.TestCase):
                 missing.append(f"{row[1]} ({names[0]})")
         self.assertGreater(rows, 40)
         self.assertEqual([], missing)
+
+    def test_a_file_of_the_production_set_is_no_overlay(self):
+        self.assertEqual(set(), self.overlay_names("docker-compose.apps.yml"))
+        self.assertIn("PARKIO_RESEND_API_KEY", self.readers)
+        self.assertEqual({"auth-service"}, self.readers["PARKIO_RESEND_API_KEY"])
 
     def test_what_counts_as_reaching_the_container(self):
         readers = {"PARKIO_A": {"parking-service", "user-service"}}
