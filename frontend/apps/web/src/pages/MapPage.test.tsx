@@ -946,6 +946,38 @@ describe('MapPage', () => {
       expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500&limit=7']);
     });
 
+    it('takes the single hit of a search typed before the saved home was known, which comes after it', async () => {
+      const searched: string[] = [];
+      const answers = { home: () => undefined as void, place: () => undefined as void };
+      const home = new Promise<void>((resolve) => (answers.home = resolve));
+      const hit = new Promise<void>((resolve) => (answers.place = resolve));
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await home;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(GEOCODING_URL, async () => {
+          await hit;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await userEvent.setup().type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      answers.home();
+      await waitFor(() => expect(searched).toHaveLength(1));
+      expect(searched[0]).toContain('lat=38.4237&lng=27.1428');
+
+      answers.place();
+
+      await waitFor(() => expect(searched).toHaveLength(2));
+      expect(searched[1]).toBe('?lat=38.46&lng=27.1');
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+    });
+
     it('stays at a point the user picked before the saved home was known', async () => {
       const searched: string[] = [];
       let answerSettings: () => void = () => undefined;
