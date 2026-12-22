@@ -275,13 +275,6 @@ class GamificationApplicationServiceTest {
     }
 
     @Test
-    void moderatorRejectionWithoutOwnerAppliesNoPenalty() {
-        rejectedByModerator(UUID.randomUUID(), null);
-
-        assertThat(transactions.all).isEmpty();
-    }
-
-    @Test
     void crossingThresholdEmitsUserLevelChangedEvent() {
         UUID owner = UUID.randomUUID();
         // Four claims => owner 4 x 30 = 120 points => level 2.

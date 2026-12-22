@@ -36,7 +36,7 @@ How Parkio's asynchronous event backbone is wired. This complements
 >    **`parking`** (authoritative spot rejection),
 >    **`gamification`** (ParkingSpotRejectedByModerator, with parking's
 >    ParkingSpotRejectionApplied → owner penalty),
->    **`notification`** (suspend/restore/spot-rejected notices); and
+>    **`notification`** (suspend/restore notices); and
 >    `moderation-service` → `parkio.moderation.case` → **`notification`** (AppealResolved,
 >    ModerationCaseResolved for USER-targeted cases)
 > - **Relays implemented:** `auth`, `parking`, `gamification`, `media`, `ai-validation`,
@@ -361,9 +361,7 @@ older replay.
    is **done** — `UserOutboxRelay`; notification consumes the topic only for
    `NotificationsSwitchChanged`); a
    `ContributionScoreUpdated` consumer (or stop publishing it). **(done)** moderation now
-   populates `ownerUserId` on `ParkingSpotRejectedByModerator` (stored on the case from the
-   community illegal/risky verification path), so the gamification penalty / notification owner-warning are
-   active when the owner is known.
+   populates `ownerUserId` on `ParkingSpotRejectedByModerator`.
 5. **(partially done)** Outbox-lag metrics are live: every outbox-owning service exports
    `parkio.outbox.unpublished.count` / `parkio.outbox.oldest.unpublished.age.seconds`
    (plus `parkio.inbox.processed.count` where an inbox exists) at `/actuator/prometheus`
