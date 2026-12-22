@@ -2,6 +2,7 @@ package com.parkio.parking.presentation;
 
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,7 +49,7 @@ abstract class RoadsidePublishedHeaderHttpTest {
 
     @Test
     void aListCarriesTheHeader() throws Exception {
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet())).thenReturn(List.of());
 
         mockMvc.perform(throughTheGateway(NEARBY).param("lat", "38.42").param("lng", "27.14"))
                 .andExpect(status().isOk())
@@ -90,7 +91,7 @@ abstract class RoadsidePublishedHeaderHttpTest {
 
     @Test
     void aRefusedQueryCarriesTheHeader() throws Exception {
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt()))
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet()))
                 .thenThrow(new IllegalArgumentException("radiusMeters must be between 1 and 5000"));
 
         mockMvc.perform(throughTheGateway(NEARBY).param("lat", "38.42").param("lng", "27.14"))
@@ -101,7 +102,7 @@ abstract class RoadsidePublishedHeaderHttpTest {
 
     @Test
     void anUnexpectedFailureCarriesTheHeader() throws Exception {
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt()))
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet()))
                 .thenThrow(new RuntimeException("facility store unavailable"));
 
         mockMvc.perform(throughTheGateway(NEARBY).param("lat", "38.42").param("lng", "27.14"))
@@ -119,7 +120,7 @@ abstract class RoadsidePublishedHeaderHttpTest {
             "/api/v1/parking/facilities;y=2/nearby"
     })
     void anotherSpellingOfTheListCarriesTheHeader(String rawPath) throws Exception {
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet())).thenReturn(List.of());
 
         mockMvc.perform(get(URI.create(rawPath + "?lat=38.42&lng=27.14")).header("X-Gateway-Auth", GATEWAY_SECRET))
                 .andExpect(status().isOk())
