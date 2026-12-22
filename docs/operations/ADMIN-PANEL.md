@@ -137,7 +137,7 @@ To stop it, set the switch back to `true`. An older auth-service image ignores t
 | `PARKIO_RL_ADMIN_REPLENISH` / `BURST` | 20 / 40 | Gateway rate limit for `/api/v1/admin/**` |
 | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` | `true` | The clean-up of audit rows about deleted accounts runs at all |
 | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN` | `true` | It only counts |
-| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` | `P90D` | Period since the deletion was requested and since the row was written |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` | `P90D` | Period since the deletion was requested and since the row was written; at least 30 days, or the service does not start |
 | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` | `1000` | Rows per hourly run |
 
 ## Deployment (Azure hosted-beta)

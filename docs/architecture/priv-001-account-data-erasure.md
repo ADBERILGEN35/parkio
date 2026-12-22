@@ -212,7 +212,7 @@ Limits of these bounds:
 ## Resurrection prevention
 
 Tombstones store **only** `auth_user_id` + `erased_at`. Retention must exceed
-backup retention (14d) so a restored dump can be locked again.
+backup retention (14 days locally, up to about 42 days offsite) so a restored dump can be locked again.
 
 `scripts/backup-databases.sh` exports `erasure-tombstones.json`.
 `scripts/lib/erasure-tombstones.sh` `parkio_replay_erasure_tombstones` applies
