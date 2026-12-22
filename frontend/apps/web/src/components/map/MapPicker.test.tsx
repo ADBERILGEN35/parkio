@@ -1,0 +1,88 @@
+import { render } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM } from './mapConfig';
+import { MapPicker, type MapPickerProps } from './MapPicker';
+
+// MapLibre/WebGL cannot run in jsdom: the map is a plain element that keeps the view it started
+// with, and `useMap` hands out a map that records where it was sent.
+const map = vi.hoisted(() => ({
+  easeTo: vi.fn(),
+  getZoom: () => 13,
+  initial: [] as { longitude: number; latitude: number; zoom: number }[],
+}));
+
+vi.mock('react-map-gl/maplibre', async () => {
+  const { useState } = await import('react');
+  return {
+    __esModule: true,
+    default: function MapStub({
+      children,
+      initialViewState,
+    }: {
+      children?: React.ReactNode;
+      initialViewState: (typeof map.initial)[number];
+    }) {
+      useState(() => map.initial.push(initialViewState));
+      return <div>{children}</div>;
+    },
+    Marker: ({ longitude, latitude }: { longitude: number; latitude: number }) => (
+      <span data-testid="marker">{`${latitude},${longitude}`}</span>
+    ),
+    useMap: () => ({ current: map }),
+  };
+});
+
+vi.mock('./maplibreSetup', () => ({ assertMapSupported: () => {} }));
+
+const noPin: MapPickerProps = { latitude: null, longitude: null, onPick: () => {} };
+const lastMove = () => map.easeTo.mock.lastCall?.[0];
+
+describe('MapPicker', () => {
+  beforeEach(() => {
+    map.easeTo.mockClear();
+    map.initial.length = 0;
+  });
+
+  it('starts at the city view and moves nowhere while there is no pin and no place to show', () => {
+    render(<MapPicker {...noPin} />);
+
+    expect(map.initial).toEqual([
+      { longitude: DEFAULT_MAP_CENTER.lng, latitude: DEFAULT_MAP_CENTER.lat, zoom: DEFAULT_PICKER_ZOOM },
+    ]);
+    expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it('shows the place the page asks for close up, without a pin there', () => {
+    const { rerender, queryByTestId } = render(<MapPicker {...noPin} />);
+
+    rerender(<MapPicker {...noPin} view={{ lat: 38.4192, lng: 27.1287, requestKey: 1 }} />);
+
+    expect(lastMove()).toMatchObject({ center: [27.1287, 38.4192], zoom: LOCATED_ZOOM });
+    expect(queryByTestId('marker')).toBeNull();
+  });
+
+  it('goes back to the same place when it is asked for again', () => {
+    const view = { lat: 38.4192, lng: 27.1287, requestKey: 1 };
+    const { rerender } = render(<MapPicker {...noPin} view={view} />);
+    map.easeTo.mockClear();
+
+    rerender(<MapPicker {...noPin} view={{ ...view, requestKey: 2 }} />);
+
+    expect(lastMove()).toMatchObject({ center: [27.1287, 38.4192], zoom: LOCATED_ZOOM });
+  });
+
+  it('follows a pin set on the map at the zoom the user has', () => {
+    const { rerender, getByTestId } = render(<MapPicker {...noPin} view={{ lat: 38.4, lng: 27.1, requestKey: 1 }} />);
+
+    rerender(<MapPicker {...noPin} latitude={38.42} longitude={27.13} view={null} />);
+
+    expect(lastMove()).toMatchObject({ center: [27.13, 38.42], zoom: 13 });
+    expect(getByTestId('marker')).toHaveTextContent('38.42,27.13');
+  });
+
+  it('opens close to a pin that is set already, as when the user comes back to the step', () => {
+    render(<MapPicker {...noPin} latitude={38.42} longitude={27.13} />);
+
+    expect(map.initial).toEqual([{ longitude: 27.13, latitude: 38.42, zoom: LOCATED_ZOOM }]);
+  });
+});

@@ -73,6 +73,8 @@
     "selectedCoordinates": "Seçilen koordinatlar:",
     "notSetYet": "Henüz ayarlanmadı",
     "locationRequired": "Konumu seçin: bir yer arayın ya da haritaya tıklayın.",
+    "locationPlaced": "Pin bulunduğunuz yere kondu. İnce ayar için haritaya tıklayın.",
+    "locationApproximate": "Konumunuz yalnızca yaklaşık olarak biliniyor. Tam yeri işaretlemek için haritaya tıklayın.",
     "addressOptional": "Adres (isteğe bağlı)",
     "advancedCoordinates": "Gelişmiş koordinatlar",
     "latitude": "Enlem",

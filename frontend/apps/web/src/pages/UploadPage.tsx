@@ -41,6 +41,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ComponentProps,
   type DragEvent,
   type ReactNode,
   type RefObject,
@@ -65,6 +66,7 @@ import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/valid
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
 import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
+import { PIN_MAX_ACCURACY_M, readBrowserPosition } from './UploadPagePosition';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -85,6 +87,16 @@ const FORM_DEFAULTS: DefaultValues<CreateSpotFormValues> = {
   suitableVehicleTypes: [],
   violationReasons: [],
 };
+
+/** What the Location step says about "Use my location", by its state. */
+const LOCATE_NOTE_KEYS = {
+  locating: 'map:locating',
+  placed: 'upload.locationPlaced',
+  approximate: 'upload.locationApproximate',
+  denied: 'map:geoDenied',
+  failed: 'map:geoFailed',
+  unavailable: 'map:geoUnavailable',
+} as const;
 
 const STEP_DESC_KEYS = [
   'upload.stepPhotoDesc',
@@ -398,18 +410,74 @@ export function UploadPage() {
 
   // The coordinates of the place picked from the search, until the pin leaves it.
   const placeRef = useRef<[number, number] | null>(null);
-  const leavePlace = () => {
+  const leavePlace = (label: string | null = t('upload.selectedMapPoint')) => {
     placeRef.current = null;
     if (autoAddressRef.current !== null && addressIsAutoFilled()) {
       setValue('addressText', '', { shouldValidate: true, shouldDirty: true });
       autoAddressRef.current = null;
     }
-    setLocationLabel(t('upload.selectedMapPoint'));
+    setLocationLabel(label);
   };
 
-  const handlePick = (lat: number, lng: number) => {
+  const placePin = (lat: number, lng: number) => {
     setValue('latitude', Number(lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
     setValue('longitude', Number(lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+  };
+
+  // The browser's position (E2E-WC-05). Only the last question counts: a point the user sets in the
+  // meantime, or another step, drops an answer that is still on its way.
+  const [mapView, setMapView] = useState<ComponentProps<typeof MapPicker>['view']>(null);
+  const [locateNote, setLocateNote] = useState<keyof typeof LOCATE_NOTE_KEYS | null>(null);
+  const locateRequestRef = useRef(0);
+  const dropLocate = () => {
+    locateRequestRef.current += 1;
+    setLocateNote(null);
+  };
+
+  /** "Use my location": the pin goes to the position, or the map alone when that is only approximate. */
+  const locateMe = async () => {
+    const request = ++locateRequestRef.current;
+    setLocateNote('locating');
+    const position = await readBrowserPosition({ enableHighAccuracy: true, timeout: 15_000 });
+    if (request !== locateRequestRef.current) return;
+    if (typeof position === 'string') {
+      setLocateNote(position);
+      return;
+    }
+    setMapView({ lat: position.lat, lng: position.lng, requestKey: request });
+    if (position.accuracy > PIN_MAX_ACCURACY_M) {
+      setLocateNote('approximate');
+      return;
+    }
+    placePin(position.lat, position.lng);
+    leavePlace(null);
+    setLocateNote('placed');
+  };
+
+  // The step asks for the position by itself once, to open the map there instead of over the whole
+  // city. It sets no pin: a spot shared from somewhere else must not be published at the user's own
+  // position by "Continue" alone. A refusal stays quiet, as nobody pressed anything.
+  const askedPositionRef = useRef(false);
+  useEffect(() => {
+    if (step !== STEP_LOCATION) return;
+    if (!askedPositionRef.current && isBlank(getValues('latitude')) && isBlank(getValues('longitude'))) {
+      askedPositionRef.current = true;
+      const request = ++locateRequestRef.current;
+      void readBrowserPosition({ enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 }).then((position) => {
+        if (request !== locateRequestRef.current || typeof position === 'string') return;
+        setMapView({ lat: position.lat, lng: position.lng, requestKey: request });
+      });
+    }
+    return () => {
+      locateRequestRef.current += 1;
+      setLocateNote(null);
+    };
+  }, [step, getValues]);
+
+  const handlePick = (lat: number, lng: number) => {
+    dropLocate();
+    setMapView(null);
+    placePin(lat, lng);
     markManual();
     leavePlace();
   };
@@ -417,6 +485,8 @@ export function UploadPage() {
   // A typed coordinate leaves the searched place like a map click, once its value really differs
   // (every key fires this; "38.460" for 38.46 is no move).
   const handleTypedCoordinate = () => {
+    dropLocate();
+    setMapView(null);
     markManual();
     recheck('latitude', 'longitude');
     const place = placeRef.current;
@@ -436,9 +506,10 @@ export function UploadPage() {
    * Does NOT submit/create anything.
    */
   const handleSelectPlace = (result: GeocodeResult) => {
-    setValue('latitude', Number(result.lat.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('longitude', Number(result.lng.toFixed(6)), { shouldValidate: true, shouldDirty: true });
-    setValue('manualLocationEdited', true, { shouldDirty: true });
+    dropLocate();
+    setMapView({ lat: result.lat, lng: result.lng, requestKey: locateRequestRef.current });
+    placePin(result.lat, result.lng);
+    markManual();
     if (addressIsAutoFilled()) {
       // addressText is capped at 512 chars by the schema.
       const address = result.displayName.slice(0, 512);
@@ -862,6 +933,17 @@ export function UploadPage() {
               {/* Primary: address / place typeahead search */}
               <PlaceSearch onSelect={handleSelectPlace} />
 
+              <div className="flex flex-col items-start gap-xs">
+                <Button type="button" variant="secondary" onClick={() => void locateMe()}>
+                  <Icon name="my_location" className="text-[16px] leading-none" />
+                  {t('upload.useLocation')}
+                </Button>
+                {/* A live region: it stays in the page while empty, so its text is announced. */}
+                <p role="status" className="m-0 text-label-sm text-on-surface-variant empty:sr-only">
+                  {locateNote ? t(LOCATE_NOTE_KEYS[locateNote]) : ''}
+                </p>
+              </div>
+
               {locationLabel ? (
                 <p className="m-0 flex items-center gap-xs text-label-sm font-medium text-on-surface">
                   <Icon name="location_on" className="text-[16px] leading-none text-primary" />
@@ -870,7 +952,7 @@ export function UploadPage() {
               ) : null}
 
               <div className="overflow-hidden rounded-2xl shadow-soft ring-1 ring-outline-variant/20">
-                <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} />
+                <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} view={mapView} />
               </div>
 
               <div className="flex flex-wrap items-center gap-sm">

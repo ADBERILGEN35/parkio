@@ -73,6 +73,8 @@
     "selectedCoordinates": "Selected coordinates:",
     "notSetYet": "Not set yet",
     "locationRequired": "Choose the location: search for a place or click the map.",
+    "locationPlaced": "The pin is at your location. Click the map to fine-tune it.",
+    "locationApproximate": "Your location is only approximate. Click the map to mark the exact place.",
     "addressOptional": "Address (optional)",
     "advancedCoordinates": "Advanced coordinates",
     "latitude": "Latitude",

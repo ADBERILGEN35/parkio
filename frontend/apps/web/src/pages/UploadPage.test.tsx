@@ -56,15 +56,23 @@ function StubPicker({
   onPick,
   latitude,
   longitude,
+  view,
 }: {
   onPick: (lat: number, lng: number) => void;
   latitude: number | null;
   longitude: number | null;
+  view?: { lat: number; lng: number } | null;
 }) {
   // The real map throws during render for a latitude outside ±90.
   if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
   return (
-    <button type="button" onClick={() => onPick(41.5, 29.5)} data-testid="picker" data-pin={`${latitude},${longitude}`}>
+    <button
+      type="button"
+      onClick={() => onPick(41.5, 29.5)}
+      data-testid="picker"
+      data-pin={`${latitude},${longitude}`}
+      data-view={view ? `${view.lat},${view.lng}` : ''}
+    >
       stub-pick-location
     </button>
   );
@@ -457,6 +465,194 @@ describe('UploadPage', () => {
       expect(address).toHaveAttribute('aria-invalid', 'true');
       expect(address).toHaveAccessibleDescription('Address must be at most 512 characters 513 / 512 characters');
       expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+    });
+  });
+
+  describe('the browser position on the Location step (E2E-WC-05)', () => {
+    type Request = {
+      found: (accuracy: number, latitude?: number, longitude?: number) => void;
+      refused: (code: number) => void;
+    };
+    let requests: Request[];
+
+    beforeEach(() => {
+      requests = [];
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: {
+          getCurrentPosition: (success: PositionCallback, failure: PositionErrorCallback) => {
+            requests.push({
+              found: (accuracy, latitude = 38.4192, longitude = 27.1287) =>
+                act(() => success({ coords: { latitude, longitude, accuracy } } as GeolocationPosition)),
+              refused: (code) =>
+                act(() =>
+                  failure({ code, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+                ),
+            });
+          },
+        },
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'geolocation');
+    });
+
+    const useMyLocation = () => screen.getByRole('button', { name: 'Use my location' });
+    const locatedStatus = () => useMyLocation().parentElement!.querySelector('[role="status"]');
+    const map = () => screen.getByTestId('picker');
+
+    it('asks for the position once on the step, and only shows the map there: the pin is for the user to set', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      expect(requests).toHaveLength(0);
+      await completePhotoStep(user);
+
+      expect(requests).toHaveLength(1);
+      await act(async () => requests[0]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-view', '38.4192,27.1287'));
+      expect(map()).toHaveAttribute('data-pin', 'null,null');
+      expect(screen.getByText('Not set yet')).toBeInTheDocument();
+      expect(locatedStatus()).toBeEmptyDOMElement();
+
+      await clickBack(user);
+      await clickNext(user);
+      expect(requests).toHaveLength(1);
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+    });
+
+    it('stays quiet when the step\'s own question is refused', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await act(async () => requests[0]!.refused(1));
+
+      expect(locatedStatus()).toBeEmptyDOMElement();
+      expect(map()).toHaveAttribute('data-view', '');
+    });
+
+    it('puts the pin at the position on "Use my location", and says so', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(useMyLocation());
+      expect(locatedStatus()).toHaveTextContent('Locating...');
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+      expect(screen.getByText('38.419200, 27.128700')).toBeInTheDocument();
+      expect(locatedStatus()).toHaveTextContent('The pin is at your location. Click the map to fine-tune it.');
+
+      await clickNext(user);
+      await completeDetailsStep(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      // Nothing was moved by hand.
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({
+        latitude: 38.4192,
+        longitude: 27.1287,
+        manualLocationEdited: false,
+      });
+    });
+
+    it('only shows the area of a position that is too rough for a pin, and asks for a click', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(useMyLocation());
+      await act(async () => requests[1]!.found(1500));
+
+      await waitFor(() =>
+        expect(locatedStatus()).toHaveTextContent('Your location is only approximate. Click the map to mark the exact place.'),
+      );
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+      expect(map()).toHaveAttribute('data-pin', 'null,null');
+    });
+
+    it('says why there is no position after a press, and still takes a pin from the map', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(useMyLocation());
+      await act(async () => requests[1]!.refused(1));
+      await waitFor(() =>
+        expect(locatedStatus()).toHaveTextContent('Location permission was not granted. You can search manually.'),
+      );
+      await user.click(useMyLocation());
+      await act(async () => requests[2]!.refused(3));
+      await waitFor(() => expect(locatedStatus()).toHaveTextContent('We could not determine your location.'));
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      expect(locatedStatus()).toBeEmptyDOMElement();
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+    });
+
+    it('says so where the browser has no location service', async () => {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await user.click(useMyLocation());
+
+      await waitFor(() => expect(locatedStatus()).toHaveTextContent(/not available in this browser/));
+    });
+
+    it('drops an answer that comes after the user chose a point', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(useMyLocation());
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+
+      await act(async () => {
+        requests[0]!.found(20);
+        requests[1]!.found(20);
+      });
+
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+      expect(map()).toHaveAttribute('data-view', '');
+      expect(locatedStatus()).toBeEmptyDOMElement();
+    });
+
+    it('drops an answer that comes after the user left the step, so a pin never moves unseen', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      await user.click(useMyLocation());
+      await clickNext(user);
+      expect(screen.getByRole('heading', { name: '3. Details' })).toBeInTheDocument();
+
+      await act(async () => requests[1]!.found(20));
+      await clickBack(user);
+
+      expect(map()).toHaveAttribute('data-pin', '41.5,29.5');
+    });
+
+    it('replaces a searched place and the address it filled', async () => {
+      server.use(http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })));
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.type(screen.getByLabelText('Search location'), 'vali');
+      await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      // A chosen place is shown close up too.
+      expect(map()).toHaveAttribute('data-view', '38.46,27.1');
+
+      await user.click(useMyLocation());
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(screen.getByLabelText('Address (optional)')).toHaveValue('');
+      expect(screen.queryByText(/Selected location/)).not.toBeInTheDocument();
     });
   });
 
