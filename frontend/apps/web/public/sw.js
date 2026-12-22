@@ -3,6 +3,8 @@
 //   offline page; it never keeps a page, so a page is never older than the server's.
 // - A versioned build file (/assets/ under its plain path) comes from the release's cache, or from
 //   the network and is then kept.
+// The cache is an extra: a device that refuses to read or write it (no room left, a damaged
+// profile) gets what the network says, as without a worker.
 // API calls (/api/, also when navigated to), other origins, the manifest and every unversioned
 // file are not touched.
 //
@@ -15,9 +17,22 @@ const CACHE_NAME = `parkio-app-shell-${CACHE_VERSION}`;
 const OFFLINE_PAGE = '/offline.html';
 const API_PATH = /^\/api(\/|$)/;
 
-self.addEventListener('install', (event) => {
+async function keepOfflinePage() {
   // Past the browser's HTTP cache: the page this release keeps is the server's current one.
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add(new Request(OFFLINE_PAGE, { cache: 'reload' }))));
+  const page = await fetch(new Request(OFFLINE_PAGE, { cache: 'reload' }));
+  // Without the page the install fails, and the browser tries again later. Without room for it the
+  // install goes on: only a new worker can replace one that does not work on this device.
+  if (!page.ok) throw new Error(`${OFFLINE_PAGE}: ${page.status}`);
+  const copy = page.clone();
+  await page.arrayBuffer();
+  await caches
+    .open(CACHE_NAME)
+    .then((cache) => cache.put(OFFLINE_PAGE, copy))
+    .catch(() => undefined);
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(keepOfflinePage());
   self.skipWaiting();
 });
 
@@ -29,6 +44,22 @@ self.addEventListener('activate', (event) => {
   );
   self.clients.claim();
 });
+
+async function buildFile(request) {
+  let cache;
+  try {
+    // The page of an unregister build deletes this cache while the worker may still control the
+    // tab: the worker then leaves the files to the network and fills no cache again (D-F2).
+    if (await caches.has(CACHE_NAME)) cache = await caches.open(CACHE_NAME);
+    const cached = await cache?.match(request);
+    if (cached) return cached;
+  } catch {
+    cache = undefined;
+  }
+  const response = await fetch(request);
+  if (response.ok) await cache?.put(request, response.clone()).catch(() => undefined);
+  return response;
+}
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
@@ -47,17 +78,5 @@ self.addEventListener('fetch', (event) => {
   // Only plain paths are kept, so the cache holds at most the files of one release.
   if (!url.pathname.startsWith('/assets/') || url.search !== '') return;
 
-  event.respondWith(
-    (async () => {
-      // The page of an unregister build deletes this cache while the worker may still control the
-      // tab: the worker then leaves the files to the network and fills no cache again (D-F2).
-      if (!(await caches.has(CACHE_NAME))) return fetch(request);
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      const response = await fetch(request);
-      if (response.ok) await cache.put(request, response.clone());
-      return response;
-    })(),
-  );
+  event.respondWith(buildFile(request));
 });
