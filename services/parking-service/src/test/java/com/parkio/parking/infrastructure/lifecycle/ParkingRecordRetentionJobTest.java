@@ -51,6 +51,48 @@ class ParkingRecordRetentionJobTest {
         assertThat(jdbc.statements.get(6)).contains("calibration_observation");
     }
 
+    @Test
+    void aRecordGroupRunsLikeTheOtherJobsAndIsOnlyCountedInDryRun() {
+        for (boolean dryRun : List.of(true, false)) {
+            SimpleMeterRegistry meters = new SimpleMeterRegistry();
+            List<String> calls = new ArrayList<>();
+            RecordGroupRetention group = new RecordGroupRetention() {
+                @Override
+                public String name() {
+                    return "some-group-retention";
+                }
+
+                @Override
+                public Settings settings() {
+                    return new Settings(true, dryRun, Duration.ofDays(30), 7);
+                }
+
+                @Override
+                public long countRows(Instant cutoff) {
+                    calls.add("count " + cutoff);
+                    return 12;
+                }
+
+                @Override
+                public long deleteBatch(Instant cutoff, int batchSize) {
+                    calls.add("delete " + cutoff + " " + batchSize);
+                    return 5;
+                }
+            };
+            ParkingRecordRetentionJob job = new ParkingRecordRetentionJob(new FailingOnTriggers(), CLOCK, meters,
+                    real(), real(), real(), real(), real(), List.of(group));
+
+            job.cleanup();
+
+            assertThat(calls).containsExactly(
+                    dryRun ? "count 2026-11-11T00:00:00Z" : "delete 2026-11-11T00:00:00Z 7");
+            assertThat(meters.get("parkio.parking.some_group_retention.dry_run_candidates").gauge().value())
+                    .isEqualTo(dryRun ? 12.0 : 0.0);
+            assertThat(meters.get("parkio.parking.some_group_retention.deleted").functionCounter().count())
+                    .isEqualTo(dryRun ? 0.0 : 5.0);
+        }
+    }
+
     private static Settings real() {
         return new Settings(true, false, Duration.ofDays(30), 100);
     }

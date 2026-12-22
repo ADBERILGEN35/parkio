@@ -379,7 +379,7 @@ class CalibrationPersistencePostgresIT {
                     evidence_window_end, risk_score, risk_band, confidence_band, effective_evidence_count, disposition,
                     decisive_rule, evaluated_at, evaluation_snapshot_json)
                 VALUES (?, ?, 'USER', ?, 'SPOT_REPORTING', 'fraud-policy-v1', 'v1', 'v1', 'v1', ?, ?, ?, 100, ?, 'HIGH', 1,
-                    'NO_ACTION', 'rule', ?, '{}')
+                    'OBSERVE', 'rule', ?, '{}')
                 """, UUID.randomUUID(), evaluation, subject, outcome(subject, evaluatedAt),
                 Timestamp.from(evaluatedAt.minus(Duration.ofDays(7))), Timestamp.from(evaluatedAt), riskBand,
                 Timestamp.from(evaluatedAt));

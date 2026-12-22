@@ -73,6 +73,12 @@ final class ShadowOutcomeAttempts {
         return count == null ? 0 : count;
     }
 
+    /** Every outcome of the spot, for a table keyed by outcome: in the caller's transaction. */
+    void clearSpot(UUID parkingSpotId) {
+        jdbc.update("DELETE FROM " + table + " WHERE " + key
+                + " IN (SELECT id FROM outcome_history WHERE parking_spot_id = ?)", parkingSpotId);
+    }
+
     /** The row went through: in the caller's transaction, the one that wrote its result. */
     void clear(UUID rowId) {
         jdbc.update("DELETE FROM " + table + " WHERE " + key + " = ?", rowId);

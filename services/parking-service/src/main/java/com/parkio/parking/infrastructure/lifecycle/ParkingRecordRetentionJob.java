@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -39,6 +41,8 @@ import org.springframework.stereotype.Component;
  *   <li>{@code calibration-retention}: readiness assessments, then the calibration reports no
  *       remaining assessment refers to, then calibration observations, by the time each was stored, then
  *       the failed runs on evaluations the calibration job no longer reads.</li>
+ *   <li>the {@link RecordGroupRetention} beans: records that live in several tables and go together, one
+ *       record per transaction.</li>
  * </ul>
  */
 @Component
@@ -113,13 +117,19 @@ public class ParkingRecordRetentionJob {
         }
     }
 
-    private record Job(String name, Settings settings, List<Target> targets, AtomicLong candidates,
-                       AtomicLong deleted) {
+    /** What a job counts in dry run and deletes otherwise, up to a cutoff. */
+    private interface Work {
+        long count(Instant cutoff);
+
+        long delete(Instant cutoff, int batchSize);
+    }
+
+    private record Job(String name, Settings settings, Work work, AtomicLong candidates, AtomicLong deleted) {
     }
 
     @Autowired
     public ParkingRecordRetentionJob(
-            JdbcTemplate jdbc, Clock clock, MeterRegistry meters,
+            JdbcTemplate jdbc, Clock clock, MeterRegistry meters, List<RecordGroupRetention> groups,
             @Value("${parkio.lifecycle.outcome-trigger-retention.enabled:true}") boolean triggersEnabled,
             @Value("${parkio.lifecycle.outcome-trigger-retention.dry-run:true}") boolean triggersDryRun,
             @Value("${parkio.lifecycle.outcome-trigger-retention.retention:P30D}") Duration triggersRetention,
@@ -145,24 +155,35 @@ public class ParkingRecordRetentionJob {
                 new Settings(runsEnabled, runsDryRun, runsRetention, runsBatchSize),
                 new Settings(deadlettersEnabled, deadlettersDryRun, deadlettersRetention, deadlettersBatchSize),
                 new Settings(auditEnabled, auditDryRun, auditRetention, auditBatchSize),
-                new Settings(calibrationEnabled, calibrationDryRun, calibrationRetention, calibrationBatchSize));
+                new Settings(calibrationEnabled, calibrationDryRun, calibrationRetention, calibrationBatchSize),
+                groups);
+    }
+
+    /** Without the jobs over record groups. */
+    public ParkingRecordRetentionJob(JdbcTemplate jdbc, Clock clock, MeterRegistry meters,
+                                     Settings outcomeTriggers, Settings syncRuns, Settings deadletters,
+                                     Settings decisionAudit, Settings calibration) {
+        this(jdbc, clock, meters, outcomeTriggers, syncRuns, deadletters, decisionAudit, calibration, List.of());
     }
 
     public ParkingRecordRetentionJob(JdbcTemplate jdbc, Clock clock, MeterRegistry meters,
                                      Settings outcomeTriggers, Settings syncRuns, Settings deadletters,
-                                     Settings decisionAudit, Settings calibration) {
+                                     Settings decisionAudit, Settings calibration,
+                                     List<RecordGroupRetention> groups) {
         if (syncRuns.retention().compareTo(MIN_SYNC_RUN_RETENTION) < 0) {
             throw new IllegalArgumentException(
                     "parkio.lifecycle.municipal-sync-run-retention.retention must be at least P1D");
         }
         this.jdbc = jdbc;
         this.clock = clock;
-        this.jobs = List.of(
-                job("outcome-trigger-retention", outcomeTriggers, List.of(OUTCOME_TRIGGERS)),
-                job("municipal-sync-run-retention", syncRuns, List.of(SYNC_RUNS)),
-                job("outbox-deadletter-retention", deadletters, List.of(ACKNOWLEDGED_DEADLETTERS)),
-                job("decision-audit-retention", decisionAudit, List.of(DECISION_AUDIT)),
-                job("calibration-retention", calibration, CALIBRATION));
+        List<Job> all = new ArrayList<>(List.of(
+                job("outcome-trigger-retention", outcomeTriggers, new RowWork(List.of(OUTCOME_TRIGGERS))),
+                job("municipal-sync-run-retention", syncRuns, new RowWork(List.of(SYNC_RUNS))),
+                job("outbox-deadletter-retention", deadletters, new RowWork(List.of(ACKNOWLEDGED_DEADLETTERS))),
+                job("decision-audit-retention", decisionAudit, new RowWork(List.of(DECISION_AUDIT))),
+                job("calibration-retention", calibration, new RowWork(CALIBRATION))));
+        groups.forEach(group -> all.add(job(group.name(), group.settings(), new GroupWork(group))));
+        this.jobs = List.copyOf(all);
         for (Job job : jobs) {
             Gauge.builder("parkio.parking." + job.name().replace('-', '_') + ".dry_run_candidates",
                             job.candidates(), AtomicLong::get)
@@ -175,8 +196,8 @@ public class ParkingRecordRetentionJob {
         }
     }
 
-    private static Job job(String name, Settings settings, List<Target> targets) {
-        return new Job(name, settings, targets, new AtomicLong(), new AtomicLong());
+    private static Job job(String name, Settings settings, Work work) {
+        return new Job(name, settings, work, new AtomicLong(), new AtomicLong());
     }
 
     @Scheduled(fixedDelayString = "${parkio.lifecycle.retention.fixed-delay-ms:3600000}")
@@ -203,32 +224,65 @@ public class ParkingRecordRetentionJob {
             job.candidates().set(0);
             return 0;
         }
-        Timestamp cutoff = Timestamp.from(clock.instant().minus(settings.retention()));
+        Instant cutoff = clock.instant().minus(settings.retention());
         if (settings.dryRun()) {
-            long would = 0;
-            for (Target target : job.targets()) {
-                Long count = jdbc.queryForObject(
-                        "SELECT count(*) FROM " + target.table() + " WHERE " + target.predicate(), Long.class, cutoff);
-                would += count == null ? 0 : count;
-            }
+            long would = job.work().count(cutoff);
             job.candidates().set(would);
             log.info("retention dry run job={} candidates={} retention={} (nothing deleted)",
                     job.name(), would, settings.retention());
             return would;
         }
         job.candidates().set(0);
-        long deleted = 0;
-        for (Target target : job.targets()) {
-            // A row another transaction holds is left for the next run. Waiting for it while holding the rows
-            // before it could end in a deadlock with an account erasure, which takes its rows in its own order.
-            deleted += jdbc.update("DELETE FROM " + target.table() + " WHERE " + target.key() + " IN (SELECT "
-                    + target.key() + " FROM " + target.table() + " WHERE " + target.predicate()
-                    + " ORDER BY " + target.order() + " LIMIT ? FOR UPDATE SKIP LOCKED)",
-                    cutoff, settings.batchSize());
-        }
+        long deleted = job.work().delete(cutoff, settings.batchSize());
         job.deleted().addAndGet(deleted);
         log.info("retention job={} deleted={} batchSize={} retention={}",
                 job.name(), deleted, settings.batchSize(), settings.retention());
         return deleted;
+    }
+
+    /** Rows that go on their own: one batch per table. */
+    private final class RowWork implements Work {
+        private final List<Target> targets;
+
+        private RowWork(List<Target> targets) {
+            this.targets = targets;
+        }
+
+        @Override
+        public long count(Instant cutoff) {
+            long rows = 0;
+            for (Target target : targets) {
+                Long count = jdbc.queryForObject("SELECT count(*) FROM " + target.table() + " WHERE "
+                        + target.predicate(), Long.class, Timestamp.from(cutoff));
+                rows += count == null ? 0 : count;
+            }
+            return rows;
+        }
+
+        @Override
+        public long delete(Instant cutoff, int batchSize) {
+            long deleted = 0;
+            for (Target target : targets) {
+                // A row another transaction holds is left for the next run. Waiting for it while holding the rows
+                // before it could end in a deadlock with an account erasure, which takes its rows in its own order.
+                deleted += jdbc.update("DELETE FROM " + target.table() + " WHERE " + target.key() + " IN (SELECT "
+                        + target.key() + " FROM " + target.table() + " WHERE " + target.predicate()
+                        + " ORDER BY " + target.order() + " LIMIT ? FOR UPDATE SKIP LOCKED)",
+                        Timestamp.from(cutoff), batchSize);
+            }
+            return deleted;
+        }
+    }
+
+    private record GroupWork(RecordGroupRetention group) implements Work {
+        @Override
+        public long count(Instant cutoff) {
+            return group.countRows(cutoff);
+        }
+
+        @Override
+        public long delete(Instant cutoff, int batchSize) {
+            return group.deleteBatch(cutoff, batchSize);
+        }
     }
 }

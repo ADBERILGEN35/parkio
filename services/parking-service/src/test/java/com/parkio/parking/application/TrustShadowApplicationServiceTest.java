@@ -169,6 +169,67 @@ class TrustShadowApplicationServiceTest {
     }
 
     /**
+     * The outcome retention deletes a reporter's old ledger rows and keeps the snapshot: the next evidence
+     * adds to what the reporter had, it does not start them over.
+     */
+    @Test
+    void evidenceAfterTheRetentionDeletedEveryRowGoesOnFromTheKeptSnapshot() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        RecordingLedger ledger = new RecordingLedger(false);
+        RecordingSnapshots snapshots = new RecordingSnapshots();
+        TrustShadowApplicationService service = service(ledger, snapshots);
+        Instant at = Instant.parse("2026-07-28T10:00:00Z");
+        process(service, reporter, at);
+        process(service, reporter, at.plus(Duration.ofMinutes(1)));
+        List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+        ledger.entries.clear();
+        process(service, reporter, at.plus(Duration.ofMinutes(2)));
+
+        all.addAll(ledger.entries);
+        assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(3);
+        assertThat(snapshots.current).isEqualTo(rebuild(all));
+    }
+
+    /** The same for evidence that comes out of order: the fold starts from what the deleted rows added up to. */
+    @Test
+    void outOfOrderEvidenceAfterTheRetentionKeepsWhatTheDeletedRowsAddedUpTo() {
+        UUID reporter = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        // Between the rows that are left, and before all of them.
+        for (int evidenceAtSecond : List.of(180, 90)) {
+            RecordingLedger ledger = new RecordingLedger(false);
+            RecordingSnapshots snapshots = new RecordingSnapshots();
+            TrustShadowApplicationService service = service(ledger, snapshots);
+            Instant at = Instant.parse("2026-07-28T10:00:00Z");
+            process(service, reporter, at);
+            process(service, reporter, at.plus(Duration.ofMinutes(1)));
+            process(service, reporter, at.plus(Duration.ofMinutes(2)));
+            process(service, reporter, at.plus(Duration.ofMinutes(4)));
+            List<TrustLedgerEntry> all = new ArrayList<>(ledger.entries);
+
+            ledger.entries.removeIf(entry -> entry.evaluatedAt().isBefore(at.plus(Duration.ofMinutes(2))));
+            all.removeAll(ledger.entries);
+            process(service, reporter, at.plus(Duration.ofSeconds(evidenceAtSecond)));
+
+            all.addAll(ledger.entries);
+            assertThat(ledger.entries).hasSize(3);
+            assertThat(snapshots.current.effectiveEvidenceCount()).isEqualTo(5);
+            assertThat(snapshots.current).isEqualTo(rebuild(all));
+        }
+    }
+
+    private static TrustShadowApplicationService service(RecordingLedger ledger, RecordingSnapshots snapshots) {
+        return new TrustShadowApplicationService(ledger, snapshots, snapshots, TrustShadowObserverPort.noop(),
+                Clock.fixed(Instant.parse("2026-07-28T11:00:00Z"), ZoneOffset.UTC));
+    }
+
+    private static void process(TrustShadowApplicationService service, UUID reporter, Instant evaluatedAt) {
+        assertThat(service.process(candidate(reporter, OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, evaluatedAt)).status())
+                .isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+    }
+
+    /**
      * trust-policy-v2 (D-C2) with evidence of one spot that arrives out of order: the update refolds the
      * ledger in canonical order, so the moderator's rejection (10:05) replaces the confirmation (10:00)
      * and holds against the later negative verification (10:10).

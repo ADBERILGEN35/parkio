@@ -482,6 +482,14 @@ parkio:
       dry-run: ${PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN:true}
       retention: ${PARKIO_DECISION_AUDIT_RETENTION:P365D}
       batch-size: ${PARKIO_DECISION_AUDIT_RETENTION_BATCH_SIZE:5000}
+    outcome-history-retention:
+      # Outcomes with their trust, fraud and reward shadow rows, whole spots at a time: batch-size counts spots.
+      # The shadow jobs claim only outcomes inside this period, also while the clean-up is off or in dry run.
+      # At least P7D: a fraud evaluation reads the reporter's outcomes of the last seven days.
+      enabled: ${PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_OUTCOME_HISTORY_RETENTION:P365D}
+      batch-size: ${PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE:500}
     calibration-retention:
       enabled: ${PARKIO_CALIBRATION_RETENTION_ENABLED:true}
       dry-run: ${PARKIO_CALIBRATION_RETENTION_DRY_RUN:true}

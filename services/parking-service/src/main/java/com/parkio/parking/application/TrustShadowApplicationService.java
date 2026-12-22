@@ -155,18 +155,20 @@ public class TrustShadowApplicationService {
 
     /**
      * Whether the update can start from the locked snapshot (the normal case, as outcomes are claimed in
-     * evaluation order): the snapshot is of this policy version and ends at the latest ledger row of
-     * that version, and the evidence comes after that row. Anything else refolds the ledger.
+     * evaluation order): the snapshot is of this policy version, no ledger row of that version is later
+     * than it, and the evidence is. Anything else refolds the ledger. The snapshot may be later than the
+     * newest ledger row, or have none left: the outcome retention deletes the rows and keeps the snapshot.
      */
     private boolean followsEveryRow(
             Optional<TrustSnapshot> locked, TrustEvidence evidence, TrustEvaluationContext context) {
         if (locked.isEmpty() || !locked.get().trustPolicyVersion().equals(policyVersion)) {
             return false;
         }
-        Optional<Instant> latest = ledger.latestEvaluatedAt(evidence.subject(), evidence.domain(), policyVersion);
-        return latest.isPresent()
-                && latest.get().equals(locked.get().lastEvaluatedAt())
-                && context.evaluatedAt().isAfter(latest.get());
+        Instant last = locked.get().lastEvaluatedAt();
+        return context.evaluatedAt().isAfter(last)
+                && ledger.latestEvaluatedAt(evidence.subject(), evidence.domain(), policyVersion)
+                        .filter(latest -> latest.isAfter(last))
+                        .isEmpty();
     }
 
     /** No read of the subject's ledger; under trust-policy-v2 only the rows of the evidence's spot. */
@@ -187,6 +189,9 @@ public class TrustShadowApplicationService {
      * rows, folded in canonical order. The rows before the evidence give its previous snapshot; the fold
      * then goes on through the evidence and the rows after it, so concurrent distinct evidence persisted
      * in either order ends in the snapshot a replay of the ledger gives.
+     *
+     * <p>The fold starts where the first row started. That is the initial snapshot, unless the outcome
+     * retention deleted the rows before it: then it is what those rows had added up to.
      */
     private Update refold(TrustEvidence evidence, TrustEvaluationContext context, UUID ledgerEntryId) {
         List<TrustLedgerEntry> rows = ledger.findBySubject(evidence.subject(), evidence.domain(), policyVersion)
@@ -200,8 +205,12 @@ public class TrustShadowApplicationService {
                 .filter(entry -> compareCanonical(entry, context.evaluatedAt(), ledgerEntryId) > 0)
                 .toList();
         TrustEvaluationContext initialContext = before.isEmpty() ? context : TrustLedgerFold.contextOf(before.get(0));
-        TrustLedgerFold fold = new TrustLedgerFold(
-                engine, engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext));
+        TrustSnapshot start = rows.stream().findFirst()
+                .map(TrustLedgerEntry::previousSnapshot)
+                .filter(previous -> previous.effectiveEvidenceCount() > 0
+                        && !previous.lastEvaluatedAt().isAfter(context.evaluatedAt()))
+                .orElseGet(() -> engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext));
+        TrustLedgerFold fold = new TrustLedgerFold(engine, start);
         before.forEach(fold::apply);
         TrustEvaluation evaluation = fold.apply(evidence, context);
         after.forEach(fold::apply);
