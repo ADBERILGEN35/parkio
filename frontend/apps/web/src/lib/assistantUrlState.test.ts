@@ -4,8 +4,8 @@ import {
   assistantDestinationIdentityKey,
   parseAssistantUrlState,
   serializeAssistantUrlState,
-  stripAssistantUrlParams,
 } from './assistantUrlState';
+import { stripAssistantUrlParams } from './assistantUrlParams';
 
 describe('assistantUrlState', () => {
   it('parses a valid destination and candidate', () => {

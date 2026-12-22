@@ -10,6 +10,8 @@ import {
   measureVisitorPaths,
   VISITOR_PATHS,
   visitorPathFiles,
+  visitorPathsOf,
+  assistantModulesOnPaths,
   bootPreloadTags,
   budgetViolations,
   lazyModulesInBoot,
@@ -515,6 +517,30 @@ describe('what one visitor downloads (D-F3, WX-37)', () => {
     });
     expect(measured.signedInMapGzip).toBeGreaterThan(measured.signedOutExploreGzip);
     expect(measureBundle(visited, facade)).toMatchObject(measured);
+  });
+
+  it('counts the assistant for the map page only in a build that turns it on, and finds it on the path of one that does not', () => {
+    const assistant = `${app}/features/smart-parking-assistant/MapAssistant.tsx`;
+    const withAssistant = {
+      ...visited,
+      'assets/MapAssistant-1.js': withModules(chunk('assets/MapAssistant-1.js', ['assets/places-1.js']), [assistant]),
+    } as Rollup.OutputBundle;
+    const map = (env: Record<string, unknown>) =>
+      visitorPathsOf(env).find((candidate) => candidate.key === 'signedInMapGzip')!.roots;
+    const on = { VITE_SMART_PARKING_ASSISTANT_ENABLED: 'true' };
+    const off = { VITE_SMART_PARKING_ASSISTANT_ENABLED: 'false' };
+
+    expect(visitorPathFiles(withAssistant, facade, map(on))).toContain('assets/MapAssistant-1.js');
+    expect(visitorPathFiles(withAssistant, facade, map(off))).not.toContain('assets/MapAssistant-1.js');
+    expect(measureBundle(withAssistant, facade, visitorPathsOf(on)).signedInMapGzip).toBeGreaterThan(
+      measureBundle(withAssistant, facade, visitorPathsOf(off)).signedInMapGzip,
+    );
+    expect(visitorPathsOf({})).toBe(VISITOR_PATHS);
+
+    expect(assistantModulesOnPaths(withAssistant, facade)).toEqual([]);
+    const page = withAssistant['assets/MapPage-1.js'] as Rollup.OutputChunk;
+    const imported = { ...withAssistant, 'assets/MapPage-1.js': { ...page, imports: [...page.imports, 'assets/MapAssistant-1.js'] } };
+    expect(assistantModulesOnPaths(imported as Rollup.OutputBundle, facade)).toEqual([assistant]);
   });
 
   it('names a path root that matches no module of a build', () => {

@@ -4,10 +4,7 @@ import type {
   MunicipalFacility,
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
-  Destination,
-  DestinationSearchItem,
   ParkingCandidate,
-  AssistantDestinationOrigin,
   RoadsideSegmentNearbyParams,
 } from '@parkio/types';
 import {
@@ -116,12 +113,7 @@ import {
   serializeMapSearchUrlState,
   type MapSearchUrlState,
 } from '@/lib/mapSearchUrlState';
-import {
-  parseAssistantUrlState,
-  serializeAssistantUrlState,
-  stripAssistantUrlParams,
-  type AssistantUrlState,
-} from '@/lib/assistantUrlState';
+import { stripAssistantUrlParams } from '@/lib/assistantUrlParams';
 import { ASSISTANT_RECOMMEND_RADIUS_METERS } from '@/lib/recommendationPresentation';
 import {
   clampMunicipalRadiusMeters,
@@ -134,19 +126,21 @@ import {
   toMunicipalFacilityFromRoadside,
   useRoadsidePublication,
 } from '@/lib/roadsideInventory';
-import {
-  AssistantEntryControl,
-  DestinationSearchPanel,
-  QuickActionsBar,
-  RecommendationsPanel,
-  useSmartParkingAssistant,
-} from '@/features/smart-parking-assistant';
+import type { MapAssistantState } from '@/features/smart-parking-assistant/MapAssistant';
+import { importAgain } from '@/lib/importAgain';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 
 const NearbySpotsMap = lazy(
   withFailedStylesheets(() =>
     import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
   ),
+);
+
+/** Asked for by a build with the assistant on, while the route still shows its own fallback. */
+const MapAssistant = lazy(() =>
+  importAgain(() => import('@/features/smart-parking-assistant/MapAssistant')).then((m) => ({
+    default: m.MapAssistant,
+  })),
 );
 
 /**
@@ -361,6 +355,26 @@ export function MapPage({
   /** Test override for VITE_SMART_PARKING_ASSISTANT_ENABLED. */
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
+  if (!smartParkingAssistantEnabled) {
+    return <MapView municipalDiscoveryEnabled={municipalDiscoveryEnabled} assistant={null} />;
+  }
+  return (
+    <MapAssistant municipalDiscoveryEnabled={municipalDiscoveryEnabled}>
+      {(assistant) => (
+        <MapView municipalDiscoveryEnabled={municipalDiscoveryEnabled} assistant={assistant} />
+      )}
+    </MapAssistant>
+  );
+}
+
+function MapView({
+  municipalDiscoveryEnabled,
+  assistant,
+}: {
+  municipalDiscoveryEnabled: boolean;
+  /** The smart parking assistant; null in a build without it. */
+  assistant: MapAssistantState | null;
+}) {
   const { t, i18n } = useTranslation('map');
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -372,31 +386,7 @@ export function MapPage({
     () => mapDiscoveryUrlStateKey(persistedMapUiState, { municipalDiscoveryEnabled }),
     [municipalDiscoveryEnabled, persistedMapUiState],
   );
-  const assistantUrlState = useMemo(
-    () =>
-      parseAssistantUrlState(searchParams, {
-        assistantEnabled: smartParkingAssistantEnabled,
-      }),
-    [searchParams, smartParkingAssistantEnabled],
-  );
-  const setAssistantUrlState = useCallback(
-    (next: AssistantUrlState) => {
-      if (!smartParkingAssistantEnabled) return;
-      const serialized = serializeAssistantUrlState(searchParams, next, {
-        assistantEnabled: true,
-      });
-      if (serialized.toString() !== searchParams.toString()) {
-        setSearchParams(serialized, { replace: false });
-      }
-    },
-    [searchParams, setSearchParams, smartParkingAssistantEnabled],
-  );
-  const assistant = useSmartParkingAssistant({
-    enabled: smartParkingAssistantEnabled,
-    municipalDiscoveryEnabled,
-    urlState: assistantUrlState,
-    onUrlStateChange: setAssistantUrlState,
-  });
+  const destination = assistant?.destination ?? null;
   const smartReturnMode = searchParams.get('smartReturn') === '1';
   // The search the URL named when the page opened: a reload, Back from a detail page, a shared link.
   const [initialSearch] = useState(() => {
@@ -967,26 +957,12 @@ export function MapPage({
 
   // Strip assistant URL params when the feature flag is off.
   useEffect(() => {
-    if (smartParkingAssistantEnabled) return;
+    if (assistant) return;
     const stripped = stripAssistantUrlParams(searchParams);
     if (stripped.toString() !== searchParams.toString()) {
       setSearchParams(stripped, { replace: true });
     }
-  }, [searchParams, setSearchParams, smartParkingAssistantEnabled]);
-
-  const handleAssistantConfirm = useCallback(
-    (item: DestinationSearchItem) => {
-      assistant.confirmDestination(item);
-    },
-    [assistant],
-  );
-
-  const handleQuickSelectDestination = useCallback(
-    (destination: Destination, origin: AssistantDestinationOrigin) => {
-      assistant.selectAssistantDestination(destination, origin);
-    },
-    [assistant],
-  );
+  }, [assistant, searchParams, setSearchParams]);
 
   const handleQuickParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
@@ -999,7 +975,7 @@ export function MapPage({
   const handleSelectSpotWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       selectSpot(id, origin);
-      if (!assistant.enabled || !assistant.destination) return;
+      if (!assistant?.destination) return;
       if (id == null) {
         assistant.selectCandidateById(null);
         return;
@@ -1015,7 +991,7 @@ export function MapPage({
   const handleSelectMunicipalWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       selectMunicipalFacility(id, origin);
-      if (!assistant.enabled || !assistant.destination) return;
+      if (!assistant?.destination) return;
       if (id == null) {
         assistant.selectCandidateById(null);
         return;
@@ -1375,7 +1351,7 @@ export function MapPage({
 
   const handleAssistantSelectCandidate = useCallback(
     (candidate: ParkingCandidate) => {
-      assistant.selectCandidate(candidate);
+      assistant?.selectCandidate(candidate);
       const municipal = candidate.channel === 'MUNICIPAL_FACILITY';
       const inResults = municipal
         ? visibleMunicipalFacilities.some((facility) => facility.id === candidate.refId)
@@ -1410,23 +1386,23 @@ export function MapPage({
   // When a destination is confirmed (or restored from URL), center discovery nearby.
   const lastAssistantDestKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!assistant.destination) {
+    if (!destination) {
       lastAssistantDestKeyRef.current = null;
       return;
     }
-    const key = `${assistant.destination.latitude},${assistant.destination.longitude},${assistant.destination.label}`;
+    const key = `${destination.latitude},${destination.longitude},${destination.label}`;
     if (lastAssistantDestKeyRef.current === key) return;
     lastAssistantDestKeyRef.current = key;
-    applyCoords(assistant.destination.latitude, assistant.destination.longitude);
+    applyCoords(destination.latitude, destination.longitude);
     setMapZoom(LOCATED_ZOOM);
-    setCenterSource({ kind: 'destination', label: assistant.destination.label });
+    setCenterSource({ kind: 'destination', label: destination.label });
     runSearch({
-      lat: assistant.destination.latitude,
-      lng: assistant.destination.longitude,
+      lat: destination.latitude,
+      lng: destination.longitude,
       radius: ASSISTANT_RECOMMEND_RADIUS_METERS,
     });
     if (!isDesktop) setSheetState('half');
-  }, [applyCoords, assistant.destination, isDesktop, runSearch]);
+  }, [applyCoords, destination, isDesktop, runSearch]);
 
   /**
    * A click on the map background moves the search to that point. It searches quietly: the
@@ -1751,10 +1727,10 @@ export function MapPage({
     // `contents`: the lists stay rows of the panel around them. The small chips and selects in them are
     // at least 24 px high, for touch (WCAG 2.5.8).
     <div className="contents [&_button]:min-h-6 [&_select]:min-h-6">
-      {smartParkingAssistantEnabled && assistant.destination ? (
+      {assistant && destination ? (
         <div className="mb-md">
-          <RecommendationsPanel
-            destination={assistant.destination}
+          <assistant.RecommendationsPanel
+            destination={destination}
             recommendations={assistant.recommendations}
             selectedCandidateId={assistant.candidateId}
             onSelectCandidate={handleAssistantSelectCandidate}
@@ -1809,7 +1785,7 @@ export function MapPage({
     </div>
   );
   const searchAreaControl =
-    viewMovedAway && !assistant.destination && !mapUnavailable ? (
+    viewMovedAway && !destination && !mapUnavailable ? (
       <button
         type="button"
         data-testid="map-search-this-area"
@@ -1986,26 +1962,26 @@ export function MapPage({
               <PlaceSearch onSelect={selectPlace} near={visibleCenter} />
             </div>
 
-            {smartParkingAssistantEnabled ? (
+            {assistant ? (
               assistant.searchOpen ? (
-                <DestinationSearchPanel
+                <assistant.DestinationSearchPanel
                   open
                   onClose={assistant.closeSearch}
-                  onSelect={handleAssistantConfirm}
+                  onSelect={assistant.confirmDestination}
                 />
-              ) : !assistant.destination ? (
+              ) : !destination ? (
                 <>
-                  <AssistantEntryControl
+                  <assistant.AssistantEntryControl
                     onOpen={() => {
                       trackAssistantOpened();
                       assistant.openSearch();
                     }}
                   />
-                  <QuickActionsBar
-                    enabled={smartParkingAssistantEnabled}
+                  <assistant.QuickActionsBar
+                    enabled
                     authenticated={isAuthenticated}
                     visible
-                    onSelectDestination={handleQuickSelectDestination}
+                    onSelectDestination={assistant.selectAssistantDestination}
                     onParkedCar={handleQuickParkedCar}
                     onSelectFavouriteParking={handleQuickFavouriteParking}
                   />
@@ -2058,8 +2034,8 @@ export function MapPage({
             style={overlayMaxHeight}
           >
             <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
-              {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
-                <AssistantEntryControl
+              {assistant && !destination && !assistant.searchOpen ? (
+                <assistant.AssistantEntryControl
                   compact
                   onOpen={() => {
                     trackAssistantOpened();
@@ -2099,23 +2075,23 @@ export function MapPage({
               </button>
             </div>
 
-            {smartParkingAssistantEnabled && assistant.searchOpen ? (
+            {assistant?.searchOpen ? (
               <div className="rounded-2xl border border-outline-variant/30 bg-surface/95 p-xs shadow-deep backdrop-blur-xl">
-                <DestinationSearchPanel
+                <assistant.DestinationSearchPanel
                   open
                   onClose={assistant.closeSearch}
-                  onSelect={handleAssistantConfirm}
+                  onSelect={assistant.confirmDestination}
                 />
               </div>
             ) : null}
 
-            {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
+            {assistant && !destination && !assistant.searchOpen ? (
               <div className="rounded-2xl border border-outline-variant/30 bg-surface/95 p-sm shadow-deep backdrop-blur-xl">
-                <QuickActionsBar
-                  enabled={smartParkingAssistantEnabled}
+                <assistant.QuickActionsBar
+                  enabled
                   authenticated={isAuthenticated}
                   visible
-                  onSelectDestination={handleQuickSelectDestination}
+                  onSelectDestination={assistant.selectAssistantDestination}
                   onParkedCar={handleQuickParkedCar}
                   onSelectFavouriteParking={handleQuickFavouriteParking}
                 />
@@ -2479,16 +2455,16 @@ export function MapPage({
             }
             selectionSummary={selectedMapAnnouncement}
             destinationMarker={
-              assistant.destination
+              destination
                 ? {
-                    latitude: assistant.destination.latitude,
-                    longitude: assistant.destination.longitude,
-                    label: assistant.destination.label,
+                    latitude: destination.latitude,
+                    longitude: destination.longitude,
+                    label: destination.label,
                   }
                 : null
             }
             recommendedRefIds={
-              assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
+              assistant && destination ? assistant.recommendedRefIds : undefined
             }
             onStyleUnavailable={() => setMapUnavailable(true)}
             onStyleRecovered={() => setMapUnavailable(false)}

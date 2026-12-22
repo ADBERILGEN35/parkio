@@ -1,22 +1,10 @@
 import type { Destination, DestinationSource } from '@parkio/types';
+import { ASSISTANT_QUERY_KEYS, stripAssistantUrlParams } from './assistantUrlParams';
 
 /**
  * URL-safe assistant destination identity (WP-SPA-08).
  * Coexists with map discovery params; never encodes recommendation payloads.
  */
-
-export const ASSISTANT_QUERY_KEYS = {
-  destLat: 'destLat',
-  destLng: 'destLng',
-  destLabel: 'destLabel',
-  destSource: 'destSource',
-  destProvider: 'destProvider',
-  destPlaceId: 'destPlaceId',
-  destSubtitle: 'destSubtitle',
-  candidate: 'candidate',
-} as const;
-
-const MANAGED = new Set<string>(Object.values(ASSISTANT_QUERY_KEYS));
 
 const SOURCES: readonly DestinationSource[] = ['GEOCODING', 'MAP_PIN', 'SYSTEM'];
 
@@ -48,10 +36,6 @@ function parseCoord(raw: string | null): number | null {
 function parseSource(raw: string | null): DestinationSource | null {
   if (!raw) return null;
   return SOURCES.includes(raw as DestinationSource) ? (raw as DestinationSource) : null;
-}
-
-function unmanagedEntries(searchParams: URLSearchParams): Array<[string, string]> {
-  return Array.from(searchParams.entries()).filter(([key]) => !MANAGED.has(key));
 }
 
 /**
@@ -109,10 +93,7 @@ export function serializeAssistantUrlState(
   state: AssistantUrlState,
   { assistantEnabled = true }: { assistantEnabled?: boolean } = {},
 ): URLSearchParams {
-  const next = new URLSearchParams();
-  for (const [key, value] of unmanagedEntries(searchParams)) {
-    next.append(key, value);
-  }
+  const next = stripAssistantUrlParams(searchParams);
 
   if (!assistantEnabled || !state.destination) {
     return next;
@@ -136,14 +117,6 @@ export function serializeAssistantUrlState(
     next.set(ASSISTANT_QUERY_KEYS.candidate, state.candidateId);
   }
 
-  return next;
-}
-
-export function stripAssistantUrlParams(searchParams: URLSearchParams): URLSearchParams {
-  const next = new URLSearchParams();
-  for (const [key, value] of unmanagedEntries(searchParams)) {
-    next.append(key, value);
-  }
   return next;
 }
 
