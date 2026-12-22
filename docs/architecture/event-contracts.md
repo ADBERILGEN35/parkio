@@ -940,14 +940,15 @@ that belong to no decision are notices of their own, as before.
   the photo, withdraws it, asks again after `parkio.media.unattached-cleanup.removal-grace` and deletes every
   stored version. An event without `mediaId` is ignored. The other consumers of the topic ignore the type.
 - **Release order:** a media-service image without this consumer acknowledges the event and keeps the photo for
-  good, so parking's dry run goes off only once media-service handles it.
+  good, so parking's dry run goes off only once media-service handles it, and media-service is rolled back only
+  with that dry run on, no unpublished event and no consumer lag.
 - **Envelope:** `eventType=ParkingSpotDeleted`.
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
-| `eventId` | UUID (string) | yes | Dedup key; a name-based UUID, one per spot. |
+| `eventId` | UUID (string) | yes | Dedup key; random, so a spot deleted again after a database restore is a new event. |
 | `parkingSpotId` | UUID (string) | yes | The deleted spot (partition key). |
-| `mediaId` | UUID (string) | no | The spot's photo. Absent when the spot had none (an erased owner's). |
+| `mediaId` | UUID (string) | no | The spot's photo. Null when the spot had none (an erased owner's). |
 | `occurredAt` | timestamp (UTC) | yes | When the spot was deleted. |
 
 It names no user. **Version:** 1. **Compatibility:** append-only.

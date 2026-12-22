@@ -9,9 +9,14 @@ public interface SpotHolds {
 
     int MAX_IDS_PER_QUESTION = 200;
 
+    /** A spot and the photo it references, null when it has none. */
+    record AskedSpot(UUID spotId, UUID mediaId) {
+    }
+
     /**
-     * The given spots that have, for themselves or for one of their photos, a case that waits, a case closed
-     * so recently that its decision can still be appealed, or an open appeal.
+     * The ids of the given spots that have, for themselves or for one of their photos, a case that waits, a
+     * case closed so recently that its decision can still be appealed, or an open appeal. The photos are the
+     * one asked with the spot and those linked to it here; links exist only since V16.
      */
-    Set<UUID> heldSpots(List<UUID> spotIds);
+    Set<UUID> heldSpots(List<AskedSpot> spots);
 }

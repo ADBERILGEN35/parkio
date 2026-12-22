@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -46,8 +47,8 @@ public class ModerationSpotHoldsClient implements ModerationSpotHolds {
     }
 
     @Override
-    public Set<UUID> heldSpots(List<UUID> spotIds) {
-        if (spotIds.size() > MAX_IDS_PER_QUESTION) {
+    public Set<UUID> heldSpots(List<AskedSpot> spots) {
+        if (spots.size() > MAX_IDS_PER_QUESTION) {
             throw new IllegalArgumentException("at most " + MAX_IDS_PER_QUESTION + " spots per question");
         }
         SpotHoldsAnswer answer;
@@ -61,7 +62,7 @@ public class ModerationSpotHoldsClient implements ModerationSpotHolds {
                             headers.set(CorrelationIdFilter.HEADER, traceId);
                         }
                     })
-                    .body(Map.of("spotIds", spotIds))
+                    .body(Map.of("spots", spots))
                     .retrieve()
                     .body(SpotHoldsAnswer.class);
         } catch (RestClientResponseException ex) {
@@ -69,7 +70,8 @@ public class ModerationSpotHoldsClient implements ModerationSpotHolds {
         } catch (RestClientException ex) {
             throw new HoldsUnknownException("moderation-service not reached: " + ex.getClass().getSimpleName());
         }
-        if (answer == null || answer.held() == null || !new HashSet<>(spotIds).containsAll(answer.held())) {
+        Set<UUID> asked = spots.stream().map(AskedSpot::spotId).collect(Collectors.toSet());
+        if (answer == null || answer.held() == null || !asked.containsAll(answer.held())) {
             throw new HoldsUnknownException("moderation-service gave no usable answer");
         }
         return new HashSet<>(answer.held());

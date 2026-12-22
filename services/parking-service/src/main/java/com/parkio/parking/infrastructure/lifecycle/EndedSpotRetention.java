@@ -42,9 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * </ul>
  *
  * <p>Each spot goes in a transaction of its own that holds the owner's erasure fence and the spot row, and reads
- * the conditions again. moderation-service is asked before, outside any transaction. In the seconds between, it
- * refuses a report on a published spot that ended this long ago; a report on the photo alone can still open a
- * case, which then loses the photo after media-service's removal grace.
+ * the conditions again. moderation-service is asked before, outside any transaction. In the seconds between, a
+ * report can still open a case: on the photo, or on a spot whose end moderation-service did not record. Such a
+ * case then has no spot, and no photo after media-service's removal grace.
  */
 @Component
 public class EndedSpotRetention implements RecordGroupRetention {
@@ -70,15 +70,18 @@ public class EndedSpotRetention implements RecordGroupRetention {
             .map(status -> "'" + status.name() + "'")
             .collect(Collectors.joining(", ")));
 
-    private static final String PAGE = "SELECT ps.id, ps.owner_user_id, ps.updated_at FROM parking_spots ps WHERE "
-            + DUE + " AND (ps.updated_at, ps.id) > (?, ?) ORDER BY ps.updated_at, ps.id LIMIT ?";
+    static final String PAGE = "SELECT ps.id, ps.owner_user_id, ps.media_id, ps.updated_at FROM parking_spots ps"
+            + " WHERE " + DUE + " AND (ps.updated_at, ps.id) > (?, ?) ORDER BY ps.updated_at, ps.id LIMIT ?";
 
     private static final String LOCK_SPOT = "SELECT ps.media_id FROM parking_spots ps"
             + " WHERE ps.id = ? AND ps.owner_user_id = ? AND " + DUE + " FOR UPDATE OF ps SKIP LOCKED";
 
-    /** With the spot, in this order. None has a cascade, so a table forgotten here fails the delete. */
+    /**
+     * With the spot, in this order: an account erasure deletes a user's view logs, then the verifications, under
+     * that user's fence and not the spot owner's. The view logs have no foreign key to the spot, the others do.
+     */
     private static final List<String> ROWS_OF_THE_SPOT =
-            List.of("parking_spot_verifications", "parking_spot_status_history", "parking_spot_view_logs");
+            List.of("parking_spot_view_logs", "parking_spot_verifications", "parking_spot_status_history");
 
     private final JdbcTemplate jdbc;
     private final ParkingOwnerFence ownerFence;
@@ -192,14 +195,16 @@ public class EndedSpotRetention implements RecordGroupRetention {
         long heldSpots = 0;
         for (int page = 0; page < MAX_PAGES_PER_RUN; page++) {
             List<DueSpot> due = jdbc.query(PAGE, (row, index) -> new DueSpot(row.getObject("id", UUID.class),
-                            row.getObject("owner_user_id", UUID.class), row.getTimestamp("updated_at")),
+                            row.getObject("owner_user_id", UUID.class), row.getObject("media_id", UUID.class),
+                            row.getTimestamp("updated_at")),
                     before, before, afterUpdated, afterId, ModerationSpotHolds.MAX_IDS_PER_QUESTION);
             if (due.isEmpty()) {
                 break;
             }
             Set<UUID> needed;
             try {
-                needed = moderation.heldSpots(due.stream().map(DueSpot::id).toList());
+                needed = moderation.heldSpots(due.stream()
+                        .map(spot -> new ModerationSpotHolds.AskedSpot(spot.id(), spot.mediaId())).toList());
             } catch (ModerationSpotHolds.HoldsUnknownException unknown) {
                 unanswered.increment();
                 return unknown;
@@ -241,7 +246,7 @@ public class EndedSpotRetention implements RecordGroupRetention {
         boolean accept(List<DueSpot> spots);
     }
 
-    private record DueSpot(UUID id, UUID ownerUserId, Timestamp updatedAt) {
+    private record DueSpot(UUID id, UUID ownerUserId, UUID mediaId, Timestamp updatedAt) {
     }
 
     private record LockedSpot(UUID mediaId) {

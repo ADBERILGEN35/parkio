@@ -61,7 +61,7 @@ Internal endpoints (all guarded only by the shared secret unless noted):
 | `GET /internal/media/{id}/metadata`, `GET /internal/media/{id}/content` | media | ai-validation (`MediaContentHttpClient`) | raw bytes of **any** media | – |
 | `GET /internal/parking/spots/{id}/submitter-check` | parking | moderation (`ParkingSpotSubmitterClient`, #808) | whether the user in `X-User-Id` submitted the spot: yes or no, never the owner id | – |
 | `POST /internal/parking/media-usage` | parking | media (`ParkingMediaUsageClient`) | which of up to 200 photos a spot uses | – |
-| `POST /internal/moderation/spot-holds` | moderation | parking (`ModerationSpotHoldsClient`) | which of up to 200 spots a case or an appeal still needs | – |
+| `POST /internal/moderation/spot-holds` | moderation | parking (`ModerationSpotHoldsClient`) | which of up to 200 spots a case or an appeal about them or their photo still needs | – |
 | `POST /internal/notifications/smart-return/trigger-*` | notification | none (test hooks) | run the scheduler | only exists with `parkio.smart-return.scheduler.test-hooks.enabled=true` |
 
 Public API paths called service-to-service with a user identity header:

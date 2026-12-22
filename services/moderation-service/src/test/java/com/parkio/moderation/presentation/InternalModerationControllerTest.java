@@ -45,9 +45,11 @@ class InternalModerationControllerTest {
     void namesTheHeldSpots() throws Exception {
         UUID held = UUID.randomUUID();
         UUID free = UUID.randomUUID();
-        when(holds.heldSpots(List.of(held, free))).thenReturn(Set.of(held));
+        UUID photo = UUID.randomUUID();
+        when(holds.heldSpots(List.of(new SpotHolds.AskedSpot(held, photo), new SpotHolds.AskedSpot(free, null))))
+                .thenReturn(Set.of(held));
 
-        ask(Map.of("spotIds", List.of(held, free)), true)
+        ask(Map.of("spots", List.of(Map.of("spotId", held, "mediaId", photo), Map.of("spotId", free))), true)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.held.length()").value(1))
                 .andExpect(jsonPath("$.held[0]").value(held.toString()));
@@ -55,7 +57,7 @@ class InternalModerationControllerTest {
 
     @Test
     void needsTheInternalSecret() throws Exception {
-        ask(Map.of("spotIds", List.of(UUID.randomUUID())), false)
+        ask(Map.of("spots", List.of(Map.of("spotId", UUID.randomUUID()))), false)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("GATEWAY_AUTH_REQUIRED"));
     }
@@ -64,8 +66,9 @@ class InternalModerationControllerTest {
     @Test
     void refusesAQuestionItCannotAnswer() throws Exception {
         ask(Map.of(), true).andExpect(status().isBadRequest());
-        ask(Map.of("spotIds", Collections.singletonList(null)), true).andExpect(status().isBadRequest());
-        ask(Map.of("spotIds", Stream.generate(UUID::randomUUID).limit(201).toList()), true)
+        ask(Map.of("spots", Collections.singletonList(null)), true).andExpect(status().isBadRequest());
+        ask(Map.of("spots", List.of(Map.of("mediaId", UUID.randomUUID()))), true).andExpect(status().isBadRequest());
+        ask(Map.of("spots", Stream.generate(() -> Map.of("spotId", UUID.randomUUID())).limit(201).toList()), true)
                 .andExpect(status().isBadRequest());
     }
 

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.port.ModerationSpotHolds;
+import com.parkio.parking.application.port.ModerationSpotHolds.AskedSpot;
 import com.parkio.parking.application.port.OutboxEventAppender;
 import com.parkio.parking.application.port.ParkingOwnerFence;
 import com.parkio.parking.domain.ParkingSpotStatus;
@@ -27,7 +28,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -114,6 +117,8 @@ class EndedSpotRetentionPostgresIT {
         // The spot, two history rows, a verification and a view.
         assertThat(job(false, 100).run(JOB)).isEqualTo(5);
 
+        // moderation-service learns the photo too: it has no link for photos from before its V16.
+        assertThat(moderation.questions).containsExactly(List.of(new AskedSpot(due, media)));
         assertThat(spots()).containsExactly(recent);
         assertThat(counts()).isEqualTo(Map.of("parking_spots", 1L, "parking_spot_verifications", 1L,
                 "parking_spot_status_history", 2L, "parking_spot_view_logs", 1L));
@@ -265,7 +270,8 @@ class EndedSpotRetentionPostgresIT {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 jdbc.queryForList("SELECT id FROM parking_spots WHERE id = ? FOR UPDATE", locked);
                 try {
-                    assertThat(pool.submit(() -> job.run(JOB)).get(15, TimeUnit.SECONDS)).isEqualTo(5);
+                    // Less than the lock timeout (5 s), after which a waiting run would go on as well.
+                    assertThat(pool.submit(() -> job.run(JOB)).get(4, TimeUnit.SECONDS)).isEqualTo(5);
                 } catch (Exception ex) {
                     throw new AssertionError("The retention run waited for the locked spot", ex);
                 }
@@ -279,6 +285,50 @@ class EndedSpotRetentionPostgresIT {
         jdbc.update("UPDATE parking_spots SET owner_user_id = '00000000-0000-4000-8000-000000000001' WHERE id = ?",
                 ofErased);
         assertThat(job.run(JOB)).isEqualTo(10);
+    }
+
+    /**
+     * The erasure of a user who opened and confirmed another owner's spot deletes the view log, then the
+     * verification. The retention waits at the view log without holding the verification, so neither fails.
+     */
+    @Test
+    void theErasureOfAUserWhoConfirmedTheSpotDoesNotDeadlockWithTheRetention() throws Exception {
+        UUID spot = spot("EXPIRED", daysAgo(400), null);
+        UUID confirmer = UUID.randomUUID();
+        jdbc.update("UPDATE parking_spot_view_logs SET viewer_user_id = ? WHERE spot_id = ?", confirmer, spot);
+        jdbc.update("UPDATE parking_spot_verifications SET verifier_user_id = ? WHERE spot_id = ?", confirmer, spot);
+        ParkingRecordRetentionJob job = job(false, 100);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Long> run = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbc.update("DELETE FROM parking_spot_view_logs WHERE viewer_user_id = ?", confirmer);
+                Future<Long> started = pool.submit(() -> job.run(JOB));
+                awaitABlockedSession();
+                jdbc.execute("SET LOCAL lock_timeout = '500ms'");
+                assertThat(jdbc.update("DELETE FROM parking_spot_verifications WHERE verifier_user_id = ?", confirmer))
+                        .isEqualTo(1);
+                return started;
+            });
+
+            // The spot and its two history rows; the erasure took the other two.
+            assertThat(run.get(10, TimeUnit.SECONDS)).isEqualTo(3);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(spots()).isEmpty();
+    }
+
+    private void awaitABlockedSession() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+            assertThat(System.nanoTime()).as("the retention waits for the erasure").isLessThan(deadline);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(ex);
+            }
+        }
     }
 
     /** The spot, its rows and the event commit together or not at all, and the other spots go on. */
@@ -326,17 +376,28 @@ class EndedSpotRetentionPostgresIT {
         assertThat(jdbc.queryForObject(imported, String.class)).isEqualTo(before);
     }
 
-    /** The hourly search must not read every spot ever shared (V62). */
+    /** The hourly search, as the job sends it, must not read every spot ever shared (V62). */
     @Test
     void theLongestEndedSpotsAreFoundThroughThePartialIndex() {
         List<String> plan = new TransactionTemplate(transactionManager).execute(status -> {
-            jdbc.execute("SET LOCAL enable_seqscan = off");
-            return jdbc.queryForList("EXPLAIN SELECT id FROM parking_spots "
-                    + "WHERE status IN ('FILLED', 'EXPIRED', 'REJECTED', 'REVIEW_FAILED') AND updated_at < now() "
-                    + "ORDER BY updated_at, id LIMIT 200", String.class);
+            // 20,000 spots, one in fifty ended before the period; rolled back with the statistics.
+            status.setRollbackOnly();
+            jdbc.update("""
+                    INSERT INTO parking_spots (id, owner_user_id, latitude, longitude, suitable_vehicle_types,
+                        parking_context, legal_status, status, expires_at, moderation_deadline_at, created_at, updated_at)
+                    SELECT gen_random_uuid(), gen_random_uuid(), 38.42, 27.14, 'CAR', 'STREET', 'LEGAL', 'EXPIRED', at,
+                           at, at, at
+                    FROM (SELECT ?::timestamptz - n * INTERVAL '26 minutes'
+                                 - CASE WHEN n % 50 = 0 THEN INTERVAL '366 days' ELSE INTERVAL '0' END AS at
+                          FROM generate_series(1, 20000) AS n) AS ended
+                    """, daysAgo(0));
+            jdbc.execute("ANALYZE parking_spots");
+            return jdbc.queryForList("EXPLAIN " + EndedSpotRetention.PAGE, String.class, daysAgo(365), daysAgo(365),
+                    new Timestamp(0), new UUID(0, 0), 200);
         });
 
-        assertThat(String.join("\n", plan)).contains("idx_parking_spots_ended").doesNotContain("Sort");
+        assertThat(String.join("\n", plan)).contains("idx_parking_spots_ended")
+                .doesNotContain("Seq Scan on parking_spots ");
     }
 
     private ParkingRecordRetentionJob job(boolean dryRun, int batchSize) {
@@ -391,18 +452,16 @@ class EndedSpotRetentionPostgresIT {
 
     private static final class FakeModeration implements ModerationSpotHolds {
         private final Set<UUID> held = new HashSet<>();
-        private final List<List<UUID>> questions = new ArrayList<>();
+        private final List<List<AskedSpot>> questions = new ArrayList<>();
         private boolean reachable = true;
 
         @Override
-        public Set<UUID> heldSpots(List<UUID> spotIds) {
-            questions.add(spotIds);
+        public Set<UUID> heldSpots(List<AskedSpot> spots) {
+            questions.add(spots);
             if (!reachable) {
                 throw new HoldsUnknownException("moderation-service not reached");
             }
-            Set<UUID> answer = new HashSet<>(spotIds);
-            answer.retainAll(held);
-            return answer;
+            return spots.stream().map(AskedSpot::spotId).filter(held::contains).collect(Collectors.toSet());
         }
     }
 }

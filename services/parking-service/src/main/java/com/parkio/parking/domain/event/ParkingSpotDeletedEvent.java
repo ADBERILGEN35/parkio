@@ -1,6 +1,5 @@
 package com.parkio.parking.domain.event;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -18,10 +17,12 @@ public record ParkingSpotDeletedEvent(
 
     public static final String TYPE = "ParkingSpotDeleted";
 
-    /** The eventId is fixed per spot, so a spot deleted again after a restore reaches each consumer once. */
+    /**
+     * A new eventId for each deletion: a spot that a database restore brought back is deleted again, and
+     * media-service, which may have kept the photo for it meanwhile, must not take that for a repeated event.
+     */
     public static ParkingSpotDeletedEvent of(UUID parkingSpotId, UUID mediaId, Instant occurredAt) {
-        UUID eventId = UUID.nameUUIDFromBytes((TYPE + "|" + parkingSpotId).getBytes(StandardCharsets.UTF_8));
-        return new ParkingSpotDeletedEvent(eventId, parkingSpotId, mediaId, occurredAt);
+        return new ParkingSpotDeletedEvent(UUID.randomUUID(), parkingSpotId, mediaId, occurredAt);
     }
 
     @Override

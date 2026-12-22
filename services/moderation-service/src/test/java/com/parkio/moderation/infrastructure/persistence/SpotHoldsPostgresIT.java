@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.moderation.application.AppealSettings;
 import com.parkio.moderation.application.port.SpotHolds;
+import com.parkio.moderation.application.port.SpotHolds.AskedSpot;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -68,14 +69,21 @@ class SpotHoldsPostgresIT {
         UUID spot = UUID.randomUUID();
         UUID spotOfAPhoto = UUID.randomUUID();
         UUID photo = UUID.randomUUID();
+        // From before V16: moderation has no link, only the question says whose photo it is.
+        UUID spotOfAnUnlinkedPhoto = UUID.randomUUID();
+        UUID unlinkedPhoto = UUID.randomUUID();
         jdbc.update("INSERT INTO media_spot_links (media_id, parking_spot_id) VALUES (?, ?)", photo, spotOfAPhoto);
         caseAbout("PARKING_SPOT", spot, status, closedDaysAgo);
         caseAbout("MEDIA", photo, status, closedDaysAgo);
-        // Another spot's waiting case holds neither.
+        caseAbout("MEDIA", unlinkedPhoto, status, closedDaysAgo);
+        // The waiting cases of another spot and another photo hold none of them.
         caseAbout("PARKING_SPOT", UUID.randomUUID(), "OPEN", null);
+        caseAbout("MEDIA", UUID.randomUUID(), "OPEN", null);
 
-        assertThat(holds.heldSpots(List.of(spot, spotOfAPhoto)))
-                .containsExactlyInAnyOrderElementsOf(held ? List.of(spot, spotOfAPhoto) : List.of());
+        assertThat(holds.heldSpots(List.of(new AskedSpot(spot, UUID.randomUUID()), new AskedSpot(spotOfAPhoto, null),
+                new AskedSpot(spotOfAnUnlinkedPhoto, unlinkedPhoto))))
+                .containsExactlyInAnyOrderElementsOf(
+                        held ? List.of(spot, spotOfAPhoto, spotOfAnUnlinkedPhoto) : List.of());
     }
 
     @Test
@@ -85,7 +93,8 @@ class SpotHoldsPostgresIT {
         appeal(caseAbout("PARKING_SPOT", waiting, "RESOLVED", 200), "OPEN");
         appeal(caseAbout("PARKING_SPOT", decided, "RESOLVED", 200), "REJECTED");
 
-        assertThat(holds.heldSpots(List.of(waiting, decided))).containsExactly(waiting);
+        assertThat(holds.heldSpots(List.of(new AskedSpot(waiting, null), new AskedSpot(decided, null))))
+                .containsExactly(waiting);
     }
 
     /** An EXPIRED case has no resolution time: its last update counts. */
@@ -95,12 +104,12 @@ class SpotHoldsPostgresIT {
         UUID id = caseAbout("PARKING_SPOT", spot, "EXPIRED", null);
         jdbc.update("UPDATE moderation_cases SET updated_at = ? WHERE id = ?", daysAgo(5), id);
 
-        assertThat(holds.heldSpots(List.of(spot))).containsExactly(spot);
+        assertThat(holds.heldSpots(List.of(new AskedSpot(spot, null)))).containsExactly(spot);
     }
 
     @Test
     void aSpotModerationNeverHeardOfIsNotHeld() {
-        assertThat(holds.heldSpots(List.of(UUID.randomUUID()))).isEmpty();
+        assertThat(holds.heldSpots(List.of(new AskedSpot(UUID.randomUUID(), UUID.randomUUID())))).isEmpty();
         assertThat(holds.heldSpots(List.of())).isEmpty();
     }
 

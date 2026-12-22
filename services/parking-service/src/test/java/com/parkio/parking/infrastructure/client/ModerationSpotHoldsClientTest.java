@@ -3,6 +3,7 @@ package com.parkio.parking.infrastructure.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.parking.application.port.ModerationSpotHolds.AskedSpot;
 import com.parkio.parking.application.port.ModerationSpotHolds.HoldsUnknownException;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -26,6 +27,9 @@ class ModerationSpotHoldsClientTest {
     private static final String SECRET = "test-internal-secret";
     private static final UUID HELD = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     private static final UUID FREE = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+
+    private static final UUID PHOTO = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+    private static final List<AskedSpot> BOTH = List.of(new AskedSpot(HELD, PHOTO), new AskedSpot(FREE, null));
 
     private record Answer(int status, String body, long delayMillis) {
     }
@@ -69,12 +73,12 @@ class ModerationSpotHoldsClientTest {
     void aClearAnswerNamesTheHeldSpotsAndTheQuestionCarriesTheInternalSecret() {
         answer.set(new Answer(200, "{\"held\":[\"" + HELD + "\"]}", 0));
 
-        assertThat(client.heldSpots(List.of(HELD, FREE))).containsExactly(HELD);
-        assertThat(request.get()).startsWith("POST " + SECRET + " ")
-                .contains("\"spotIds\"", HELD.toString(), FREE.toString());
+        assertThat(client.heldSpots(BOTH)).containsExactly(HELD);
+        assertThat(request.get()).isEqualTo("POST " + SECRET + " {\"spots\":[{\"spotId\":\"" + HELD
+                + "\",\"mediaId\":\"" + PHOTO + "\"},{\"spotId\":\"" + FREE + "\",\"mediaId\":null}]}");
 
         answer.set(new Answer(200, "{\"held\":[]}", 0));
-        assertThat(client.heldSpots(List.of(HELD, FREE))).isEmpty();
+        assertThat(client.heldSpots(BOTH)).isEmpty();
     }
 
     /** 404: a moderation-service image from before the endpoint. */
@@ -86,15 +90,15 @@ class ModerationSpotHoldsClientTest {
     void anythingElseIsNoAnswer(int status, String body) {
         answer.set(new Answer(status, body, 0));
 
-        assertThatThrownBy(() -> client.heldSpots(List.of(HELD, FREE))).isInstanceOf(HoldsUnknownException.class);
+        assertThatThrownBy(() -> client.heldSpots(BOTH)).isInstanceOf(HoldsUnknownException.class);
     }
 
     @Test
     void aTimeoutAndAnUnreachableServiceAreNoAnswer() {
         answer.set(new Answer(200, "{\"held\":[]}", 2_000));
-        assertThatThrownBy(() -> client.heldSpots(List.of(FREE))).isInstanceOf(HoldsUnknownException.class);
+        assertThatThrownBy(() -> client.heldSpots(BOTH)).isInstanceOf(HoldsUnknownException.class);
 
         server.stop(0);
-        assertThatThrownBy(() -> client.heldSpots(List.of(FREE))).isInstanceOf(HoldsUnknownException.class);
+        assertThatThrownBy(() -> client.heldSpots(BOTH)).isInstanceOf(HoldsUnknownException.class);
     }
 }

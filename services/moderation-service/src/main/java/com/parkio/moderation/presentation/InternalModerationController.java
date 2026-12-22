@@ -30,11 +30,13 @@ public class InternalModerationController {
     /**
      * Which of the given spots have a waiting case, a decision that can still be appealed or an open appeal,
      * for the spot or one of its photos. parking-service asks before it deletes ended spots and keeps every
-     * spot without a clear answer. At most 200 ids; more, a missing list or a null id is a 400. A spot
-     * moderation never heard of is not held.
+     * spot without a clear answer. At most 200 spots; more, a missing list or a missing spot id is a 400. A
+     * spot moderation never heard of is not held.
      */
     @PostMapping("/spot-holds")
     public SpotHoldsResponse spotHolds(@Valid @RequestBody SpotHoldsRequest request) {
-        return new SpotHoldsResponse(List.copyOf(spotHolds.heldSpots(request.spotIds())));
+        return new SpotHoldsResponse(List.copyOf(spotHolds.heldSpots(request.spots().stream()
+                .map(spot -> new SpotHolds.AskedSpot(spot.spotId(), spot.mediaId()))
+                .toList())));
     }
 }

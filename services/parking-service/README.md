@@ -150,13 +150,15 @@ the photo. Each spot goes in its own transaction with its event. Imported parkin
 touched. A spot stays, and is tried again by a later run, while
 
 - a row of the decision audit, the outcomes, the outcome triggers or the pending rewards refers to
-  it (each has its own retention, all in dry run by default);
+  it (each has its own retention, all in dry run by default; a dead-lettered or unprocessed trigger
+  is kept for the operator, and its spot with it);
 - moderation-service needs it (`POST /internal/moderation/spot-holds`): a waiting case about it or
   its photo, a decision that can still be appealed, an open appeal. No clear answer (an outage, an
   older image) deletes nothing.
 
 It ships in **dry run**. Metrics: `parkio_parking_ended_spot_retention_dry_run_candidates` (rows a
-run would delete; unchanged by a run without an answer from moderation-service),
+run would delete; unchanged by a run without an answer from moderation-service; a lower bound when
+more than 10,000 spots are due, the most one run looks at),
 `parkio_parking_ended_spot_retention_held` (spots moderation still needs) and
 `parkio_parking_ended_spot_retention_moderation_unanswered_total`.
 
@@ -168,6 +170,17 @@ run would delete; unchanged by a run without an answer from moderation-service),
    `outcome-trigger-retention` are off; until then the spots they refer to stay.
 3. The candidate count was read and `moderation_unanswered` does not grow.
 4. `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN=false`.
+
+**Rolling back afterwards.** With the dry run of `outcome-history-retention` off (step 2), a
+parking-service image from before that retention starts the trust of the reporters concerned over
+(`docs/architecture/wp-05-trust-engine-shadow.md`, section 25). Before rolling media-service back to
+an image that does not handle `ParkingSpotDeleted`, switch this dry run on again and wait until the
+outbox holds no unpublished `ParkingSpotDeleted` and the consumer group `parkio.media.spot` has no
+lag. Switching the dry run on again does not stop media-service finishing the photos of spots
+already deleted; `PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED=false` there does.
+
+A photo whose event is lost (such a rollback, a dead-lettered event nobody replays, a restore of
+media-service's database) stays: nothing looks for it again.
 
 ## Nearby search bounds
 
