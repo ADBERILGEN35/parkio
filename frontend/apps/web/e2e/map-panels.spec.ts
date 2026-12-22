@@ -53,7 +53,7 @@ async function openMap(page: Page, size: { width: number; height: number }) {
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
   await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/v1/notifications/me', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
   await mockSignedInSession(page);
   await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
@@ -140,7 +140,9 @@ test.describe('/map panels', () => {
       await page.getByRole('button', { name: 'Filters and search options' }).click();
 
       const submit = page.getByRole('button', { name: 'Search nearby' });
-      await submit.scrollIntoViewIfNeeded();
+      // To the middle, as far as the panel goes: "if needed" stops at the panel's edge in whole pixels,
+      // which can leave a part of a pixel of a button that already showed outside.
+      await submit.evaluate((button) => button.scrollIntoView({ block: 'center' }));
       await expect(submit).toBeInViewport({ ratio: 1 });
       await submit.click({ trial: true, timeout: 5_000 });
     });
