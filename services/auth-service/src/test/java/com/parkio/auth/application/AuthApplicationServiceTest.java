@@ -58,6 +58,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -66,6 +67,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -162,13 +164,16 @@ class AuthApplicationServiceTest {
         RoleRepository roles = name -> name == RoleName.USER ? Optional.of(USER_ROLE) : Optional.empty();
         AccessTokenIssuer accessTokenIssuer = accessTokens;
         SecureTokenGenerator tokenGenerator = new FakeSecureTokenGenerator();
-        return new AuthApplicationService(authUsers, roles, refreshTokens, passwordResetTokens, outbox, inbox,
+        AuthApplicationService built = new AuthApplicationService(
+                authUsers, roles, refreshTokens, passwordResetTokens, outbox, inbox,
                 passwordHasher, accessTokenIssuer, refreshTokenHasher, tokenGenerator, loginFailures,
                 verificationResendLimiter, passwordResetLimiter, emailVerificationSender, passwordResetEmailSender,
                 new PasswordPolicy(), registrationGate, clock, transactions, Duration.ofDays(30), Duration.ofDays(90),
                 Duration.ofHours(24), Duration.ofHours(1), raw -> "next-" + raw, REFRESH_REUSE_GRACE, meters,
                 registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT,
                 enumerationSafe);
+        built.useAdminAudit(org.mockito.Mockito.mock(com.parkio.auth.application.admin.AdminAuditRecorder.class));
+        return built;
     }
 
     @Test
@@ -781,6 +786,8 @@ class AuthApplicationServiceTest {
         assertThat(finish).isNotBlank();
 
         service.register(new RegisterCommand("x-own-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
+        // Checked here as well: the next registration with the owner's address would bring the link back.
+        service.checkResetToken(finish);
         service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
 
         service.checkResetToken(finish);
@@ -2878,6 +2885,12 @@ class AuthApplicationServiceTest {
         private int deadlocksLeft;
 
         @Override
+        public Map<UUID, String> findEmails(Collection<UUID> ids) {
+            return byId.values().stream().filter(u -> ids.contains(u.id()))
+                    .collect(Collectors.toMap(AuthUser::id, AuthUser::email));
+        }
+
+        @Override
         public Optional<AuthUser> findByIdForUpdate(UUID id) {
             if (lockLog != null) {
                 lockLog.add("user");
@@ -2985,6 +2998,12 @@ class AuthApplicationServiceTest {
         private final Set<UUID> replayed = new HashSet<>();
 
         @Override
+        public Map<UUID, Long> countActiveForUsers(Collection<UUID> userIds, Instant now) {
+            return byHash.values().stream().filter(t -> userIds.contains(t.userId()) && t.isActive(now))
+                    .collect(Collectors.groupingBy(RefreshToken::userId, Collectors.counting()));
+        }
+
+        @Override
         public boolean claimSuccessorReplay(UUID parentId, UUID successorId, Instant rotatedNoEarlierThan,
                                             Instant now) {
             RefreshToken parent = byHash.values().stream().filter(t -> t.id().equals(parentId)).findFirst()
@@ -3067,17 +3086,6 @@ class AuthApplicationServiceTest {
             return byHash.values().stream()
                     .filter(t -> t.id().equals(sessionId) && t.userId().equals(userId))
                     .findFirst();
-        }
-
-        @Override
-        public boolean revokeById(
-                UUID sessionId, UUID userId, RefreshTokenRevocationReason reason, Instant revokedAt) {
-            Optional<RefreshToken> token = findByIdAndUserId(sessionId, userId);
-            if (token.isEmpty() || token.get().isRevoked()) {
-                return false;
-            }
-            token.get().revoke(reason, revokedAt);
-            return true;
         }
     }
 
@@ -3336,6 +3344,11 @@ class AuthApplicationServiceTest {
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             return allowed.getOrDefault(normalizedEmail, true);
+        }
+
+        @Override
+        public Duration retryAfter(String normalizedEmail) {
+            return allowed.getOrDefault(normalizedEmail, true) ? Duration.ZERO : Duration.ofSeconds(60);
         }
 
         @Override

@@ -62,7 +62,7 @@ Everything else requires a valid Bearer token.
 | `/analytics/**` (platform) | ADMIN / SUPER_ADMIN |
 | `/admin/**` (user/session/role administration) | ADMIN / SUPER_ADMIN |
 | `/ai-validations/**` | MODERATOR / ADMIN / SUPER_ADMIN |
-| `GET /waitlist/export` | ADMIN / SUPER_ADMIN |
+| `GET /waitlist/export` (`lang=tr`: semicolon-separated CSV; otherwise commas) | ADMIN / SUPER_ADMIN |
 | everything else | any authenticated user |
 
 ## 4. Rate limits (Redis token bucket, keyed by userId, else client IP)
@@ -184,7 +184,9 @@ A moderator cannot decide on a spot they submitted: a queue decision or a resolu
 `GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`
 
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
-`GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
+`GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
+
+Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
 
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)

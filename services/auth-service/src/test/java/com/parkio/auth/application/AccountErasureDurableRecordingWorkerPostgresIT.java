@@ -6,14 +6,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import com.parkio.auth.application.admin.AdminAuditDetails;
+import com.parkio.auth.application.admin.AdminAuditTargets;
 import com.parkio.auth.application.port.AuthUserRepository;
+import com.parkio.auth.application.port.DurableErasureRecordStore;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.InboxEventRepository;
 import com.parkio.auth.application.port.OutboxEventAppender;
 import com.parkio.auth.application.port.PasswordHasher;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenRepository;
-import com.parkio.auth.application.port.DurableErasureRecordStore;
 import com.parkio.auth.application.support.InMemoryDurableErasureRecordStore;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
@@ -89,10 +91,11 @@ class AccountErasureDurableRecordingWorkerPostgresIT {
         registry.add("management.tracing.export.enabled", () -> "false");
         registry.add("parkio.privacy.account-erasure.enabled", () -> "true");
         registry.add("parkio.privacy.account-erasure.durable-recording-enabled", () -> "true");
-        // The scheduled worker bean stays disabled: a fixed-delay @Scheduled method runs right after the
-        // context starts and then every 30 s, and with the fixed clock a fresh request is claimable at
-        // once. The tests run the real worker on their own thread (retryWorker()).
-        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "false");
+        // Durable recording needs the retry worker, but its scheduled run must stay out of the tests: with the
+        // fixed clock a fresh request is claimable at once. It first comes one period after the start, here an
+        // hour. The tests run the real worker on their own thread (retryWorker()).
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "true");
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms", () -> "3600000");
         registry.add("parkio.privacy.account-erasure.participants", () -> "user");
     }
 
@@ -163,12 +166,22 @@ class AccountErasureDurableRecordingWorkerPostgresIT {
         AuthUser user = newUser();
         store.failNextPuts(1);
         UUID requestId = erasure.requestDeletion(user.id(), PASSWORD).erasureRequestId();
+        UUID auditRow = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO admin_audit_events (id, occurred_at, actor_user_id, actor_roles, action_type,
+                                                target_resource_type, target_resource_id, result, reason, metadata_json)
+                VALUES (?, ?, ?, 'ADMIN', 'ADMIN_USER_SUSPENDED', ?, ?, 'SUCCESS', 'ABUSE_REPORT', ?)
+                """, auditRow, java.sql.Timestamp.from(NOW), UUID.randomUUID(), AdminAuditTargets.AUTH_USER, user.id(),
+                AdminAuditDetails.ofModerationCase(UUID.randomUUID(), "ABUSE_REPORT").toJson());
         erasure.handleAcknowledgement(ack(requestId, user.id()));
         assertThat(status(requestId)).isEqualTo("IN_PROGRESS");
 
         retryWorker().tick();
         assertThat(status(requestId)).isEqualTo("COMPLETE");
         assertThat(user.status()).isEqualTo(AuthUserStatus.ERASED);
+        assertThat(jdbc.queryForMap("SELECT reason, metadata_json FROM admin_audit_events WHERE id = ?", auditRow))
+                .containsEntry("reason", null)
+                .containsEntry("metadata_json", "{\"origin\":\"MODERATION\"}");
     }
 
     @Test

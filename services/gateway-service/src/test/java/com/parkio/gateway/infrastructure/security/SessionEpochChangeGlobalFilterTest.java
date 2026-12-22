@@ -95,6 +95,20 @@ class SessionEpochChangeGlobalFilterTest {
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    /** Ending one session raises the epoch too, so the ended device stops at once and not after the cache TTL. */
+    @Test
+    void sessionsOfTheTargetStopRightAfterAnAdminEndedOneOfThem() {
+        assertThat(request(TARGET_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK)).isEqualTo(HttpStatus.OK);
+
+        String path = "/api/v1/admin/users/" + TARGET_ID + "/sessions/44444444-4444-4444-4444-444444444444";
+        assertThat(request(ADMIN_ID, 0L, HttpMethod.DELETE, path, HttpStatus.NO_CONTENT))
+                .isEqualTo(HttpStatus.NO_CONTENT);
+
+        assertThat(request(TARGET_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(request(TARGET_ID, 4L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK)).isEqualTo(HttpStatus.OK);
+    }
+
     /**
      * A lookup that read the epoch before the change and answers after the eviction may not
      * store it: the old token would be accepted again for one more TTL. (The change comes from
@@ -155,7 +169,8 @@ class SessionEpochChangeGlobalFilterTest {
 
     @ParameterizedTest
     @CsvSource({"GET, /api/v1/auth/logout-all", "POST, /api/v1/auth/logout-all/extra", "POST, /api/v1/users/me",
-            "POST, /api/v1/admin/users/" + TARGET_ID + "/reactivate"})
+            "POST, /api/v1/admin/users/" + TARGET_ID + "/reactivate",
+            "GET, /api/v1/admin/users/" + TARGET_ID + "/sessions"})
     void otherCallsLeaveTheCacheAlone(HttpMethod method, String path) {
         request(USER_ID, 3L, HttpMethod.GET, "/api/v1/users/me", HttpStatus.OK);
 
@@ -207,6 +222,6 @@ class SessionEpochChangeGlobalFilterTest {
     private static boolean raisesEpoch(HttpMethod method, String path) {
         return (method == HttpMethod.POST && (path.endsWith("/logout-all") || path.endsWith("/change-password")
                 || path.endsWith("/suspend") || path.endsWith("/revoke-sessions") || path.endsWith("/roles")))
-                || (method == HttpMethod.DELETE && path.equals("/api/v1/account"));
+                || (method == HttpMethod.DELETE && (path.equals("/api/v1/account") || path.contains("/sessions/")));
     }
 }

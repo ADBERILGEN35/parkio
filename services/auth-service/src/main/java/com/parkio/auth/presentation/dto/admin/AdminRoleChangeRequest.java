@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 public record AdminRoleChangeRequest(
         @NotNull RoleName role,
         @NotNull RoleAction action,
-        @Size(max = 512) String reason) {
+        @NotBlank @Size(max = 512) String reason) {
 
     public enum RoleAction {
         GRANT,

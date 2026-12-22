@@ -5,7 +5,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
 /**
- * Login outcome counters exported at {@code /actuator/prometheus}.
+ * Login outcome counters exported at {@code /actuator/prometheus}; the appeal session of a suspended account
+ * is a login here as well.
  *
  * <p>Counters only — no email, user id, or other PII is ever tagged. A spike in
  * failures signals credential stuffing or an auth regression.

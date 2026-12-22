@@ -25,6 +25,7 @@ import com.parkio.auth.application.port.RefreshTokenRepository;
 import com.parkio.auth.application.port.RegistrationInviteRepository;
 import com.parkio.auth.application.port.RoleRepository;
 import com.parkio.auth.application.port.SecureTokenGenerator;
+import com.parkio.auth.application.result.AdminAuditSummary;
 import com.parkio.auth.application.result.AdminUserSummary;
 import com.parkio.auth.application.result.PageResult;
 import com.parkio.auth.domain.AuthUser;
@@ -41,6 +42,7 @@ import com.parkio.auth.domain.admin.AdminAuditResult;
 import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
+import com.parkio.auth.domain.exception.RateLimitedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
 import com.parkio.auth.infrastructure.metrics.AdminMetrics;
 import com.parkio.auth.infrastructure.security.JwtProperties;
@@ -53,12 +55,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -82,6 +86,7 @@ class AdminApplicationServiceTest {
     private FakeOutboxEventAppender outbox;
     private FakeInboxEventRepository inbox;
     private FakeEmailVerificationSender emailVerificationSender;
+    private FakeVerificationResendLimiter verificationResendLimiter;
     private AdminApplicationService adminService;
     private AuthApplicationService authService;
     private JwtService jwtService;
@@ -97,6 +102,7 @@ class AdminApplicationServiceTest {
         outbox = new FakeOutboxEventAppender();
         inbox = new FakeInboxEventRepository();
         emailVerificationSender = new FakeEmailVerificationSender();
+        verificationResendLimiter = new FakeVerificationResendLimiter();
         RoleRepository roles = name -> switch (name) {
             case USER -> Optional.of(USER_ROLE);
             case MODERATOR -> Optional.of(MODERATOR_ROLE);
@@ -110,10 +116,12 @@ class AdminApplicationServiceTest {
         jwtProperties.setAccessTokenTtl(Duration.ofMinutes(15));
         jwtService = new JwtService(jwtProperties, new RsaKeyProvider(jwtProperties),
                 Clock.fixed(NOW, ZoneOffset.UTC), new ObjectMapper());
-        authService = buildAuthService(roles);
         AdminMetrics metrics = new AdminMetrics(new SimpleMeterRegistry());
+        AdminAuditRecorder audit = new AdminAuditRecorder(auditEvents, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
+        authService = buildAuthService(roles);
+        authService.useAdminAudit(audit);
         adminService = new AdminApplicationService(
-                authUsers, refreshTokens, roles, auditEvents, outbox, inbox, authService, metrics,
+                authUsers, refreshTokens, roles, auditEvents, outbox, inbox, authService, audit, metrics,
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
         adminId = seedUser("admin@parkio.example", Set.of(USER_ROLE, ADMIN_ROLE), AuthUserStatus.ACTIVE, true);
@@ -276,8 +284,12 @@ class AdminApplicationServiceTest {
         assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isEqualTo(2L);
     }
 
+    /**
+     * The ended device's access token stops too, not only its refresh token: an access token is checked by the
+     * account's epoch, so the other device renews its own with the refresh token it still has.
+     */
     @Test
-    void revokingOneSessionLeavesOtherDevicesAndAccessEpochAlone() {
+    void revokingOneSessionEndsItsAccessTokenAndLeavesOtherDevicesTheirRefreshToken() {
         RefreshToken first = RefreshToken.issueRoot(regularUserId, "hash-first", NOW.plus(Duration.ofDays(30)), NOW);
         RefreshToken second = RefreshToken.issueRoot(regularUserId, "hash-second", NOW.plus(Duration.ofDays(30)), NOW);
         refreshTokens.save(first);
@@ -291,11 +303,86 @@ class AdminApplicationServiceTest {
             assertThat(event.reason()).isEqualTo(UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ONE);
             assertThat(event.endedSessionId()).isEqualTo(first.tokenFamilyId());
         });
-        assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isZero();
+        assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isEqualTo(1L);
         assertThatThrownBy(() -> adminService.revokeSession(
                 adminId, Set.of("ADMIN"), regularUserId, first.id(), "again"))
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode()).isEqualTo(AuthErrorCode.SESSION_NOT_FOUND);
+        assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isEqualTo(1L);
+        assertThat(authService.refresh(new RefreshTokenCommand("second")).user().sessionEpoch()).isEqualTo(1L);
+    }
+
+    /** Ending one session makes the account's other devices renew, so the next id on the open page is an old one. */
+    @Test
+    void aSessionThatWasRenewedSinceThePageWasReadIsStillEnded() {
+        RefreshToken listed = RefreshToken.issueRoot(regularUserId, "hash-listed", NOW.plus(Duration.ofDays(30)), NOW);
+        refreshTokens.save(listed);
+        authService.refresh(new RefreshTokenCommand("listed"));
+        assertThat(refreshTokens.findActiveSessionsForUser(regularUserId, NOW)).singleElement()
+                .satisfies(live -> assertThat(live.id()).isNotEqualTo(listed.id()));
+
+        adminService.revokeSession(adminId, Set.of("ADMIN"), regularUserId, listed.id(), "one device");
+
+        assertThat(refreshTokens.findActiveSessionsForUser(regularUserId, NOW)).isEmpty();
+        assertThat(outbox.sessionsRevoked).singleElement()
+                .satisfies(event -> assertThat(event.endedSessionId()).isEqualTo(listed.tokenFamilyId()));
+    }
+
+    @Test
+    void theUserRoleCannotBeRemoved() {
+        assertThatThrownBy(() -> adminService.revokeRole(
+                        superAdminId, Set.of("SUPER_ADMIN"), regularUserId, RoleName.USER, "lock out"))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(authUsers.findById(regularUserId).orElseThrow().hasRole(RoleName.USER)).isTrue();
+        assertThat(authUsers.findById(regularUserId).orElseThrow().sessionEpoch()).isZero();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    /** Verified and unverified accounts leave out the erased ones, so their share of the total would sink. */
+    @Test
+    void theVerificationRateLeavesOutErasedAccounts() {
+        seedUser("pending@parkio.example", Set.of(USER_ROLE), AuthUserStatus.PENDING_VERIFICATION, false);
+        double before = adminService.getDashboardSummary().verificationConversionRate();
+        assertThat(before).isEqualTo(0.75);
+
+        seedErasureLocked(AuthUserStatus.ERASED, Set.of(USER_ROLE));
+        seedErasureLocked(AuthUserStatus.ERASURE_IN_PROGRESS, Set.of(USER_ROLE));
+
+        assertThat(adminService.getDashboardSummary().verificationConversionRate()).isEqualTo(0.75);
+    }
+
+    /** One query for the page, not one per listed account. */
+    @Test
+    void theUserListCountsSessionsOnceForThePage() {
+        refreshTokens.save(RefreshToken.issueRoot(regularUserId, "hash-a", NOW.plus(Duration.ofDays(30)), NOW));
+        refreshTokens.save(RefreshToken.issueRoot(regularUserId, "hash-b", NOW.plus(Duration.ofDays(30)), NOW));
+
+        PageResult<AdminUserSummary> page = adminService.listUsers(
+                new AdminUserSearchQuery(null, null, null, null, null, null, null, null, 0, 20, null));
+
+        assertThat(page.content()).hasSize(3).allSatisfy(user -> assertThat(user.activeSessionCount())
+                .isEqualTo(user.id().equals(regularUserId) ? 2 : 0));
+        assertThat(refreshTokens.groupedCounts).isEqualTo(1);
+        assertThat(refreshTokens.singleCounts).isZero();
+    }
+
+    @Test
+    void theAuditLogNamesActorTargetAndWhatTheActionDid() {
+        refreshTokens.save(RefreshToken.issueRoot(regularUserId, "hash-a", NOW.plus(Duration.ofDays(30)), NOW));
+        adminService.revokeAllSessions(adminId, Set.of("ADMIN"), regularUserId, "security reset");
+        adminService.grantRole(superAdminId, Set.of("SUPER_ADMIN"), regularUserId, RoleName.MODERATOR, "help out");
+
+        List<AdminAuditSummary> rows = adminService.listAuditEvents(
+                new AdminAuditSearchQuery(null, null, null, null, null, null, null, 0, 20, null)).content();
+
+        assertThat(rows).extracting(AdminAuditSummary::actorEmail)
+                .containsExactly("admin@parkio.example", "super@parkio.example");
+        assertThat(rows).extracting(AdminAuditSummary::targetEmail).containsOnly("user@parkio.example");
+        assertThat(rows.get(0).details()).isEqualTo(AdminAuditDetails.ofRevokedSessions(1));
+        assertThat(rows.get(1).details()).isEqualTo(AdminAuditDetails.ofRole("MODERATOR"));
+        assertThat(authUsers.emailLookups).isEqualTo(1);
     }
 
     /** Endpoints that take the reason from a query or an optional body are bounded here, before the audit insert. */
@@ -305,6 +392,33 @@ class AdminApplicationServiceTest {
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    /** The mail cannot be taken back, so the reason is checked before it goes out. */
+    @Test
+    void aResendWithAReasonLongerThanTheAuditColumnSendsNothing() {
+        UUID target = seedUser("pending@parkio.example", Set.of(USER_ROLE), AuthUserStatus.PENDING_VERIFICATION, false);
+
+        assertThatThrownBy(() -> adminService.resendVerification(adminId, Set.of("ADMIN"), target, "r".repeat(513)))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_ADMIN_ACTION);
+        assertThat(emailVerificationSender.sentTo).isEmpty();
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    @Test
+    void aResendDuringTheCooldownSaysHowLongItLasts() {
+        UUID target = seedUser("pending@parkio.example", Set.of(USER_ROLE), AuthUserStatus.PENDING_VERIFICATION, false);
+        verificationResendLimiter.running = Duration.ofSeconds(42);
+
+        assertThatThrownBy(() -> adminService.resendVerification(adminId, Set.of("ADMIN"), target, "support"))
+                .isInstanceOfSatisfying(RateLimitedException.class, limited -> {
+                    assertThat(limited.errorCode()).isEqualTo(AuthErrorCode.RATE_LIMITED);
+                    assertThat(limited.retryAfter()).isEqualTo(Duration.ofSeconds(42));
+                });
+        assertThat(emailVerificationSender.sentTo).isEmpty();
         assertThat(auditEvents.saved).isEmpty();
     }
 
@@ -358,6 +472,98 @@ class AdminApplicationServiceTest {
         authService.handleUserSuspended(new UserSuspendedEvent(
                 UUID.randomUUID(), UUID.randomUUID(), superAdminId, otherSuper, NOW, null));
         assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(auditEvents.saved).extracting(AdminAuditEvent::result)
+                .containsExactly(AdminAuditResult.FAILURE, AdminAuditResult.SUCCESS);
+        assertThat(AdminAuditDetails.parse(auditEvents.saved.getFirst().metadataJson()).errorCode())
+                .isEqualTo("FORBIDDEN");
+    }
+
+    /** The admin panel refuses it (LAST_SUPER_ADMIN); a decision on a case about themselves went around that. */
+    @Test
+    void aModerationDecisionCannotSuspendTheLastSuperAdminWhoCanSignIn() {
+        seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.SUSPENDED, true);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, superAdminId, NOW, null));
+
+        AuthUser untouched = authUsers.findById(superAdminId).orElseThrow();
+        assertThat(untouched.status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(untouched.sessionEpoch()).isZero();
+        assertThat(auditEvents.saved).singleElement().satisfies(row -> {
+            assertThat(row.result()).isEqualTo(AdminAuditResult.FAILURE);
+            assertThat(AdminAuditDetails.parse(row.metadataJson()).errorCode()).isEqualTo("LAST_SUPER_ADMIN");
+        });
+    }
+
+    /** Its rows were just cleared of cases; a decision that arrives late must not bring one back. */
+    @Test
+    void aModerationDecisionOnAnErasedSuperAdminLeavesNoRow() {
+        UUID erased = seedUser("erased-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.ERASED, false);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), erased, adminId, NOW, null, "ABUSE_REPORT"));
+
+        assertThat(authUsers.findById(erased).orElseThrow().status()).isEqualTo(AuthUserStatus.ERASED);
+        assertThat(auditEvents.saved).isEmpty();
+    }
+
+    /** The decision can still be on its way when the moderator's own account is deleted; it applies all the same. */
+    @Test
+    void aDecisionOfAnErasedModeratorIsRecordedWithoutItsCase() {
+        UUID erased = seedUser("erased-mod@parkio.example", Set.of(ADMIN_ROLE), AuthUserStatus.ERASED, false);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), regularUserId, erased, NOW, null, "ABUSE_REPORT"));
+
+        assertThat(authUsers.findById(regularUserId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(auditEvents.saved).singleElement().satisfies(row -> {
+            assertThat(row.actorUserId()).isEqualTo(erased);
+            assertThat(row.reason()).isNull();
+            assertThat(row.metadataJson()).isEqualTo("{\"revokedCount\":0,\"origin\":\"MODERATION\"}");
+        });
+    }
+
+    /** Only a super admin lifts a super admin's suspension in the panel, so a moderation decision needs one too. */
+    @Test
+    void aModerationRestoreOfASuperAdminNeedsASuperAdmin() {
+        UUID suspended = seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE),
+                AuthUserStatus.SUSPENDED, true);
+
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), UserRestoredEvent.NO_CASE, suspended, adminId, NOW.plusSeconds(60)));
+        assertThat(authUsers.findById(suspended).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), UserRestoredEvent.NO_CASE, suspended, superAdminId, NOW.plusSeconds(60)));
+        assertThat(authUsers.findById(suspended).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(auditEvents.saved).extracting(AdminAuditEvent::result)
+                .containsExactly(AdminAuditResult.FAILURE, AdminAuditResult.SUCCESS);
+    }
+
+    /** A suspension decided on a moderation case was in no audit log an admin can read. */
+    @Test
+    void aModerationDecisionOnAnAccountIsInTheAuditLog() {
+        UUID caseId = UUID.randomUUID();
+        refreshTokens.save(RefreshToken.issueRoot(regularUserId, "hash-a", NOW.plus(Duration.ofDays(30)), NOW));
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), caseId, regularUserId, adminId, NOW, null, "ABUSE_REPORT"));
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), caseId, regularUserId, adminId, NOW.plusSeconds(60)));
+        // A restore of an account that is active changes nothing and is no row.
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), caseId, regularUserId, adminId, NOW.plusSeconds(120)));
+
+        assertThat(auditEvents.saved).extracting(AdminAuditEvent::actionType).containsExactly(
+                AdminAuditAction.ADMIN_USER_SUSPENDED, AdminAuditAction.ADMIN_USER_REACTIVATED);
+        AdminAuditEvent suspension = auditEvents.saved.getFirst();
+        assertThat(suspension.result()).isEqualTo(AdminAuditResult.SUCCESS);
+        assertThat(suspension.actorUserId()).isEqualTo(adminId);
+        assertThat(suspension.actorRoles()).isEqualTo("ADMIN,USER");
+        assertThat(suspension.targetResourceId()).isEqualTo(regularUserId);
+        assertThat(suspension.reason()).isEqualTo("ABUSE_REPORT");
+        assertThat(AdminAuditDetails.parse(suspension.metadataJson()))
+                .isEqualTo(AdminAuditDetails.ofModerationCase(caseId, "ABUSE_REPORT").withRevokedCount(1));
     }
 
     @Test
@@ -558,7 +764,7 @@ class AdminApplicationServiceTest {
                 new FakeRefreshTokenHasher(),
                 new FakeSecureTokenGenerator(),
                 new FakeLoginFailureTracker(),
-                new FakeVerificationResendLimiter(),
+                verificationResendLimiter,
                 new FakePasswordResetLimiter(),
                 emailVerificationSender,
                 new FakePasswordResetEmailSender(),
@@ -613,6 +819,15 @@ class AdminApplicationServiceTest {
 
     private static final class FakeAuthUserRepository implements AuthUserRepository {
         private final Map<UUID, AuthUser> byId = new HashMap<>();
+        private int emailLookups;
+
+        @Override
+        public Map<UUID, String> findEmails(Collection<UUID> ids) {
+            emailLookups++;
+            return byId.values().stream()
+                    .filter(u -> ids.contains(u.id()) && !u.status().isErasureLocked())
+                    .collect(Collectors.toMap(AuthUser::id, AuthUser::email));
+        }
 
         @Override
         public AuthUser save(AuthUser user) {
@@ -695,6 +910,16 @@ class AdminApplicationServiceTest {
 
     private static final class FakeRefreshTokenRepository implements RefreshTokenRepository {
         private final Map<UUID, RefreshToken> byId = new HashMap<>();
+        private int groupedCounts;
+        private int singleCounts;
+
+        @Override
+        public Map<UUID, Long> countActiveForUsers(Collection<UUID> userIds, Instant now) {
+            groupedCounts++;
+            return byId.values().stream()
+                    .filter(t -> userIds.contains(t.userId()) && t.isActive(now))
+                    .collect(Collectors.groupingBy(RefreshToken::userId, Collectors.counting()));
+        }
 
         @Override
         public RefreshToken save(RefreshToken token) {
@@ -716,7 +941,14 @@ class AdminApplicationServiceTest {
         @Override
         public int revokeActiveFamily(UUID tokenFamilyId, com.parkio.auth.domain.RefreshTokenRevocationReason reason,
                                       Instant revokedAt) {
-            return 0;
+            int revoked = 0;
+            for (RefreshToken token : byId.values()) {
+                if (token.tokenFamilyId().equals(tokenFamilyId) && !token.isRevoked()) {
+                    token.revoke(reason, revokedAt);
+                    revoked++;
+                }
+            }
+            return revoked;
         }
 
         @Override
@@ -740,6 +972,7 @@ class AdminApplicationServiceTest {
 
         @Override
         public long countActiveForUser(UUID userId, Instant now) {
+            singleCounts++;
             return findActiveSessionsForUser(userId, now).size();
         }
 
@@ -760,17 +993,6 @@ class AdminApplicationServiceTest {
                 return Optional.of(token);
             }
             return Optional.empty();
-        }
-
-        @Override
-        public boolean revokeById(UUID sessionId, UUID userId,
-                                  com.parkio.auth.domain.RefreshTokenRevocationReason reason, Instant revokedAt) {
-            Optional<RefreshToken> token = findByIdAndUserId(sessionId, userId);
-            if (token.isEmpty() || token.get().isRevoked()) {
-                return false;
-            }
-            token.get().revoke(reason, revokedAt);
-            return true;
         }
     }
 
@@ -793,6 +1015,11 @@ class AdminApplicationServiceTest {
                     .filter(e -> targetResourceId.equals(e.targetResourceId()))
                     .limit(limit)
                     .toList();
+        }
+
+        @Override
+        public void forgetModerationCases(UUID accountId) {
+            throw new UnsupportedOperationException("erasure only");
         }
     }
 
@@ -983,9 +1210,16 @@ class AdminApplicationServiceTest {
     }
 
     private static final class FakeVerificationResendLimiter implements VerificationResendLimiter {
+        private Duration running = Duration.ZERO;
+
         @Override
         public boolean tryAcquire(String normalizedEmail) {
-            return true;
+            return running.isZero();
+        }
+
+        @Override
+        public Duration retryAfter(String normalizedEmail) {
+            return running;
         }
 
         @Override

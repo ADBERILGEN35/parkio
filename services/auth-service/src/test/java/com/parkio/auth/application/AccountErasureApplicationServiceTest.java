@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.DurableErasureRecord;
 import com.parkio.auth.application.port.DurableErasureRecordStore;
@@ -75,6 +76,7 @@ class AccountErasureApplicationServiceTest {
     @Mock private ErasureRequestJpaRepository requests;
     @Mock private ErasureServiceAckJpaRepository acks;
     @Mock private ErasedUserTombstoneJpaRepository tombstones;
+    @Mock private AdminAuditEventRepository adminAuditEvents;
 
     private AccountErasureApplicationService service;
     private AuthUser user;
@@ -560,6 +562,7 @@ class AccountErasureApplicationServiceTest {
     void persistThenParticipantAckCompletes() {
         InMemoryDurableErasureRecordStore store = new InMemoryDurableErasureRecordStore();
         service = durableService(store);
+        service.setAdminAuditEvents(adminAuditEvents);
         stubRequestPersistence();
         when(users.findById(user.id())).thenReturn(Optional.of(user));
         when(passwordHasher.matches("pw", "hash")).thenReturn(true);
@@ -579,6 +582,7 @@ class AccountErasureApplicationServiceTest {
         assertThat(user.status().name()).isEqualTo("ERASED");
         // AUTHINF-11: the stored registration event keeps no address or name.
         verify(outbox).forgetRegistrationDetails(user.id(), "erased-" + user.id() + "@invalid.localhost");
+        verify(adminAuditEvents).forgetModerationCases(user.id());
     }
 
     /**
@@ -877,6 +881,7 @@ class AccountErasureApplicationServiceTest {
     /** The restore replay ends at the erased state with the epoch moved; replayed again it finds nothing to do. */
     @Test
     void restoreReplayMovesTheSessionEpochAndASecondReplayChangesNothing() {
+        service.setAdminAuditEvents(adminAuditEvents);
         long epochInTheBackup = user.sessionEpoch();
         when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
         when(passwordHasher.hash(anyString())).thenReturn("replacement-hash");
@@ -889,6 +894,7 @@ class AccountErasureApplicationServiceTest {
         assertThat(epochAfterTheReplay).isGreaterThan(epochInTheBackup);
         assertThat(user.sessionEpoch()).isEqualTo(epochAfterTheReplay);
         verify(users, times(1)).save(user);
+        verify(adminAuditEvents, times(1)).forgetModerationCases(user.id());
     }
 
     /**

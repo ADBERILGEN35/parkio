@@ -433,7 +433,8 @@ public class ModerationApplicationService {
      * whose spot's review ended in parking-service takes no decision (#814): {@code CASE_EXPIRED},
      * whatever the action, before parking-service is asked anything. An erased moderator's decision is
      * refused: {@code FORBIDDEN}. An account action on a case about an erased account is refused:
-     * {@code INVALID_CASE_STATE}.
+     * {@code INVALID_CASE_STATE}. Nobody decides a case about their own account except a super admin, who may
+     * not suspend themselves either: {@code OWN_CASE_DECISION}.
      */
     public ModerationCase resolveCase(ResolveCaseCommand command) {
         ModerationAction action = command.action();
@@ -464,6 +465,12 @@ public class ModerationApplicationService {
             refuseIfSpotReviewEnded(moderationCase.targetId());
         }
         refuseOwnAccountCase(moderationCase, command.moderatorId(), command.callerIsSuperAdmin());
+        if (action == ModerationAction.SUSPEND_USER && moderationCase.targetsUser(command.moderatorId())) {
+            // As in the admin panel, not even a super admin suspends their own account: they could not sign in to
+            // undo it. auth-service would refuse the last one, and the case would say something else happened.
+            throw new ModerationException(ModerationErrorCode.OWN_CASE_DECISION,
+                    "Nobody can suspend their own account; another super admin decides.");
+        }
         refuseOwnSpotDecision(moderationCase, command.moderatorId());
         if (moderationCase.targetType() == ModerationTargetType.PARKING_SPOT) {
             // The spot's review may have failed while parking-service answered. Under the spot's

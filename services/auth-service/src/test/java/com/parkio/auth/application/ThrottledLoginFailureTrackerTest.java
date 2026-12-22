@@ -239,6 +239,48 @@ class ThrottledLoginFailureTrackerTest {
         assertThat(store.keys()).noneMatch(key -> key.startsWith(tracker.prefix() + "pair:"));
     }
 
+    /** One stray failure is what a flood of random addresses leaves behind: it goes after an hour, not a day. */
+    @Test
+    void aSingleFailureLeavesNothingAfterAnHour() {
+        tracker.recordFailure(EMAIL, ATTACKER, now());
+        assertThat(store.keys()).isNotEmpty();
+
+        advance(Duration.ofHours(1));
+
+        assertThat(store.keys()).isEmpty();
+    }
+
+    @Test
+    void aCounterThatReachedAWaitIsKeptForADay() {
+        String counter = tracker.pairFailuresKey(tracker.digest(EMAIL), tracker.digest(ATTACKER));
+        for (int i = 0; i < LoginThrottlePolicy.PAIR_FIRST_CAP; i++) {
+            tracker.recordFailure(EMAIL, ATTACKER, now());
+        }
+
+        advance(Duration.ofHours(24).minusSeconds(1));
+        assertThat(store.counter(counter)).isEqualTo(LoginThrottlePolicy.PAIR_FIRST_CAP);
+        advance(Duration.ofSeconds(1));
+        assertThat(store.keys()).isEmpty();
+    }
+
+    /**
+     * A completed reset finds the pairs through the account's set of clients, so the set has to live as long as
+     * the longest of them: another client's single failure may not shorten it.
+     */
+    @Test
+    void aLaterSingleFailureOfAnotherClientDoesNotHideAThrottledPairFromTheReset() {
+        for (int i = 0; i < 20; i++) {
+            tracker.recordFailure(EMAIL, HOME, now());
+        }
+        tracker.recordFailure(EMAIL, ATTACKER, now());
+        advance(Duration.ofHours(2));
+        assertThat(store.counter(tracker.pairFailuresKey(tracker.digest(EMAIL), tracker.digest(HOME)))).isEqualTo(20);
+
+        tracker.clearAfterPasswordReset(EMAIL, "192.0.2.200");
+
+        assertThat(store.keys()).noneMatch(key -> key.startsWith(tracker.prefix() + "pair:"));
+    }
+
     @Test
     void forgetAccountRemovesEverythingOfTheAccountOnly() {
         tracker.clearAfterSuccess(EMAIL, HOME);

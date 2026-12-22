@@ -2,6 +2,7 @@ package com.parkio.auth.infrastructure.security;
 
 import com.parkio.auth.application.LoginThrottleKeys;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
@@ -29,6 +30,15 @@ final class RedisCooldown {
             return true;
         }
         return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key(normalizedEmail), "1", cooldown));
+    }
+
+    /** Zero when no cooldown is running. */
+    Duration remaining(String normalizedEmail) {
+        if (cooldown.isZero() || cooldown.isNegative()) {
+            return Duration.ZERO;
+        }
+        Long millis = redis.getExpire(key(normalizedEmail), TimeUnit.MILLISECONDS);
+        return millis == null || millis <= 0 ? Duration.ZERO : Duration.ofMillis(millis);
     }
 
     void release(String normalizedEmail) {

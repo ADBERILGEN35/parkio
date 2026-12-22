@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.parkio.auth.application.LoginThrottleKeys;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -48,6 +49,19 @@ class RedisCooldownKeysTest {
                         "auth:email-verification:resend:v2:" + keys.kid() + ":" + keys.digest(EMAIL),
                         "auth:registration-mail:v1:" + keys.kid() + ":" + keys.digest(EMAIL))
                 .noneMatch(key -> key.contains("cooldown.person") || key.contains("example.com"));
+    }
+
+    @Test
+    void theRemainingCooldownIsReadFromTheSameDigestKey() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        String key = "auth:email-verification:resend:v2:" + keys.kid() + ":" + keys.digest(EMAIL);
+        RedisVerificationResendLimiter limiter = new RedisVerificationResendLimiter(redis, keys, Duration.ofMinutes(5));
+
+        when(redis.getExpire(key, TimeUnit.MILLISECONDS)).thenReturn(41_200L).thenReturn(-2L);
+
+        assertThat(limiter.retryAfter(EMAIL)).isEqualTo(Duration.ofMillis(41_200));
+        assertThat(limiter.retryAfter(EMAIL)).as("no cooldown is running").isZero();
+        assertThat(new RedisVerificationResendLimiter(redis, keys, Duration.ZERO).retryAfter(EMAIL)).isZero();
     }
 
     @Test

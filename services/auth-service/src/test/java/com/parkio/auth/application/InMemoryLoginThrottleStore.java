@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -14,9 +15,9 @@ import java.util.function.Supplier;
 
 /**
  * In-memory {@link LoginThrottleStore} with the Redis semantics the throttle relies on (INCR + EXPIRE,
- * SET with a lifetime, SADD + EXPIRE, an atomic check-and-set of markers), driven by a test clock. Every
- * operation is synchronized, so concurrency tests see the same atomicity as the Redis scripts. Like the
- * Redis store, it refuses a counter or set lifetime under 1 ms. {@link #failing} simulates the store
+ * SET with a lifetime, SADD + an EXPIRE that only extends, an atomic check-and-set of markers), driven by a
+ * test clock. Every operation is synchronized, so concurrency tests see the same atomicity as the Redis
+ * scripts. Like the Redis store, it refuses a counter or set lifetime under 1 ms. {@link #failing} simulates the store
  * being unavailable.
  */
 final class InMemoryLoginThrottleStore implements LoginThrottleStore {
@@ -43,6 +44,13 @@ final class InMemoryLoginThrottleStore implements LoginThrottleStore {
         long value = counters.merge(key, 1L, Long::sum);
         expiresAt.put(key, now.get().plus(window));
         return value;
+    }
+
+    @Override
+    public synchronized long increment(String key, List<Duration> windows) {
+        windows.forEach(InMemoryLoginThrottleStore::requireLifetime);
+        long value = read(key) + 1;
+        return increment(key, windows.get((int) Math.min(value, windows.size()) - 1));
     }
 
     @Override
@@ -90,7 +98,8 @@ final class InMemoryLoginThrottleStore implements LoginThrottleStore {
         requireLifetime(keyTtl);
         live(key);
         sets.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(member);
-        expiresAt.put(key, now.get().plus(keyTtl));
+        Instant until = now.get().plus(keyTtl);
+        expiresAt.merge(key, until, (running, wanted) -> running.isAfter(wanted) ? running : wanted);
     }
 
     @Override

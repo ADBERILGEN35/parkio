@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Default-off worker that retries {@code PENDING_DURABLE} persists and reconciles
- * {@code DURABLY_RECORDED} requests when participant ACKs are already present.
+ * {@code DURABLY_RECORDED} requests when participant ACKs are already present. Durable recording does not
+ * start without it.
  *
  * <p>Store I/O runs outside database transactions. Row claims use a lease token so a stale
  * instance cannot overwrite a newer claim or terminal state.
@@ -64,6 +65,12 @@ public class ErasureDurableRecordingWorker {
                     long maxBackoffMs,
             @Value("${parkio.privacy.account-erasure.durable-recording-retry-worker-lease-ms:120000}")
                     long leaseMs) {
+        if (durableRecordingEnabled && !workerEnabled) {
+            // A request whose record could not be stored is retried, and completed, only here: without the
+            // worker one failure of the store would leave the account's erasure open for good.
+            throw new IllegalStateException("parkio.privacy.account-erasure.durable-recording-enabled needs "
+                    + "durable-recording-retry-worker-enabled=true");
+        }
         this.erasure = erasure;
         this.workerRepository = workerRepository;
         this.durableStore = durableStores.getIfAvailable();
@@ -77,7 +84,10 @@ public class ErasureDurableRecordingWorker {
         this.lease = Duration.ofMillis(leaseMs);
     }
 
+    /** The first run comes one period after the start, not during it. */
     @Scheduled(
+            initialDelayString =
+                    "${parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms:30000}",
             fixedDelayString =
                     "${parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms:30000}")
     public void tick() {
