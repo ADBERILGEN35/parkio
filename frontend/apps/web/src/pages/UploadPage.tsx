@@ -69,7 +69,7 @@ import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
 import { readShareDraft, type ShareDraft } from './UploadPageDraft';
 import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
-import { PIN_MAX_ACCURACY_M, readBrowserPosition } from './UploadPagePosition';
+import { PIN_MAX_ACCURACY_M, readBrowserPosition, type BrowserPosition } from './UploadPagePosition';
 
 type SubmitPhase = 'idle' | 'uploading' | 'creating';
 
@@ -249,6 +249,12 @@ const DESCRIPTION_MAX_LENGTH = 1000;
 
 function isBlank(value: unknown): boolean {
   return value === null || value === undefined || String(value).trim() === '';
+}
+
+/** Something to keep over an ended session: an input that was only shown holds '', which is nothing. */
+function hasEnteredDetails(values: object): boolean {
+  const filled = (from: object) => Object.fromEntries(Object.entries(from).filter(([, value]) => value !== ''));
+  return hasFormChanges(filled(values), filled(FORM_DEFAULTS));
 }
 
 /** A finite coordinate from a form value; an empty field is "not set", not 0. */
@@ -447,6 +453,12 @@ export function UploadPage() {
     setLocateNote(null);
   };
 
+  const showPosition = ({ lat, lng, accuracy }: BrowserPosition, requestKey: number) => {
+    const approximate = accuracy > PIN_MAX_ACCURACY_M;
+    setMapView({ lat, lng, requestKey, approximate });
+    return approximate;
+  };
+
   /** "Use my location": the pin goes to the position, or the map alone when that is only approximate. */
   const locateMe = async () => {
     const request = ++locateRequestRef.current;
@@ -457,12 +469,13 @@ export function UploadPage() {
       setLocateNote(position);
       return;
     }
-    setMapView({ lat: position.lat, lng: position.lng, requestKey: request });
-    if (position.accuracy > PIN_MAX_ACCURACY_M) {
+    if (showPosition(position, request)) {
       setLocateNote('approximate');
       return;
     }
     placePin(position.lat, position.lng);
+    // A pin put back on the position is no longer moved by hand, as in the mobile app.
+    setValue('manualLocationEdited', false, { shouldDirty: true });
     leavePlace(null);
     setLocateNote('placed');
   };
@@ -478,7 +491,7 @@ export function UploadPage() {
       const request = ++locateRequestRef.current;
       void readBrowserPosition({ enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 }).then((position) => {
         if (request !== locateRequestRef.current || typeof position === 'string') return;
-        setMapView({ lat: position.lat, lng: position.lng, requestKey: request });
+        showPosition(position, request);
       });
     }
     return () => {
@@ -534,14 +547,14 @@ export function UploadPage() {
   };
 
   // The server ended the session under the wizard: the details stay for the user's return, the
-  // photo does not (D-P19). A sign-out keeps nothing, and app/runtime drops them for another account.
+  // photo does not (D-P19). lib/shareDraft keeps nothing over a sign-out, in this tab or another.
   useEffect(
     () =>
       authStore.subscribe((state, previous) => {
         if (!previous.user || state.user || createdSpot) return;
         if (!state.sessionEndedElsewhere && !state.sessionRenewalRefused) return;
         const entered = getValues();
-        if (!hasFormChanges(entered, FORM_DEFAULTS)) return;
+        if (!hasEnteredDetails(entered)) return;
         keepShareDraft(previous.user.id, {
           values: entered,
           locationLabel,

@@ -26,8 +26,10 @@ interface Backend {
   created: Record<string, unknown>[];
 }
 
-async function installBackend(page: Page): Promise<Backend> {
-  const backend: Backend = { signedIn: FIRST, uploads: 0, created: [] };
+async function installBackend(
+  page: Page,
+  backend: Backend = { signedIn: FIRST, uploads: 0, created: [] },
+): Promise<Backend> {
   // Chosen for the signed-out sign-in page too, which would otherwise take the browser's English.
   await page.addInitScript(() => localStorage.setItem('parkio.locale', 'tr'));
   await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
@@ -51,6 +53,10 @@ async function installBackend(page: Page): Promise<Backend> {
       const { email } = request.postDataJSON() as { email: string };
       backend.signedIn = email === SECOND.email ? SECOND : FIRST;
       return session();
+    }
+    if (method === 'POST' && path === '/auth/logout') {
+      backend.signedIn = null;
+      return route.fulfill({ status: 204 });
     }
     if (!backend.signedIn) return refused();
     if (method === 'POST' && path === '/auth/refresh-token') return session();
@@ -297,6 +303,26 @@ test.describe('a session that ends while sharing', () => {
     await expect(page.getByRole('heading', { name: 'Park yeri oluşturuldu' })).toBeVisible();
     expect(backend.created).toHaveLength(1);
     expect(backend.created[0]).toMatchObject({ addressText: '4 numaralı kapı', description: 'Durağın yanında' });
+  });
+
+  test('a sign-out in another tab keeps nothing', async ({ page, context }) => {
+    const backend = await installBackend(page);
+    await openWizard(page);
+    await choosePhoto(page);
+    await pressNext(page);
+    await page.getByLabel('Adres (isteğe bağlı)').fill('4 numaralı kapı');
+    const otherTab = await context.newPage();
+    await installBackend(otherTab, backend);
+
+    await otherTab.goto('/profile');
+    await otherTab.getByRole('button', { name: 'Çıkış yap' }).first().click();
+
+    await expect(page).toHaveURL(/\/login\?/);
+    await expect(page.getByText(/Oturumunuz sona erdi/)).toBeVisible();
+    expect(await storedDraft(page)).toBeNull();
+    // The server has confirmed it by now, which must not bring the details back.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('parkio.signOutPending'))).toBeNull();
+    expect(await storedDraft(page)).toBeNull();
   });
 
   test('another account that signs in on the same browser never sees them', async ({ page }) => {

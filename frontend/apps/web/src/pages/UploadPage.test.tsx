@@ -61,7 +61,7 @@ function StubPicker({
   onPick: (lat: number, lng: number) => void;
   latitude: number | null;
   longitude: number | null;
-  view?: { lat: number; lng: number } | null;
+  view?: { lat: number; lng: number; approximate?: boolean } | null;
 }) {
   // The real map throws during render for a latitude outside ±90.
   if (latitude !== null && Math.abs(latitude) > 90) throw new Error('Invalid LngLat latitude value');
@@ -71,7 +71,7 @@ function StubPicker({
       onClick={() => onPick(41.5, 29.5)}
       data-testid="picker"
       data-pin={`${latitude},${longitude}`}
-      data-view={view ? `${view.lat},${view.lng}` : ''}
+      data-view={view ? `${view.lat},${view.lng}${view.approximate ? ' (area)' : ''}` : ''}
     >
       stub-pick-location
     </button>
@@ -608,6 +608,17 @@ describe('UploadPage', () => {
       expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
     });
 
+    it('keeps nothing when only a photo was chosen and the location was left empty', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      expect(screen.getByRole('heading', { name: '2. Location' })).toBeInTheDocument();
+
+      act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
+
+      expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    });
+
     it('keeps nothing of a form nobody filled in, or of a spot that was created', async () => {
       renderUpload();
       act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
@@ -716,6 +727,38 @@ describe('UploadPage', () => {
       expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
     });
 
+    it('shows only the area when the step\'s own answer is rough, as a computer without GPS gives it', async () => {
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+
+      await act(async () => requests[0]!.found(8000));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-view', '38.4192,27.1287 (area)'));
+    });
+
+    it('sends a pin put back on the position as not moved by hand', async () => {
+      vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+      vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+      renderUpload();
+      const user = userEvent.setup();
+      await completePhotoStep(user);
+      await user.click(screen.getByRole('button', { name: 'stub-pick-location' }));
+      const byHand = screen.getByLabelText('I adjusted the location manually');
+      expect(byHand).toBeChecked();
+
+      await user.click(locateButton());
+      await act(async () => requests[1]!.found(20));
+
+      await waitFor(() => expect(map()).toHaveAttribute('data-pin', '38.4192,27.1287'));
+      expect(byHand).not.toBeChecked();
+      await clickNext(user);
+      await completeDetailsStep(user);
+      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await screen.findByRole('heading', { name: 'Spot created' });
+      expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({ manualLocationEdited: false });
+    });
+
     it('stays quiet when the step\'s own question is refused', async () => {
       renderUpload();
       const user = userEvent.setup();
@@ -766,7 +809,7 @@ describe('UploadPage', () => {
       await waitFor(() =>
         expect(locatedStatus()).toHaveTextContent('Your location is only approximate. Click the map to mark the exact place.'),
       );
-      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287');
+      expect(map()).toHaveAttribute('data-view', '38.4192,27.1287 (area)');
       expect(map()).toHaveAttribute('data-pin', 'null,null');
     });
 

@@ -61,6 +61,16 @@ describe('MapPicker', () => {
     expect(queryByTestId('marker')).toBeNull();
   });
 
+  it('shows the wider area of an approximate place', () => {
+    const { rerender } = render(
+      <MapPicker {...noPin} view={{ lat: 38.4192, lng: 27.1287, requestKey: 1, approximate: true }} />,
+    );
+    expect(map.initial[0]).toMatchObject({ longitude: 27.1287, latitude: 38.4192, zoom: DEFAULT_PICKER_ZOOM });
+
+    rerender(<MapPicker {...noPin} view={{ lat: 38.5, lng: 27.2, requestKey: 2, approximate: true }} />);
+    expect(lastMove()).toMatchObject({ center: [27.2, 38.5], zoom: DEFAULT_PICKER_ZOOM });
+  });
+
   it('goes back to the same place when it is asked for again', () => {
     const view = { lat: 38.4192, lng: 27.1287, requestKey: 1 };
     const { rerender } = render(<MapPicker {...noPin} view={view} />);

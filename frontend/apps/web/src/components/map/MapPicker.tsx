@@ -10,11 +10,13 @@ import {
 import { Recenter } from './Recenter';
 import { useMapLibreLocale } from './useMapLibreLocale';
 
-/** A place to show close up; a new `requestKey` goes there again, also after the user moved the map. */
+/** A place to show; a new `requestKey` goes there again, also after the user moved the map. */
 export interface MapPickerView {
   lat: number;
   lng: number;
   requestKey: number;
+  /** Known only roughly: the city view instead of the street. */
+  approximate?: boolean;
 }
 
 export interface MapPickerProps {
@@ -45,10 +47,11 @@ export function MapPicker({
   const marker = hasMarker ? { lat: latitude as number, lng: longitude as number } : null;
   const target = view ?? marker;
   const center = target ?? fallbackCenter;
+  const viewZoom = view?.approximate ? DEFAULT_PICKER_ZOOM : LOCATED_ZOOM;
 
   return (
     <Map
-      initialViewState={{ longitude: center.lng, latitude: center.lat, zoom: target ? LOCATED_ZOOM : DEFAULT_PICKER_ZOOM }}
+      initialViewState={{ longitude: center.lng, latitude: center.lat, zoom: target ? viewZoom : DEFAULT_PICKER_ZOOM }}
       mapStyle={getMapStyle()}
       locale={mapLibreLocale}
       dragRotate={false}
@@ -61,7 +64,7 @@ export function MapPicker({
         <Recenter
           lat={target.lat}
           lng={target.lng}
-          zoom={view ? LOCATED_ZOOM : undefined}
+          zoom={view ? viewZoom : undefined}
           requestKey={view?.requestKey}
         />
       ) : null}
