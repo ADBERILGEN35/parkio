@@ -103,7 +103,7 @@ RUN node apps/web/scripts/render-app-links.mjs --out apps/web/dist/.well-known
 # ssl_early_data; this server listens on plain HTTP only), and 1.30.7 fixed CVE-2026-121810,
 # -123007 and -123633 (CRITICAL in nginx 1.30.5-r1). Stay on the stable line: Trivy does not
 # flag vulnerable mainline tags, so a mainline base needs its own check against nginx.org.
-FROM nginx:1.30.9-alpine3.24@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90 AS runtime
+FROM nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
 
 ARG IMAGE_VERSION=0.0.1-SNAPSHOT
 ARG IMAGE_REVISION=unknown
