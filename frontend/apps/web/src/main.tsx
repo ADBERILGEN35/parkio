@@ -1,6 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderStartupFailure } from './app/startupFailure';
+// Part of the entry script. Imported below, it is a chunk under the folding limit of vite.config.ts, and
+// whether Rollup folds it into another start-up file or leaves it as one more request changes with
+// unrelated code (WX-31).
+import { registerServiceWorker } from './pwa/registerServiceWorker';
 // A static import puts the stylesheet into the entry HTML, so it loads with the first scripts.
 import './styles/index.css';
 
@@ -11,14 +15,12 @@ async function bootstrap() {
     { App },
     { createWebAppRuntime },
     { initFrontendErrorReporting },
-    { registerServiceWorker },
     { initI18n },
     { initProductAnalytics },
   ] = await Promise.all([
     import('./App'),
     import('./app/runtime'),
     import('./observability/errorReporting'),
-    import('./pwa/registerServiceWorker'),
     import('./i18n'),
     import('./services/productAnalytics'),
   ]);
