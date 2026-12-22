@@ -48,6 +48,12 @@ public class ErasedAccountAuditRetentionJob {
 
     static final String DRY_RUN_CANDIDATES = "parkio.auth.erased_account_audit_retention.dry_run_candidates";
 
+    /**
+     * The appeal window, and a guard: a period typed without its unit is read as milliseconds ({@code 180} is 0.18
+     * seconds), and what is cleared cannot be restored.
+     */
+    static final Duration SHORTEST_PERIOD = Duration.ofDays(30);
+
     private static final String JOB = "erased-account-audit-retention";
 
     private static final Logger log = LoggerFactory.getLogger(ErasedAccountAuditRetentionJob.class);
@@ -72,6 +78,8 @@ public class ErasedAccountAuditRetentionJob {
                AND (a.reason IS NOT NULL OR a.correlation_id IS NOT NULL OR a.trace_id IS NOT NULL
                     OR a.metadata_json !~ ?)
             """;
+
+    static final String COUNT = "SELECT count(*)" + ELIGIBLE;
 
     static final String SELECT_BATCH =
             "SELECT a.id, a.metadata_json" + ELIGIBLE + " LIMIT ? FOR UPDATE OF a SKIP LOCKED";
@@ -103,6 +111,10 @@ public class ErasedAccountAuditRetentionJob {
 
     ErasedAccountAuditRetentionJob(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock,
                                    MeterRegistry meters, Settings settings) {
+        if (settings.retention().compareTo(SHORTEST_PERIOD) < 0) {
+            throw new IllegalArgumentException(
+                    "parkio.auth.erased-account-audit-retention.retention must be at least P30D");
+        }
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactions);
         this.clock = clock;
@@ -128,7 +140,7 @@ public class ErasedAccountAuditRetentionJob {
         }
         Timestamp cutoff = Timestamp.from(clock.instant().minus(settings.retention()));
         if (settings.dryRun()) {
-            Long count = jdbc.queryForObject("SELECT count(*)" + ELIGIBLE, Long.class,
+            Long count = jdbc.queryForObject(COUNT, Long.class,
                     AdminAuditTargets.AUTH_USER, cutoff, cutoff, KEPT_DETAILS);
             long would = count == null ? 0 : count;
             dryRunCandidates.set(would);

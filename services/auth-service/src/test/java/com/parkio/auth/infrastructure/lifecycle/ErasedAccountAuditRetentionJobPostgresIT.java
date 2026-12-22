@@ -340,10 +340,14 @@ class ErasedAccountAuditRetentionJobPostgresIT {
                 """, Timestamp.from(LONG_AGO), admin);
         jdbc.execute("ANALYZE admin_audit_events, auth_users, erased_user_tombstones");
 
-        String plan = String.join("\n", jdbc.queryForList("EXPLAIN " + ErasedAccountAuditRetentionJob.SELECT_BATCH,
-                String.class, AdminAuditTargets.AUTH_USER, Timestamp.from(CUTOFF), Timestamp.from(CUTOFF),
-                ErasedAccountAuditRetentionJob.KEPT_DETAILS, 200));
-        assertThat(plan).contains("idx_admin_audit_events_target").doesNotContain("Seq Scan on admin_audit_events");
+        for (String query : List.of(ErasedAccountAuditRetentionJob.COUNT + " LIMIT ?",
+                ErasedAccountAuditRetentionJob.SELECT_BATCH)) {
+            String plan = String.join("\n", jdbc.queryForList("EXPLAIN " + query, String.class,
+                    AdminAuditTargets.AUTH_USER, Timestamp.from(CUTOFF), Timestamp.from(CUTOFF),
+                    ErasedAccountAuditRetentionJob.KEPT_DETAILS, 200));
+            assertThat(plan).contains("idx_admin_audit_events_target")
+                    .doesNotContain("Seq Scan on admin_audit_events");
+        }
 
         assertThat(job(new SimpleMeterRegistry(), true, true, 200).run()).isEqualTo(450);
         assertThat(clearing(200).run()).isEqualTo(200);
