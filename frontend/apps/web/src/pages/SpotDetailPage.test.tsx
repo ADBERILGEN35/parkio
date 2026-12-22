@@ -902,8 +902,7 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
   });
 
   // A driver who comes from the map: it has read that no record was running.
-  async function useClaimAfterTheMap() {
-    useSpotHandlers();
+  async function claimAfterTheMap() {
     serveSpotWith({ viewerOwnsSpot: false });
     server.use(
       http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
@@ -926,8 +925,9 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
   }
 
   it('never calls a record ended that was only read before the claim', async () => {
+    useSpotHandlers();
     serveActiveSession({}, 300);
-    const { saidEnded, stop } = await useClaimAfterTheMap();
+    const { saidEnded, stop } = await claimAfterTheMap();
 
     expect(await screen.findByRole('link', { name: 'Open your parking record on the map' })).toBeInTheDocument();
     expect(saidEnded).not.toHaveBeenCalled();
@@ -935,12 +935,13 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
   });
 
   it('offers a retry when the record cannot be read after the claim', async () => {
+    useSpotHandlers();
     server.use(
       http.get(`${API_BASE}/parking/sessions/active`, () =>
         HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 }),
       ),
     );
-    const { saidEnded, stop } = await useClaimAfterTheMap();
+    const { saidEnded, stop } = await claimAfterTheMap();
 
     expect(await screen.findByText("Couldn't check your parking record.")).toBeInTheDocument();
     serveActiveSession({});
