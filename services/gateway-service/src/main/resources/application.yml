@@ -35,8 +35,8 @@
         webflux:
           # Global downstream HTTP client budgets for routed services. Per-route
           # user-status/session-epoch clients retain their own PT2S budgets under
-          # parkio.gateway.*. Route-specific long operations remain BASELINING_REQUIRED
-          # until measured (see docs/operations/gateway-timeout-governance.md).
+          # parkio.gateway.*. The media and photo-check routes below have a response timeout
+          # of their own (see docs/operations/gateway-timeout-governance.md).
           httpclient:
             connect-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT:2000}
             response-timeout: ${PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT:30s}
