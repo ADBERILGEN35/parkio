@@ -155,6 +155,8 @@ const NearbySpotsMap = lazy(
  * held upright the search panel and the sidebar would cover each other and most of the map.
  */
 export const MAP_SIDEBAR_QUERY = '(min-width: 1024px)';
+/** How long the municipal list waits for the drivers' spots, which may come above it. */
+const LIST_ORDER_WAIT_MS = 1_500;
 /** A phone held sideways, or a page zoomed in on a laptop: the map goes beside the sheet, not above it. */
 const SHEET_BESIDE_MAP_QUERY = '(min-width: 640px) and (max-height: 480px)';
 const SHORT_SCREEN_QUERY = '(max-height: 480px)';
@@ -948,9 +950,11 @@ export function MapPage({
   }, [closePreview, selectedCardKey]);
   /** The keyboard focus reached the map while a panel covers it: the panel makes room. */
   const showMapToKeyboard = (event: FocusEvent) => {
-    if (!mapCovered || !event.target.matches(':focus-visible')) return;
-    setAdvancedOpen(false);
-    if (sheetState === 'expanded') setSheetState('half');
+    // The map's notices are drawn in the page's top overlay, but their events come here too.
+    if (!event.currentTarget.contains(event.target) || !event.target.matches(':focus-visible')) return;
+    // Beside the sheet the search options lie over the map, whatever its room is.
+    if (mapCovered || sheetBesideMap) setAdvancedOpen(false);
+    if (mapCovered && sheetState === 'expanded') setSheetState('half');
   };
 
   /** The list's "show on map": the marker comes into view on every press, selected already or not. */
@@ -1676,12 +1680,23 @@ export function MapPage({
     setListOrder({ search: params, communityFirst: spotsWithDistance.length > 0 });
   }
   const { communityFirst } = listOrder;
-  // Until the first answer is there, which list leads is open: the municipal one waits that long, or it
-  // would jump. A request that fails does not hold it back.
+  // Until the first answer is there, which list leads is open: the municipal one waits for it, or it
+  // would jump. A slow answer holds it back for a moment only, and a request that failed not at all,
+  // nor do the ones that follow it.
   const orderOpen =
-    communityLayerVisible && params !== null && search.isLoading && search.failureCount === 0;
+    communityLayerVisible &&
+    params !== null &&
+    search.isLoading &&
+    search.failureCount === 0 &&
+    search.errorUpdateCount === 0;
+  const [waitedFor, setWaitedFor] = useState<NearbySearchParams | null>(null);
+  useEffect(() => {
+    if (!orderOpen) return;
+    const timer = window.setTimeout(() => setWaitedFor(params), LIST_ORDER_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [orderOpen, params]);
   const municipalResults =
-    municipalDiscoveryEnabled && municipalLayerVisible && !orderOpen ? (
+    municipalDiscoveryEnabled && municipalLayerVisible && (!orderOpen || waitedFor === params) ? (
       <MunicipalFacilityResults
         key="municipal"
         search={municipalSearch}

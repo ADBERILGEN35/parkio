@@ -2,6 +2,7 @@ import type { GeocodeResult, PublicSpot, SmartReturnSettings } from '@parkio/typ
 import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys, parkingKeys } from '@/data/keys';
@@ -49,7 +50,7 @@ const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 // What the page told the map about its panels in the last render.
-const stubMapProps = vi.hoisted(() => ({ last: {} as { centerInUncovered?: boolean } }));
+const stubMapProps = vi.hoisted(() => ({ last: {} as { centerInUncovered?: boolean }, tileNotice: false }));
 
 // Leaflet can't render in jsdom; stub the map. It exposes the resolved center so
 // the fallback viewport can be asserted, plus a button that simulates clicking
@@ -77,8 +78,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     recenterRequest = 0,
     resultFocusRequest,
     centerInUncovered,
+    tileNoticeTarget,
   }: {
     centerInUncovered?: boolean;
+    tileNoticeTarget?: HTMLElement | null;
     onStyleUnavailable?: () => void;
     onStyleRecovered?: () => void;
     recenterRequest?: number;
@@ -110,6 +113,10 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         {selectionSummary}
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
+      {/* The map's notice about its tiles, which it draws in the page's top overlay. */}
+      {stubMapProps.tileNotice && tileNoticeTarget
+        ? createPortal(<button type="button">stub-tile-retry</button>, tileNoticeTarget)
+        : null}
       <span data-testid="stub-recenter-request">{recenterRequest}</span>
       <span data-testid="stub-result-focus">
         {resultFocusRequest
@@ -4566,6 +4573,7 @@ describe('MapPage panels, order and keyboard', () => {
   afterEach(() => {
     screenSize?.restore();
     screenSize = null;
+    stubMapProps.tileNotice = false;
     restoreGeolocation();
     resetAuth(runtime);
   });
@@ -4648,6 +4656,8 @@ describe('MapPage panels, order and keyboard', () => {
     const waiting = renderAt(390, 844);
     await waitFor(() => expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1'));
     expect(screen.queryByText('Municipal Lot')).not.toBeInTheDocument();
+    // Not for long, though: a slow answer about the one list does not hide the other.
+    expect(await screen.findByText('Municipal Lot', undefined, { timeout: 3_000 })).toBeInTheDocument();
     waiting.unmount();
 
     fail = true;
@@ -4655,6 +4665,40 @@ describe('MapPage panels, order and keyboard', () => {
     signInAs(runtime, ['USER']);
     renderWithProviders(<MapPage municipalDiscoveryEnabled />, AT_A_PLACE);
     expect(await screen.findByText('Municipal Lot')).toBeInTheDocument();
+  });
+
+  it('keeps the municipal list while a failed spot search is asked again', async () => {
+    let asked = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, async () => {
+        asked += 1;
+        if (asked > 1) await delay('infinite');
+        return HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
+      }),
+    );
+    renderAt(390, 844);
+    const row = await screen.findByText('Municipal Lot');
+
+    act(() => void runtime.queryClient.refetchQueries({ queryKey: parkingKeys.all }));
+    await waitFor(() => expect(asked).toBe(2));
+
+    expect(row).toBeInTheDocument();
+  });
+
+  it.each([
+    ['closes the search options over the map when the keyboard reaches a marker', 'stub-select-first-spot', 'false'],
+    ["leaves them open on the map's notice above them", 'stub-tile-retry', 'true'],
+  ])('%s', async (_, control, open) => {
+    stubMapProps.tileNotice = true;
+    renderAt(720, 450);
+    const options = await screen.findByRole('button', { name: 'Filters and search options' });
+    await userEvent.setup().click(options);
+    expect(options).toHaveAttribute('aria-expanded', 'true');
+
+    const target = await screen.findByRole('button', { name: control });
+    act(() => target.focus());
+
+    expect(options).toHaveAttribute('aria-expanded', open);
   });
 
   it('takes the keyboard from a marker to its card, and back when Escape closes it', async () => {
