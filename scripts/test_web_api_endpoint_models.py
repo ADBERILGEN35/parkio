@@ -7,12 +7,15 @@ models that the guarded paths start web from, with their example env files:
     (docker/.env.hosted-beta.example);
   - civo-wrapper: scripts/parkio-prod-compose.sh (docker/.env.azure-hosted-beta.example).
 For each it requires:
-  * as shipped: the guard intends the example's VITE_API_BASE_URL, on the model's PARKIO_DOMAIN. It
-    reads the web image the model pins, refuses a bundle built for the other environment's API, and
-    passes one built for the intended API (synthetic bundles, served by a fake docker);
+  * as shipped: the guard intends the example's VITE_API_BASE_URL, on the model's PARKIO_DOMAIN or on
+    its web host's API route (D-F4). It reads the web image the model pins, refuses a bundle built for
+    either address of the other environment, and passes one built for either address of this one
+    (synthetic bundles, served by a fake docker);
   * VITE_API_BASE_URL removed: Compose refuses the render, so nothing can start;
-  * VITE_API_BASE_URL set to the other environment's API: the guard refuses the model before it
-    reads any image.
+  * VITE_API_BASE_URL set to either address of the other environment: the guard refuses the model
+    before it reads any image;
+  * VITE_API_BASE_URL set to this environment's other address: the same two images pass. A host env
+    file from before the web build moved to the web host needs no change, and neither does a rollback.
 Other variables that a render requires get non-secret placeholders; VITE_API_BASE_URL and
 PARKIO_DOMAIN never do. Nothing is started and no real image is read.
 """
@@ -37,9 +40,11 @@ NEVER_PLACEHOLDER = {KEY, "PARKIO_DOMAIN"}
 MISSING = re.compile(r"required variable ([A-Z0-9_]+) is missing")
 PROD = "https://api.parkio.dev/api/v1"
 BETA = "https://api.beta.example.com/api/v1"
-MODELS = {  # model: (example env file, the API it intends, the other environment's API)
-    "hosted-beta": ("docker/.env.hosted-beta.example", BETA, PROD),
-    "civo-wrapper": ("docker/.env.azure-hosted-beta.example", PROD, BETA),
+PROD_WEB = "https://app.parkio.dev/api/v1"
+BETA_WEB = "https://app.beta.example.com/api/v1"
+MODELS = {  # model: (example env file, the API it intends, its other address, the other environment's two)
+    "hosted-beta": ("docker/.env.hosted-beta.example", BETA, BETA_WEB, (PROD, PROD_WEB)),
+    "civo-wrapper": ("docker/.env.azure-hosted-beta.example", PROD_WEB, PROD, (BETA, BETA_WEB)),
 }
 
 
@@ -117,7 +122,7 @@ def refusal(model: dict, image: str, baked: str):
         return str(refused)
 
 
-def check_model(name: str, example: str, intended: str, other: str) -> list:
+def check_model(name: str, example: str, intended: str, second: str, others: tuple) -> list:
     text = (ROOT / example).read_text()
     files = wrapper_files(ROOT / example) if name == "civo-wrapper" else hosted_beta_files(ROOT / example)
     problems = []
@@ -135,11 +140,16 @@ def check_model(name: str, example: str, intended: str, other: str) -> list:
     image = shipped["services"]["web"].get("image", "")
     if guard.web_image(shipped, None) != image or "@sha256:" not in image:
         problems.append(f"{name}: the guard does not read the web image the model pins ({image!r})")
-    message = refusal(shipped, image, other)
-    if not message or f"was built to call {other}, but this deploy's env intends {intended}" not in message:
-        problems.append(f"{name}: a web image built for {other} is not refused: {message}")
-    if refusal(shipped, image, intended) is not None:
-        problems.append(f"{name}: a web image built for {intended} is refused")
+    on_second = render(files, without_key(text) + f"\n{KEY}={second}")
+    for env, rendered in ((intended, shipped), (second, on_second)):
+        for other in others:
+            message = refusal(rendered, image, other)
+            if not message or f"was built to call {other}, but this deploy's env intends {env}" not in message:
+                problems.append(f"{name}: with {KEY}={env}, a web image built for {other} is not refused: {message}")
+        for own in (intended, second):
+            message = refusal(rendered, image, own)
+            if message is not None:
+                problems.append(f"{name}: with {KEY}={env}, a web image built for {own} is refused: {message}")
 
     try:
         render(files, without_key(text))
@@ -148,24 +158,26 @@ def check_model(name: str, example: str, intended: str, other: str) -> list:
         if str(refused) != KEY:
             problems.append(f"{name}: without {KEY} the render misses {refused} instead")
 
-    crossed = render(files, without_key(text) + f"\n{KEY}={other}")
-    docker = FakeDocker({})
-    try:
-        guard.check(crossed, None, run=docker)
-        problems.append(f"{name}: {KEY}={other} with PARKIO_DOMAIN {domain} is not refused")
-    except guard.Refused as refused:
-        if "does not point at its PARKIO_DOMAIN" not in str(refused) or docker.calls:
-            problems.append(f"{name}: {KEY}={other} is refused for another reason or after reading an image: {refused}")
+    for other in others:
+        crossed = render(files, without_key(text) + f"\n{KEY}={other}")
+        docker = FakeDocker({})
+        try:
+            guard.check(crossed, None, run=docker)
+            problems.append(f"{name}: {KEY}={other} with PARKIO_DOMAIN {domain} is not refused")
+        except guard.Refused as refused:
+            if "does not point at its PARKIO_DOMAIN" not in str(refused) or docker.calls:
+                problems.append(f"{name}: {KEY}={other} is refused for another reason or after reading an image: {refused}")
     return problems
 
 
 def main() -> int:
     problems = []
-    for name, (example, intended, other) in MODELS.items():
-        found = check_model(name, example, intended, other)
+    for name, (example, intended, second, others) in MODELS.items():
+        found = check_model(name, example, intended, second, others)
         problems += found
-        print(f"{'FAIL' if found else 'PASS'}: {name} ({example}): intends {intended}; refuses {other} images, "
-              f"an omitted {KEY} and {KEY}={other}")
+        print(f"{'FAIL' if found else 'PASS'}: {name} ({example}): intends {intended}; starts images for it and for "
+              f"{second} with either one in the env; refuses images and a {KEY} for {' and '.join(others)}, and an "
+              f"omitted {KEY}")
     if problems:
         print("FAIL: the web API endpoint check does not read the real models as intended:", file=sys.stderr)
         for problem in problems:

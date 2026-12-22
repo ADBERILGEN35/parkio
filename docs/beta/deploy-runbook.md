@@ -119,7 +119,7 @@ Do this before step 1 of the CORS sequence below.
 
 - `PARKIO_DOMAIN`, `PARKIO_WEB_DOMAIN`, `PARKIO_MEDIA_DOMAIN`: bare public FQDNs —
   no scheme, no `localhost`/`127.0.0.1`/`10.0.2.2`/`*.local`/`example.com`.
-- `VITE_API_BASE_URL`: HTTPS and its host must equal `PARKIO_DOMAIN`.
+- `VITE_API_BASE_URL`: HTTPS, on `PARKIO_DOMAIN` or exactly `https://<PARKIO_WEB_DOMAIN>/api/v1`.
 - `PARKIO_CORS_ALLOWED_ORIGINS`: HTTPS origins only, never `*`;
   `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie). Only the app's own origins: auth-service
   lets these origins use the refresh cookie.
