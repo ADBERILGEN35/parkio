@@ -76,7 +76,7 @@ export function AccountCard() {
       return;
     }
     setLoggingOutAll(true);
-    // Whatever the server answers, this browser is signed out; after some answers nobody is left to name.
+    // Before the request: after a refusal this tab may hold no account any more, and could name none.
     if (user) tellSignedOutEverywhere(user.id);
     try {
       await authApi.logoutAll();
