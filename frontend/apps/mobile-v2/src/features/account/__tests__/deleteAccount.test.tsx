@@ -1,4 +1,5 @@
 import { useEffect as mockUseEffect } from 'react';
+import { BackHandler } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import DeleteAccountScreen from '../../../../app/(main)/profile/delete-account';
 import AccountDeletionScreen from '../../../../app/(auth)/account-deletion';
@@ -12,6 +13,8 @@ import {
   __setSecureStoreBackendForTests,
   type SecureStoreBackend,
 } from '@/services/secureStore';
+import { usersApi } from '@/services/api';
+import { signOut } from '@/services/auth';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAuthStore } from '@/state/authStore';
 import {
@@ -29,6 +32,7 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockRedirect = jest.fn();
 let mockFocus: (() => void) | null = null;
+let mockGesture: boolean | undefined;
 const mockHasPushRegistration = jest.fn(() => false);
 const mockRegister = jest.fn(async () => null);
 const mockUnregister = jest.fn(async () => undefined);
@@ -40,7 +44,12 @@ jest.mock('expo-router', () => ({
     mockRedirect(href);
     return null;
   },
-  Stack: Object.assign(() => null, { Screen: () => null }),
+  Stack: Object.assign(() => null, {
+    Screen: ({ options }: { options?: { gestureEnabled?: boolean } }) => {
+      if (options) mockGesture = options.gestureEnabled;
+      return null;
+    },
+  }),
   usePathname: () => '/profile/delete-account',
   useFocusEffect: (effect: () => void) => {
     mockFocus = effect;
@@ -132,8 +141,7 @@ beforeEach(async () => {
   useAuthStore.setState({
     status: 'anonymous',
     user: null,
-    sessionEpoch: 0,
-    sessionGeneration: 0,
+    // The counters keep running, as in the app: what one test's session leaves is not the next one's.
     sessionEndReason: null,
     userSignOutsInProgress: 0,
   });
@@ -208,6 +216,8 @@ describe('the deletion screen', () => {
   it('goes back to the profile when the server does not offer deletion', async () => {
     gateway({ [STATUS]: () => refused(403, 'ACCOUNT_ERASURE_DISABLED') });
     renderWithProviders(<DeleteAccountScreen />);
+    // A link can open the screen: nothing names the feature before the server offers it.
+    expect(screen.queryByText(tr['accountDeletion.title'])).toBeNull();
     await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith('/(main)/(tabs)/profile'));
     expect(screen.queryByText(tr['accountDeletion.submit'])).toBeNull();
   });
@@ -231,6 +241,7 @@ describe('the deletion screen', () => {
   });
 
   it('sends one request for a double press, signs this device out and keeps the outcome', async () => {
+    const onBack = jest.spyOn(BackHandler, 'addEventListener');
     const answer = held();
     gateway({ [DELETE]: answer.route });
     renderWithProviders(<DeleteAccountScreen />);
@@ -242,7 +253,10 @@ describe('the deletion screen', () => {
     });
     await waitFor(() => expect(calls(DELETE)).toHaveLength(1));
     expect(calls(DELETE)[0].body).toEqual({ password: 'My-password-1' });
-    // Leaving with "cancel" now would look as if the request had been taken back.
+    // Leaving now would look as if the request had been taken back, and hide its answer.
+    expect(screen.queryByRole('button', { name: tr['common.back'] })).toBeNull();
+    expect(mockGesture).toBe(false);
+    expect(onBack.mock.calls.map(([, handler]) => handler())).toEqual([true]);
     expect(
       screen.getByRole('button', { name: tr['accountDeletion.cancel'] }).props.accessibilityState.disabled,
     ).toBe(true);
@@ -296,6 +310,7 @@ describe('the deletion screen', () => {
   it.each([
     ['no answer', () => Promise.reject(new Error('Network Error'))],
     ['a server error', () => refused(503, 'DURABLE_RECORDING_UNAVAILABLE')],
+    ['two requests at once', () => refused(409, 'CONFLICT')],
   ])('claims nothing after %s, and the same request can be sent again', async (_name, first) => {
     let route: GatewayRoute = first as GatewayRoute;
     gateway({ [DELETE]: (request) => route(request) });
@@ -310,13 +325,72 @@ describe('the deletion screen', () => {
     expect(calls(DELETE)).toHaveLength(2);
   });
 
-  it('says what is known when the retry finds the session gone', async () => {
+  it.each([
+    ['the retry', DELETE],
+    ['another request', 'GET /users/me'],
+  ])('says "probably started" when %s after a lost answer finds the session gone', async (_name, call) => {
+    mockHasPushRegistration.mockReturnValue(true);
+    let route: GatewayRoute = () => Promise.reject(new Error('Network Error'));
+    gateway({ [DELETE]: (request) => route(request), 'GET /users/me': () => refused(401, 'TOKEN_REVOKED') });
+    await openAndSubmit();
+    expect(await screen.findByText(tr['accountDeletion.unknown'])).toBeTruthy();
+    // The account may be gone: this device does not register for its messages again.
+    expect(mockRegister).not.toHaveBeenCalled();
+    mockDismissDelivered.mockClear();
+
+    if (call === DELETE) {
+      route = () => refused(401, 'TOKEN_REVOKED');
+      fireEvent.press(submitButton());
+    } else {
+      await act(async () => {
+        await usersApi.getMyProfile().catch(() => undefined);
+      });
+    }
+    await waitFor(() => expect(outcome()).toBe('probablyStarted'));
+    // Not "your session ended", and the same clean-up as after a 202.
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+    await waitFor(() => expect(mockDismissDelivered).toHaveBeenCalled());
+    renderWithProviders(<AccountDeletionScreen />);
+    expect(screen.getByRole('header', { name: tr['accountDeletion.sessionEndedTitle'] })).toBeTruthy();
+    expect(screen.getByText(tr['accountDeletion.sessionEndedBody'])).toBeTruthy();
+  });
+
+  it('says nothing about a deletion when the person signs out after a lost answer', async () => {
+    gateway({ [DELETE]: () => Promise.reject(new Error('Network Error')) });
+    await openAndSubmit();
+    expect(await screen.findByText(tr['accountDeletion.unknown'])).toBeTruthy();
+    await act(async () => {
+      await signOut();
+    });
+    expect(outcome()).toBeNull();
+  });
+
+  it('treats a first request that is refused with the session as an ordinary end of the session', async () => {
     gateway({ [DELETE]: () => refused(401, 'TOKEN_REVOKED') });
     await openAndSubmit();
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(auth)/account-deletion'));
-    expect(outcome()).toBe('sessionEnded');
-    expect(useAuthStore.getState().status).toBe('anonymous');
-    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(auth)/login'));
+    expect(outcome()).toBeNull();
+    expect(useAuthStore.getState().sessionEndReason).toBe('expired');
+  });
+
+  it('never sends the password under the session of somebody who signed in meanwhile', async () => {
+    let release: () => void = () => undefined;
+    mockUnregister.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    gateway({ [DELETE]: () => started });
+    await openAndSubmit();
+    await waitFor(() => expect(mockUnregister).toHaveBeenCalled());
+    act(() => useAuthStore.getState().clearSession());
+    await act(async () => signIn('user-b'));
+    await act(async () => release());
+    await waitFor(() => expect(useAuthStore.getState().userSignOutsInProgress).toBe(0));
+    expect(calls(DELETE)).toHaveLength(0);
+    expect(useAuthStore.getState().user?.id).toBe('user-b');
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('says that the deletion has started when the session ended before the answer came', async () => {

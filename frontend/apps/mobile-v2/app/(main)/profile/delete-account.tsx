@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
+import { Redirect, Stack, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAnnounceOnIos } from '@/components/ui/announce';
@@ -47,8 +47,8 @@ export default function DeleteAccountScreen() {
 
   const deletion = useMutation({
     mutationFn: () => deleteAccount(password),
-    onSuccess: ({ openOutcome }) => {
-      if (openOutcome) router.replace('/(auth)/account-deletion');
+    onSuccess: ({ open }) => {
+      if (open) router.replace(open);
     },
     onError: (raw) => {
       const described = describeApiError(raw, t);
@@ -69,6 +69,15 @@ export default function DeleteAccountScreen() {
     },
   });
 
+  // The answer is said on this screen, and leaving would look as if the request had been taken
+  // back: no way out until it is there (the request has a time limit).
+  const pending = deletion.isPending;
+  useEffect(() => {
+    if (!pending) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [pending]);
+
   const submit = () => {
     // Two presses can come before the button is drawn as busy.
     if (sending.current) return;
@@ -79,10 +88,10 @@ export default function DeleteAccountScreen() {
 
   if (deletion.isIdle && !offered.data) {
     // The server does not offer deletion, or cannot say so now: the profile shows no entry either.
-    if (offered.isError) return <Redirect href="/(main)/(tabs)/profile" />;
+    if (offered.isError || offered.isPaused) return <Redirect href="/(main)/(tabs)/profile" />;
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
-        <ScreenHeader title={t('accountDeletion.title')} />
+        <ScreenHeader title="" />
         <ActivityIndicator color={colors.primary} style={styles.loading} />
       </SafeAreaView>
     );
@@ -90,7 +99,8 @@ export default function DeleteAccountScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScreenHeader title={t('accountDeletion.title')} />
+      <Stack.Screen options={{ gestureEnabled: !pending }} />
+      <ScreenHeader title={t('accountDeletion.title')} showBack={!pending} />
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
@@ -142,15 +152,14 @@ export default function DeleteAccountScreen() {
             variant="destructive"
             wrapLabel
             onPress={submit}
-            loading={deletion.isPending}
+            loading={pending}
             disabled={password.length === 0}
           />
-          {/* Off while the request runs: leaving then would look as if it had been taken back. */}
           <Button
             label={t('accountDeletion.cancel')}
             variant="ghost"
             onPress={() => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/profile'))}
-            disabled={deletion.isPending}
+            disabled={pending}
           />
         </View>
       </ScrollView>
