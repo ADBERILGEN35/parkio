@@ -48,7 +48,7 @@ export function isUnreadNotification(notification: AppNotification): boolean {
 /**
  * `GET /notifications/me/unread-count` — mirrors `UnreadCountResponse`. `count` is how many of the caller's
  * notifications are unread by the rule of {@link isUnreadNotification}, all of them: `GET /notifications/me`
- * returns only the 50 most recent.
+ * returns one page.
  */
 export interface UnreadNotificationCountResponse {
   count: number;
@@ -56,7 +56,7 @@ export interface UnreadNotificationCountResponse {
 
 /**
  * `PATCH /notifications/me/read-all` — mirrors `MarkAllReadResponse`. `markedRead` is how many of the caller's
- * notifications it marked read, all the unread ones, not only the 50 that `GET /notifications/me` returns.
+ * notifications it marked read, all the unread ones, not only a page that `GET /notifications/me` returned.
  */
 export interface MarkAllNotificationsReadResponse {
   markedRead: number;

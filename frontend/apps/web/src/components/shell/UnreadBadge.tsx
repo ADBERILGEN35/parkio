@@ -7,7 +7,7 @@ const MAX_SHOWN = 99;
 
 /**
  * The caller's unread notification count, which notification-service counts in full
- * (`GET /notifications/me/unread-count`); the notifications list holds only the 50 most recent.
+ * (`GET /notifications/me/unread-count`); the notifications list holds only the pages loaded so far.
  * `NotificationsPage` fetches it again when it opens and after a mark-as-read.
  */
 export function UnreadBadge({ className }: { className?: string }) {

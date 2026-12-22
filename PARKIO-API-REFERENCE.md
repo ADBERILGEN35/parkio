@@ -146,10 +146,10 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Notifications
 | Call | Endpoint |
 |---|---|
-| Inbox | `GET /notifications/me` → `AppNotification[]` (server caps at 50, no pagination) |
-| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, not capped at 50. Use it for a badge rather than counting the inbox; it drops after a mark-read |
+| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
+| Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, whichever inbox pages are loaded. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
-| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones older than the inbox's 50 included, so the unread count reaches 0. Idempotent: a second call marks `0` |
+| Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones on inbox pages not loaded included, so the unread count reaches 0. Idempotent: a second call marks `0` |
 | Device tokens | `POST /notifications/device-token` `{token, platform: 'IOS'\|'ANDROID'\|'WEB'}` · `DELETE /notifications/device-token/{tokenId}` |
 
 ### Gamification
@@ -257,7 +257,7 @@ interface AppNotification {
 }
 
 interface UnreadNotificationCountResponse {
-  count: number; // every status but READ, all of them (the inbox lists only the 50 most recent)
+  count: number; // every status but READ, all of them (the inbox answers page by page)
 }
 
 interface MarkAllNotificationsReadResponse {
@@ -428,7 +428,9 @@ export class ParkioClient {
   smartReturnCancelToday = () => this.send<any>('POST', '/users/me/smart-return/today/cancel');
 
   // ---------- notifications ----------
-  myNotifications = () => this.send<any[]>('GET', '/notifications/me');
+  /** The 50 most recent, or the ones older than `after`, the last one shown. */
+  myNotifications = (after?: { createdAt: string; id: string }) =>
+    this.send<any[]>('GET', `/notifications/me${after ? `?${new URLSearchParams({ before: after.createdAt, beforeId: after.id })}` : ''}`);
   myUnreadNotificationCount = () => this.send<{ count: number }>('GET', '/notifications/me/unread-count');
   markNotificationRead = (id: string) => this.send<any>('PATCH', `/notifications/${id}/read`);
   markAllNotificationsRead = () => this.send<{ markedRead: number }>('PATCH', '/notifications/me/read-all');

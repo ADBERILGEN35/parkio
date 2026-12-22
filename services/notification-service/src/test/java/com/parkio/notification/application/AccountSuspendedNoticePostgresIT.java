@@ -168,9 +168,10 @@ class AccountSuspendedNoticePostgresIT {
     }
 
     /**
-     * Review of #987: with the inbox retention off, the inbox keeps every key it ever claimed. A user whose
-     * account-status notices are all gone, as an older image's notification retention removes them, is told the next
-     * change: a change with no status notice before it claims a key that names its own event.
+     * Review of #987, defence in depth: the retention keeps a user's newest account-status notice, but the inbox can
+     * keep every key it ever claimed (its own retention off). Were all of a user's status notices gone, deleted here
+     * by hand, the next change must still be told: a change with no status notice before it claims a key that names
+     * its own event.
      */
     @Test
     void aChangeAfterEveryStatusNoticeWentIsTold() {

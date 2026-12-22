@@ -81,6 +81,11 @@ public class NotificationApplicationService {
      */
     static final int MAX_ACTIVE_DEVICE_TOKENS = 10;
 
+    /** The list's size for a caller that asks for none, as installed clients do. */
+    static final int DEFAULT_PAGE_SIZE = 50;
+
+    static final int MAX_PAGE_SIZE = 100;
+
     /** The inbox event type of the per-spot key that lets one rejection notify its owner once. */
     static final String SPOT_REJECTION_NOTICE = "SpotRejectionNotice";
 
@@ -464,10 +469,10 @@ public class NotificationApplicationService {
      * #993 (D-A5), a {@code UserRestored} without a case, on different partitions, so two threads can tell the same
      * change at once: the user's status changes wait for each other ({@link NotificationLocks#lockAccountStatus}),
      * so the second reads the first's notice and tells nothing. Each change also claims an inbox key derived from the
-     * change and the notice it follows, or, with no status notice before it, from its own event: the inbox can keep
-     * keys longer than the notices (the inbox retention off, notices an older image's retention removed), and one key
-     * for every first change would silence the next (review of #987). The fence runs before the lock and the key, so
-     * an erased user leaves none.
+     * change and the notice it follows, or, with no status notice before it, from its own event. The event's id there
+     * is defence in depth: nothing removes the newest status notice of a user who is not erased (the retention keeps
+     * it), but if it were ever missing while the inbox still held the key, one key for every first change would
+     * silence the next (review of #987). The fence runs before the lock and the key, so an erased user leaves none.
      */
     private boolean claimStatusChange(UUID userId, String status, UUID sourceEventId) {
         if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
@@ -641,14 +646,21 @@ public class NotificationApplicationService {
 
     // --- Queries / commands ---
 
+    /**
+     * The user's notifications, newest first: the most recent ones, or with {@code before} the ones right after that
+     * position. A {@code limit} out of range is brought into it; without one a page has {@link #DEFAULT_PAGE_SIZE}.
+     */
     @Transactional(readOnly = true)
-    public List<Notification> getMyNotifications(UUID userId, int limit) {
-        return notifications.findRecentByUserId(userId, limit);
+    public List<Notification> getMyNotifications(UUID userId, NotificationCursor before, Integer limit) {
+        int size = limit == null ? DEFAULT_PAGE_SIZE : Math.min(Math.max(1, limit), MAX_PAGE_SIZE);
+        return before == null
+                ? notifications.findRecentByUserId(userId, size)
+                : notifications.findByUserIdBefore(userId, before, size);
     }
 
     /**
      * How many of the user's notifications are unread: every status but READ. It counts all of them, while
-     * {@link #getMyNotifications} returns only the most recent, so the apps' badges do not stop at that limit.
+     * {@link #getMyNotifications} returns one page, so the apps' badges do not stop at what a list has loaded.
      */
     @Transactional(readOnly = true)
     public long countMyUnread(UUID userId) {
@@ -657,7 +669,7 @@ public class NotificationApplicationService {
 
     /**
      * Marks every unread notification of the user read, in one statement: all of them, while
-     * {@link #getMyNotifications} lists only the most recent, so "mark all read" brings the unread count to zero.
+     * {@link #getMyNotifications} lists one page, so "mark all read" brings the unread count to zero.
      * Returns how many it marked. Idempotent: once all are read, a second call marks none.
      */
     public int markAllMyNotificationsRead(UUID userId) {

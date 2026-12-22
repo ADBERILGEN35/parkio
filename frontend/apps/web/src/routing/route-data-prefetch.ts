@@ -38,7 +38,7 @@ const PAGE_DATA: Readonly<Partial<Record<RouteComponentKey, PrefetchPageData>>> 
     ),
   [ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE]: ({ queryClient, sdk }, usable) =>
     import('@/data/query-options/notifications').then(({ myNotificationsQueryOptions }) =>
-      usable() ? queryClient.prefetchQuery(myNotificationsQueryOptions(sdk)) : undefined,
+      usable() ? queryClient.prefetchInfiniteQuery(myNotificationsQueryOptions(sdk)) : undefined,
     ),
   [ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE]: ({ queryClient, sdk }, usable) =>
     import('@/data/query-options/parking').then(({ mySpotsQueryOptions }) =>
