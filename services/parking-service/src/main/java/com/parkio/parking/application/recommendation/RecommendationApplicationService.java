@@ -219,10 +219,13 @@ public class RecommendationApplicationService {
      * exceeds it.
      *
      * <p>Every statement gets the time that is left in whole seconds, and for a JPA query that starts
-     * later in the transaction it can be rounded down: 1.3 s become 1 s. The transaction therefore gets
-     * one second more than the timeout: a query that ends within the timeout is never cancelled, and one
-     * that does not is cancelled less than two seconds after it, counted from the moment the channel has
-     * its connection.
+     * later in the transaction it can be rounded down: 1.3 s become 1 s. Neither channel runs such a query
+     * today. The transaction still gets one second more than the timeout, so that whatever a channel runs,
+     * a query that ends within the timeout is never cancelled. One that does not is cancelled less than two
+     * seconds after it, counted from the moment the channel has its connection.
+     *
+     * <p>A JPA query that starts in the last half second of the transaction gets no limit at all, because its
+     * time is rounded to 0. A channel should run its JPA query first, as the community channel does.
      */
     static TransactionOperations boundedReads(PlatformTransactionManager transactionManager, Duration queryTimeout) {
         if (queryTimeout == null || queryTimeout.isZero() || queryTimeout.isNegative()) {
