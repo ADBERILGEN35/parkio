@@ -84,7 +84,9 @@ To make A provable and B's interval short and honest:
      (contract §2, rule 2). Today it compares the cutoff with the times the backups declare, and a backup is always
      older than the stop, so it refuses every A. How signed evidence may satisfy that check is decided in the last
      row of §6, with its own review. Until then it refuses.
-   - A record signed after the final checkpoint shows that writes resumed. The verifier reports it and refuses.
+   - A record with a higher sequence than the final checkpoint, for a user who is not in that checkpoint, shows that
+     writes resumed: the verifier reports it and refuses. A late record of a user who is in it is a retry and changes
+     nothing.
 5. **The person who asked should be told when the request is safe.** The public status stays `IN_PROGRESS` (option S2
    of the memo, D3.6). A field on `deletion-status` would reach nobody: the deletion request ends every session and
    sign-in is refused from then on, and no client calls these endpoints today. The information needs a channel the
