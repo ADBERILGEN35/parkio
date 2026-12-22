@@ -144,7 +144,7 @@
     "ownSpotTitle": "Bu park yerini siz paylaştınız",
     "ownSpotBody": "Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız. Bunu diğer sürücüler yapar.",
     "verifyObserve": "Doğrula — ne gördünüz?",
-    "reportEffect": "Bir sürücü \"Dolu\" ya da bir sorun bildirirse yer uyarıyla gösterilir; iki sürücü bildirirse haritadan kalkar.",
+    "reportEffect": "Bir sürücü \"Dolu\" ya da \"Yasadışı veya riskli\" bildirirse yer uyarıyla gösterilir; iki sürücü \"Dolu\" ya da herhangi bir sorun bildirirse haritadan kalkar.",
     "reportEffectWarned": "Bu yeri bir sürücü zaten bildirdi. \"Dolu\" ya da bir sorun bildirirseniz yer haritadan kalkar; \"Müsait\" yeri yeniden onaylar.",
     "select": "Seçin…",
     "submitVerification": "Doğrulamayı gönder",

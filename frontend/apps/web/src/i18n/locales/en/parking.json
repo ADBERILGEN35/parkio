@@ -144,7 +144,7 @@
     "ownSpotTitle": "You shared this spot",
     "ownSpotBody": "You cannot verify or claim a spot you shared. Other drivers do that.",
     "verifyObserve": "Verify — what did you observe?",
-    "reportEffect": "If one driver reports \"Filled\" or a problem, the spot is shown with a warning; if two drivers do, it leaves the map.",
+    "reportEffect": "If one driver reports \"Filled\" or \"Illegal or risky\", the spot is shown with a warning; if two drivers report \"Filled\" or any problem, it leaves the map.",
     "reportEffectWarned": "A driver has already reported this spot. If you report \"Filled\" or a problem, it leaves the map; \"Available\" confirms it again.",
     "select": "Select…",
     "submitVerification": "Submit verification",
