@@ -1,5 +1,6 @@
 import {
   UnauthorizedError,
+  createAccountApi,
   createApiClient,
   createAppealApi,
   createAuthApi,
@@ -70,6 +71,7 @@ export const apiClient = createApiClient({
 });
 
 export const authApi = createAuthApi(apiClient);
+export const accountApi = createAccountApi(apiClient);
 export const usersApi = createUsersApi(apiClient);
 export const parkingApi = createParkingApi(apiClient);
 configureRankingEvaluationApi(parkingApi);

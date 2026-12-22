@@ -10,7 +10,13 @@
  * Turkish copy avoids apostrophe suffixes on interpolated numbers (vowel
  * harmony can't be computed safely), so phrasing uses `için` / `ile` / `→`.
  */
-import { API_ERROR_CATALOGUE, apiErrorMessages, type CataloguedErrorCode } from '@parkio/types';
+import {
+  API_ERROR_CATALOGUE,
+  accountDeletionTexts,
+  apiErrorMessages,
+  type AccountDeletionTextKey,
+  type CataloguedErrorCode,
+} from '@parkio/types';
 
 /** `apiError.<CODE>` keys for every code in the shared error catalogue (@parkio/types, #674). */
 type ApiErrorKey = `apiError.${CataloguedErrorCode}`;
@@ -19,6 +25,15 @@ function apiErrorStrings(locale: 'tr' | 'en'): Record<ApiErrorKey, string> {
   return Object.fromEntries(
     Object.entries(apiErrorMessages(locale)).map(([code, message]) => [`apiError.${code}`, message]),
   ) as Record<ApiErrorKey, string>;
+}
+
+/** `accountDeletion.<name>` keys for the texts both apps share on the account deletion screen. */
+type AccountDeletionKey = `accountDeletion.${AccountDeletionTextKey}`;
+
+function accountDeletionStrings(locale: 'tr' | 'en'): Record<AccountDeletionKey, string> {
+  return Object.fromEntries(
+    Object.entries(accountDeletionTexts(locale)).map(([name, text]) => [`accountDeletion.${name}`, text]),
+  ) as Record<AccountDeletionKey, string>;
 }
 
 export const tr = {
@@ -1377,6 +1392,7 @@ export const tr = {
   'assistant.quickActions.parkingFallback': 'Favori otopark',
   // ── API errors: the shared catalogue (#674), one message per code on both apps ──
   ...apiErrorStrings('tr'),
+  ...accountDeletionStrings('tr'),
 } as const;
 
 export type TranslationKey = keyof typeof tr;
@@ -2687,6 +2703,7 @@ export const en: Record<TranslationKey, string> = {
   'assistant.quickActions.loading': 'Loading…',
   'assistant.quickActions.parkingFallback': 'Favourite parking',
   ...apiErrorStrings('en'),
+  ...accountDeletionStrings('en'),
 };
 
 export const translations = { tr, en } as const;

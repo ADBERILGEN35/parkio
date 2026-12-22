@@ -11,6 +11,7 @@ import ProfileScreen from '../../../../app/(main)/(tabs)/profile';
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: () => false }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/pushNotifications', () => ({
