@@ -263,6 +263,12 @@ AUTH_ALLOWED = {
 YAML_PINNED = {
     # GW-07: the gateway's documented timeouts, rate limits and cache budgets.
     "gateway-service": (
+        # Limits of the waitlist notice export (waitlist-slack-notifications.md).
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_POLL_INTERVAL",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_BATCH_SIZE",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_EXPORT_ATTEMPTS",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_INBOX_BACKLOG",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MIN_FREE_BYTES",
         "PARKIO_JWT_ISSUER",
         "PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT",
         "PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT",
@@ -318,6 +324,7 @@ YAML_PINNED = {
     # media-service's image safety limits.
     "media-service": (
         "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
+        "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
         # #914: upload slots, the wait for one, and the per-account daily limit.
@@ -338,6 +345,7 @@ YAML_PINNED = {
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
     # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
     "notification-service": (
+        "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -408,6 +416,37 @@ YAML_PINNED = {
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
         # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
         "PARKIO_TRUST_SHADOW_POLICY_VERSION",
+        # Names of the runbooks that no file mapped before (scripts/ci/test_runbook_settings.py): the review
+        # windows, the switches of the kill-switch catalogue, and single limits.
+        "PARKIO_SPOT_ACTIVE_DURATION",
+        "PARKIO_MODERATION_VALIDATION_TIMEOUT",
+        "PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF",
+        "PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS",
+        "PARKIO_MODERATION_REVIEW_TIMEOUT",
+        "PARKIO_MODERATION_MAX_PUBLISHABLE_AGE",
+        "PARKIO_MODERATION_TIMEOUT_ENABLED",
+        "PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS",
+        "PARKIO_MODERATION_TIMEOUT_BATCH_SIZE",
+        "PARKIO_PARKING_EXPIRY_ENABLED",
+        "PARKIO_PARKING_EXPIRY_BATCH_SIZE",
+        "PARKIO_MODERATION_CONSUMER_ENABLED",
+        "PARKIO_AI_VALIDATION_CONSUMER_ENABLED",
+        "PARKIO_OUTCOME_VALIDATION_ENABLED",
+        "PARKIO_TRUST_SHADOW_ENABLED",
+        "PARKIO_REWARD_SHADOW_ENABLED",
+        "PARKIO_FRAUD_SHADOW_ENABLED",
+        "PARKIO_CALIBRATION_ENABLED",
+        "PARKIO_PARKING_DECISION_SHADOW_ENABLED",
+        "PARKIO_PARKING_DECISION_AUTHORITY_ENABLED",
+        "PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS",
+        "PARKIO_OUTBOX_RETENTION_ENABLED",
+        "PARKIO_IDEMPOTENCY_TTL",
+        "PARKIO_GEOCODING_CACHE_POSITIVE_TTL",
+        "PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_RECENT_RUN_LIMIT_DEFAULT",
+        "PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_RECENT_RUN_LIMIT_MAX",
         # Forgotten parking sessions: the switches and periods of parking-session-stale-runbook.md.
         "PARKIO_PARKING_SESSION_STALE_ENABLED", "PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS",
         "PARKIO_PARKING_SESSION_CONFIRM_AFTER", "PARKIO_PARKING_SESSION_REMINDER_2_AFTER",
@@ -438,6 +477,7 @@ YAML_PINNED = {
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
+        "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
         "PARKIO_SPA_SAVED_PLACES_ENABLED",
         "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED",
         "PARKIO_SPA_FAVOURITES_ENABLED",

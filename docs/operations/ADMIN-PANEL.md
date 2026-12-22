@@ -112,7 +112,7 @@ What it sends: one `UserSuspended` per suspended account on `parkio.moderation.a
      auth-service 2>&1 | tee -ia suspension-reemission.log; echo "exit=${PIPESTATUS[0]}"
    ```
    The line `UserSuspended re-emission DRY_RUN batches=… scanned=… emitted=… alreadyEmitted=… complete=… failed=…` holds counts only, no account ids. `scanned` should equal `SELECT count(*) FROM auth_users WHERE status = 'SUSPENDED'`.
-2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). Exit `1` or `3`: run it again; what was sent is skipped (`alreadyEmitted`).
+2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). The three variables are not mapped in Compose: they belong to this one-off run only, so give another value with `-e` as above. Exit `1` or `3`: run it again; what was sent is skipped (`alreadyEmitted`).
 3. **Check.** `SELECT count(*) FROM outbox_events WHERE event_type = 'UserSuspended' AND published = false` drops to 0 as the running auth-service publishes. In gamification, the suspended accounts leave the leaderboards.
 
 Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.

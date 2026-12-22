@@ -39,6 +39,10 @@ Idempotency: rows with `rejection_reason_code = LEGACY_POLICY_RESET` are skipped
 
 ## Dry-run
 
+Not mapped in Compose, on purpose, so an exported value or the env file starts nothing on a deployed host:
+`PARKIO_PARKING_LEGACY_POLICY_RESET_ENABLED`, `PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN`,
+`PARKIO_PARKING_LEGACY_POLICY_RESET_TARGET`, `PARKIO_PARKING_LEGACY_POLICY_RESET_BATCH_SIZE`.
+
 ```bash
 export PARKIO_PARKING_LEGACY_POLICY_RESET_ENABLED=true
 export PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN=true
