@@ -107,6 +107,20 @@ class PrometheusMetricNamesTest(unittest.TestCase):
             with self.subTest(file=file, expression=expression):
                 self.assertEqual([], self.unknown(metrics(expression)))
 
+    def test_buckets_are_read_only_where_a_service_publishes_them(self):
+        # Micrometer exports _count, _sum and _max; buckets need a setting of the service.
+        gateway = yaml.safe_load(
+            (ROOT / "services/gateway-service/src/main/resources/application.yml").read_text(encoding="utf-8"))
+        slo = gateway["management"]["metrics"].get("distribution", {}).get("slo", {})
+        published = {"http_server_requests_seconds_bucket"} if "[http.server.requests]" in slo else set()
+        read = [(file, str(rule["expr"])) for file, rule in rules(ROOT)] + list(panels(ROOT))
+        for file, expression in read:
+            buckets = {name for name in metrics(expression) if name.endswith("_bucket")}
+            if buckets:
+                with self.subTest(file=file, expression=expression):
+                    self.assertLessEqual(buckets, published)
+                    self.assertIn('service="gateway-service"', expression)
+
     def test_operator_documents_name_exported_metrics(self):
         documents = sorted(ROOT.glob("docs/operations/**/*.md")) + [ROOT / "docs/architecture/observability-metrics.md"]
         for path in documents:

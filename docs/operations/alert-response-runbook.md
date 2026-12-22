@@ -9,7 +9,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 
 1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
 2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
-3. Dashboards **Parkio - API Health** and **Parkio - Hosted Beta Overview** in Grafana (`http://127.0.0.1:3000`, SSH tunnel). Grafana belongs to the production set, but its container can be missing: it was on every release check of December 2026. Start it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB; it needs `GRAFANA_ADMIN_PASSWORD` in the env file), or put the query of the alert or of the panel (`docker/grafana/provisioning/dashboards/`) into Prometheus.
+3. The query of the alert in Prometheus. **Grafana is off in production** (decided 2026-12-22): where a runbook names a board, take the query of the panel from `docker/grafana/provisioning/dashboards/`. Whoever wants the boards starts it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB, needs `GRAFANA_ADMIN_PASSWORD` in the env file) and opens `http://127.0.0.1:3000` through an SSH tunnel.
 
 On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
 
@@ -175,6 +175,22 @@ Means: more than half of at least 6 delivery attempts of the push worker failed 
 
 1. `docker logs parkio-notification-service-1 --since 30m 2>&1 | grep -i 'deliver\|expo\|push'`: a refused key or project concerns every phone, `DeviceNotRegistered` only old installations.
 2. The worker tries again by itself (`parkio_notification_delivery_retry_count_total`) and gives up on a message after its last attempt.
+
+## PublicAddressDown
+
+Means: this host has asked a public address every minute through DNS, TLS and Caddy, and for 5 minutes the answer was not the expected one (200 for the web and the API host, 403 for the media host).
+
+1. `curl -sSI https://app.parkio.dev/`, `https://api.parkio.dev/actuator/health` and `https://media.parkio.dev/` from another network. An answer there means that only the way from the host to its own address is broken.
+2. All three at once: Caddy, DNS or the firewall. `docker ps --filter name=caddy`, `docker logs parkio-caddy --tail 100`, then the DNS records and the firewall rule for 443.
+3. One of them: what is behind it. The web container, gateway-service ([GatewayDown](#gatewaydown)) or MinIO.
+4. The reason that the probe saw: `curl -s 'http://127.0.0.1:9115/probe?module=http_2xx&debug=true&target=https://app.parkio.dev/'` on the host.
+
+## PublicCertificateExpiresSoon
+
+Means: less than 14 days are left. Caddy renews 30 days before the end and tries again and again, so this has been failing for two weeks.
+
+1. `docker logs parkio-caddy 2>&1 | grep -iE 'acme|certificate|renew' | tail -50`: the reason, usually a closed port 80, a changed DNS record or a limit of the certificate authority.
+2. Correct it, then restart Caddy; it tries at once.
 
 ## EmailDeliveryFailing
 

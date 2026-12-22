@@ -36,6 +36,7 @@ promtool test rules /etc/prometheus/tests/backup-missing-telemetry.test.yml
 promtool test rules /etc/prometheus/tests/municipal-source-health.test.yml
 promtool test rules /etc/prometheus/tests/shadow-ratio-recording.test.yml
 promtool test rules /etc/prometheus/tests/service-failures.test.yml
+promtool test rules /etc/prometheus/tests/gateway-latency-and-public-edge.test.yml
 promtool test rules /etc/prometheus/tests/operational-readiness-availability.test.yml
 promtool test rules /etc/prometheus/tests/blackbox-exporter.test.yml
 promtool test rules /etc/prometheus/tests/alert-delivery.test.yml

@@ -177,11 +177,14 @@ groups:
           description: "{{ $labels.service }} is unreachable for >2m. Check docker compose ps and service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#coreservicedown"
 
+      # At least 100 requests in the window: a photo check takes many seconds by design, and among little
+      # traffic two of them already move the 95 % value.
       - alert: GatewayHighLatencyP95
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service"}[5m]))
+            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service",uri!~"/actuator.*"}[5m]))
           ) > 2
+          and sum(increase(http_server_requests_seconds_count{service="gateway-service",uri!~"/actuator.*"}[5m])) >= 100
         for: 10m
         labels:
           severity: critical
@@ -189,6 +192,29 @@ groups:
           summary: "Gateway p95 latency is high"
           description: "Gateway p95 request latency exceeds 2s for >10m. Check downstream services and host saturation."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayhighlatencyp95"
+
+      # The addresses people open, probed from this host through DNS, TLS and Caddy. The targets are in
+      # docker/prometheus/targets/public.yml, which only the production overlay mounts. An outage of the whole
+      # host needs the external heartbeat (docs/operations/alerting.md).
+      - alert: PublicAddressDown
+        expr: probe_success{job="blackbox-public"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+          description: "The public address of {{ $labels.component }} has not given its expected answer for 5m. People can not use it, although the services may be up."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#publicaddressdown"
+
+      - alert: PublicCertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-public"} - time() < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} runs out"
+          description: "Less than 14 days are left. Caddy renews 30 days before the end, so the renewal has been failing for two weeks."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#publiccertificateexpiressoon"
 
       - alert: OutboxUnpublishedBacklogHigh
         expr: parkio_outbox_unpublished_count > 500
@@ -564,8 +590,9 @@ groups:
       - alert: GatewayLatencyP95High
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service"}[5m]))
+            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service",uri!~"/actuator.*"}[5m]))
           ) > 1
+          and sum(increase(http_server_requests_seconds_count{service="gateway-service",uri!~"/actuator.*"}[5m])) >= 100
         for: 10m
         labels:
           severity: warning

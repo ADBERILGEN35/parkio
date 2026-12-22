@@ -1,0 +1,9 @@
+# The public addresses of production, for the job blackbox-public (docker/prometheus/prometheus.yml).
+# Mounted by docker/docker-compose.azure-hosted-beta.yml only: the local and drill stacks have no such address.
+- targets: ["https://app.parkio.dev/"]
+  labels: { component: public-web, __param_module: http_2xx }
+- targets: ["https://api.parkio.dev/actuator/health"]
+  labels: { component: public-api, __param_module: http_2xx }
+# Caddy answers 403 to everything on the media host that is not a photo (docker/caddy/Caddyfile).
+- targets: ["https://media.parkio.dev/"]
+  labels: { component: public-media, __param_module: http_403 }

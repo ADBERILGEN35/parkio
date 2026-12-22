@@ -318,6 +318,8 @@ services:
       - --storage.tsdb.retention.time=7d
       - --web.enable-remote-write-receiver
       - --enable-feature=exemplar-storage
+    volumes:
+      - ./prometheus/targets:/etc/prometheus/targets:ro
   grafana:
     platform: linux/amd64
     mem_limit: 224m
