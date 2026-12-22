@@ -38,6 +38,28 @@ class RecordRetentionConfigDefaultsTest {
     }
 
     @Test
+    void endedSpotsAreKeptAYearAndOnlyCountedUntilTheOwnerSwitches() {
+        StandardEnvironment env = environment(Map.of());
+        assertThat(env.getProperty("parkio.parking.retention.ended-spots")).isEqualTo("P365D");
+        assertThat(env.getProperty("parkio.parking.retention.ended-spots-enabled")).isEqualTo("true");
+        assertThat(env.getProperty("parkio.parking.retention.ended-spots-dry-run")).isEqualTo("true");
+        assertThat(env.getProperty("parkio.parking.retention.ended-spots-batch-size")).isEqualTo("500");
+
+        StandardEnvironment switched = environment(Map.of(
+                "PARKIO_PARKING_RETENTION_ENDED_SPOTS", "P400D",
+                "PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED", "false",
+                "PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN", "false",
+                "PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE", "50",
+                "PARKIO_MODERATION_SERVICE_URI", "http://moderation-service:8087"));
+        assertThat(switched.getProperty("parkio.parking.retention.ended-spots")).isEqualTo("P400D");
+        assertThat(switched.getProperty("parkio.parking.retention.ended-spots-enabled")).isEqualTo("false");
+        assertThat(switched.getProperty("parkio.parking.retention.ended-spots-dry-run")).isEqualTo("false");
+        assertThat(switched.getProperty("parkio.parking.retention.ended-spots-batch-size")).isEqualTo("50");
+        assertThat(switched.getProperty("parkio.moderation.client.base-url"))
+                .isEqualTo("http://moderation-service:8087");
+    }
+
+    @Test
     void theComposeVariablesReachTheSwitches() {
         StandardEnvironment env = environment(Map.of(
                 "PARKIO_DECISION_AUDIT_RETENTION_DRY_RUN", "false",

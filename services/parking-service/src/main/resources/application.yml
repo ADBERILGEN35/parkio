@@ -587,6 +587,13 @@ parkio:
         rollup-fixed-delay-ms: ${PARKIO_SPA_RANKING_EVALUATION_ROLLUP_FIXED_DELAY_MS:900000}
         rollup-max-slices-per-pass: ${PARKIO_SPA_RANKING_EVALUATION_ROLLUP_MAX_SLICES_PER_PASS:24}
         rollup-cleanup-enabled: ${PARKIO_SPA_RANKING_EVALUATION_ROLLUP_CLEANUP_ENABLED:true}
+  moderation:
+    client:
+      # moderation-service says which ended spots it still needs (POST /internal/moderation/spot-holds) before
+      # the ended-spot retention deletes any. No clear answer: nothing is deleted.
+      base-url: ${PARKIO_MODERATION_SERVICE_URI:http://localhost:8087}
+      connect-timeout: 2s
+      read-timeout: 5s
   user:
     client:
       # Internal base URL of user-service for favourite parking status (WP-SPA-06).
@@ -595,6 +602,15 @@ parkio:
       connect-timeout: ${PARKIO_USER_CLIENT_CONNECT_TIMEOUT:1s}
       read-timeout: ${PARKIO_USER_CLIENT_READ_TIMEOUT:2s}
   parking:
+    retention:
+      # Spots users shared, this long after they ended, with their status history, verifications and view logs;
+      # media-service then deletes the photo. A spot stays while moderation or a row of another table needs it.
+      # The batch size counts spots. dry-run (the default) only counts. Before turning it off, media-service must
+      # run an image that handles ParkingSpotDeleted: an older one acknowledges the event and keeps the photo.
+      ended-spots: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS:P365D}
+      ended-spots-enabled: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED:true}
+      ended-spots-dry-run: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN:true}
+      ended-spots-batch-size: ${PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE:500}
     flyway:
       # PROD-DEPLOY-01A-R8.5: managed PostgreSQL (Azure Flexible Server) forbids CREATE EXTENSION
       # for the migration role, so V1__enable_postgis.sql can never run there and the chain must

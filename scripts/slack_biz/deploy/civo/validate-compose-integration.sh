@@ -159,6 +159,13 @@ PARKING_ALLOWED |= set(PARKING_ISPARK_PROXY_DEFAULTS)
 # PKREC-02: the ranking's favourite factor stays off while user-service favourites are off (application.yml
 # says true; with favourites off every lookup answers 404). The check below pins both off together.
 PARKING_ALLOWED |= {"PARKIO_SPA_RANKING_FAVOURITES_ENABLED"}
+# D-C4: before the ended-spot retention deletes any spot, parking-service asks moderation-service which ones a
+# case or an appeal still needs, and deletes nothing without an answer. Only parking-service may gain the key;
+# the check below pins it to exactly this default, the moderation-service of the production Compose network.
+PARKING_MODERATION_DEFAULTS = {
+    "PARKIO_MODERATION_SERVICE_URI": "http://moderation-service:8087",
+}
+PARKING_ALLOWED |= set(PARKING_MODERATION_DEFAULTS)
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -397,6 +404,8 @@ YAML_PINNED = {
         "PARKIO_OUTCOME_HISTORY_RETENTION", "PARKIO_OUTCOME_HISTORY_RETENTION_BATCH_SIZE",
         "PARKIO_CALIBRATION_RETENTION_ENABLED", "PARKIO_CALIBRATION_RETENTION_DRY_RUN",
         "PARKIO_CALIBRATION_RETENTION", "PARKIO_CALIBRATION_RETENTION_BATCH_SIZE",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN",
+        "PARKIO_PARKING_RETENTION_ENDED_SPOTS", "PARKIO_PARKING_RETENTION_ENDED_SPOTS_BATCH_SIZE",
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
@@ -655,6 +664,10 @@ check("ranking favourite factor off with user-service favourites off by example/
       f"ranking={penv.get('PARKIO_SPA_RANKING_FAVOURITES_ENABLED')} favourites={uenv.get('PARKIO_SPA_FAVOURITES_ENABLED')}")
 check("parking İSPARK proxy off (no host, port 3128) by example/default",
       not proxy_drift, ", ".join(proxy_drift) or f"{len(PARKING_ISPARK_PROXY_DEFAULTS)} keys")
+spot_holds_drift = {k: penv.get(k) for k, v in PARKING_MODERATION_DEFAULTS.items() if penv.get(k) != v}
+check("parking-service reaches moderation-service at http://moderation-service:8087 by example/default",
+      not spot_holds_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(spot_holds_drift.items())) or f"{len(PARKING_MODERATION_DEFAULTS)} keys")
 nenv = dis["services"].get("notification-service", {}).get("environment", {})
 check("notification Expo push bounds 2s/5s by example/default",
       nenv.get("PARKIO_EXPO_PUSH_CONNECT_TIMEOUT") == "2s" and nenv.get("PARKIO_EXPO_PUSH_READ_TIMEOUT") == "5s",
