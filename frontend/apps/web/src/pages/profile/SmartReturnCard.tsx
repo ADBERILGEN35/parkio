@@ -9,6 +9,7 @@ import {
   type SmartReturnTodayFormValues,
 } from '@parkio/validation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import i18n from 'i18next';
@@ -606,19 +607,26 @@ function SmartReturnSettingsForm({
     onError: () => showError(t('smartReturn.saveError')),
   };
 
-  const onSubmit = handleSubmit((values) => {
-    mutation.mutate(
-      {
-        enabled: true,
-        homeLatitude: values.homeLatitude,
-        homeLongitude: values.homeLongitude,
-        homeLabel: values.homeLabel || null,
-        defaultReturnTime: values.defaultReturnTime,
-        reminderLeadMinutes: values.reminderLeadMinutes,
-      },
-      toastCallbacks,
-    );
-  });
+  const onSubmit = handleSubmit(
+    (values) => {
+      mutation.mutate(
+        {
+          enabled: true,
+          homeLatitude: values.homeLatitude,
+          homeLongitude: values.homeLongitude,
+          homeLabel: values.homeLabel || null,
+          defaultReturnTime: values.defaultReturnTime,
+          reminderLeadMinutes: values.reminderLeadMinutes,
+        },
+        toastCallbacks,
+      );
+    },
+    (invalid) => {
+      // The field and its error show only while the part is open. The form focuses the first wrong
+      // field right after this, so it has to be on the page by then.
+      if (invalid.reminderLeadMinutes) flushSync(() => setAdvancedOpen(true));
+    },
+  );
 
   const turnOff = () => mutation.mutate({ enabled: false }, toastCallbacks);
 

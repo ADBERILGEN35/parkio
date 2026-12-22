@@ -159,6 +159,42 @@ describe('SmartReturnCard home area', () => {
     expect(screen.queryByText('Not saved yet')).not.toBeInTheDocument();
   });
 
+  it('shows the error of a field inside the closed "Advanced" part, with the focus on it', async () => {
+    useSmartReturnServer();
+    renderCard();
+    const user = await openSettings();
+    const advanced = screen.getByRole('button', { name: 'Advanced' });
+
+    await user.click(advanced);
+    await user.clear(screen.getByLabelText(/How early should we check/));
+    await user.type(screen.getByLabelText(/How early should we check/), '200');
+    await user.click(advanced);
+    expect(screen.queryByLabelText(/How early should we check/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lead time must be at most');
+    expect(screen.getByLabelText(/How early should we check/)).toHaveFocus();
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('leaves the "Advanced" part closed when the error is elsewhere', async () => {
+    useSmartReturnServer({
+      ...configured,
+      enabled: false,
+      homeLatitude: null,
+      homeLongitude: null,
+      homeLabel: null,
+    });
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Enable Smart Return' }));
+
+    await user.click(screen.getByRole('button', { name: 'Turn on Smart Return' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('cancels "Change" and keeps the saved area', async () => {
     useSmartReturnServer();
     renderCard();
