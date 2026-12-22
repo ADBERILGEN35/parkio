@@ -2815,6 +2815,23 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
     expect(screen.getByTestId('stub-map-selection')).toHaveTextContent('');
   });
 
+  it('announces a spot without an address by its coordinates, as its card does (WM-13)', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([{ ...spot, addressText: null }])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup();
+    await searchNear(user);
+
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+    expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
+      'Selected community spot: 41.51000, 29.51000',
+    );
+    expect(screen.getByTestId('selected-spot-preview')).toHaveTextContent('41.51000, 29.51000');
+  });
+
   it('hydrates municipal filters and layer visibility from URL params', async () => {
     let spotsHits = 0;
     let facilitiesHits = 0;

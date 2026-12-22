@@ -1718,7 +1718,9 @@ function MapView({
       return t('mapSelection.municipal', { name });
     }
     if (selectionOrigin === 'map' && selectedSpot) {
-      const address = selectedSpot.addressText?.trim() || t('currentLocation');
+      const address =
+        selectedSpot.addressText?.trim() ||
+        `${selectedSpot.latitude.toFixed(5)}, ${selectedSpot.longitude.toFixed(5)}`;
       return t('mapSelection.community', { address });
     }
     if (selectionOrigin === 'map' && parkedCarSelected) {
