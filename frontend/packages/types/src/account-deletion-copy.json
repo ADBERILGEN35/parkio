@@ -1,0 +1,82 @@
+{
+  "entry": {
+    "tr": "Hesabı sil",
+    "en": "Delete account"
+  },
+  "title": {
+    "tr": "Hesabı sil",
+    "en": "Delete account"
+  },
+  "goneTitle": {
+    "tr": "Kalıcı olarak silinir",
+    "en": "Deleted for good"
+  },
+  "goneProfile": {
+    "tr": "Profiliniz, kayıtlı yerleriniz, favorileriniz, son aramalarınız, tercihleriniz ve araç bilginiz",
+    "en": "Your profile, saved places, favourites, recent searches, preferences and vehicle"
+  },
+  "goneParking": {
+    "tr": "Park geçmişiniz ve sürüyorsa park oturumunuz",
+    "en": "Your parking history, and your parking session if one is running"
+  },
+  "gonePhotos": {
+    "tr": "Yüklediğiniz fotoğraflar",
+    "en": "The photos you uploaded"
+  },
+  "gonePoints": {
+    "tr": "Puanlarınız, seviyeniz ve bildirim ayarlarınız",
+    "en": "Your points, your level and your notification settings"
+  },
+  "staysTitle": {
+    "tr": "Adınız olmadan kalır",
+    "en": "Stays, without your name"
+  },
+  "staysSpots": {
+    "tr": "Toplulukla paylaştığınız park yerleri kalır, ama artık size bağlı olmaz. Fotoğrafı, açıklaması ve adresi silinir. Açık olan paylaşımlarınız sona erer.",
+    "en": "The spots you shared with the community stay, but are no longer linked to you. Their photo, description and address are removed. Spots that are still open end."
+  },
+  "effectTitle": {
+    "tr": "Silmeden önce",
+    "en": "Before you delete"
+  },
+  "effect": {
+    "tr": "Silme hemen başlar ve geri alınamaz. Bütün cihazlarınızda oturumunuz kapanır.",
+    "en": "Deletion starts at once and cannot be undone. You are signed out on all your devices."
+  },
+  "passwordLabel": {
+    "tr": "Şifreniz",
+    "en": "Your password"
+  },
+  "submit": {
+    "tr": "Hesabımı kalıcı olarak sil",
+    "en": "Delete my account for good"
+  },
+  "cancel": {
+    "tr": "Vazgeç",
+    "en": "Cancel"
+  },
+  "wrongPassword": {
+    "tr": "Şifreniz doğru değil. Hesabınız silinmedi.",
+    "en": "Your password is not correct. Your account was not deleted."
+  },
+  "unknown": {
+    "tr": "İsteğinizin bize ulaşıp ulaşmadığı belli değil. Tekrar deneyebilirsiniz; aynı isteği yeniden göndermenin bir zararı olmaz.",
+    "en": "It is not clear whether your request reached us. You can try again; sending the same request twice does no harm."
+  },
+  "sessionEndedTitle": {
+    "tr": "Oturumunuz kapandı",
+    "en": "You are signed out"
+  },
+  "sessionEndedBody": {
+    "tr": "Silme isteğinizin bize ulaşıp ulaşmadığı belli değil. Öğrenmek için giriş yapmayı deneyin: silme başladıysa giriş ekranı bunu söyler.",
+    "en": "It is not clear whether your deletion request reached us. To find out, try to sign in: if the deletion has started, the sign-in screen says so."
+  },
+  "startedTitle": {
+    "tr": "Hesabınızın silinmesi başladı",
+    "en": "The deletion of your account has started"
+  },
+  "startedBody": {
+    "tr": "Bütün cihazlarınızda oturumunuz kapatıldı. Silme arka planda tamamlanır; başka bir şey yapmanız gerekmez.",
+    "en": "You have been signed out on all your devices. The deletion finishes in the background; there is nothing else for you to do."
+  }
+}
