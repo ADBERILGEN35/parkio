@@ -192,6 +192,33 @@ class IzelmanImportPostgresIT {
     }
 
     @Test
+    void anUnreadableRowRemovesNoCarPark() throws Exception {
+        String header = "OTOPARK_ADI;ILCE;ADRES;KAPASITE;ENLEM;BOYLAM\r\n";
+        String first = "Birinci Otopark;Konak;Birinci Sokak;40;38.4201;27.1401\r\n";
+        Path both = INPUT_DIR.resolve("two-facilities.csv");
+        Files.writeString(both, header + first + "Ikinci Otopark;Konak;Ikinci Sokak;50;38.4301;27.1501\r\n");
+        Path unreadable = INPUT_DIR.resolve("one-unreadable.csv");
+        Files.writeString(unreadable, header + first + "Ikinci Otopark;Konak;Ikinci Sokak;50;;27.1501\r\n");
+        Path one = INPUT_DIR.resolve("one-facility.csv");
+        Files.writeString(one, header + first);
+        importService.importPath(IzelmanSourceKeys.CLOSED, both, false);
+
+        var result = importService.importPath(IzelmanSourceKeys.CLOSED, unreadable, false);
+
+        assertThat(result.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(result.rejected()).isEqualTo(1);
+        assertThat(result.deactivated()).isZero();
+        assertThat(activeFacilities(IzelmanSourceKeys.CLOSED)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT quality_report_json FROM municipal_izelman_import_runs "
+                        + "WHERE input_filename='one-unreadable.csv'", String.class))
+                .containsPattern("\"removalSkipped\":\\s*\"unreadable_rows\"");
+
+        // A file that is readable to the end still removes what it no longer lists.
+        assertThat(importService.importPath(IzelmanSourceKeys.CLOSED, one, false).deactivated()).isEqualTo(1);
+        assertThat(activeFacilities(IzelmanSourceKeys.CLOSED)).isEqualTo(1);
+    }
+
+    @Test
     void roadsideAndTariffImportPreserveUnknownSemantics() {
         var roadside = importService.importConfigured(IzelmanSourceKeys.ROADSIDE, false);
         assertThat(roadside.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
@@ -298,6 +325,11 @@ class IzelmanImportPostgresIT {
     private List<String> listedRoadside() {
         return roadsideDiscovery.nearby(38.435, 27.143, 5_000, 20).stream()
                 .map(segment -> segment.displayName()).toList();
+    }
+
+    private int activeFacilities(String sourceKey) {
+        return jdbc.queryForObject("SELECT count(*) FROM municipal_parking_facilities "
+                + "WHERE primary_source_key=? AND active", Integer.class, sourceKey);
     }
 
     private static Path roadsideFile(String name, String... streets) throws Exception {

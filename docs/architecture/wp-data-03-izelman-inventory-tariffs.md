@@ -44,7 +44,9 @@ auto-match are independent controls. Auto-match is intentionally unsupported.
 5. Repeat without dry-run only after approval.
 
 Complete successful snapshots may deactivate missing rows. Dry runs, partial input,
-and failures never mass-deactivate. Publication must remain disabled until legal,
+and failures never mass-deactivate. A row that cannot be read (`invalid_record`) may be a car park the
+file still lists, so a file with one removes nothing and its quality report says
+`"removalSkipped": "unreadable_rows"`; correct the row and import again. Publication must remain disabled until legal,
 freshness, and product review is complete.
 
 A row's record hash covers its cells whatever the order of the columns, so importing the same file again

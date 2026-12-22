@@ -196,7 +196,9 @@ public class IzelmanImportApplicationService {
                 }
             }
             int deactivated = 0;
-            if (!dryRun && source.completeSnapshot() && accepted > 0) {
+            // A row that cannot be read may be a car park the file still lists, so such a file removes nothing.
+            boolean unreadableRows = rejectReasons.containsKey("invalid_record");
+            if (!dryRun && source.completeSnapshot() && accepted > 0 && !unreadableRows) {
                 Integer removed = transactions.execute(status -> {
                     if (!runs.isRunning(runId.get())) return null;
                     if ("FACILITY".equals(type)) return support.deactivateMissing(source.id(), seen, now);
@@ -213,6 +215,9 @@ public class IzelmanImportApplicationService {
             Map<String, Object> reportMap = new LinkedHashMap<>();
             reportMap.put("rejectReasons", rejectReasons);
             reportMap.put("completeSnapshot", source.completeSnapshot());
+            if (unreadableRows) {
+                reportMap.put("removalSkipped", "unreadable_rows");
+            }
             reportMap.put("occupancyWritten", false);
             reportMap.put("autoMatch", false);
             reportMap.put("plansAccepted", plansAccepted);

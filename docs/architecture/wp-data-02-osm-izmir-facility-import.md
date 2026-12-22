@@ -62,6 +62,9 @@ coverage are [DATA-WP-15](wp-data-15-engineering-specification.md) (flag default
 ## Soft deactivation
 
 Missing OSM elements are soft-deactivated **only after a complete successful import**. Failed/partial imports do not mass-deactivate.
+A listed element with a broken geometry (`geometry_invalid`) keeps its facility. An element whose identity
+cannot be read (`identity_invalid`) could be any of them, so an import with one removes nothing and its
+report says `"removalSkipped": "unidentified_features"`.
 
 ## Conflation
 

@@ -130,6 +130,8 @@ public class OsmImportApplicationService {
             int rejectedMatches = 0;
             int hardConflicts = 0;
             Set<String> seen = new HashSet<>();
+            Set<String> listedButUnreadable = new HashSet<>();
+            boolean unidentified = false;
             Map<String, Integer> rejectReasons = new HashMap<>();
             Map<String, Integer> labelOutcomes = new LinkedHashMap<>();
             int named = 0;
@@ -140,6 +142,13 @@ public class OsmImportApplicationService {
                 if (!feature.valid()) {
                     rejected++;
                     rejectReasons.merge(feature.rejectReason(), 1, Integer::sum);
+                    // The other reasons say that the element is no car park of ours any more; these two say
+                    // only that it could not be read.
+                    if ("geometry_invalid".equals(feature.rejectReason())) {
+                        listedButUnreadable.add(feature.externalId());
+                    } else if ("identity_invalid".equals(feature.rejectReason())) {
+                        unidentified = true;
+                    }
                     continue;
                 }
                 if (!OsmAccessMapper.publishable(feature.access())
@@ -211,10 +220,15 @@ public class OsmImportApplicationService {
 
             int deactivated = 0;
             boolean completeSuccess = !dryRun;
+            boolean removalSkipped = unidentified;
             if (!dryRun) {
-                Integer removed = transactions.execute(status -> runs.isRunning(runId.get())
-                        ? support.deactivateMissing(source.id(), seen, started)
-                        : null);
+                Set<String> stillListed = new HashSet<>(seen);
+                if (!seen.isEmpty()) {
+                    // With no accepted element at all the set stays empty, and an empty set removes nothing.
+                    stillListed.addAll(listedButUnreadable);
+                }
+                Integer removed = transactions.execute(status -> !runs.isRunning(runId.get()) ? null
+                        : removalSkipped ? 0 : support.deactivateMissing(source.id(), stillListed, started));
                 if (removed == null) {
                     log.warn("osm_import_ownership_lost sourceKey={} runId={} phase=before_reconcile",
                             OsmGeofabrikSourceKeys.SOURCE_KEY, runId.get());
@@ -229,6 +243,9 @@ public class OsmImportApplicationService {
             report.put("unnamed", Math.max(0, seen.size() - named));
             report.put("capacityKnown", capacityKnown);
             report.put("rejectReasons", rejectReasons);
+            if (removalSkipped) {
+                report.put("removalSkipped", "unidentified_features");
+            }
             report.put("clipVersion", clipVersion);
             report.put("labelPolicyVersion", labelPolicy);
             report.put("labelOutcomes", labelOutcomes);

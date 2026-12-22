@@ -144,6 +144,33 @@ class OsmImportTransactionPostgresIT {
                 .containsPattern("\"duplicate_feature\":\\s*1\\b");
     }
 
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aFeatureWithABrokenGeometryKeepsItsCarParkAndOneThatLeftTheAreaDoesNot() throws Exception {
+        String stays = feature("node/5401", 38.4600, 27.2000, "Bornova Birinci Otopark");
+        String second = feature("node/5402", 38.4650, 27.2050, "Bornova Ikinci Otopark");
+        importService.importPath(geojson(stays, second), false);
+        UUID facility = osmLinkFacility("node/5402");
+
+        OsmImportResult broken = importService.importPath(
+                geojson(stays, second.replace("[27.205,38.465]", "[]")), false);
+
+        assertThat(broken.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        assertThat(broken.rejected()).isEqualTo(1);
+        assertThat(broken.extracted()).isEqualTo(1);
+        assertThat(active(facility)).isTrue();
+
+        // Without a readable identity nobody can say which car park the feature is, so none is removed.
+        OsmImportResult unnamed = importService.importPath(
+                geojson(stays, second.replace("node", "nothing")), false);
+        assertThat(unnamed.rejected()).isEqualTo(1);
+        assertThat(unnamed.deactivated()).isZero();
+        assertThat(active(facility)).isTrue();
+
+        importService.importPath(geojson(stays, feature("node/5402", 41.0, 29.0, "Bornova Ikinci Otopark")), false);
+        assertThat(active(facility)).isFalse();
+    }
+
     private UUID izumFacility(String externalId, String name, double lat, double lng) {
         UUID sourceId = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
         NormalizedMunicipalFacility facility = new NormalizedMunicipalFacility(
