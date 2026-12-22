@@ -54,15 +54,28 @@ type EnglishFile = () => Promise<Outcome> | Outcome;
  * attempt: `fail` is a failed request (offline, or online with the server not answering: the check
  * of the file gets no answer either), `chunk` the file of an old release that no longer exists (the
  * check of the file gets a 404), `ok` the real file, `unnamed` WebKit's import error that names no
- * file, `unanswered` a failed file whose check never answers.
+ * file, `unanswered` a failed file whose check never answers. `served` says whether the server has
+ * the file by the time it is asked for under a new address.
  */
-async function freshApp(englishFile: EnglishFile) {
+async function freshApp(englishFile: EnglishFile, served: () => boolean = () => false) {
   vi.resetModules();
   const toastError = vi.fn();
   vi.doMock('sonner', () => ({ toast: { error: toastError } }));
   unwrapMockedImportErrors();
   let attempts = 0;
   let lastOutcome: Outcome = 'ok';
+  const newAddresses: string[] = [];
+  vi.doMock('@/lib/importAgain', async (importOriginal) => {
+    const { importAgain } = await importOriginal<typeof import('@/lib/importAgain')>();
+    return {
+      importAgain: (load: () => Promise<unknown>) =>
+        importAgain(load, async (address) => {
+          newAddresses.push(address);
+          if (!served()) throw new TypeError(CHUNK_ERROR);
+          return vi.importActual('../catalogues/en');
+        }),
+    };
+  });
   const fileChecks: string[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     fileChecks.push(`${init?.method} ${String(input)} ${init?.cache}`);
@@ -84,7 +97,7 @@ async function freshApp(englishFile: EnglishFile) {
   const { initI18n } = await import('@/i18n');
   const { useLocaleStore } = await import('@/i18n/localeStore');
   const i18n = (await import('i18next')).default;
-  return { initI18n, useLocaleStore, i18n, toastError, attempts: () => attempts, fileChecks };
+  return { initI18n, useLocaleStore, i18n, toastError, attempts: () => attempts, fileChecks, newAddresses };
 }
 
 let online = true;
@@ -109,6 +122,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.doUnmock('sonner');
   vi.doUnmock('@/lib/chunkReload');
+  vi.doUnmock('@/lib/importAgain');
   vi.doUnmock('../catalogues/en');
   vi.doUnmock('../catalogues/staff');
   vi.resetModules();
@@ -194,6 +208,27 @@ describe('English that cannot be loaded', () => {
     app.useLocaleStore.getState().setLocale('en');
     await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('gets English at the next switch where a failed file never loads again from its own address', async () => {
+    let served = false;
+    // Chromium: the address that failed once fails for the life of the page.
+    const app = await freshApp(() => 'fail', () => served);
+    await app.initI18n('tr');
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.toastError).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(app.useLocaleStore.getState().locale).toBe('tr'));
+
+    served = true;
+    app.useLocaleStore.getState().setLocale('en');
+    await vi.waitFor(() => expect(app.i18n.language).toBe('en'));
+    expect(app.i18n.t('common:actions.cancel')).toBe('Cancel');
+    expect(app.toastError).toHaveBeenCalledTimes(1);
+
+    const [first, second] = app.newAddresses;
+    expect(first).toMatch(/^\/assets\/en-old\.js\?again=\d+$/);
+    expect(second).toMatch(/^\/assets\/en-old\.js\?again=\d+$/);
+    expect(second).not.toBe(first);
   });
 
   it('offers the reload, never does it, when the file is gone at a switch (VWC-01)', async () => {

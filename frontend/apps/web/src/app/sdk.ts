@@ -30,6 +30,7 @@ import {
   createUsersApi,
   createWaitlistApi,
 } from '@parkio/api-client';
+import { importAgain } from '@/lib/importAgain';
 import { loadedOnFirstCall } from './loadedOnFirstCall';
 import { offerReloadWhenGone } from './onDemandFile';
 
@@ -113,6 +114,8 @@ export interface ParkioSdk {
   readonly publicGeocodingApi: PublicGeocodingApi;
 }
 
+const importOnDemandClients = () => importAgain(() => import('./sdkOnDemand'));
+
 export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
   const transport = createApiClient(options);
 
@@ -121,13 +124,14 @@ export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
     passwordResetApi: createPasswordResetApi(transport),
     // The clients that load on first use (ON_DEMAND_METHODS) share a chunk of their own, which
     // passes on their four creators alone. A load that fails is reported, and when the file is gone
-    // after a release the page offers the reload (offerReloadWhenGone). Nothing may call them
-    // during start-up: the build checks only that their code is not in the start-up files, and a
-    // call then would load their chunk for every visitor.
+    // after a release the page offers the reload (offerReloadWhenGone); the next call asks for the
+    // file again, under a new address (importAgain). Nothing may call them during start-up: the
+    // build checks only that their code is not in the start-up files, and a call then would load
+    // their chunk for every visitor.
     appealApi: loadedOnFirstCall(
       () =>
         offerReloadWhenGone(() =>
-          import('./sdkOnDemand').then(({ createAppealApi }) => createAppealApi(transport)),
+          importOnDemandClients().then(({ createAppealApi }) => createAppealApi(transport)),
         ),
       ON_DEMAND_METHODS.appealApi,
     ),
@@ -139,21 +143,21 @@ export function createParkioSdk(options: ApiClientOptions): ParkioSdk {
     moderationApi: loadedOnFirstCall(
       () =>
         offerReloadWhenGone(() =>
-          import('./sdkOnDemand').then(({ createModerationApi }) => createModerationApi(transport)),
+          importOnDemandClients().then(({ createModerationApi }) => createModerationApi(transport)),
         ),
       ON_DEMAND_METHODS.moderationApi,
     ),
     analyticsApi: loadedOnFirstCall(
       () =>
         offerReloadWhenGone(() =>
-          import('./sdkOnDemand').then(({ createAnalyticsApi }) => createAnalyticsApi(transport)),
+          importOnDemandClients().then(({ createAnalyticsApi }) => createAnalyticsApi(transport)),
         ),
       ON_DEMAND_METHODS.analyticsApi,
     ),
     adminApi: loadedOnFirstCall(
       () =>
         offerReloadWhenGone(() =>
-          import('./sdkOnDemand').then(({ createAdminApi }) => createAdminApi(transport)),
+          importOnDemandClients().then(({ createAdminApi }) => createAdminApi(transport)),
         ),
       ON_DEMAND_METHODS.adminApi,
     ),

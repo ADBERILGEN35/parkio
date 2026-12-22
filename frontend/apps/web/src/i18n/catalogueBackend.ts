@@ -1,5 +1,6 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next';
 import { claimChunkReload, failedFileState, isChunkLoadError } from '@/lib/chunkReload';
+import { importAgain } from '@/lib/importAgain';
 import { STAFF_NAMESPACES } from './config';
 
 type Catalogues = Readonly<Record<string, ResourceKey>>;
@@ -25,9 +26,10 @@ const isStaffNamespace = (namespace: string) =>
 let english: Promise<Catalogues> | undefined;
 let staff: Promise<StaffCatalogues> | undefined;
 
-// A failed or timed-out request is forgotten, so the next attempt imports the file again.
+// A failed or timed-out request is forgotten, so the next attempt imports the file again. English
+// can be chosen again on the same page; a staff page that failed is loaded anew with the page.
 function loadEnglish(): Promise<Catalogues> {
-  english ??= import('./catalogues/en').then(
+  english ??= importAgain(() => import('./catalogues/en')).then(
     (module) => module.catalogues,
     (error: unknown) => {
       english = undefined;
