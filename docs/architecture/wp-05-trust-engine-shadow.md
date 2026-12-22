@@ -226,7 +226,7 @@ Trust processing is isolated from parking lifecycle writes:
 ## 24. Replay and rebuild
 
 Single-entry replay is supported by `TrustReplayer.replay(TrustLedgerEntry)`.
-Projection rebuild is supported by replaying subject ledger rows in canonical order using `TrustLedgerPort.findBySubject(...)`, starting from the first row's previous snapshot: the outcome retention may have deleted rows before it (section 30).
+Projection rebuild is supported by replaying subject ledger rows in canonical order using `TrustLedgerPort.findBySubject(...)`, starting from the first row's previous snapshot: the outcome retention may have deleted rows before it (section 30). What rows deleted from between or after the ones that are left had added is not in the ledger any more; only the current snapshot has it.
 
 ## 25. Policy and schema versioning
 
@@ -249,7 +249,7 @@ DELETE FROM trust_shadow_outcome_attempts;
 
 The last statement also belongs to a switch back to v1 on the same image. The failed runs are counted per outcome, not per version: an outcome set aside under v2 that has a v1 row is not claimed under v1, so nothing would clear its count and the set-aside gauge would not fall. An outcome that still fails is counted again from its next run.
 
-Once `outcome-history-retention` has deleted rows, the snapshots cannot be rebuilt from the ledger alone: `DELETE FROM trust_snapshot` then also drops the trust of the deleted period, except for reporters with a ledger row left, whose first row carries the snapshot before it.
+Once `outcome-history-retention` has deleted rows, the snapshots cannot be rebuilt from the ledger alone: `DELETE FROM trust_snapshot` then also drops the trust the deleted rows earned. For a reporter with a ledger row left, the first one carries what was deleted before it, and only that.
 
 An image built before `outcome-history-retention` does not know that rows can be missing: once rows have been deleted, it starts a reporter without ledger rows from the initial snapshot at the next outcome, and a reporter with rows left at the next out-of-order one, and stores the result over the kept snapshot. The trust of the deleted period is then lost. Turn the dry run of `outcome-history-retention` off only when no rollback past this release is planned any more.
 
@@ -313,7 +313,8 @@ A user's trust history is kept for 365 days: `outcome-history-retention` deletes
 
 - evidence later than the snapshot adds to it, whether or not the ledger still has a row;
 - out-of-order evidence folds the rows that are left, starting from what the deleted ones had added up to. The masses and the count of a snapshot are sums over the reporter's spots, so that is the locked snapshot less the fold of the rows that are left, wherever in the history the deleted spots lie;
-- after a switch of the policy version the locked snapshot is of the other version. The fold then starts from the snapshot stored with the first row that is left (`previous_snapshot_json`), which knows the deleted rows before that row only.
+- after a switch of the policy version the locked snapshot is of the other version. The fold then starts from the snapshot stored with the first row that is left (`previous_snapshot_json`), which knows the deleted rows before that row only;
+- under `trust-policy-v2`, evidence for a spot whose rows are already deleted (a moderator's rejection more than a year after the spot ended) is added next to what the spot had contributed, not in its place: the rows that say what that was are gone.
 
 ## 31. Backward-compatibility proof
 

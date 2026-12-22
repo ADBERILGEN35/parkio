@@ -287,6 +287,30 @@ class TrustShadowPersistencePostgresIT {
         assertThat(snapshot(recent).effectiveEvidenceCount()).isEqualTo(4);
     }
 
+    /** The reporter's oldest spot is kept because it has not ended; the spots after it go. */
+    @Test
+    void lateEvidenceKeepsTheTrustOfSpotsDeletedAfterOneThatIsKept() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        OutcomeHistoryPeriod year = new OutcomeHistoryPeriod(Duration.ofDays(365), Clock.systemUTC());
+        ValidatedOutcomeForTrust oldest = null;
+        for (int day : List.of(402, 401, 400)) {
+            ValidatedOutcomeForTrust outcome = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                    OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(day)));
+            oldest = oldest == null ? outcome : oldest;
+            assertThat(processor.process(outcome).status()).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+        }
+        jdbc.update("UPDATE parking_spots SET status = 'EXPIRED' WHERE id <> ?", oldest.outcomeRecord().parkingSpotId());
+        assertThat(new OutcomeHistoryRetention(jdbc, ownerFence, transactionManager, year, true, false, 100)
+                .deleteBatch(year.start(), 100)).isEqualTo(4);
+        assertThat(trustLedgerJpa.count()).isEqualTo(1);
+
+        ValidatedOutcomeForTrust late = candidate(fixedReporter(), OutcomeClassification.CONFIRMED_CORRECT,
+                OutcomeReason.COMMUNITY_CLAIM_CONFIRMED, 95, now.minus(Duration.ofDays(401)).minusSeconds(60));
+        assertThat(processor.process(late).status()).isEqualTo(TrustShadowProcessingResult.Status.APPENDED);
+
+        assertThat(snapshot(late).effectiveEvidenceCount()).isEqualTo(4);
+    }
+
     /** An outcome deleted between a claim and the count of its failed run has nothing left to count. */
     @Test
     void aFailedRunOnAnOutcomeThatIsGoneIsNotCountedAndDoesNotFailTheTick() {
