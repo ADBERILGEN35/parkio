@@ -119,7 +119,7 @@ Do this before step 1 of the CORS sequence below.
 
 - `PARKIO_DOMAIN`, `PARKIO_WEB_DOMAIN`, `PARKIO_MEDIA_DOMAIN`: bare public FQDNs —
   no scheme, no `localhost`/`127.0.0.1`/`10.0.2.2`/`*.local`/`example.com`.
-- `VITE_API_BASE_URL`: HTTPS and its host must equal `PARKIO_DOMAIN`.
+- `VITE_API_BASE_URL`: HTTPS, on `PARKIO_DOMAIN` or exactly `https://<PARKIO_WEB_DOMAIN>/api/v1`.
 - `PARKIO_CORS_ALLOWED_ORIGINS`: HTTPS origins only, never `*`;
   `PARKIO_CORS_ALLOW_CREDENTIALS=true` (SPA refresh cookie). Only the app's own origins: auth-service
   lets these origins use the refresh cookie.
@@ -238,7 +238,7 @@ running `deploy-hosted-beta.sh` by hand.
 
 1. **Web runs the production web image.**
    - The profile no longer builds web on the host. It runs the digest pin from `docker/docker-compose.web-release-pin.yml` (`ghcr.io/…/web@sha256:aacf9dc9…`, from PR #91).
-   - That image has production's public configuration baked in, including the API base URL `https://api.parkio.dev`.
+   - That image has production's public configuration baked in, including the API base URL: `https://api.parkio.dev/api/v1`, or `https://app.parkio.dev/api/v1` from D-F4 release 2 on.
    - On a host whose `PARKIO_DOMAIN` is not production's, the hosted-beta web app calls production's API. The edge CSP blocks those calls, or, if it allows them, beta users reach production.
    - The preflight and the smoke checks do not catch this: they check the env file and the API, not the pinned bundle.
    - **The deploy and the rollback now refuse it (H2).** The web API endpoint check compares the bound image's baked `VITE_API_BASE_URL` with the env's, and stops before anything starts ("web API endpoint check failed; nothing was started"). See `docs/operations/container-hardening-inventory.md`.

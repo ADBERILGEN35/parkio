@@ -20,6 +20,9 @@ import web_api_endpoint_guard as guard  # noqa: E402
 
 PROD = "https://api.parkio.dev/api/v1"
 BETA = "https://api.beta.example.com/api/v1"
+# The same environments' API on the web host (D-F4).
+PROD_WEB = "https://app.parkio.dev/api/v1"
+BETA_WEB = "https://app.beta.example.com/api/v1"
 
 
 def bundle_js(api: str = PROD) -> str:
@@ -67,19 +70,23 @@ class FakeDocker:
         raise AssertionError(f"unexpected docker call {args}")
 
 
-def model(image: str = "parkio/web:prod", api=PROD, domain=None) -> dict:
+def model(image: str = "parkio/web:prod", api=PROD, domain=None, web_domain=None) -> dict:
     web = {"image": image}
     if api is not None:
         web["build"] = {"args": {"VITE_API_BASE_URL": api}}
     services = {"web": web}
-    if domain is not None:
-        services["caddy"] = {"environment": {"PARKIO_DOMAIN": domain}}
+    hosts = {"PARKIO_DOMAIN": domain, "PARKIO_WEB_DOMAIN": web_domain}
+    if any(value is not None for value in hosts.values()):
+        services["caddy"] = {"environment": {key: value for key, value in hosts.items() if value is not None}}
     return {"name": "parkio", "services": services}
 
 
 IMAGES = {
     "parkio/web:prod": web_root_tar({"assets/index-a1.js": bundle_js(PROD)}),
     "parkio/web:beta": web_root_tar({"assets/index-a1.js": bundle_js(BETA)}),
+    "parkio/web:prod-web-host": web_root_tar({"assets/index-a1.js": bundle_js(PROD_WEB)}),
+    "parkio/web:beta-web-host": web_root_tar({"assets/index-a1.js": bundle_js(BETA_WEB)}),
+    "parkio/web:both-hosts": web_root_tar({"assets/a.js": bundle_js(PROD), "assets/b.js": bundle_js(PROD_WEB)}),
     "parkio/web:no-root": None,
     "parkio/web:no-env": web_root_tar({"assets/index-a1.js": 'console.log("no env");'}),
     "parkio/web:two-apis": web_root_tar({"assets/a.js": bundle_js(PROD), "assets/b.js": bundle_js(BETA)}),
@@ -117,6 +124,21 @@ class IntendedEndpointTest(unittest.TestCase):
         self.assertEqual(guard.intended_endpoint(model(api=PROD, domain="API.PARKIO.DEV")), PROD)
         with self.assertRaisesRegex(guard.Refused, "does not point at its PARKIO_DOMAIN api.beta.example.com"):
             guard.intended_endpoint(model(api=PROD, domain="api.beta.example.com"))
+
+    def test_or_exactly_the_api_route_of_the_web_host(self):
+        hosts = {"domain": "api.parkio.dev", "web_domain": "APP.parkio.dev "}
+        self.assertEqual(guard.intended_endpoint(model(api=PROD_WEB, **hosts)), PROD_WEB)
+        for api in ("https://app.parkio.dev/v1", "https://app.parkio.dev/api", "https://app.parkio.dev/api/v2",
+                    "https://app.parkio.dev:8443/api/v1", "http://app.parkio.dev/api/v1", "https://app.parkio.dev",
+                    "https://media.parkio.dev/api/v1", "https://app.parkio.dev.example.com/api/v1", BETA, BETA_WEB):
+            with self.subTest(api=api), self.assertRaisesRegex(guard.Refused, "does not point at its PARKIO_DOMAIN"):
+                guard.intended_endpoint(model(api=api, **hosts))
+
+    def test_the_web_host_is_no_way_in_without_both_domains(self):
+        with self.assertRaisesRegex(guard.Refused, "does not point at its PARKIO_DOMAIN"):
+            guard.intended_endpoint(model(api=PROD_WEB, domain="api.parkio.dev"))
+        with self.assertRaisesRegex(guard.Refused, "does not point at its PARKIO_DOMAIN"):
+            guard.intended_endpoint(model(api=PROD_WEB, domain="api.parkio.dev", web_domain=" "))
 
 
 class WebImageTest(unittest.TestCase):
@@ -160,6 +182,47 @@ class CheckTest(unittest.TestCase):
         self.assertIn("--pull", create)
         self.assertEqual(create[create.index("--network") + 1], "none")
         self.assertEqual([call[0] for call in docker.calls], ["create", "cp", "rm"])
+
+    # D-F4: the web app moves from the API host to the web host of the same environment. Neither the
+    # env file nor the image has to change first, and a rollback to the earlier image starts as well.
+    PROD_HOSTS = {"domain": "api.parkio.dev", "web_domain": "app.parkio.dev"}
+
+    def test_both_addresses_of_this_environment_start_with_either_env_value(self):
+        for image, baked in (("parkio/web:prod", PROD), ("parkio/web:prod-web-host", PROD_WEB)):
+            for api in (PROD, PROD_WEB):
+                with self.subTest(image=image, env=api):
+                    result, docker = self.run_check(model(image, api, **self.PROD_HOSTS))
+                    self.assertNotIsInstance(result, guard.Refused, str(result))
+                    self.assertTrue(result.startswith(f"web-api-endpoint-guard: PASS: {image} calls {baked}, "), result)
+                    self.assertEqual(f"the env names {api}" in result, baked != api, result)
+                    self.assertEqual([call[0] for call in docker.calls], ["create", "cp", "rm"])
+
+    def test_another_environments_web_host_is_refused(self):
+        for api, other in ((PROD, PROD_WEB), (PROD_WEB, PROD)):
+            result, _ = self.run_check(model("parkio/web:beta-web-host", api, **self.PROD_HOSTS))
+            self.assert_refused(result, f"was built to call {BETA_WEB}, but this deploy's env intends {api}")
+            self.assert_refused(result, f"Start a web image built for {api} or {other}.")
+        result, _ = self.run_check(model("parkio/web:prod-web-host", BETA, "api.beta.example.com", "app.beta.example.com"))
+        self.assert_refused(result, f"was built to call {PROD_WEB}, but this deploy's env intends {BETA}")
+
+    def test_a_wrong_path_port_or_scheme_on_either_host_is_refused(self):
+        for baked in ("https://app.parkio.dev/v1", "https://app.parkio.dev/api/v2", "http://app.parkio.dev/api/v1",
+                      "https://app.parkio.dev:8443/api/v1", "https://media.parkio.dev/api/v1", "https://api.parkio.dev/v1",
+                      "http://api.parkio.dev/api/v1", "https://app.parkio.dev.example.com/api/v1"):
+            images = {"parkio/web:odd": web_root_tar({"assets/index-a1.js": bundle_js(baked)})}
+            with self.subTest(baked=baked):
+                result, _ = self.run_check(model("parkio/web:odd", PROD_WEB, **self.PROD_HOSTS), images)
+                self.assert_refused(result, f"was built to call {baked}, but this deploy's env intends {PROD_WEB}")
+
+    def test_without_the_web_domain_only_the_envs_own_address_starts(self):
+        for hosts in ({}, {"domain": "api.parkio.dev"}, {"domain": "api.parkio.dev", "web_domain": ""}):
+            with self.subTest(hosts=hosts):
+                result, _ = self.run_check(model("parkio/web:prod-web-host", PROD, **hosts))
+                self.assert_refused(result, f"was built to call {PROD_WEB}, but this deploy's env intends {PROD}")
+
+    def test_a_bundle_with_both_addresses_is_ambiguous(self):
+        self.assert_refused(self.run_check(model("parkio/web:both-hosts", PROD_WEB, **self.PROD_HOSTS))[0],
+                            "ambiguous API base URL")
 
     def test_an_unreadable_bundle_is_refused(self):
         self.assert_refused(self.run_check(model("parkio/web:no-root"))[0], "cannot copy /usr/share/nginx/html out of")

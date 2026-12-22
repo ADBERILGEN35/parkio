@@ -452,10 +452,10 @@ case "$ACME" in
   *) fail "PARKIO_ACME_EMAIL" "'$ACME' is not an email address" "set a monitored mailbox" ;;
 esac
 
-# The web build calls the API on the API host (today), or on the web host's /api route, which the edge
-# proxies to the gateway with the API host's rules (docker/caddy/Caddyfile). The second form is the
-# release-2 switch of docs/operations/web-same-origin-api.md: it is valid only once an edge that has
-# the route is live. Anything else is refused.
+# The web build calls the API on the web host's /api route, which the edge proxies to the gateway with
+# the API host's rules (docker/caddy/Caddyfile, docs/operations/web-same-origin-api.md). The env file
+# names the API host, the form that every deploy tree accepts; the web host's route is valid as well.
+# Anything else is refused.
 if require_https_url VITE_API_BASE_URL; then
   API_URL=$(env_get VITE_API_BASE_URL)
   API_HOST=$(printf '%s\n' "$API_URL" | sed -e 's|^https://||' -e 's|[/?].*$||')
@@ -479,7 +479,7 @@ if [ "$DEPLOYMENT_PROFILE" = "azure-hosted-beta" ]; then
   fi
   case "$(env_get VITE_API_BASE_URL)" in
     https://api.parkio.dev/api/v1|https://app.parkio.dev/api/v1) ok ;;
-    *) fail "VITE_API_BASE_URL" "Azure hosted beta must use the canonical API URL or the web host's API route" "set VITE_API_BASE_URL=https://api.parkio.dev/api/v1 (or https://app.parkio.dev/api/v1 once the edge serves it)" ;;
+    *) fail "VITE_API_BASE_URL" "Azure hosted beta must use the canonical API URL or the web host's API route" "set VITE_API_BASE_URL=https://api.parkio.dev/api/v1 (every deploy tree accepts it, also with a web image built for https://app.parkio.dev/api/v1)" ;;
   esac
   if [ "$(env_get VITE_WAITLIST_INTAKE_MODE)" != "api" ]; then
     fail "VITE_WAITLIST_INTAKE_MODE" "Azure web must explicitly use API-backed waitlist intake" "set VITE_WAITLIST_INTAKE_MODE=api"

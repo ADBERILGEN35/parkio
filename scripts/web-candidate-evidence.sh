@@ -21,9 +21,10 @@
 #         docker/build-push-action. In CI both use a builder from the same pinned
 #         docker/setup-buildx-action. Elsewhere the current builder is used. Either way it is recorded.
 #       * The image is loaded into the local daemon only and never pushed.
-#   - Run: the image on 127.0.0.1 only, with the CSP origins of the production model
-#     (api.parkio.dev, media.parkio.dev). The container must run exactly the built image id. The
-#     suites mock the API and abort every other host.
+#   - Run: the image on 127.0.0.1 only, with the CSP connect-src of the production model plus the web
+#     host by name: in production the API is on the page's own origin ('self'), here the page is on
+#     127.0.0.1 and the image still calls https://app.parkio.dev/api/v1. The container must run exactly
+#     the built image id. The suites mock the API and abort every other host.
 #   - Suites, each a gate:
 #       a11y-web          CL-F30: axe-core (WCAG 2.0/2.1/2.2 A and AA) and the keyboard walk on the
 #                         populated pages, in Turkish and English (playwright.a11y.config.ts).
@@ -92,7 +93,7 @@ trap cleanup EXIT
 # release.yml's "Load hosted-beta web release bake profile" step: it sources the bake file and checks
 # it against the hosted-beta live contract. This reads the bake the same way, in a clean subshell.
 WEB_APP_ENV="${WEB_APP_ENV:-hosted-beta}"
-WEB_API_BASE_URL="${WEB_API_BASE_URL:-https://api.parkio.dev/api/v1}"
+WEB_API_BASE_URL="${WEB_API_BASE_URL:-https://app.parkio.dev/api/v1}"
 declare -A bake=()
 while IFS='=' read -r key value; do
   bake["$key"]="$value"
@@ -172,7 +173,8 @@ docker buildx inspect >"$OUT/builder.txt" 2>&1 || true
 fi
 
 docker run -d --pull never --name "$NAME" --label parkio.task=web-candidate-evidence -p "127.0.0.1:$PORT:80" \
-  -e PARKIO_DOMAIN=api.parkio.dev -e PARKIO_MEDIA_DOMAIN=media.parkio.dev "$TAG" >/dev/null
+  -e PARKIO_WEB_CSP_CONNECT_SRC="'self' https://app.parkio.dev https://api.parkio.dev https://media.parkio.dev https://api.maptiler.com" \
+  "$TAG" >/dev/null
 built_id="$(docker image inspect -f '{{.Id}}' "$TAG")"
 served_id="$(docker inspect -f '{{.Image}}' "$NAME")"
 printf '%s\n' "$served_id" >"$OUT/container-image-id.txt"

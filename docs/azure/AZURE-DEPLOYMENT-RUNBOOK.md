@@ -127,7 +127,7 @@ api.parkio.dev   -> <PUBLIC_IP>
 media.parkio.dev -> <PUBLIC_IP>
 ```
 
-Web and mobile hosted-beta builds both use `https://api.parkio.dev/api/v1`. The mobile artifact gate rejects the retired `beta-api.parkio.dev` hostname.
+Web hosted-beta builds use `https://app.parkio.dev/api/v1` (same origin as the page, `docs/operations/web-same-origin-api.md`), mobile builds `https://api.parkio.dev/api/v1`. The mobile artifact gate rejects the retired `beta-api.parkio.dev` hostname.
 
 ## 5. SSH and data-disk mount
 

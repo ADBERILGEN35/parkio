@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BAKE="${PARKIO_WEB_BAKE:-$ROOT/docker/web-hosted-beta.release-bake.env}"
 [ -f "$BAKE" ] || { echo "FAIL: bake file $BAKE not found" >&2; exit 2; }
 WEB_APP_ENV="${WEB_APP_ENV:-hosted-beta}"
-WEB_API_BASE_URL="${WEB_API_BASE_URL:-https://api.parkio.dev/api/v1}"
+WEB_API_BASE_URL="${WEB_API_BASE_URL:-https://app.parkio.dev/api/v1}"
 declare -A bake=()
 while IFS='=' read -r key value; do bake["$key"]="$value"; done < <(
   env -i PATH="$PATH" bash -c 'set -a; . "$1"; set +a; for k in $(compgen -v VITE_); do printf "%s=%s\n" "$k" "${!k}"; done' bake "$BAKE")

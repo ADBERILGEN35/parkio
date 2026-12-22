@@ -7,9 +7,10 @@
 #   parkio_web_api_endpoint_check CONFIG_JSON [BINDING_OVERRIDE]
 #       CONFIG_JSON is the rendered `docker compose config --format json`, and BINDING_OVERRIDE the
 #       file parkio_web_guard_bind wrote, if any. It returns:
-#         0 when the web image bakes exactly the API base URL the model's env intends (web's
-#           VITE_API_BASE_URL build argument, whose host must be PARKIO_DOMAIN when the model sets
-#           it), or when the model has no web service;
+#         0 when the web image bakes exactly one API base URL and it is the one the model's env
+#           intends (web's VITE_API_BASE_URL build argument, on PARKIO_DOMAIN or exactly
+#           https://<PARKIO_WEB_DOMAIN>/api/v1) or the other of these two addresses of the same
+#           environment (D-F4), or when the model has no web service;
 #         1 otherwise, and the caller must not start anything.
 #       Without a binding override (the web map guard's own break-glass skipped it), the image the
 #       model's services.web names is read instead.

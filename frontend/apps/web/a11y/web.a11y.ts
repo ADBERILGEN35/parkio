@@ -205,7 +205,7 @@ async function installMocks(
 ) {
   await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
   // Nothing leaves the machine: every other host is aborted. Later routes take precedence, so the API
-  // mock below still answers a built image's https://api.parkio.dev/api/v1 calls.
+  // mock below still answers a built image's https://app.parkio.dev/api/v1 calls.
   await page.route(
     (url) => url.hostname !== 'localhost' && url.hostname !== '127.0.0.1',
     (route) => route.abort(),

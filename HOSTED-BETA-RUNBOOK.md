@@ -444,7 +444,7 @@ Must pass:
 - Domains are bare public FQDNs.
 - URLs are HTTPS where public.
 - CORS is explicit and not `*`.
-- `VITE_API_BASE_URL` points to the public API domain.
+- `VITE_API_BASE_URL` points to the public API domain, or to the web host's `/api/v1`.
 - Media public endpoint equals `https://<PARKIO_MEDIA_DOMAIN>`.
 - Email provider is `resend`, push provider is `expo`.
 - OpenAPI disabled, token logging disabled, Smart Return test hooks disabled.
