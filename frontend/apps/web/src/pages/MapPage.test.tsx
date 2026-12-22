@@ -2296,6 +2296,63 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
     });
   });
 
+  describe('while the search after an empty one runs (WM-7)', () => {
+    /** Answers the first search at once and holds the ones `held` picks until the test lets them go. */
+    function serveNearby(path: string, held: (query: URLSearchParams) => boolean, rows: unknown[]) {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}${path}`, async ({ request }) => {
+          if (!held(new URL(request.url).searchParams)) return HttpResponse.json([]);
+          await gate;
+          return HttpResponse.json(rows);
+        }),
+      );
+      return () => release();
+    }
+
+    it('shows the car parks of a wider radius as loading, not as missing, and keeps the keyboard', async () => {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+      const answer = serveNearby('/parking/facilities/nearby', (query) => query.get('radiusMeters') === '10000', [
+        makeMunicipalFacility({ id: 'wide', displayName: 'Uzak Otopark' }),
+      ]);
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      const user = userEvent.setup();
+      expect(await screen.findByTestId('municipal-facility-empty')).toHaveTextContent(/within 5 km/i);
+      await expectSettledMapSheetSummary(/No visible results/);
+
+      await user.click(screen.getByTestId('municipal-radius-expand'));
+
+      expect(await screen.findByTestId('municipal-facility-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('municipal-facility-empty')).not.toBeInTheDocument();
+      expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent('Searching nearby…');
+      expect(screen.getByTestId('municipal-radius-select')).toBeEnabled();
+      // The pressed button is gone: the focus stays in its list, at the top.
+      expect(screen.getByTestId('municipal-facility-results')).toHaveFocus();
+
+      answer();
+      expect(await screen.findByText('Uzak Otopark')).toBeInTheDocument();
+      expect(screen.queryByTestId('municipal-facility-loading')).not.toBeInTheDocument();
+    });
+
+    it('shows the spots of the next place as loading, not as missing', async () => {
+      const answer = serveNearby('/parking/spots/nearby', (query) => query.get('lat') === '41.5', [spot]);
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      expect(await screen.findByText('No spots nearby', { selector: 'h1,h2,h3,p' })).toBeInTheDocument();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      expect(await screen.findByRole('status', { name: 'Searching nearby spots' })).toBeInTheDocument();
+      expect(screen.queryByText('No spots nearby')).not.toBeInTheDocument();
+      expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent('Searching nearby…');
+
+      answer();
+      expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+    });
+  });
+
   it('shows municipal empty state without hiding community spots', async () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),

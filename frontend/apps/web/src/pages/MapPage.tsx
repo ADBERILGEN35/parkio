@@ -97,6 +97,7 @@ import {
   type SpotSort,
 } from '@/lib/spotDiscovery';
 import {
+  awaitsFirstRows,
   formatDiscoveryChromeCtaLabel,
   formatDiscoveryChromeSummary,
   resolveMapDiscoveryChrome,
@@ -1668,6 +1669,8 @@ function MapView({
     if (communityRefreshFailed) void search.refetch();
     if (municipalRefreshFailed) void municipalSearch.refetch();
   };
+  const communityPending = awaitsFirstRows(search, spotsWithDistance.length);
+  const municipalPending = awaitsFirstRows(municipalSearch, municipalFacilities.length);
   const discoveryChrome = useMemo(
     () =>
       resolveMapDiscoveryChrome({
@@ -1675,13 +1678,13 @@ function MapView({
         communityLayerVisible,
         municipalLayerVisible,
         hasSearchParams: params !== null,
-        communityPending: search.isPending,
+        communityPending,
         // A failed refetch keeps the cached results on screen (#669); the summary describes
         // them, and the result lists say the refresh failed.
         communityError: communityLoadFailed,
         communityVisibleCount: visibleSpots.length,
         communityTotalCount: spotsWithDistance.length,
-        municipalPending: municipalSearch.isPending,
+        municipalPending,
         municipalError: municipalLoadFailed,
         municipalVisibleCount: visibleMunicipalFacilities.length,
         municipalTotalCount: municipalFacilities.length,
@@ -1691,11 +1694,11 @@ function MapView({
       communityLayerVisible,
       municipalLayerVisible,
       params,
-      search.isPending,
+      communityPending,
       communityLoadFailed,
       visibleSpots.length,
       spotsWithDistance.length,
-      municipalSearch.isPending,
+      municipalPending,
       municipalLoadFailed,
       visibleMunicipalFacilities.length,
       municipalFacilities.length,
