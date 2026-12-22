@@ -6,7 +6,8 @@ import type { AuthStore } from '@/auth/auth-store';
  * storage, which the browser empties when the tab closes, and never holds the photo.
  *
  * It belongs to the account that wrote it: {@link guardShareDraft} removes it when another account
- * signs in, and when its own signs out, in whichever tab.
+ * signs in, and on "Sign out" in whichever tab. "Sign out of all devices" elsewhere looks like a
+ * session the server ended: then it waits for its own account, until the tab closes.
  */
 const SHARE_DRAFT_KEY = 'parkio.shareDraft';
 

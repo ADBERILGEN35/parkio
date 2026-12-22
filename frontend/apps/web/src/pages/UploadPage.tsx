@@ -547,7 +547,7 @@ export function UploadPage() {
   };
 
   // The server ended the session under the wizard: the details stay for the user's return, the
-  // photo does not (D-P19). lib/shareDraft keeps nothing over a sign-out, in this tab or another.
+  // photo does not (D-P19). lib/shareDraft says who may find them, and when they go.
   useEffect(
     () =>
       authStore.subscribe((state, previous) => {
