@@ -61,6 +61,7 @@
   "geoPendingDefaultCenter": "Your location is taking a while, so parking around the Izmir city centre is shown for now. You can search elsewhere.",
   "selectedSpotGone": "The spot you selected is no longer listed. It may have expired or been taken.",
   "geoDenied": "Location permission was not granted. You can search manually.",
+  "geoApproximate": "Your location is only approximate. Search for a place for more accurate results.",
   "geoFailed": "We could not determine your location. You can search manually.",
   "mapUnavailableTitle": "The map couldn't load.",
   "mapUnavailableBody": "Search results stay available in the list.",

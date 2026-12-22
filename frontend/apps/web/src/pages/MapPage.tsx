@@ -46,6 +46,7 @@ import { DiscoveryResults } from '@/components/map/DiscoveryResults';
 import { MapLayerVisibilityControls } from '@/components/map/MapLayerVisibilityControls';
 import { MunicipalFacilityResults } from '@/components/map/MunicipalFacilityResults';
 import {
+  APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
   LOCATED_ZOOM,
@@ -1531,9 +1532,10 @@ function MapView({
           if (!optional) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
+          const approximate = position.coords.accuracy > APPROXIMATE_POSITION_METERS;
           setValue('lat', lat, { shouldValidate: true });
           setValue('lng', lng, { shouldValidate: true });
-          setMapZoom(LOCATED_ZOOM);
+          setMapZoom(approximate ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM);
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
           // A selection restored from the URL keeps the phone sheet down for its preview, and a late
@@ -1545,6 +1547,10 @@ function MapView({
               automatic: initial,
             },
           );
+          if (approximate) {
+            setGeoStatus('error');
+            setGeoError(t('geoApproximate'));
+          }
         },
         (error) => {
           if (initial) setFirstPositionPending(false);
@@ -1560,7 +1566,7 @@ function MapView({
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue],
+    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue, t],
   );
 
   // One bounded wait for the first position (E2E-WB-36): when it ends with no answer, the map searches

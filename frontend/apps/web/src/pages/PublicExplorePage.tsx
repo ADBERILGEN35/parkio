@@ -12,6 +12,7 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
 import {
+  APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
   DEFAULT_PICKER_ZOOM,
@@ -111,6 +112,8 @@ export function PublicExplorePage() {
   const [discoveryOrigin, setDiscoveryOrigin] = useState<LatLng>(DEFAULT_MAP_CENTER);
   /** Real browser geolocation only — null until locate succeeds. */
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  /** The zoom for that position: a street, or the city when the position is only approximate. */
+  const [userLocationZoom, setUserLocationZoom] = useState(LOCATED_ZOOM);
   /** Searched destination — independent of userLocation. */
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(
     null,
@@ -311,13 +314,13 @@ export function PublicExplorePage() {
     if (userLocation) {
       setDiscoveryOrigin(userLocation);
       setMapCenter(userLocation);
-      setMapZoom(LOCATED_ZOOM);
+      setMapZoom(userLocationZoom);
     } else {
       setDiscoveryOrigin(DEFAULT_MAP_CENTER);
       setMapCenter(DEFAULT_MAP_CENTER);
       setMapZoom(DEFAULT_MAP_ZOOM);
     }
-  }, [selectedDestination, userLocation]);
+  }, [selectedDestination, userLocation, userLocationZoom]);
 
   const selectDestination = useCallback((result: GeocodeResult) => {
     const next: SelectedDestination = {
@@ -333,6 +336,7 @@ export function PublicExplorePage() {
     setMapCenter({ lat: next.lat, lng: next.lng });
     setMapZoom(DESTINATION_ZOOM);
     setSelectedId(null);
+    setLocationFeedback(null);
   }, []);
 
   const searchThisArea = () => {
@@ -349,6 +353,7 @@ export function PublicExplorePage() {
     setMapCenter(next);
     setDiscoveryOrigin(next);
     setSelectedId(null);
+    setLocationFeedback(null);
   };
 
   const locate = useCallback(async () => {
@@ -374,12 +379,16 @@ export function PublicExplorePage() {
       lat: Number(result.latitude.toFixed(6)),
       lng: Number(result.longitude.toFixed(6)),
     };
+    const approximate = result.accuracy > APPROXIMATE_POSITION_METERS;
+    const zoom = approximate ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM;
+    if (approximate) setLocationFeedback(t('map:geoApproximate'));
     // Locate means "parking around me" — clear any active destination.
     setSelectedDestination(null);
     setSearchResetKey((key) => key + 1);
     setUserLocation(next);
+    setUserLocationZoom(zoom);
     setMapCenter(next);
-    setMapZoom(LOCATED_ZOOM);
+    setMapZoom(zoom);
     setRecenterRequest((request) => request + 1);
     setDiscoveryOrigin(next);
     setSelectedId(null);

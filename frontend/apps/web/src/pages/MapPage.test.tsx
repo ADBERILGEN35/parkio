@@ -53,7 +53,10 @@ const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 // What the page told the map about its panels in the last render.
-const stubMapProps = vi.hoisted(() => ({ last: {} as { centerInUncovered?: boolean }, tileNotice: false }));
+const stubMapProps = vi.hoisted(() => ({
+  last: {} as { centerInUncovered?: boolean; zoom?: number },
+  tileNotice: false,
+}));
 
 // Leaflet can't render in jsdom; stub the map. It exposes the resolved center so
 // the fallback viewport can be asserted, plus a button that simulates clicking
@@ -83,7 +86,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     parkedCarFocusRequest,
     centerInUncovered,
     tileNoticeTarget,
+    zoom,
   }: {
+    zoom?: number;
     parkedCarFocusRequest?: { latitude: number; longitude: number } | null;
     centerInUncovered?: boolean;
     tileNoticeTarget?: HTMLElement | null;
@@ -108,7 +113,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
-    stubMapProps.last = { centerInUncovered };
+    stubMapProps.last = { centerInUncovered, zoom };
     fanOutRequests.push(fanOutMunicipalMarkers);
     communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
@@ -640,6 +645,45 @@ describe('MapPage', () => {
       });
 
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.45,27.2');
+    });
+  });
+
+  describe('a position the browser knows only roughly (WM-22)', () => {
+    const approximate = 'Your location is only approximate. Search for a place for more accurate results.';
+
+    async function openAt(accuracy: number) {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2, accuracy } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />);
+      await waitFor(() => expect(searched).toEqual(['?lat=38.5&lng=27.2']));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+    }
+
+    it('searches there, but shows the city instead of a street, and says so until the next search', async () => {
+      await openAt(5_000);
+
+      expect(stubMapProps.last.zoom).toBe(12);
+      expect(screen.getByText(approximate)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.queryByText(approximate)).not.toBeInTheDocument();
+    });
+
+    it.each([30, 1_000])('shows the street of a position known to %d m', async (accuracy) => {
+      await openAt(accuracy);
+
+      expect(stubMapProps.last.zoom).toBe(15);
+      expect(screen.queryByText(approximate)).not.toBeInTheDocument();
     });
   });
 

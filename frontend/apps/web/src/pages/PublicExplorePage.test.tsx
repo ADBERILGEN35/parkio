@@ -210,12 +210,12 @@ function discoveryResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function grantedPosition(lat: number, lng: number): GeolocationPosition {
+function grantedPosition(lat: number, lng: number, accuracy = 10): GeolocationPosition {
   return {
     coords: {
       latitude: lat,
       longitude: lng,
-      accuracy: 10,
+      accuracy,
       altitude: null,
       altitudeAccuracy: null,
       heading: null,
@@ -720,6 +720,65 @@ describe('PublicExplorePage', () => {
     expect(located.lng).toBe('27.2');
     expect(Number(located.limit)).toBeLessThanOrEqual(6);
     expect(Number(located.radiusMeters)).toBeLessThanOrEqual(5000);
+  });
+
+  it.each([
+    [5_000, 12, true],
+    [1_000, 15, false],
+    [30, 15, false],
+  ])('shows a position known to %d m at zoom %d and says when it is only approximate (WM-22)', async (accuracy, zoom, said) => {
+    getCurrentPosition.mockImplementation((success: PositionCallback) => {
+      success(grantedPosition(38.45, 27.2, accuracy));
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await screen.findByTestId('public-explore-map');
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+
+    await waitFor(() => expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 }));
+    expect(mapRenders.at(-1)?.zoom).toBe(zoom);
+    const feedback = screen.queryByTestId('public-explore-location-feedback');
+    if (!said) {
+      expect(feedback).not.toBeInTheDocument();
+      return;
+    }
+    expect(feedback).toHaveTextContent(
+      'Your location is only approximate. Search for a place for more accurate results.',
+    );
+
+    // It speaks of the search around the position only.
+    await userEvent.click(screen.getByTestId('user-drags-map'));
+    await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+    expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+  });
+
+  it('goes back to an approximate position at city level when the destination is cleared (WM-22)', async () => {
+    getCurrentPosition.mockImplementation((success: PositionCallback) => {
+      success(grantedPosition(38.45, 27.2, 5_000));
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      http.get(`${API_BASE}/public/geocoding/search`, () =>
+        HttpResponse.json({
+          results: [
+            { id: 'dest-1', displayName: 'Forum Bornova', primary: 'Forum Bornova', secondary: 'Bornova, İzmir', lat: 38.46, lng: 27.22 },
+          ],
+        }),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await screen.findByTestId('public-explore-map');
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+    await screen.findByTestId('public-explore-location-feedback');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum');
+    await userEvent.click(await screen.findByRole('option', { name: /Forum Bornova/ }));
+    expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('place-search-clear'));
+
+    expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.45, lng: 27.2 }, zoom: 12 });
   });
 
   describe('while locate waits for its answer (WM-2)', () => {
