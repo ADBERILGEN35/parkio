@@ -57,7 +57,8 @@ This service follows clean architecture. Source lives under
   **gateway** for per-request account-status enforcement (a JWT proves identity, not
   that the account is still active). It returns only the id + account `status`
   (`ACTIVE`/`SUSPENDED`/`BANNED`) — **no** profile data — and a missing profile yields
-  `404` (the gateway treats that as non-active, failing closed). These `/internal/**`
+  `404` (the gateway then refuses the request with `503 ACCOUNT_SETUP_PENDING`, a state
+  the apps retry: a new account has no profile for a moment). These `/internal/**`
   paths are **not** routed by the gateway (it forwards only `/api/v1/**`), so they are
   reachable only on the internal network and must never be exposed publicly
   (ai-context/07).
@@ -77,7 +78,8 @@ change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`
   user (#721; `docs/operations/disaster-recovery-runbook.md`).
 - `PreferredLocaleChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
   whenever `preferredLocale` changes (`PATCH /api/v1/users/me/preferences`), so the account
-  language outside this service can follow the app language. No consumer yet (auth-service planned).
+  language outside this service can follow the app language: auth-service consumes it for the
+  language of its e-mails.
 
 ## Moderation account status (suspend / restore)
 

@@ -138,10 +138,12 @@ closes that gap and cuts the revocation lag from the token TTL down to a short c
    `{ userId, sessionEpoch }` and is **internal-only** (the gateway routes only
    `/api/v1/**`, so `/internal/**` is never publicly reachable) and additionally guarded
    by the `X-Gateway-Auth` shared secret.
-4. **Stale epoch → revoked.** If the token's epoch is **below** the current epoch the
-   request is rejected with `401` (`code: TOKEN_REVOKED`). auth-service bumps the epoch on
-   refresh-token reuse detection, logout-all and suspension, so all of that user's
-   outstanding access tokens stop working within the cache TTL.
+4. **Different epoch → revoked.** If the token's epoch is **not equal** to the current
+   epoch the request is rejected with `401` (`code: TOKEN_REVOKED`). auth-service bumps the
+   epoch on refresh-token reuse detection, logout-all and suspension, so all of that user's
+   outstanding access tokens stop working within the cache TTL. A token can also carry a
+   **higher** epoch than the current one: after the auth database was restored from a backup.
+   Such a token is refused as well, and the person signs in again.
 5. **Missing claim → epoch 0.** A legacy token issued before epochs existed has no claim;
    it is treated as epoch 0, so it keeps working until the user's first epoch bump (no
    forced logout on deploy). The epoch is never client-controlled — it comes from the
@@ -169,14 +171,22 @@ env-overridable via `PARKIO_AUTH_SERVICE_URI`, `PARKIO_SESSION_EPOCH_CACHE_TTL`,
 | Path prefix                 | Target                  | Access            |
 |-----------------------------|-------------------------|-------------------|
 | `/api/v1/auth/**`           | `auth-service`          | mixed¹            |
+| `/api/v1/account/**`        | `auth-service`          | authenticated     |
+| `/api/v1/admin/**`          | `auth-service`          | `ADMIN`           |
 | `/api/v1/users/**`          | `user-service`          | authenticated     |
-| `/api/v1/parking/**`        | `parking-service`       | authenticated     |
+| `/api/v1/places/**`         | `user-service`          | authenticated     |
+| `/api/v1/parking/**`        | `parking-service`       | authenticated; `GET /review-queue` needs `MODERATOR`/`ADMIN` |
+| `/api/v1/geocoding/**`      | `parking-service`       | authenticated     |
+| `GET /api/v1/public/explore/facilities`, `GET /api/v1/public/geocoding/search` | `parking-service` | public while `PARKIO_PUBLIC_EXPLORE_ENABLED` is on (default off), else authenticated |
 | `/api/v1/media/**`          | `media-service`         | authenticated     |
 | `/api/v1/gamification/**`   | `gamification-service`  | authenticated     |
 | `/api/v1/notifications/**`  | `notification-service`  | authenticated     |
 | `/api/v1/moderation/**`     | `moderation-service`    | mixed²            |
 | `/api/v1/ai-validations/**` | `ai-validation-service` | `MODERATOR`/`ADMIN`³ |
 | `/api/v1/analytics/**`      | `analytics-service`     | mixed⁴            |
+| `/api/v1/waitlist/**`       | the gateway itself      | `POST` to sign up, `confirm`, `withdraw` and `resend` public; `export` and `admin/**` `ADMIN` |
+
+Wherever `ADMIN` or `MODERATOR` is named here and below, `SUPER_ADMIN` passes too.
 
 ¹ Public: `POST /api/v1/auth/register`, `login`, `verify-email`, `resend-verification`,
 `forgot-password`, `reset-password`, `reset-password/check`, `appeal-session`, `refresh-token`,
@@ -216,7 +226,10 @@ depth, independent of each service's own per-endpoint checks. Rules are first-ma
 | `GET  /api/v1/moderation/cases/me`     | any authenticated user   |
 | `POST /api/v1/moderation/appeals`      | any authenticated user   |
 | `*    /api/v1/moderation/**` (else)    | `MODERATOR` or `ADMIN`⁵  |
+| `GET  /api/v1/parking/review-queue`    | `MODERATOR` or `ADMIN`   |
 | `GET  /api/v1/analytics/users/**`      | any authenticated user (owner) |
+| `GET  /api/v1/waitlist/export`, `* /api/v1/waitlist/admin/**` | `ADMIN`⁶ |
+| `*    /api/v1/admin/**`                | `ADMIN`                  |
 | `*    /api/v1/analytics/**` (else)     | `ADMIN`                  |
 | `*    /api/v1/ai-validations/**`       | `MODERATOR` or `ADMIN`   |
 | everything else                        | any authenticated user   |
@@ -226,6 +239,8 @@ depth, independent of each service's own per-endpoint checks. Rules are first-ma
 `resolveAppeal`) are gated `ADMIN`-only in moderation-service (controller + service),
 because the edge cannot authorize on the request body. This is intentional
 defense-in-depth, not a gap: no account-level effect is reachable by a `MODERATOR`.
+⁶ The gateway serves the waitlist itself, outside the gateway filter chain:
+`WaitlistAdminSecurityWebFilter` checks token, role, session epoch and account status there.
 
 A request lacking the required role is rejected at the edge with a consistent `403`
 `ApiError` (`code: FORBIDDEN`) carrying the correlation id as `traceId`; it never
@@ -261,9 +276,14 @@ reaches the downstream service.
 
   | Tier (routes)                        | replenish/s | burst | env vars |
   |--------------------------------------|------------:|------:|----------|
-  | auth login/register (`/auth/**`)     | 5           | 10    | `PARKIO_RL_AUTH_REPLENISH` / `_BURST` |
+  | auth login/register (`/auth/**`), account deletion (`/account/**`) | 5 | 10 | `PARKIO_RL_AUTH_REPLENISH` / `_BURST` |
   | media upload (`/media/**`)           | 2           | 5     | `PARKIO_RL_MEDIA_REPLENISH` / `_BURST` |
   | parking create/verify/claim (`/parking/**`) | 10   | 20    | `PARKIO_RL_PARKING_REPLENISH` / `_BURST` |
+  | geocoding (`/geocoding/**`)          | 5           | 10    | `PARKIO_RL_GEOCODING_REPLENISH` / `_BURST` |
+  | administration (`/admin/**`)         | 20          | 40    | `PARKIO_RL_ADMIN_REPLENISH` / `_BURST` |
+  | places (`/places/**`)                | 30          | 40    | `PARKIO_RL_DEFAULT_REPLENISH` / `_BURST` |
+  | public explore (`/public/explore/facilities`) | 1  | 5     | `PARKIO_RL_PUBLIC_EXPLORE_REPLENISH` / `_BURST` |
+  | public place search (`/public/geocoding/search`) | 1 | 5   | `PARKIO_RL_PUBLIC_GEOCODING_REPLENISH` / `_BURST` |
   | general authenticated APIs           | 30          | 60    | `PARKIO_RL_DEFAULT_REPLENISH` / `_BURST` |
 
   **Redis dependency / failure behaviour.** Rate limiting requires Redis
