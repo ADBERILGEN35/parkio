@@ -327,7 +327,7 @@
       "confirmBody": "Yalnızca bu park oturumunu yanlışlıkla başlattıysanız iptal edin. Kayıtlı park kaydı iptal edilir.",
       "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
       "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
-      "undoUntil": "Yanlışlıkla mı işaretlediniz? {{time}} saatine kadar iptal ederseniz park yeri yeniden açılır.",
+      "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
       "confirmCta": "İptali onayla",
       "busy": "İptal ediliyor…",
       "success": "Park oturumu iptal edildi.",

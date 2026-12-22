@@ -38,6 +38,7 @@ describe('FriendlyApiErrorMessage for an expected refusal', () => {
 
   it.each([
     ['a refusal the page has no sentence for', 409, () => null],
+    ['a session that was not accepted', 401, () => 'Something mapped.'],
     ['a server failure', 503, () => 'Something mapped.'],
   ])('keeps the code and the trace id on %s', (_, status, mapper) => {
     renderWithProviders(<FriendlyApiErrorMessage error={refusal(status)} mapper={mapper} />);

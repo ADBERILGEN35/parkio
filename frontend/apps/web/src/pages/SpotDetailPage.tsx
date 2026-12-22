@@ -806,7 +806,6 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
     });
   };
 
-
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">

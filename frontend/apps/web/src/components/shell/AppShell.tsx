@@ -7,9 +7,11 @@ import { useHeldParkingSession } from '@/data/hooks/useHeldParkingSession';
 import { DesktopNav } from './DesktopNav';
 import { MobileNav } from './MobileNav';
 
+// Only a driver with a running record downloads the bar, and has mostly done so on the map: it is part
+// of the card's file, as a file of its own is so small that the build folds it into the start-up files.
 // The bar is an extra: when its file cannot be loaded, the page goes on without it.
 const ActiveParkingBar = lazy<ComponentType<{ session: ParkingSessionResponse }>>(() =>
-  import('@/components/parking/ActiveParkingBar').then(
+  import('@/components/parking/ActiveParkingSessionCard').then(
     (module) => ({ default: module.ActiveParkingBar }),
     () => ({ default: () => null }),
   ),
