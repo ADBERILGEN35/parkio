@@ -263,6 +263,25 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
+  it('keeps the retry of a car park that never loaded on screen: only a press asks again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+        hits += 1;
+        return HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 });
+      }),
+    );
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 5_000 });
+    retry.focus();
+    const asked = hits;
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(65_000)));
+    expect(hits).toBe(asked);
+    expect(retry).toHaveFocus();
+  });
+
   it('asks again while it stays open, and stops once the car park is gone (WM-20)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let hits = 0;

@@ -94,8 +94,10 @@ export function useMunicipalFacilityDetailQuery(
   return useQuery({
     ...municipalFacilityDetailQueryOptions(sdk, facilityId ?? ''),
     enabled: (options?.enabled ?? true) && Boolean(facilityId),
-    // A car park that is gone stays gone.
-    refetchInterval: (query) => (isNotFound(query.state.error) ? false : DISCOVERY_REFETCH_INTERVAL_MS),
+    // A car park that is gone stays gone. One that never loaded waits for a press: each new read would
+    // take its error and the retry off the screen.
+    refetchInterval: (query) =>
+      query.state.data === undefined || isNotFound(query.state.error) ? false : DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 
