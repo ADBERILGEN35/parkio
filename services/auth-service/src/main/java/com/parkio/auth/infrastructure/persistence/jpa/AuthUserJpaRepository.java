@@ -5,6 +5,7 @@ import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.infrastructure.persistence.entity.AuthUserEntity;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.LockModeType;
@@ -32,6 +33,16 @@ public interface AuthUserJpaRepository
     Optional<AuthUserEntity> findByEmailVerificationTokenHash(String tokenHash);
 
     boolean existsByEmail(String email);
+
+    @Query("SELECT u.id AS id, u.email AS email FROM AuthUserEntity u WHERE u.id IN :ids AND u.status NOT IN :excluded")
+    List<EmailOfUser> findEmails(@Param("ids") Collection<UUID> ids,
+                                 @Param("excluded") Collection<AuthUserStatus> excluded);
+
+    interface EmailOfUser {
+        UUID getId();
+
+        String getEmail();
+    }
 
     long countByStatus(AuthUserStatus status);
 

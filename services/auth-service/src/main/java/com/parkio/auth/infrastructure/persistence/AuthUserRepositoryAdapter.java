@@ -15,9 +15,11 @@ import com.parkio.auth.domain.EmailLocale;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -90,6 +92,13 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
     }
 
     @Override
+    public Map<UUID, String> findEmails(Collection<UUID> ids) {
+        return ids.isEmpty() ? Map.of() : jpa.findEmails(ids, ERASURE_LOCKED).stream()
+                .collect(Collectors.toMap(AuthUserJpaRepository.EmailOfUser::getId,
+                        AuthUserJpaRepository.EmailOfUser::getEmail));
+    }
+
+    @Override
     public long count() {
         return jpa.count();
     }
@@ -140,7 +149,7 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
             String emailFilter = firstNonBlank(query.emailContains(), query.q());
             if (emailFilter != null) {
                 predicates.add(cb.like(cb.lower(root.get("email")),
-                        "%" + emailFilter.toLowerCase(Locale.ROOT) + "%"));
+                        "%" + escapeLike(emailFilter.toLowerCase(Locale.ROOT)) + "%", LIKE_ESCAPE));
             }
             if (query.userId() != null) {
                 predicates.add(cb.equal(root.get("id"), query.userId()));
@@ -164,6 +173,13 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    private static final char LIKE_ESCAPE = '!';
+
+    /** The filter is text to find: "_" and "%" in it stand for themselves, not for any character. */
+    private static String escapeLike(String text) {
+        return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     private static String firstNonBlank(String first, String second) {

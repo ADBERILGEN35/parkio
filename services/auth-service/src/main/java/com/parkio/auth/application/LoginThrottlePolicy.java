@@ -1,6 +1,8 @@
 package com.parkio.auth.application;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.LongStream;
 
 /**
  * Login throttling policy v2 (CL-F15 follow-up; owner decision 2026-10-08 item 6, approved as revised:
@@ -10,7 +12,8 @@ import java.time.Duration;
  *   <li><b>Per client.</b> Failures are counted per (account, client) pair. The client is the
  *       gateway-resolved IPv4 address or the IPv6 /64 network ({@link LoginClientKeys}), so rotating
  *       addresses inside one /64 is one client. A pair waits 30 s from its 5th failure, 5 min from its
- *       10th and 1 h from its 20th; its counter lives 24 h after the last failure.</li>
+ *       10th and 1 h from its 20th. Its counter lives 24 h after the last failure once it has reached the
+ *       first wait, and before that one hour per failure it holds ({@link #pairWindow}).</li>
  *   <li><b>Per account, for clients that are not known.</b> Failures from all clients of an account are
  *       counted too (the counter lives 1 h after the last failure). From the 50th, each further failure
  *       makes the account's unknown clients wait 10 s; from the 100th, 60 s; from the 200th, 5 min. A
@@ -36,8 +39,15 @@ import java.time.Duration;
  */
 public final class LoginThrottlePolicy {
 
-    /** Pair failure counters live this long after the last failure. */
+    /** Pair failures from which the pair waits before each further attempt. */
+    public static final long PAIR_FIRST_CAP = 5;
+    /** Pair failure counters that reached {@link #PAIR_FIRST_CAP} live this long after the last failure. */
     public static final Duration PAIR_WINDOW = Duration.ofHours(24);
+    /** A smaller pair counter lives this long per failure it holds. */
+    public static final Duration PAIR_WINDOW_PER_FAILURE = Duration.ofHours(1);
+    /** {@link #pairWindow} of the 1st, 2nd, ... failure; the last one holds for every later failure. */
+    public static final List<Duration> PAIR_WINDOWS =
+            LongStream.rangeClosed(1, PAIR_FIRST_CAP).mapToObj(LoginThrottlePolicy::pairWindow).toList();
     /** Account-wide failure counters live this long after the last failure. */
     public static final Duration ACCOUNT_WINDOW = Duration.ofHours(1);
     /** Account failures from which unknown clients wait {@link #ACCOUNT_FIRST_DELAY} per further failure. */
@@ -75,10 +85,22 @@ public final class LoginThrottlePolicy {
         if (pairFailures >= 10) {
             return Duration.ofMinutes(5);
         }
-        if (pairFailures >= 5) {
+        if (pairFailures >= PAIR_FIRST_CAP) {
             return Duration.ofSeconds(30);
         }
         return Duration.ZERO;
+    }
+
+    /**
+     * How long the (account, client) counter lives after its {@code pairFailures}-th failure. One stray failure is
+     * the bulk of what a flood of random addresses leaves in Redis, and is forgotten after an hour instead of a
+     * day. The hours add up with the failures so that forgetting never pays: a client that lets its counter
+     * expire before the first wait gets one guess per hour, fewer than one that sits the waits out.
+     */
+    public static Duration pairWindow(long pairFailures) {
+        return pairFailures >= PAIR_FIRST_CAP
+                ? PAIR_WINDOW
+                : PAIR_WINDOW_PER_FAILURE.multipliedBy(Math.max(1, pairFailures));
     }
 
     /** Delay the account's unknown clients must wait after its {@code accountFailures}-th failure. */

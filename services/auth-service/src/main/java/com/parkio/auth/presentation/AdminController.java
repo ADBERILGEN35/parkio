@@ -4,6 +4,7 @@ import com.parkio.auth.application.admin.AdminApplicationService;
 import com.parkio.auth.application.admin.AdminAuditSearchQuery;
 import com.parkio.auth.application.admin.AdminAuthority;
 import com.parkio.auth.application.admin.AdminUserSearchQuery;
+import com.parkio.auth.application.admin.AuditedAdminActions;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.admin.AdminAuditAction;
@@ -54,9 +55,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
 
     private final AdminApplicationService adminService;
+    private final AuditedAdminActions actions;
 
-    public AdminController(AdminApplicationService adminService) {
+    public AdminController(AdminApplicationService adminService, AuditedAdminActions actions) {
         this.adminService = adminService;
+        this.actions = actions;
     }
 
     @GetMapping("/dashboard")
@@ -100,7 +103,7 @@ public class AdminController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("id") UUID userId,
             @Valid @RequestBody AdminReasonRequest request) {
-        adminService.suspendUser(actor(principal), roles(principal), userId, request.reason());
+        actions.suspendUser(actor(principal), roles(principal), userId, request.reason());
         return ResponseEntity.noContent().build();
     }
 
@@ -109,7 +112,7 @@ public class AdminController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("id") UUID userId,
             @Valid @RequestBody AdminReasonRequest request) {
-        adminService.reactivateUser(actor(principal), roles(principal), userId, request.reason());
+        actions.reactivateUser(actor(principal), roles(principal), userId, request.reason());
         return ResponseEntity.noContent().build();
     }
 
@@ -118,7 +121,7 @@ public class AdminController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("id") UUID userId,
             @Valid @RequestBody AdminReasonRequest request) {
-        adminService.revokeAllSessions(actor(principal), roles(principal), userId, request.reason());
+        actions.revokeAllSessions(actor(principal), roles(principal), userId, request.reason());
         return ResponseEntity.noContent().build();
     }
 
@@ -128,7 +131,7 @@ public class AdminController {
             @PathVariable("id") UUID userId,
             @RequestBody(required = false) AdminReasonRequest request) {
         String reason = request == null ? null : request.reason();
-        adminService.resendVerification(actor(principal), roles(principal), userId, reason);
+        actions.resendVerification(actor(principal), roles(principal), userId, reason);
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 
@@ -152,7 +155,7 @@ public class AdminController {
         if (resolvedReason == null || resolvedReason.isBlank()) {
             resolvedReason = "admin session revoke";
         }
-        adminService.revokeSession(
+        actions.revokeSession(
                 actor(principal), roles(principal), userId, sessionId, resolvedReason);
         return ResponseEntity.noContent().build();
     }
@@ -164,9 +167,9 @@ public class AdminController {
             @Valid @RequestBody AdminRoleChangeRequest request) {
         Set<String> roles = roles(principal);
         if (request.action() == AdminRoleChangeRequest.RoleAction.GRANT) {
-            adminService.grantRole(actor(principal), roles, userId, request.role(), request.reason());
+            actions.grantRole(actor(principal), roles, userId, request.role(), request.reason());
         } else {
-            adminService.revokeRole(actor(principal), roles, userId, request.role(), request.reason());
+            actions.revokeRole(actor(principal), roles, userId, request.role(), request.reason());
         }
         return ResponseEntity.noContent().build();
     }

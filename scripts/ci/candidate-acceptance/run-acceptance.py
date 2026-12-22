@@ -395,8 +395,10 @@ def main() -> int:
     else:
         first_id = next(iter(sid1_set))
         revoke_session(super_token, sess_id, first_id)
-        ok1, d1 = expect_admin(access1, 200)
-        ok2, d2 = expect_admin(access2, 200)
+        # Ending one session raises the account's epoch and the gateway that relays it drops the cached one:
+        # both access tokens stop at once. Only the ended session cannot renew.
+        ok1, d1 = expect_admin(access1, 401, "TOKEN_REVOKED")
+        ok2, d2 = expect_admin(access2, 401, "TOKEN_REVOKED")
         rstatus, rbody, _ = http(
             "POST",
             f"{GATEWAY}/api/v1/auth/refresh-token",
@@ -410,7 +412,7 @@ def main() -> int:
         )
         refresh2_ok = r2status == 200 and isinstance(r2body, dict) and bool(r2body.get("accessToken"))
         record(
-            "single-session-revoke-does-not-epoch-invalidate-access-tokens",
+            "single-session-revoke-relayed-access-tokens-revoked-at-once",
             ok1 and ok2,
             {"access1": d1, "access2": d2, "revokedSession": first_id},
         )

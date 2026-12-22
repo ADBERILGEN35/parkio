@@ -381,7 +381,8 @@ public class AccountErasureApplicationService {
 
     /**
      * Completes the request once the ACK has committed, if the evidence store holds its record. A store failure
-     * means "not ready": the ACK is kept, and the durable worker's reconcile completes the request later.
+     * means "not ready": the ACK is kept, and the durable worker completes the request later, with its persist
+     * retry when the record was never stored or with its reconcile when it was.
      */
     private void completeAfterCommitWhenRecorded(UUID requestId) {
         Runnable attempt = () -> {

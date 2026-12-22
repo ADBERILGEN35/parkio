@@ -306,7 +306,8 @@ parkio:
   privacy:
     account-erasure:
       enabled: ${PARKIO_ACCOUNT_ERASURE_ENABLED:false}
-      # Persist-before-COMPLETE. Default off. COMPLETE is persist-gated only when enabled.
+      # Persist-before-COMPLETE. Default off. COMPLETE is persist-gated only when enabled. It needs the retry
+      # worker below: with durable recording on and the worker off the service refuses to start.
       durable-recording-enabled: ${PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED:false}
       durable-recording-retry-worker-enabled: ${PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_RETRY_WORKER_ENABLED:false}
       durable-recording-retry-worker-fixed-delay-ms: 30000

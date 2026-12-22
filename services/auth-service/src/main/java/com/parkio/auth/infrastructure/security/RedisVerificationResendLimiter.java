@@ -28,6 +28,11 @@ public class RedisVerificationResendLimiter implements VerificationResendLimiter
     }
 
     @Override
+    public Duration retryAfter(String normalizedEmail) {
+        return cooldown.remaining(normalizedEmail);
+    }
+
+    @Override
     public void release(String normalizedEmail) {
         cooldown.release(normalizedEmail);
     }

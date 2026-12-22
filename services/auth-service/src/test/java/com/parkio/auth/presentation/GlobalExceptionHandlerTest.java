@@ -5,8 +5,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.parkio.auth.domain.exception.RateLimitedException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
@@ -61,6 +63,19 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo(code);
         assertThat(response.getBody().message()).isNotBlank();
+    }
+
+    /** Whole seconds, rounded up, so a client that waits exactly that long is not refused again. */
+    @Test
+    void anActionOnCooldownIsAnswered429WithTheWait() {
+        ResponseEntity<ApiError> response = handler.handleRateLimited(
+                new RateLimitedException("Verification resend is on cooldown.", Duration.ofMillis(41_200)));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(429);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("42");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("RATE_LIMITED");
+        assertThat(response.getBody().message()).isEqualTo("Verification resend is on cooldown.");
     }
 
     @Test

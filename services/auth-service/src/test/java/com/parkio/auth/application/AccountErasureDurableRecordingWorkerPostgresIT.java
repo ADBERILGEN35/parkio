@@ -89,10 +89,11 @@ class AccountErasureDurableRecordingWorkerPostgresIT {
         registry.add("management.tracing.export.enabled", () -> "false");
         registry.add("parkio.privacy.account-erasure.enabled", () -> "true");
         registry.add("parkio.privacy.account-erasure.durable-recording-enabled", () -> "true");
-        // The scheduled worker bean stays disabled: a fixed-delay @Scheduled method runs right after the
-        // context starts and then every 30 s, and with the fixed clock a fresh request is claimable at
-        // once. The tests run the real worker on their own thread (retryWorker()).
-        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "false");
+        // Durable recording needs the retry worker, but its scheduled run must stay out of the tests: with the
+        // fixed clock a fresh request is claimable at once. It first comes one period after the start, here an
+        // hour. The tests run the real worker on their own thread (retryWorker()).
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-enabled", () -> "true");
+        registry.add("parkio.privacy.account-erasure.durable-recording-retry-worker-fixed-delay-ms", () -> "3600000");
         registry.add("parkio.privacy.account-erasure.participants", () -> "user");
     }
 

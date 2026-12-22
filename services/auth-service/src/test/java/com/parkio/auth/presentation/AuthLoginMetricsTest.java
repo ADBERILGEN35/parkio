@@ -119,6 +119,24 @@ class AuthLoginMetricsTest {
         assertThat(registry.counter("login_success").count()).isZero();
     }
 
+    /** Guesses at the appeal session's password were in no metric, although they use the login's throttle budget. */
+    @Test
+    void anAppealSessionIsCountedAsALogin() {
+        LoginRequest wrong = new LoginRequest("user@parkio.app", "wrong");
+        when(authService.appealSession(any(LoginCommand.class)))
+                .thenThrow(new AuthException(AuthErrorCode.INVALID_CREDENTIALS))
+                .thenThrow(new LoginLockedException());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> controller.appealSession(wrong, new MockHttpServletRequest()))
+                    .isInstanceOf(AuthException.class);
+        }
+
+        assertThat(registry.counter("login_failures").count()).isEqualTo(2.0);
+        assertThat(registry.counter("login_lockouts").count()).isEqualTo(1.0);
+        assertThat(registry.counter("login_success").count()).isZero();
+    }
+
     @Test
     void forgotPasswordReturnsOkAndDelegatesWithoutLeakingAccountState() {
         var response = controller.forgotPassword(

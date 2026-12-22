@@ -3,6 +3,7 @@ package com.parkio.auth.infrastructure.persistence.jpa;
 import com.parkio.auth.domain.RefreshTokenRevocationReason;
 import com.parkio.auth.infrastructure.persistence.entity.RefreshTokenEntity;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,22 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenEnt
                AND token.expiresAt > :now
             """)
     long countActiveForUser(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    @Query("""
+            SELECT token.userId AS userId, COUNT(token) AS activeSessions FROM RefreshTokenEntity token
+             WHERE token.userId IN :userIds
+               AND token.revoked = false
+               AND token.expiresAt > :now
+             GROUP BY token.userId
+            """)
+    List<ActiveSessionsOfUser> countActiveForUsers(@Param("userIds") Collection<UUID> userIds,
+                                                   @Param("now") Instant now);
+
+    interface ActiveSessionsOfUser {
+        UUID getUserId();
+
+        long getActiveSessions();
+    }
 
     @Query("""
             SELECT COUNT(token) FROM RefreshTokenEntity token

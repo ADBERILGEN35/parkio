@@ -94,6 +94,7 @@ dependencies {
     testImplementation(libs.spring.boot.starter.test)
     // @AutoConfigureMetrics: the Prometheus endpoint tests need metrics export in the test context.
     testImplementation(libs.spring.boot.micrometer.metrics.test)
+    testImplementation(libs.micrometer.registry.prometheus)
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.boot.starter.restclient.test)
     testImplementation(libs.spring.security.test)

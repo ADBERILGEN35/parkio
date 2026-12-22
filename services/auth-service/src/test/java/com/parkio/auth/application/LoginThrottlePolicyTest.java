@@ -18,6 +18,26 @@ class LoginThrottlePolicyTest {
         assertThat(LoginThrottlePolicy.pairDelay(500)).isEqualTo(Duration.ofHours(1));
     }
 
+    /**
+     * Forgetting a counter early must not pay. A client that stops before the n-th failure and lets the counter
+     * expire gets n - 1 guesses per window, which is never more than one per hour; sitting the waits out gives 20
+     * in the first hour and then one per hour. Without the graduation (an hour for every counter) it would be
+     * four per hour.
+     */
+    @Test
+    void lettingAPairCounterExpireNeverGivesMoreThanOneGuessAnHour() {
+        for (long failures = 1; failures < LoginThrottlePolicy.PAIR_FIRST_CAP; failures++) {
+            assertThat(LoginThrottlePolicy.pairWindow(failures))
+                    .isGreaterThanOrEqualTo(Duration.ofHours(failures));
+        }
+        assertThat(LoginThrottlePolicy.pairWindow(1)).isEqualTo(Duration.ofHours(1));
+        for (long failures : new long[] {5, 10, 20, 500}) {
+            assertThat(LoginThrottlePolicy.pairWindow(failures)).isEqualTo(Duration.ofHours(24));
+        }
+        assertThat(LoginThrottlePolicy.PAIR_WINDOWS).containsExactly(Duration.ofHours(1), Duration.ofHours(2),
+                Duration.ofHours(3), Duration.ofHours(4), Duration.ofHours(24));
+    }
+
     /** Owner decision 2026-10-08 item 6: 14-day retention of the account-to-client digest, documented rotation. */
     @Test
     void retentionAndRotationConstantsAreTheApprovedOnes() {

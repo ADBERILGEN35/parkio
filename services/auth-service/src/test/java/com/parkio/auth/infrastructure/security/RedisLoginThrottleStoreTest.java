@@ -69,6 +69,24 @@ class RedisLoginThrottleStoreTest {
                 .isNotNegative().isLessThan(lua.indexOf("'INCR'"));
     }
 
+    /** The script picks the window for the new value, so a small counter never carries a longer one, or none. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSteppedIncrementIsOneScriptWithEveryWindow() {
+        when(redis.execute(any(RedisScript.class), eq(List.of("k")), eq("3600000"), eq("86400000"))).thenReturn(2L);
+
+        assertThat(store.increment("k", List.of(Duration.ofHours(1), Duration.ofHours(24)))).isEqualTo(2L);
+
+        verify(redis).execute(eq(RedisLoginThrottleStore.INCREMENT_STEPPED), eq(List.of("k")), eq("3600000"),
+                eq("86400000"));
+        verifyNoMoreInteractions(redis);
+        String lua = RedisLoginThrottleStore.INCREMENT_STEPPED.getScriptAsString();
+        assertThat(lua).contains("ARGV[math.min(value, #ARGV)]");
+        assertThat(lua.indexOf("error_reply")).as("the lifetimes are checked before the write")
+                .isNotNegative().isLessThan(lua.indexOf("'INCR'"));
+        assertThatThrownBy(() -> store.increment("k", List.<Duration>of())).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void holdIsASetWithTheDelayAsLifetime() {
         store.hold("w", Duration.ofSeconds(30));
@@ -87,10 +105,10 @@ class RedisLoginThrottleStoreTest {
         assertThat(store.remaining("null")).isZero();
     }
 
-    /** One script adds the member and restarts the set's lifetime, so the set never lives without one (#606). */
+    /** One script adds the member and extends the set's lifetime, so the set never lives without one (#606). */
     @Test
     @SuppressWarnings("unchecked")
-    void plainSetsAreOneScriptThatAddsAndRestartsTheKeyLifetime() {
+    void plainSetsAreOneScriptThatAddsAndExtendsTheKeyLifetime() {
         store.addToSet("s", "m", Duration.ofHours(24));
 
         ArgumentCaptor<RedisScript<Long>> script = ArgumentCaptor.forClass(RedisScript.class);
@@ -100,6 +118,7 @@ class RedisLoginThrottleStoreTest {
         assertThat(script.getValue()).isSameAs(RedisLoginThrottleStore.ADD_TO_SET);
         String lua = RedisLoginThrottleStore.ADD_TO_SET.getScriptAsString();
         assertThat(lua).contains("redis.call('SADD', KEYS[1], ARGV[1])")
+                .contains("if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[2]) then")
                 .contains("redis.call('PEXPIRE', KEYS[1], ARGV[2])");
         assertThat(lua.indexOf("error_reply")).as("the lifetime is checked before the write")
                 .isNotNegative().isLessThan(lua.indexOf("'SADD'"));

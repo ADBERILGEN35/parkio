@@ -36,9 +36,11 @@ import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -52,9 +54,6 @@ public class AdminApplicationService {
     private static final Logger log = LoggerFactory.getLogger(AdminApplicationService.class);
 
     static final String TARGET_AUTH_USER = AdminAuditTargets.AUTH_USER;
-    /** A panel restore names no decision, so it lifts whatever suspension is in place (D-A5). */
-    private static final UUID ZERO_CASE_ID = new UUID(0L, 0L);
-    private static final int MAX_REASON_LENGTH = 512;
     private static final int RECENT_AUDIT_LIMIT = 10;
 
     private final AuthUserRepository authUsers;
@@ -64,6 +63,7 @@ public class AdminApplicationService {
     private final OutboxEventAppender outbox;
     private final InboxEventRepository inbox;
     private final AuthApplicationService authService;
+    private final AdminAuditRecorder audit;
     private final AdminMetrics adminMetrics;
     private final Clock clock;
 
@@ -75,6 +75,7 @@ public class AdminApplicationService {
             OutboxEventAppender outbox,
             InboxEventRepository inbox,
             AuthApplicationService authService,
+            AdminAuditRecorder audit,
             AdminMetrics adminMetrics,
             Clock clock) {
         this.authUsers = authUsers;
@@ -84,6 +85,7 @@ public class AdminApplicationService {
         this.outbox = outbox;
         this.inbox = inbox;
         this.authService = authService;
+        this.audit = audit;
         this.adminMetrics = adminMetrics;
         this.clock = clock;
     }
@@ -104,7 +106,9 @@ public class AdminApplicationService {
         long today = authUsers.countCreatedSince(todayStart);
         long last7 = authUsers.countCreatedSince(last7Start);
         long last30 = authUsers.countCreatedSince(last30Start);
-        double conversion = total > 0 ? (double) verified / (double) total : 0.0;
+        // Both counts leave out accounts that are erased or being erased, so the rate does too.
+        long countedForVerification = verified + unverified;
+        double conversion = countedForVerification > 0 ? (double) verified / (double) countedForVerification : 0.0;
         long activeSessions = refreshTokens.countAllActive(now);
         return new AdminDashboardSummary(
                 total, byStatus, verified, unverified, today, last7, last30, conversion, activeSessions);
@@ -114,8 +118,10 @@ public class AdminApplicationService {
     public PageResult<AdminUserSummary> listUsers(AdminUserSearchQuery query) {
         Instant now = clock.instant();
         PageResult<AuthUser> page = authUsers.search(query);
+        Map<UUID, Long> activeSessions = refreshTokens.countActiveForUsers(
+                page.content().stream().map(AuthUser::id).toList(), now);
         List<AdminUserSummary> content = page.content().stream()
-                .map(user -> toSummary(user, now))
+                .map(user -> toSummary(user, activeSessions.getOrDefault(user.id(), 0L)))
                 .toList();
         return new PageResult<>(content, page.page(), page.size(), page.totalElements(), page.totalPages());
     }
@@ -127,12 +133,10 @@ public class AdminApplicationService {
         List<AdminSessionSummary> sessions = refreshTokens.findActiveSessionsForUser(userId, now).stream()
                 .map(this::toSessionSummary)
                 .toList();
-        List<AdminAuditSummary> audit = auditEvents
-                .findRecentForTarget(TARGET_AUTH_USER, userId, RECENT_AUDIT_LIMIT)
-                .stream()
-                .map(this::toAuditSummary)
-                .toList();
-        return new AdminUserDetail(toSummary(user, now), sessions, audit);
+        List<AdminAuditSummary> recentAudit = toAuditSummaries(
+                auditEvents.findRecentForTarget(TARGET_AUTH_USER, userId, RECENT_AUDIT_LIMIT));
+        return new AdminUserDetail(
+                toSummary(user, refreshTokens.countActiveForUser(userId, now)), sessions, recentAudit);
     }
 
     @Transactional(readOnly = true)
@@ -147,6 +151,7 @@ public class AdminApplicationService {
 
     public void suspendUser(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        ensureReasonFits(reason);
         // A suspension may take the last active SUPER_ADMIN, so it takes the same lock as every other change of
         // that population, before the user lock: two super admins suspending each other at once must not both
         // pass the count below.
@@ -186,11 +191,12 @@ public class AdminApplicationService {
                 AdminAuditAction.ADMIN_USER_SUSPENDED,
                 targetId,
                 reason,
-                "{\"revokedCount\":" + revoked + "}");
+                AdminAuditDetails.ofRevokedSessions(revoked));
     }
 
     public void reactivateUser(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        ensureReasonFits(reason);
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
         ensureNotErasureLocked(target);
@@ -203,11 +209,13 @@ public class AdminApplicationService {
         }
         authUsers.save(target);
         publishRestored(target.id(), actorId);
-        recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_USER_REACTIVATED, targetId, reason, null);
+        recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_USER_REACTIVATED, targetId, reason,
+                AdminAuditDetails.none());
     }
 
     public void revokeAllSessions(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        ensureReasonFits(reason);
         AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
         Instant now = clock.instant();
@@ -223,13 +231,20 @@ public class AdminApplicationService {
                 AdminAuditAction.ADMIN_USER_SESSIONS_REVOKED,
                 targetId,
                 reason,
-                "{\"revokedCount\":" + revoked + "}");
+                AdminAuditDetails.ofRevokedSessions(revoked));
     }
 
+    /**
+     * Ends one session. Its refresh token is revoked and the account's session epoch is raised, so the ended
+     * device's access token stops working too, not only when it expires. An access token is checked by its
+     * account's epoch, so those of the account's other sessions stop as well; their refresh tokens stay valid,
+     * and the apps renew the access token by themselves.
+     */
     public void revokeSession(
             UUID actorId, Set<String> actorRoles, UUID targetId, UUID sessionId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
-        AuthUser target = requireUser(targetId);
+        ensureReasonFits(reason);
+        AuthUser target = requireUserForUpdate(targetId);
         ensureCanManageTarget(actorRoles, target);
         Instant now = clock.instant();
         RefreshToken session = refreshTokens.findByIdAndUserId(sessionId, targetId)
@@ -239,6 +254,8 @@ public class AdminApplicationService {
         if (!revoked) {
             throw new AuthException(AuthErrorCode.SESSION_NOT_FOUND);
         }
+        target.bumpSessionEpoch();
+        authUsers.save(target);
         // The panel lists a session by its live token; the session itself is that token's family.
         outbox.append(UserSessionsRevokedEvent.oneSession(
                 targetId, UserSessionsRevokedEvent.Reason.ADMIN_ENDED_ONE, session.tokenFamilyId(), now));
@@ -248,21 +265,25 @@ public class AdminApplicationService {
                 AdminAuditAction.ADMIN_SESSION_REVOKED,
                 targetId,
                 reason,
-                "{\"sessionId\":\"" + sessionId + "\"}");
+                AdminAuditDetails.ofSession(sessionId));
     }
 
     public void resendVerification(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        // Before the mail goes out: a refusal afterwards could not take it back.
+        ensureReasonFits(reason);
         AuthUser target = requireUser(targetId);
         ensureCanManageTarget(actorRoles, target);
         // Erasure clears emailVerified, so without this an erased row would get a link at its tombstone address.
         ensureNotErasureLocked(target);
         authService.resendVerificationForUser(target);
-        recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_VERIFICATION_RESENT, targetId, reason, null);
+        recordSuccess(actorId, actorRoles, AdminAuditAction.ADMIN_VERIFICATION_RESENT, targetId, reason,
+                AdminAuditDetails.none());
     }
 
     public void grantRole(UUID actorId, Set<String> actorRoles, UUID targetId, RoleName roleName, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        ensureReasonFits(reason);
         validateRoleChange(actorRoles, roleName, true);
         // All SUPER_ADMIN population changes take this lock before the user lock.
         // In particular, two concurrent removals must not both pass the last-admin count.
@@ -284,12 +305,18 @@ public class AdminApplicationService {
                 AdminAuditAction.ADMIN_USER_ROLE_GRANTED,
                 targetId,
                 reason,
-                "{\"role\":\"" + roleName.name() + "\"}");
+                AdminAuditDetails.ofRole(roleName.name()));
     }
 
     public void revokeRole(UUID actorId, Set<String> actorRoles, UUID targetId, RoleName roleName, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
+        ensureReasonFits(reason);
         validateRoleChange(actorRoles, roleName, false);
+        if (roleName == RoleName.USER) {
+            // Every account has it: without it a signed-in user is refused by the whole app. Taking access away
+            // is what suspending is for.
+            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "The USER role cannot be removed.");
+        }
         if (roleName == RoleName.SUPER_ADMIN) {
             requireRoleForUpdate(roleName);
         }
@@ -311,16 +338,14 @@ public class AdminApplicationService {
                 AdminAuditAction.ADMIN_USER_ROLE_REVOKED,
                 targetId,
                 reason,
-                "{\"role\":\"" + roleName.name() + "\"}");
+                AdminAuditDetails.ofRole(roleName.name()));
     }
 
     @Transactional(readOnly = true)
     public PageResult<AdminAuditSummary> listAuditEvents(AdminAuditSearchQuery query) {
         PageResult<AdminAuditEvent> page = auditEvents.search(query);
-        List<AdminAuditSummary> content = page.content().stream()
-                .map(this::toAuditSummary)
-                .toList();
-        return new PageResult<>(content, page.page(), page.size(), page.totalElements(), page.totalPages());
+        return new PageResult<>(toAuditSummaries(page.content()),
+                page.page(), page.size(), page.totalElements(), page.totalPages());
     }
 
     @Transactional(readOnly = true)
@@ -429,12 +454,12 @@ public class AdminApplicationService {
         UUID eventId = UUID.randomUUID();
         Instant occurredAt = clock.instant();
         inbox.tryClaim(eventId, UserRestoredEvent.TYPE, occurredAt);
-        outbox.append(new UserRestoredEvent(eventId, ZERO_CASE_ID, userId, moderatorId, occurredAt));
+        // A panel restore names no decision, so it lifts whatever suspension is in place (D-A5).
+        outbox.append(new UserRestoredEvent(eventId, UserRestoredEvent.NO_CASE, userId, moderatorId, occurredAt));
     }
 
-    private AdminUserSummary toSummary(AuthUser user, Instant now) {
+    private AdminUserSummary toSummary(AuthUser user, long activeSessionCount) {
         List<RoleName> roleNames = user.roles().stream().map(Role::name).sorted().toList();
-        long activeSessionCount = refreshTokens.countActiveForUser(user.id(), now);
         return new AdminUserSummary(
                 user.id(),
                 user.email(),
@@ -454,7 +479,17 @@ public class AdminApplicationService {
                 token.expiresAt());
     }
 
-    private AdminAuditSummary toAuditSummary(AdminAuditEvent event) {
+    /** With the addresses of the actors and targets, read at once for the whole list. */
+    private List<AdminAuditSummary> toAuditSummaries(List<AdminAuditEvent> events) {
+        Set<UUID> accounts = events.stream()
+                .flatMap(event -> Stream.of(event.actorUserId(), event.targetResourceId()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, String> emails = accounts.isEmpty() ? Map.of() : authUsers.findEmails(accounts);
+        return events.stream().map(event -> toAuditSummary(event, emails)).toList();
+    }
+
+    private AdminAuditSummary toAuditSummary(AdminAuditEvent event, Map<UUID, String> emails) {
         return new AdminAuditSummary(
                 event.id(),
                 event.occurredAt(),
@@ -465,7 +500,21 @@ public class AdminApplicationService {
                 event.targetResourceId(),
                 event.result(),
                 event.reason(),
-                event.correlationId());
+                event.correlationId(),
+                emails.get(event.actorUserId()),
+                event.targetResourceId() == null ? null : emails.get(event.targetResourceId()),
+                AdminAuditDetails.parse(event.metadataJson()));
+    }
+
+    /**
+     * The audit column holds 512 characters: a longer reason is refused with a clear answer before anything is
+     * done, instead of failing on the insert as a conflict.
+     */
+    private static void ensureReasonFits(String reason) {
+        if (reason != null && reason.length() > AdminAuditRecorder.MAX_REASON_LENGTH) {
+            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION,
+                    "Reason must be at most " + AdminAuditRecorder.MAX_REASON_LENGTH + " characters.");
+        }
     }
 
     private void recordSuccess(
@@ -474,29 +523,8 @@ public class AdminApplicationService {
             AdminAuditAction action,
             UUID targetId,
             String reason,
-            String metadataJson) {
-        if (reason != null && reason.length() > MAX_REASON_LENGTH) {
-            // The audit column holds 512 characters; refused here, the whole action rolls back with a clear
-            // answer instead of failing on the insert as a conflict.
-            throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION,
-                    "Reason must be at most " + MAX_REASON_LENGTH + " characters.");
-        }
-        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        AdminAuditEvent event = new AdminAuditEvent(
-                UUID.randomUUID(),
-                clock.instant(),
-                actorId,
-                serializeRoles(actorRoles),
-                action,
-                TARGET_AUTH_USER,
-                targetId,
-                AdminAuditResult.SUCCESS,
-                reason,
-                correlationId,
-                correlationId,
-                metadataJson);
-        auditEvents.save(event);
-        adminMetrics.recordAction(action, AdminAuditResult.SUCCESS);
+            AdminAuditDetails details) {
+        audit.record(action, AdminAuditResult.SUCCESS, actorId, actorRoles, targetId, reason, details);
     }
 
     private void recordBootstrapSuccess(AuthUser user) {
@@ -516,9 +544,5 @@ public class AdminApplicationService {
                 "{\"email\":\"" + user.email() + "\"}");
         auditEvents.save(event);
         adminMetrics.recordAction(AdminAuditAction.ADMIN_BOOTSTRAP_SUPER_ADMIN, AdminAuditResult.SUCCESS);
-    }
-
-    private static String serializeRoles(Set<String> actorRoles) {
-        return actorRoles.stream().sorted().collect(Collectors.joining(","));
     }
 }
