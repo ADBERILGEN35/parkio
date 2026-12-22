@@ -52,7 +52,7 @@ async function installMocks(page: Page) {
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
   await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/v1/notifications/me', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) =>
     route.fulfill(json({ count: 0 })),
   );
@@ -210,7 +210,7 @@ async function pressParkedForToast(page: Page) {
     navigator.geolocation.getCurrentPosition = (found) =>
       found({ coords: { latitude: lat, longitude: lng, accuracy: 10 } } as GeolocationPosition);
   }, CENTER);
-  await page.getByRole('button', { name: /Start a parking session/ }).click();
+  await page.getByRole('button', { name: /start a parking session/i }).click();
   await expect(page.locator('[data-sonner-toast]')).toBeVisible();
   await toastSettled(page);
 }
@@ -238,7 +238,7 @@ test.describe('floating parts at 360x740', () => {
     await showLast.press('Enter');
     await expect(page.getByRole('link', { name: 'View spot details' })).toBeVisible();
     await expect(page.getByTestId('map-search-this-area')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Start a parking session/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /start a parking session/i })).toBeVisible();
     // Every tile request is refused, so the tile notice comes too, in the top overlay: each check
     // below waits for it rather than catching it only when it came in time.
     const tileNotice = page.getByTestId('map-tile-degraded-notice');

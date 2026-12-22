@@ -103,7 +103,7 @@ describe('MunicipalFacilityMarker', () => {
 
     it.each([
       ['live', {}, '57', '57 open / 200 spaces'],
-      ['full', { availableSpaces: 0 }, 'Full', 'Full · 200 spaces'],
+      ['full', { availableSpaces: 0 }, 'Full', 'Full · Capacity: 200'],
       ['ageing', { availabilityFreshness: 'AGING' as const }, '~57', '57 open / 200 spaces · Live occupancy (aging)'],
     ])('shows a %s reading and names it', (_, overrides, shown, named) => {
       const marker = pin(overrides);

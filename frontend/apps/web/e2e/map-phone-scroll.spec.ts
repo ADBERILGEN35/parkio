@@ -52,7 +52,7 @@ async function installMocks(page: Page) {
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
   await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/v1/notifications/me', (route) => route.fulfill(json([])));
+  await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) =>
     route.fulfill(json({ count: 0 })),
   );

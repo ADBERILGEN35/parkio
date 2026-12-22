@@ -1,22 +1,15 @@
 {
   "actions": {
-    "save": "Kaydet",
     "cancel": "İptal",
-    "continue": "Devam et",
     "back": "Geri",
-    "delete": "Sil",
     "retry": "Tekrar dene",
     "retrying": "Yeniden deneniyor…",
     "close": "Kapat",
     "show": "Göster",
     "hide": "Gizle",
-    "dismiss": "Kapat",
-    "search": "Ara",
     "loading": "Yükleniyor…",
-    "saving": "Kaydediliyor…",
     "saved": "Kaydedildi.",
-    "signOut": "Çıkış yap",
-    "signIn": "Giriş yap"
+    "signOut": "Çıkış yap"
   },
   "lazyMap": {
     "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
@@ -47,10 +40,6 @@
     "englishUnavailable": "İngilizce dil dosyası yüklenemediği için sayfa Türkçe gösteriliyor. Bağlantınızı kontrol edip dili yeniden seçin.",
     "newVersion": "Parkio'nun yeni bir sürümü var ve İngilizce için gerekli. Geçmek için sayfayı yenileyin; bu sayfada yazdıklarınız silinir.",
     "reload": "Yenile"
-  },
-  "status": {
-    "online": "Çevrimiçi",
-    "offline": "Çevrimdışı"
   },
   "offline": {
     "banner": "Çevrimdışısınız. Parkio ağınız geri döndüğünde yeniden bağlanacak."

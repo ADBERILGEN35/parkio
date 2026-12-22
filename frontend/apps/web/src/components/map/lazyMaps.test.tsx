@@ -141,6 +141,18 @@ describe('small maps load when shown', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'Picker' })).toBeInTheDocument();
   });
+
+  it('says what the place offers instead, and nothing about a photo, where the picker is not in the share form', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    maps.unnamedFails = true;
+    const { LazyMapPicker } = await freshLazyMaps();
+    render(<LazyMapPicker latitude={null} longitude={null} onPick={() => {}} failedMessage="Search above." />);
+
+    // The reload is offered, so its note would show too.
+    expect(await screen.findByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(screen.getByText('Search above.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveTextContent(/Advanced coordinates|photo/);
+  });
 });
 
 /** A stylesheet that failed, and a map file gone after a deploy. */

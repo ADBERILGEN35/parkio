@@ -337,7 +337,7 @@ describe('MySpotsPage lifecycle consistency', () => {
 
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 
-    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(await screen.findByText(/73 gün önce paylaşıldı/)).toBeInTheDocument();
     expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
     expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });
@@ -352,7 +352,7 @@ describe('MySpotsPage lifecycle consistency', () => {
 
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 
-    expect(await screen.findByText(/paylaşıldı 73 gün önce/)).toBeInTheDocument();
+    expect(await screen.findByText(/73 gün önce paylaşıldı/)).toBeInTheDocument();
     expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
     expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });

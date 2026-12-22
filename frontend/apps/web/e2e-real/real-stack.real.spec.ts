@@ -215,7 +215,7 @@ test('logs in, restores from the HttpOnly refresh cookie, and logs out', async (
   await expect(page).toHaveURL(/\/map$/);
 
   await page.goto('/profile');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login(?:\?.*)?$/);
 
   await page.goto('/map');
@@ -246,7 +246,7 @@ test('logout-all invalidates another browser session', async ({ browser }) => {
 
     firstPage.on('dialog', (dialog) => dialog.accept());
     await firstPage.goto('/profile');
-    await firstPage.getByRole('button', { name: 'Log out of all devices' }).click();
+    await firstPage.getByRole('button', { name: 'Sign out of all devices' }).click();
     await expect(firstPage).toHaveURL(/\/login(?:\?.*)?$/);
 
     await secondPage.reload();

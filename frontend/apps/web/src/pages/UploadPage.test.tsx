@@ -334,6 +334,12 @@ describe('UploadPage', () => {
   });
 
   describe('what a screen reader and the keyboard get (E2E-WE-22)', () => {
+    it('names the drop zone by the words on it (WCAG 2.5.3)', () => {
+      renderUpload();
+      const zone = screen.getByRole('button', { name: /^Drag & drop a photo, or click to select/ });
+      expect(zone).toHaveAccessibleName(/JPEG or PNG · up to 10 MB$/);
+    });
+
     it('describes each step heading, which takes the focus, with its place in the four steps', async () => {
       renderUpload();
       const user = userEvent.setup();

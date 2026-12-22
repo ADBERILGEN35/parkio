@@ -919,7 +919,6 @@ export function UploadPage() {
                 <div
                   role="button"
                   tabIndex={0}
-                  aria-label={t("upload.dropzoneAria")}
                   onClick={() => fileInputRef.current?.click()}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -953,7 +952,7 @@ export function UploadPage() {
               )}
 
               <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
-                <Icon name="lock" className="text-[14px] leading-none" />
+                <Icon name="visibility" className="text-[14px] leading-none" />
                 {t('upload.privacyNote')}
               </p>
               {fileError ? (

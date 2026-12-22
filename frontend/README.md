@@ -544,7 +544,7 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   or refresh token. Tabs still refresh independently; rapid simultaneous refreshes
   in *different* tabs remain a (rare) possibility the backend rotation tolerates per
   request.
-- Profile includes **Log out of all devices**, which calls `POST /auth/logout-all`
+- Profile includes **Sign out of all devices**, which calls `POST /auth/logout-all`
   after confirmation, clears local auth state, and lands on `/login`.
 - Roles/status come from the backend `user` object only; the JWT is never decoded client-side.
 - **Real-stack E2E:** the `e2e-real` suite (`PARKIO_REAL_E2E=true pnpm e2e:real`) exercises
@@ -871,7 +871,7 @@ Behavior notes:
 - `503 MEDIA_ACCESS_UNAVAILABLE` on the photo URL keeps the spot details visible and
   shows a "photo temporarily unavailable" state with a retry button.
 - The signed photo URL is never cached by TanStack Query (`staleTime: 0, gcTime: 0`);
-  a **Refresh photo URL** button re-requests it after expiry (~5 minutes).
+  a **Refresh photo link** button re-requests it after expiry (~5 minutes).
 - Parking enums used in the UI (`ParkingStatus`, `SpotVehicleType`, `LegalStatus`,
   `ParkingContext`) mirror parking-service values exactly. Note the parking
   `SpotVehicleType` (incl. `HATCHBACK`, `ANY`) is a **different enum** from the
@@ -1078,7 +1078,7 @@ provider-side usage limits, and rotate it if those restrictions or allowed origi
 - **Signed photo URL:** unchanged flow via
   `GET /parking/spots/{id}/media-access-url` only (never media-service
   directly, no constructed storage URLs). The section shows a loading state,
-  the signed-URL expiry caption, a **Refresh photo URL** button, and — if
+  the signed-URL expiry caption, a **Refresh photo link** button, and — if
   media access fails (e.g. 503 `MEDIA_ACCESS_UNAVAILABLE`) — a
   "photo unavailable" state with retry **without hiding the spot details**.
 - **Trust/freshness limitation:** same as `/map` — freshness derives from

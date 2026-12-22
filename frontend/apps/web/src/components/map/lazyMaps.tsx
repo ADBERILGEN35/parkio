@@ -161,15 +161,20 @@ export function LazySpotMap(props: SpotMapProps) {
   );
 }
 
-export function LazyMapPicker(props: MapPickerProps) {
+type LazyMapPickerProps = MapPickerProps & {
+  /** For a place without the share wizard's coordinate fields and photo, which the default text names. */
+  failedMessage?: string;
+};
+
+export function LazyMapPicker({ failedMessage, ...props }: LazyMapPickerProps) {
   const { t } = useTranslation('common');
   return (
     <LazyMapBox
       entry={mapPicker}
       props={props}
       height={props.height ?? 280}
-      message={t('lazyMap.pickerFailed')}
-      reloadNote={t('lazyMap.pickerReloadNote')}
+      message={failedMessage ?? t('lazyMap.pickerFailed')}
+      reloadNote={failedMessage ? undefined : t('lazyMap.pickerReloadNote')}
     />
   );
 }

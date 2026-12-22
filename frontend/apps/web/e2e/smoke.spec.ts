@@ -362,6 +362,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   if (mobile) {
     await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible();
   }
+  await expect(page.getByRole('heading', { name: '1 spot', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: '12 Curb Lane' })).toHaveAttribute(
     'href',
     `/spots/${SPOT_ID}`,

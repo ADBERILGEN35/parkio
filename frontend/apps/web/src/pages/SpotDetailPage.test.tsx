@@ -758,7 +758,7 @@ describe('SpotDetailPage', () => {
     expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
   });
 
-  it('re-requests the signed URL when "Refresh photo URL" is clicked', async () => {
+  it('re-requests the signed URL when "Refresh photo link" is clicked', async () => {
     let mediaCalls = 0;
     useMySpots();
     server.use(
@@ -777,7 +777,7 @@ describe('SpotDetailPage', () => {
     renderSpotDetail();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: 'Refresh photo URL' }));
+    await user.click(await screen.findByRole('button', { name: 'Refresh photo link' }));
 
     await waitFor(() => expect(mediaCalls).toBe(2));
   });
@@ -847,7 +847,7 @@ describe('SpotDetailPage with a community warning (D-B1)', () => {
 
     const field = await screen.findByLabelText('Verify — what did you observe?');
     expect(field).toHaveAccessibleDescription(
-      'If you report "Filled" or a problem, the spot is shown with a warning; if another driver reports it too, it leaves the map.',
+      'If one driver reports "Filled" or "Illegal or risky", the spot is shown with a warning; if two drivers report "Filled" or any problem, it leaves the map.',
     );
     expect(screen.queryByText(/A driver reported/)).not.toBeInTheDocument();
   });

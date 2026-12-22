@@ -44,7 +44,7 @@ describe('AuthGateDialog', () => {
     await waitFor(() => {
       expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('About registration');
     });
-    expect(screen.queryByText(/^Sign up$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Create account$/)).not.toBeInTheDocument();
     expect(screen.getByTestId('auth-gate-registration-support')).toHaveTextContent(
       'New account registration will open soon.',
     );
@@ -67,16 +67,16 @@ describe('AuthGateDialog', () => {
       'data-auth-gate-intent',
       'contribute',
     );
-    expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent('Report a parking spot');
+    expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent('Share a spot');
     expect(screen.getByTestId('auth-gate-dialog')).toHaveTextContent(
-      'Add a new parking spot to the Parkio community and discover spots reported by other users. Sign in to continue.',
+      'Add a new parking spot to the Parkio community and discover spots shared by other users. Sign in to continue.',
     );
     expect(screen.getByTestId('auth-gate-login')).toHaveAttribute('href', '/login?return=%2Fupload');
-    expect(screen.queryByText(/^Sign up$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Create account$/)).not.toBeInTheDocument();
     expect(await screen.findByTestId('auth-gate-register')).toHaveTextContent('About registration');
   });
 
-  it('uses Sign up secondary CTA when registration is OPEN', async () => {
+  it('uses the Create account secondary CTA when registration is OPEN', async () => {
     server.use(
       http.get(`${API_BASE}/auth/registration-mode`, () =>
         HttpResponse.json({ mode: 'OPEN' }),
@@ -88,7 +88,7 @@ describe('AuthGateDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('Sign up');
+      expect(screen.getByTestId('auth-gate-register')).toHaveTextContent('Create account');
     });
     expect(screen.queryByTestId('auth-gate-registration-support')).not.toBeInTheDocument();
   });

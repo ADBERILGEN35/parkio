@@ -141,7 +141,7 @@ describe('MunicipalFacilityResults', () => {
     expect(screen.getByTestId('municipal-filter-source')).toHaveTextContent('OpenStreetMap');
     expect(screen.getByTestId('municipal-filter-type-OFF_STREET')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-filter-provenance')).toBeInTheDocument();
-    expect(screen.getByText(/1 municipal facilities shown after filters/i)).toBeInTheDocument();
+    expect(screen.getByText(/^1 municipal facility shown after filters$/)).toBeInTheDocument();
   });
 
   it('shows canonical source on list cards without raw backend strings', () => {
@@ -185,7 +185,7 @@ describe('MunicipalFacilityResults', () => {
       onFiltersChange,
     });
     expect(screen.getByTestId('municipal-facility-filtered-empty')).toBeInTheDocument();
-    expect(screen.getByText('0 of 2 facilities')).toBeInTheDocument();
+    expect(screen.getByText('Facilities: 0 of 2')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('municipal-filter-clear'));
     expect(onFiltersChange).toHaveBeenCalledWith(EMPTY_MUNICIPAL_FILTERS);
   });
@@ -229,7 +229,7 @@ describe('MunicipalFacilityResults', () => {
       availableSourceLabels: [RAW_OSM_SOURCE_LABEL, 'Izmir Buyuksehir Belediyesi / IZUM'],
     });
     expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
-      /2 facilities · 1 live occupancy · 1 static info only/i,
+      /Facilities: 2 · 1 live occupancy · 1 static info only/,
     );
     expect(screen.queryByText(/osm-geofabrik-turkey/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/izmir-izum-otoparklar/i)).not.toBeInTheDocument();
@@ -338,7 +338,7 @@ describe('MunicipalFacilityResults', () => {
       const rows = screen.getAllByTestId('municipal-facility-result');
       const expected = [
         '57 open / 200 spaces',
-        'Full · 200 spaces',
+        'Full · Capacity: 200',
         '20 open / 200 spaces · 7m ago',
         'Occupancy out of date',
         'Occupancy unknown',
@@ -397,7 +397,7 @@ describe('MunicipalFacilityResults', () => {
       },
     });
     expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
-      '2 facilities · 0 live occupancy · 1 static info only · 1 live data out of date',
+      'Facilities: 2 · 0 live occupancy · 1 static info only · 1 live data out of date',
     );
   });
 });

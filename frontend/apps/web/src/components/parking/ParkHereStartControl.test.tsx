@@ -17,12 +17,15 @@ import {
 } from '@/test/utils';
 import { ParkHereStartControl } from './ParkHereStartControl';
 
+type PickerProps = MapPickerProps & { failedMessage?: string };
+
 /** The map itself needs WebGL; pressing it is pressing this button. */
 vi.mock('@/components/map/lazyMaps', () => ({
-  LazyMapPicker: ({ latitude, longitude, onPick, fallbackCenter }: MapPickerProps) => (
+  LazyMapPicker: ({ latitude, longitude, onPick, fallbackCenter, failedMessage }: PickerProps) => (
     <button
       type="button"
       data-testid="picker"
+      data-failed={failedMessage}
       data-pin={latitude === null ? 'none' : `${latitude},${longitude}`}
       data-center={fallbackCenter ? `${fallbackCenter.lat},${fallbackCenter.lng}` : 'default'}
       onClick={() => onPick(38.5, 27.2)}
@@ -107,7 +110,7 @@ describe('ParkHereStartControl', () => {
     const region = screen.getByRole('region', { name: 'Start parking session' });
     const title = within(region).getByText('I parked', { selector: 'p' });
     const lead = within(region).getByText('Save your current location as a parking session');
-    const button = within(region).getByRole('button', { name: 'Start a parking session with your current location' });
+    const button = within(region).getByRole('button', { name: 'I parked: start a parking session with your current location' });
     expect(lead).toHaveClass('sr-only');
     // One row: the title's block and the button stand side by side.
     expect(region).toHaveClass('flex', 'items-center');
@@ -190,6 +193,8 @@ describe('ParkHereStartControl', () => {
     // The map opens where the driver was looking, and nothing is marked for them.
     expect(picker).toHaveAttribute('data-center', '38.43,27.15');
     expect(picker).toHaveAttribute('data-pin', 'none');
+    // Without a map the search is what is left: this dialog has no coordinate fields.
+    expect(picker).toHaveAttribute('data-failed', "The map could not load. You can search for your car's place above.");
     const save = within(dialog).getByRole('button', { name: 'Save this place' });
     expect(save).toBeDisabled();
     // A place can also be searched for, so the keyboard is enough.

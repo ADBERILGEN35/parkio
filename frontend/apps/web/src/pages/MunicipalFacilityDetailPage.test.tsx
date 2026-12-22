@@ -257,7 +257,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
     expect(screen.queryByTestId('municipal-occupancy-available')).not.toBeInTheDocument();
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
-      'Live data is temporarily out of date',
+      'The number of free spaces is not known right now',
     );
     expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 20m ago');
     expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
@@ -345,7 +345,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     renderDetail(`/facilities/${FACILITY_ID}`);
 
     expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent(
-      /Live data is temporarily out of date/i,
+      /The number of free spaces is not known right now/,
     );
     expect(screen.queryByText('Live occupancy is not shared')).not.toBeInTheDocument();
   });
@@ -380,7 +380,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     renderDetail(`/facilities/${FACILITY_ID}`);
     const openBtn = await screen.findByTestId('municipal-facility-open-in-maps');
-    expect(openBtn).toHaveAccessibleName(/Open municipal facility location/i);
+    expect(openBtn).toHaveAccessibleName(/^Open in maps: opens the facility's location/);
 
     await user.click(openBtn);
     expect(mapsSpy).toHaveBeenCalledExactlyOnceWith(facility.latitude, facility.longitude);

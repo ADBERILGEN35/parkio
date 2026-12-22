@@ -1,22 +1,15 @@
 {
   "actions": {
-    "save": "Save",
     "cancel": "Cancel",
-    "continue": "Continue",
     "back": "Back",
-    "delete": "Delete",
     "retry": "Try again",
     "retrying": "Trying again…",
     "close": "Close",
     "show": "Show",
     "hide": "Hide",
-    "dismiss": "Dismiss",
-    "search": "Search",
     "loading": "Loading…",
-    "saving": "Saving…",
     "saved": "Saved.",
-    "signOut": "Sign out",
-    "signIn": "Sign in"
+    "signOut": "Sign out"
   },
   "lazyMap": {
     "failed": "The map could not load. The rest of the page still works.",
@@ -48,10 +41,6 @@
     "newVersion": "A new version of Parkio is available, and English needs it. Reload the page to switch; anything typed on this page will be lost.",
     "reload": "Reload"
   },
-  "status": {
-    "online": "Online",
-    "offline": "Offline"
-  },
   "offline": {
     "banner": "You are offline. Parkio will reconnect when your network returns."
   },
@@ -78,7 +67,7 @@
     "USER": "User",
     "MODERATOR": "Moderator",
     "ADMIN": "Admin",
-    "SUPER_ADMIN": "Super Admin",
+    "SUPER_ADMIN": "Super admin",
     "HIGH": "High",
     "MEDIUM": "Medium",
     "LOW": "Low",
@@ -104,7 +93,7 @@
   "titles": {
     "home": "Parkio - Community-Powered Parking Intelligence",
     "login": "Parkio — Login",
-    "register": "Parkio — Register",
+    "register": "Parkio — Create account",
     "forgotPassword": "Parkio — Forgot Password",
     "resetPassword": "Parkio — Reset Password",
     "checkEmail": "Parkio — Check Email",

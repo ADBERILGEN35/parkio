@@ -542,9 +542,9 @@ describe('RegisterPage', () => {
 
     await fillAndSubmit();
 
-    expect(
-      await screen.findByText(/We could not confirm that your registration went through/),
-    ).toBeInTheDocument();
+    const message = await screen.findByText(/We could not confirm that your registration went through/);
+    // The address may already have an account, and then no verification email is sent.
+    expect(message).not.toHaveTextContent(/verif/i);
     expect(screen.queryByText('Check your email')).not.toBeInTheDocument();
     expect(getPendingProfile()).toBeNull();
   });

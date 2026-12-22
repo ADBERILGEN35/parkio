@@ -74,6 +74,7 @@ export function ParkHerePinDialog({ question, saving, onSave, onClose }: ParkHer
             latitude={place?.lat ?? null}
             longitude={place?.lng ?? null}
             fallbackCenter={center}
+            failedMessage={t('parkingSession.start.pinMapFailed')}
             onPick={(lat, lng) => setPlace({ lat, lng })}
           />
         </div>

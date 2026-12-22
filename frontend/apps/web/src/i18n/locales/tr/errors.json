@@ -25,8 +25,7 @@
     "forgotPasswordFailed": "İstek işlenemedi. Lütfen yeniden deneyin.",
     "resetPasswordFailed": "Şifre sıfırlama başarısız. Yeni bir bağlantı isteyip yeniden deneyin.",
     "verifyFailed": "Doğrulama bağlantısı geçersiz veya süresi dolmuş.",
-    "resendFailed": "Doğrulama e-postası yeniden gönderilemedi.",
-    "changePasswordFailed": "Şifre değiştirilemedi. Lütfen yeniden deneyin."
+    "resendFailed": "Doğrulama e-postası yeniden gönderilemedi."
   },
   "labels": {
     "code": "Hata kodu",
