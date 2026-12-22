@@ -77,7 +77,7 @@ describe('AdminDashboardPage numbers', () => {
 });
 
 // #809: the verification counts leave out erased accounts, so the page says so; otherwise verified
-// plus unverified, short of the total, reads as an error.
+// plus unverified, short of the total, reads as an error. It also says what the rate is a share of.
 describe('AdminDashboardPage verification counts', () => {
   it('says that the verification counts leave out deleted accounts', async () => {
     useDashboardHandlers();
@@ -85,7 +85,9 @@ describe('AdminDashboardPage verification counts', () => {
 
     expect(await screen.findByText('Unverified')).toBeInTheDocument();
     expect(
-      screen.getByText('Verified and unverified counts leave out deleted accounts and accounts being deleted.'),
+      screen.getByText(
+        'Verified and unverified counts leave out deleted accounts and accounts being deleted. The verification rate is the verified share of the two counts together.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -97,7 +99,7 @@ describe('AdminDashboardPage verification counts', () => {
     expect(await screen.findByText('Doğrulanmamış')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir.',
+        'Doğrulanmış ve doğrulanmamış sayılarına silinen ve silinmekte olan hesaplar dahil değildir. Doğrulama oranı, doğrulanmış hesapların bu iki sayının toplamına oranıdır.',
       ),
     ).toBeInTheDocument();
   });

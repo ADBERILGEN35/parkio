@@ -115,9 +115,12 @@ async function mockModeration(page: Page, data: { cases: Row[]; appeals: Row[] }
       const method = request.method();
       if (method !== 'GET') mock.writes.push(`${method} ${apiPath}${url.search}`);
       const json = (body: unknown) => route.fulfill({ json: body });
+      // As the server does: without a status every row, with one only the rows that have it.
+      const asked = url.searchParams.get('status');
+      const withStatus = (rows: Row[]) => rows.filter((row) => asked === null || row.status === asked);
       if (method === 'GET' && (apiPath === '/parking/review-queue' || apiPath === '/moderation/reports')) return json([]);
-      if (method === 'GET' && apiPath === '/moderation/cases') return json(cases);
-      if (method === 'GET' && apiPath === '/moderation/appeals') return json(data.appeals);
+      if (method === 'GET' && apiPath === '/moderation/cases') return json(withStatus(cases));
+      if (method === 'GET' && apiPath === '/moderation/appeals') return json(withStatus(data.appeals));
       if (method === 'GET' && apiPath === `/moderation/cases/${CASE_ID}/reports`) return json([]);
       const caseRead = /^\/moderation\/cases\/([^/]+)$/.exec(apiPath);
       const found = caseRead ? cases.find((row) => row.id === caseRead[1]) : undefined;

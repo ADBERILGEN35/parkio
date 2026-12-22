@@ -34,7 +34,7 @@
   "cases": {
     "title": "Cases",
     "filterByStatus": "Filter by status",
-    "allRecent": "All (recent)",
+    "allOpenFirst": "All (undecided first)",
     "emptyTitle": "No cases",
     "emptyClear": "The moderation queue is clear.",
     "emptyFiltered": "No cases with status {{status}}.",
@@ -43,7 +43,8 @@
     "reportCount": "{{count}} report",
     "reportCount_plural": "{{count}} reports",
     "opened": "Opened {{when}}",
-    "spotEnded": "Spot ended"
+    "spotEnded": "Spot ended",
+    "approvalTooLate": "Approved too late"
   },
   "detail": {
     "title": "Case detail",
@@ -62,6 +63,7 @@
     "expiredOwnerErased": "Closed without a decision · {{when}}. The spot owner's account was deleted, so Parkio took the spot down and a decision would change nothing.",
     "spotEnded": "The spot ended · {{when}} ({{reason}}).",
     "spotEndedNoReason": "The spot ended · {{when}}.",
+    "approvalTooLate": "The approval came after the time to publish had run out: the spot was not published.",
     "spotEndedDecision": "The case stays open and a decision still counts: rejecting this published spot gives its owner the same penalty, which the owner can appeal. The spot itself does not change.",
     "closedNote": "This case is closed — it can no longer be assigned or resolved.",
     "ownSpot": "You shared this spot, so you cannot resolve a case about it. Another moderator decides.",
@@ -109,7 +111,8 @@
   "appeals": {
     "title": "Appeals",
     "emptyTitle": "No appeals yet",
-    "footerNote": "Recent appeals in every status are shown; appeals cannot be filtered by status.",
+    "emptyFiltered": "No appeals with status {{status}}",
+    "filterByStatus": "Filter appeals by status",
     "caseLabel": "Case:",
     "appellantLabel": "Appellant:",
     "accept": "Accept",
@@ -128,7 +131,7 @@
     "decidedAt": "Decided {{when}}",
     "ifAccepted": "If accepted:",
     "givesBack": {
-      "SUSPEND_USER": "The suspension from this decision is lifted.",
+      "SUSPEND_USER": "The suspension from this decision is lifted. If the account was suspended again later, that suspension stays in force.",
       "DEDUCT_POINTS": "The points this decision took are given back.",
       "REDUCE_TRUST": "The trust score this decision took is given back; a trust score never goes above 100.",
       "spotRejection": "Any points and trust score this rejection took from the spot owner are given back (rejecting a spot that was never published took nothing). The spot is not restored.",

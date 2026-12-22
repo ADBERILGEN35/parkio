@@ -1,5 +1,6 @@
 import type { AxiosInstance } from 'axios';
 import type {
+  AppealStatus,
   CaseAboutMe,
   CreateAppealRequest,
   CreateReportRequest,
@@ -21,6 +22,25 @@ import type { RequestOptions } from './request-options';
  * case actions a role may apply.
  */
 export function createModerationApi(client: AxiosInstance) {
+  // The call without a filter is its own signature, so it can still be handed to a query as it is:
+  // the context a query passes has none of these fields.
+  function getModerationAppeals(): Promise<ModerationAppeal[]>;
+  function getModerationAppeals(
+    filter?: { status?: AppealStatus; page?: number; size?: number },
+    options?: RequestOptions,
+  ): Promise<ModerationAppeal[]>;
+  function getModerationAppeals(
+    filter?: { status?: AppealStatus; page?: number; size?: number },
+    options?: RequestOptions,
+  ): Promise<ModerationAppeal[]> {
+    return client
+      .get<ModerationAppeal[]>('/moderation/appeals', {
+        params: { status: filter?.status, page: filter?.page, size: filter?.size },
+        signal: options?.signal,
+      })
+      .then((r) => r.data);
+  }
+
   return {
     /** 409 DUPLICATE_REPORT when the same target was already reported for the same reason. */
     createReport(request: CreateReportRequest): Promise<ModerationReport> {
@@ -53,11 +73,20 @@ export function createModerationApi(client: AxiosInstance) {
 
     // --- Moderator/admin: MODERATOR or ADMIN, unless a function says ADMIN only ---
 
-    /** Recent cases; `status` is the only filter the backend supports. */
-    getModerationCases(status?: ModerationStatus): Promise<ModerationCase[]> {
+    /**
+     * Cases, newest first; without a status the still-open ones come first. `page` counts from 0 and
+     * `size` is 1-200 (default 200): there is no total, so a full page means there may be another.
+     * OPEN or IN_REVIEW without paging returns every such case.
+     */
+    getModerationCases(
+      status?: ModerationStatus,
+      paging?: { page?: number; size?: number },
+      options?: RequestOptions,
+    ): Promise<ModerationCase[]> {
       return client
         .get<ModerationCase[]>('/moderation/cases', {
-          params: status === undefined ? undefined : { status },
+          params: { status, page: paging?.page, size: paging?.size },
+          signal: options?.signal,
         })
         .then((r) => r.data);
     },
@@ -139,10 +168,11 @@ export function createModerationApi(client: AxiosInstance) {
         .then((r) => r.data);
     },
 
-    /** Recent appeals in every status — the backend takes no filter params. */
-    getModerationAppeals(): Promise<ModerationAppeal[]> {
-      return client.get<ModerationAppeal[]>('/moderation/appeals').then((r) => r.data);
-    },
+    /**
+     * Appeals, newest first; without a status the open ones come first. Paged as
+     * {@link getModerationCases}, always.
+     */
+    getModerationAppeals,
 
     /**
      * ADMIN only (403 FORBIDDEN for a moderator): accepting an appeal reverses a sanction.
