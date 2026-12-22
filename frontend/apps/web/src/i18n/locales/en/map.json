@@ -167,7 +167,7 @@
     "previewAria": "Selected municipal facility: {{name}}",
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",
-    "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}. Community spots may still appear below.",
+    "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}.",
     "radiusLabel": "Search radius",
     "radiusSelectAria": "Municipal facility search radius",
     "radiusActive": "Searching within {{radius}}",

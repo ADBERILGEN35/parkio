@@ -167,7 +167,7 @@
     "previewAria": "Seçili belediye tesisi: {{name}}",
     "searchingAria": "Belediye otopark tesisleri aranıyor",
     "emptyTitle": "Yakında belediye tesisi yok",
-    "emptyDescriptionWithRadius": "{{radius}} içinde resmi otopark tesisi bulunamadı. Topluluk park yerleri aşağıda görünebilir.",
+    "emptyDescriptionWithRadius": "{{radius}} içinde resmi otopark tesisi bulunamadı.",
     "radiusLabel": "Arama yarıçapı",
     "radiusSelectAria": "Belediye tesisi arama yarıçapı",
     "radiusActive": "{{radius}} içinde aranıyor",
