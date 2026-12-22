@@ -11,9 +11,10 @@
  * groups its callers pass. A plural key is reached through its base ("minutesLeft" for
  * "minutesLeft_one").
  *
- * The report is a list of candidates, not a gate. It leaves two groups for a person to judge:
- * keys whose name appears only in files that work with other namespaces, and templates that do not
- * say which keys they reach.
+ * The report is a list of candidates, not a gate. It leaves three groups for a person to judge:
+ * keys whose name appears only in files that work with other namespaces, keys of one word that only
+ * match a bare word in a file without a namespace, and templates that do not say which keys they
+ * reach.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -228,6 +229,7 @@ export function analyse() {
 
   const unused = [];
   const otherNamespaceOnly = [];
+  const bareWordOnly = [];
   const throughTemplate = new Map();
   for (const key of keys) {
     const [namespace, name] = key.split(':');
@@ -239,7 +241,12 @@ export function analyse() {
     // A file that names no namespace is a helper: the key's namespace comes from its caller.
     const reaches = (source, isQualified) =>
       isQualified || source.namespaces.size === 0 || source.namespaces.has(namespace);
-    if (direct.some((source) => reaches(source, qualified.some((form) => source.literals.has(form))))) continue;
+    const isQualified = (source) => qualified.some((form) => source.literals.has(form));
+    const reaching = direct.filter((source) => reaches(source, isQualified(source)));
+    // "type" or "loading" in such a helper is most often not a key at all.
+    const isBareWord =
+      !name.includes('.') && reaching.every((source) => !isQualified(source) && source.namespaces.size === 0);
+    if (reaching.length > 0 && !isBareWord) continue;
 
     const built = patterns.filter(
       ({ test, own }) =>
@@ -257,7 +264,9 @@ export function analyse() {
     const inTests = tests
       .filter(({ text }) => [...names, ...qualified].some((form) => text.includes(`'${form}'`)))
       .map(({ file }) => relative(file));
-    if (direct.length > 0) {
+    if (reaching.length > 0) {
+      bareWordOnly.push({ key, seenIn: reaching.map(({ file }) => relative(file)), inTests });
+    } else if (direct.length > 0) {
       otherNamespaceOnly.push({ key, seenIn: direct.map(({ file }) => relative(file)), inTests });
     } else {
       unused.push({ key, inTests });
@@ -267,6 +276,7 @@ export function analyse() {
     total: keys.length,
     unused,
     otherNamespaceOnly,
+    bareWordOnly,
     throughTemplate: Object.fromEntries(throughTemplate),
     shortTemplates: shortTemplates.map(({ template, at }) => ({ template, at })),
   };
@@ -279,6 +289,10 @@ function print(report) {
   console.log(`\nNamed only in files of other namespaces, check by hand: ${report.otherNamespaceOnly.length}`);
   for (const entry of report.otherNamespaceOnly) {
     console.log(`${entry.key}  <- ${entry.seenIn.join(', ')}${tests(entry)}`);
+  }
+  console.log(`\nMatched only by a bare word in files without a namespace, check by hand: ${report.bareWordOnly.length}`);
+  for (const entry of report.bareWordOnly) {
+    console.log(`${entry.key}  <- ${entry.seenIn.slice(0, 3).join(', ')}${entry.seenIn.length > 3 ? ', …' : ''}${tests(entry)}`);
   }
   console.log(`\nReached only through a template, never listed as unused:`);
   for (const [template, keys] of Object.entries(report.throughTemplate)) {
