@@ -317,7 +317,7 @@ describe('ProfilePage', () => {
     renderProfile();
 
     expect(await screen.findByLabelText('Display name')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Sign out/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
   it('switches visible sections when a section tab is selected', async () => {
@@ -1309,7 +1309,7 @@ describe('ProfilePage', () => {
     useProfileHandlers();
     renderProfile();
 
-    expect(await screen.findByRole('button', { name: /Sign out/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
   it('logs out all devices after confirmation', async () => {
@@ -1325,7 +1325,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: /Log out of all devices/ }));
+    await user.click(await screen.findByRole('button', { name: 'Sign out of all devices' }));
 
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(called).toBe(true);

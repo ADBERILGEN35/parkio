@@ -185,7 +185,7 @@ describe('MunicipalFacilityResults', () => {
       onFiltersChange,
     });
     expect(screen.getByTestId('municipal-facility-filtered-empty')).toBeInTheDocument();
-    expect(screen.getByText('0 of 2 facilities')).toBeInTheDocument();
+    expect(screen.getByText('Facilities: 0 of 2')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('municipal-filter-clear'));
     expect(onFiltersChange).toHaveBeenCalledWith(EMPTY_MUNICIPAL_FILTERS);
   });

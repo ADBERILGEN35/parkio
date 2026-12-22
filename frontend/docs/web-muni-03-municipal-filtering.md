@@ -22,7 +22,7 @@ No additional feature flag.
 | Availability | `availableSpaces`, counted only for live or aging occupancy | All / Available (`> 0`) / Unavailable (`=== 0`) / Unknown (`null`, or not live or aging) |
 | Source | exact `sourceLabel` from the payload | Distinct labels present in results (e.g. IZUM / OSM strings as published) |
 | Facility type | `facilityType` | `ON_STREET` / `OFF_STREET` / `UNKNOWN` when present |
-| Provenance | non-empty `selectedFieldProvenanceSummary` | Optional “Has provenance” chip |
+| Provenance | non-empty `selectedFieldProvenanceSummary` | Optional “Has source information” chip |
 
 - Nearby query params unchanged (`lat` / `lng` / `radius` / `limit`).
 - Filters add no requests and no backend faceting. The nearby query itself polls every 30 s

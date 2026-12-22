@@ -2065,7 +2065,7 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
     expect(screen.getByText('IZUM Lot')).toBeInTheDocument();
     expect(screen.queryByText('OSM Lot')).not.toBeInTheDocument();
     expect(screen.getByTestId('stub-municipal-count')).toHaveTextContent('1');
-    expect(screen.getByText('1 of 2 facilities')).toBeInTheDocument();
+    expect(screen.getByText('Facilities: 1 of 2')).toBeInTheDocument();
     expect(facilitiesHits).toBe(1);
 
     await user.click(screen.getByTestId('municipal-filter-clear'));

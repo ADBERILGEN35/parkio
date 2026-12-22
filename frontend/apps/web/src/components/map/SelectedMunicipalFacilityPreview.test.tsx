@@ -131,7 +131,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
       'Live data temporarily out of date',
     );
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
-      'The current number of free spaces is not known right now',
+      'The number of free spaces is not known right now',
     );
     expect(screen.queryByText('Static facility information')).not.toBeInTheDocument();
   });
@@ -184,7 +184,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
         'Live data temporarily out of date · 16m ago',
       );
       const copy = screen.getByTestId('municipal-availability-copy');
-      expect(copy).toHaveTextContent('The current number of free spaces is not known right now');
+      expect(copy).toHaveTextContent('The number of free spaces is not known right now');
       expect(copy).not.toHaveTextContent('42 open');
     });
 

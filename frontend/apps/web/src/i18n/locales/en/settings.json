@@ -72,9 +72,9 @@
     "signingOut": "Signing out…",
     "signedOut": "Signed out.",
     "signedOutAll": "Signed out of all devices.",
-    "logoutAll": "Log out of all devices",
-    "loggingOut": "Logging out…",
-    "logoutAllConfirm": "Log out of all devices? You will need to sign in again.",
+    "logoutAll": "Sign out of all devices",
+    "loggingOut": "Signing out…",
+    "logoutAllConfirm": "Sign out of all devices? You will need to sign in again.",
     "logoutAllOffline": "Could not sign out your other devices, but this browser was signed out. Sign in and try again."
   },
   "vehicle": {

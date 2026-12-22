@@ -184,7 +184,7 @@ describe('DiscoveryResults', () => {
 
     await user.click(screen.getByRole('button', { name: 'Active', pressed: false }));
 
-    expect(screen.getByRole('heading', { name: /1 of 2 spots/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Spots: 1 of 2' })).toBeInTheDocument();
     expect(listAddresses()).toEqual(['Near Avenue']);
 
     // Clearing restores the full list.
