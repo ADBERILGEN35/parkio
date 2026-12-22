@@ -1345,6 +1345,29 @@ describe('PublicExplorePage', () => {
     });
   });
 
+  it.each([
+    ['names the province the server sends with a place', { province: 'Mardin' }, 'Derik, Mardin'],
+    ['reads as before while the server sends none', {}, 'Derik'],
+  ])('%s', async (_name, extra, line) => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      http.get(`${API_BASE}/public/geocoding/search`, () =>
+        HttpResponse.json({
+          results: [
+            { id: 'p1', displayName: 'Cumhuriyet, Derik, Mardin', primary: 'Cumhuriyet', secondary: 'Derik', lat: 37.36, lng: 40.27, ...extra },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+    await user.type(await screen.findByRole('combobox', { name: 'Search destination' }), 'Cumhuriyet');
+
+    const option = await screen.findByRole('option', { name: /Cumhuriyet/ });
+    expect(within(option).getByText(line)).toBeInTheDocument();
+  });
+
   describe('the age of an answer from the browser cache (WMAP-21)', () => {
     async function previewOf(discovery: Record<string, unknown>, observedSecondsAgo: number) {
       const body = discoveryResponse(discovery);

@@ -8,6 +8,7 @@ export const geocodeResultResponseSchema = z
     displayName: z.string(),
     primary: z.string(),
     secondary: z.string(),
+    province: z.string().nullish(),
     lat: finiteNumberSchema.min(-90).max(90),
     lng: finiteNumberSchema.min(-180).max(180),
   })
