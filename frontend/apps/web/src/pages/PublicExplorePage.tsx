@@ -233,7 +233,11 @@ export function PublicExplorePage() {
     [recenterRequest, discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
   );
 
-  const { area: searchableArea, onViewSettled } = useAreaSearchOffer(discoveryOrigin, discoveryFrameRevision);
+  const { area: searchableArea, onViewSettled } = useAreaSearchOffer(
+    discoveryOrigin,
+    discoveryFrameRevision,
+    PUBLIC_EXPLORE_RADIUS_METERS,
+  );
   const handleViewCenterChange = useCallback(
     (view: LatLng, viewWidthMeters: number, byUser: boolean) => {
       onViewCenterChange(view);
@@ -245,7 +249,8 @@ export function PublicExplorePage() {
   const flagOff = !frontendConfig.features.publicExplore;
   const hardUnavailable = flagOff;
   const showMap = frontendConfig.features.publicExplore;
-  const discoverySettled = !query.isLoading && !query.isFetching;
+  // Without a connection a new search is neither loading nor answered: it is still pending.
+  const discoverySettled = !query.isPending && !query.isFetching;
   /**
    * CL-F20: from the first failure until the query succeeds. In TanStack Query v5 a refetch of a
    * query without data resets it to pending, so isError alone would unmount the alert, and the
@@ -293,6 +298,8 @@ export function PublicExplorePage() {
   }, [navigate, requireAuth]);
 
   const clearDestination = useCallback(() => {
+    // Text without a chosen place was not searched, so deleting it does not move the search.
+    if (!selectedDestination) return;
     setSelectedDestination(null);
     setSelectedId(null);
     if (userLocation) {
@@ -304,7 +311,7 @@ export function PublicExplorePage() {
       setMapCenter(DEFAULT_MAP_CENTER);
       setMapZoom(DEFAULT_MAP_ZOOM);
     }
-  }, [userLocation]);
+  }, [selectedDestination, userLocation]);
 
   const selectDestination = useCallback((result: GeocodeResult) => {
     const next: SelectedDestination = {
@@ -547,7 +554,7 @@ export function PublicExplorePage() {
                   ) : null}
                 </div>
               ) : null}
-              {query.isLoading && !queryFailed ? (
+              {query.isPending && !queryFailed ? (
                 <p
                   role="status"
                   data-testid="public-explore-loading"

@@ -15,21 +15,30 @@ export interface AreaSearchOffer {
 /**
  * "Search this area" for a page that also frames its results: the frame can settle well away from
  * the searched point, so a view counts as moved away only when the user moved the map, and when it is
- * far from both the searched point (`origin`) and the view the page itself had last made.
+ * far from both the searched point (`origin`) and the view the page itself had last made. A view
+ * whose centre the search (`radiusMeters`) did not reach is always far.
  *
- * `frameKey` changes with each search and each frame the page makes: the offer then starts over.
+ * `frameKey` changes with each search and each frame the page makes: the offer then starts over,
+ * also when the page goes back to an earlier search.
  */
-export function useAreaSearchOffer(origin: LatLng, frameKey: string): AreaSearchOffer {
-  const [offer, setOffer] = useState<{ frameKey: string; area: LatLng } | null>(null);
-  const searchRef = useRef({ origin, frameKey });
-  searchRef.current = { origin, frameKey };
-  const viewRef = useRef<{ frameKey: string; madeByPage: LatLng | null; userMoved: boolean } | null>(null);
+export function useAreaSearchOffer(
+  origin: LatLng,
+  frameKey: string,
+  radiusMeters: number,
+): AreaSearchOffer {
+  const [area, setArea] = useState<LatLng | null>(null);
+  const [seenFrameKey, setSeenFrameKey] = useState(frameKey);
+  const searchRef = useRef({ origin, radiusMeters });
+  searchRef.current = { origin, radiusMeters };
+  const viewRef = useRef<{ madeByPage: LatLng | null; userMoved: boolean }>({ madeByPage: null, userMoved: false });
+  if (seenFrameKey !== frameKey) {
+    setSeenFrameKey(frameKey);
+    setArea(null);
+    viewRef.current = { madeByPage: null, userMoved: false };
+  }
 
   const onViewSettled = useCallback((view: LatLng, viewWidthMeters: number, byUser: boolean) => {
     const search = searchRef.current;
-    if (viewRef.current?.frameKey !== search.frameKey) {
-      viewRef.current = { frameKey: search.frameKey, madeByPage: null, userMoved: false };
-    }
     const state = viewRef.current;
     // The zoom buttons report no user event: after a drag they are the user's too.
     state.userMoved ||= byUser;
@@ -37,13 +46,16 @@ export function useAreaSearchOffer(origin: LatLng, frameKey: string): AreaSearch
       state.madeByPage = view;
       return;
     }
-    const threshold = Math.max(MIN_DISTANCE_METERS, VIEW_WIDTH_SHARE * viewWidthMeters);
+    const threshold = Math.min(
+      Math.max(MIN_DISTANCE_METERS, VIEW_WIDTH_SHARE * viewWidthMeters),
+      search.radiusMeters,
+    );
     const away =
       isValidLatLng(view.lat, view.lng) &&
       haversineMeters(view, search.origin) > threshold &&
       (state.madeByPage === null || haversineMeters(view, state.madeByPage) > threshold);
-    setOffer(away ? { frameKey: search.frameKey, area: view } : null);
+    setArea(away ? view : null);
   }, []);
 
-  return { area: offer?.frameKey === frameKey ? offer.area : null, onViewSettled };
+  return { area: seenFrameKey === frameKey ? area : null, onViewSettled };
 }

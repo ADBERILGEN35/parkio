@@ -8,7 +8,7 @@ const far = { lat: 38.4437, lng: 27.1728 };
 
 describe('useAreaSearchOffer', () => {
   function render() {
-    return renderHook(({ at, key }) => useAreaSearchOffer(at, key), {
+    return renderHook(({ at, key }) => useAreaSearchOffer(at, key, 5_000), {
       initialProps: { at: origin, key: 'search-1' },
     });
   }
@@ -38,6 +38,26 @@ describe('useAreaSearchOffer', () => {
     expect(result.current.area).toBeNull();
     act(() => result.current.onViewSettled(origin, 5_000, false));
     expect(result.current.area).toBeNull();
+  });
+
+  it('does not bring an old offer back with an earlier search', () => {
+    const { result, rerender } = render();
+    act(() => result.current.onViewSettled(far, 5_000, true));
+
+    rerender({ at: far, key: 'search-2' });
+    rerender({ at: origin, key: 'search-1' });
+
+    expect(result.current.area).toBeNull();
+    // The page's own way back is not the user's move either.
+    act(() => result.current.onViewSettled(far, 5_000, false));
+    expect(result.current.area).toBeNull();
+  });
+
+  it('offers every view beyond the reach of the search, however wide the map', () => {
+    const { result } = render();
+    // About 9 km away: less than 15 % of a map 86 km wide, but nothing around it was searched.
+    act(() => result.current.onViewSettled({ lat: 38.4837, lng: 27.2128 }, 86_000, true));
+    expect(result.current.area).not.toBeNull();
   });
 
   it('offers no view without a position', () => {

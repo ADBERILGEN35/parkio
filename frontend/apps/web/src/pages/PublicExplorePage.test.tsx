@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -1082,7 +1083,7 @@ describe('PublicExplorePage', () => {
       expect(stale).toHaveAccessibleName('Alsancak Liman Otoparki Occupancy out of date');
     });
 
-    // E2E-WB-40: a captive portal or a misrouted proxy answers 200 with something else.
+    // A captive portal or a misrouted proxy answers 200 with something else.
     it.each([
       ['an object', () => HttpResponse.json({ unexpected: true })],
       ['a web page', () => HttpResponse.html('<html><body>Sign in to the Wi-Fi</body></html>')],
@@ -1305,6 +1306,35 @@ describe('PublicExplorePage', () => {
 
       expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('');
+    });
+
+    it('keeps the area when text without a chosen place is deleted', async () => {
+      const { user, listCalls } = await renderExplore();
+      await user.click(screen.getByTestId('user-drags-map'));
+      await user.click(screen.getByRole('button', { name: 'Search this area' }));
+      await screen.findByRole('button', { name: farFacility.displayName });
+
+      await user.type(screen.getByRole('combobox', { name: 'Search destination' }), 'a{Backspace}');
+
+      expect(await screen.findByRole('button', { name: farFacility.displayName })).toBeInTheDocument();
+      expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.46, lng: 27.22 } });
+      expect(listCalls).toHaveLength(2);
+    });
+
+    it('does not call an area empty while it waits for the connection', async () => {
+      const { user, listCalls } = await renderExplore();
+      try {
+        act(() => onlineManager.setOnline(false));
+        await user.click(screen.getByTestId('user-drags-map'));
+        await user.click(screen.getByRole('button', { name: 'Search this area' }));
+
+        expect(await screen.findByTestId('public-explore-loading')).toBeInTheDocument();
+        expect(screen.queryByTestId('public-explore-empty')).not.toBeInTheDocument();
+        expect(listCalls).toHaveLength(1);
+      } finally {
+        act(() => onlineManager.setOnline(true));
+      }
+      expect(await screen.findByRole('button', { name: farFacility.displayName })).toBeInTheDocument();
     });
 
     it('is not offered on a map that never loaded', async () => {
