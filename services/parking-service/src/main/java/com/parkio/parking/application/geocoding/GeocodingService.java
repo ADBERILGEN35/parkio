@@ -2,6 +2,7 @@ package com.parkio.parking.application.geocoding;
 
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
+import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -33,18 +34,28 @@ public class GeocodingService {
     static final int DEFAULT_LIMIT = 5;
 
     /**
-     * Cache-key namespace; bump the version to invalidate when provider config changes (including
-     * the size of the area a near point asks the provider to prefer) or a result gains a field: v2 results
-     * carry the province, which a v1 entry cached before it would lack for a day.
+     * Cache-key namespace. The configured country and language follow it in every key (v3), so a change of
+     * either is answered by the provider and not by a day of older entries. Bump the version when another
+     * provider setting changes (its address, or the size of the area a near point asks it to prefer), or
+     * when a result gains a field, as v2 did for the province.
      */
-    private static final String CACHE_KEY_PREFIX = "geo:v2";
+    private static final String CACHE_KEY_VERSION = "geo:v3";
 
     private final GeocodingProvider provider;
     private final GeocodingCache cache;
+    private final String cacheKeyPrefix;
 
-    public GeocodingService(GeocodingProvider provider, GeocodingCache cache) {
+    public GeocodingService(GeocodingProvider provider, GeocodingCache cache, GeocodingProperties properties) {
         this.provider = provider;
         this.cache = cache;
+        this.cacheKeyPrefix = CACHE_KEY_VERSION
+                + ":" + keyPart(properties.getProvider().getCountryCodes())
+                + ":" + keyPart(properties.getProvider().getLanguage());
+    }
+
+    /** Codes in any case and spacing mean the same to the provider. */
+    private static String keyPart(String codes) {
+        return codes == null ? "" : codes.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
     }
 
     /**
@@ -92,17 +103,16 @@ public class GeocodingService {
     }
 
     /**
-     * Stable key from the normalized query + limit (case/whitespace-insensitive), and the rounded
-     * near point when there is one. Without a point the key is the one used before near points
-     * existed, so those entries stay valid; with one, the {@code near} segment sits where a limit
-     * would be, so the two kinds of key never collide.
+     * Stable key from the configured country and language, the normalized query + limit
+     * (case/whitespace-insensitive), and the rounded near point when there is one. With a point, the
+     * {@code near} segment sits where a limit would be, so the two kinds of key never collide.
      */
-    private static String cacheKey(String query, int limit, GeocodeNear near) {
+    private String cacheKey(String query, int limit, GeocodeNear near) {
         String normalized = query.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         if (near == null) {
-            return CACHE_KEY_PREFIX + ":" + limit + ":" + normalized;
+            return cacheKeyPrefix + ":" + limit + ":" + normalized;
         }
         String point = String.format(Locale.ROOT, "%.1f,%.1f", near.lat(), near.lng());
-        return CACHE_KEY_PREFIX + ":near:" + point + ":" + limit + ":" + normalized;
+        return cacheKeyPrefix + ":near:" + point + ":" + limit + ":" + normalized;
     }
 }
