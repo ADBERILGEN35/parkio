@@ -10,14 +10,19 @@
 # Every container, volume and network it creates carries a random name and is removed at the end.
 #
 #   1  the old server takes a media bucket, a versioned bucket, an object-lock bucket and a limited
-#      user; the old mc mirrors the media bucket, as the backup does
-#   2  the new server starts on the same volume: everything must read back unchanged
-#   3  the mirror restores into the new server; the new server takes writes and a delete
-#   4  the old server on the upgraded volume must fail to read what the new one wrote. If that ever
+#      user; the old mc mirrors the media bucket, as the backup does; compose's own minio-setup
+#      creates media-service's account
+#   2  the stopped volume is copied, and the new server starts on it: everything must read back
+#      unchanged, and minio-setup must succeed with the new mc
+#   3  return A, before media-service runs again: the copy goes back into the volume. The old server
+#      must return the state of step 1 and take a write. Then the upgrade is done once more
+#   4  the mirror restores into the new server; the new server takes writes and a delete
+#   5  the old server on the upgraded volume must fail to read what the new one wrote. If that ever
 #      changes, this drill fails so that the runbook gets corrected
-#   5  the new server on that volume again: everything is readable, so step 4 did no damage
-#   6  supported rollback: copy the media bucket over S3 to the old server on an empty volume.
-#      Objects and their metadata arrive, and the deleted object stays deleted
+#   6  the new server on that volume again: everything is readable, so step 5 did no damage
+#   7  return B, after media-service ran: copy the media bucket over S3 to the old server on an empty
+#      volume, then put that into the volume. Objects and their metadata arrive, the deleted object
+#      stays deleted, and minio-setup gives media-service its account back
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
@@ -30,10 +35,15 @@ ID="minio-upgrade-drill-$$-${RANDOM}"
 OUT="$(mktemp -d)"
 ROOT_USER=drillroot
 ROOT_PASSWORD="drill-${RANDOM}${RANDOM}${RANDOM}"
+MEDIA_USER=drill-media
+MEDIA_PASSWORD="drill-media-${RANDOM}${RANDOM}${RANDOM}"
+# The script production runs, not a copy of it.
+SETUP_SCRIPT="$(docker compose -f "$(dirname "$0")/../../docker/docker-compose.yml" config --no-interpolate --format json |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["minio-setup"]["entrypoint"][2].replace("$$", "$"))' | tr -d '\r')"
 
 cleanup() {
   docker rm -f "${ID}-main" "${ID}-fresh" >/dev/null 2>&1 || true
-  docker volume rm "${ID}-data" "${ID}-fresh" "${ID}-work" >/dev/null 2>&1 || true
+  docker volume rm "${ID}-data" "${ID}-copy" "${ID}-fresh" "${ID}-work" >/dev/null 2>&1 || true
   docker network rm "${ID}" >/dev/null 2>&1 || true
   rm -rf "${OUT}"
 }
@@ -49,10 +59,10 @@ mc_run() {
 $2"
 }
 
-# start NAME IMAGE VOLUME: the server as production runs it (compose hardening, uid 10001, 512 MB).
+# start NAME IMAGE VOLUME [DOCKER OPTIONS]: the server as production runs it (compose hardening, uid 10001, 512 MB).
 start() {
   docker rm -f "${ID}-$1" >/dev/null 2>&1 || true
-  docker run -d --name "${ID}-$1" --network "${ID}" --network-alias "$1" --user 10001:10001 \
+  docker run -d --name "${ID}-$1" --network "${ID}" --network-alias "$1" "${@:4}" --user 10001:10001 \
     --read-only --tmpfs /tmp:size=16m --cap-drop ALL --security-opt no-new-privileges --memory 512m \
     -e MINIO_ROOT_USER="${ROOT_USER}" -e MINIO_ROOT_PASSWORD="${ROOT_PASSWORD}" \
     -v "$3:/data:nocopy" "$2" server /data --console-address :9001 >/dev/null
@@ -62,6 +72,31 @@ start() {
   done
   docker logs --tail 30 "${ID}-$1" >&2
   fail "$2 did not become healthy"
+}
+
+# Production stops the server before its volume is copied or replaced.
+stop() { docker stop "${ID}-$1" >/dev/null; }
+
+# replace FROM TO: the content of volume TO becomes that of volume FROM, owners included.
+replace() {
+  docker run --rm --network none -v "$1:/from:ro" -v "$2:/to" --entrypoint /bin/sh "${NEW_IMAGE}" -c \
+    'find /to -mindepth 1 -delete && cp -a /from/. /to/'
+}
+
+# minio_setup MC_IMAGE: compose's minio-setup against `main`. Then media-service's account must read and write.
+minio_setup() {
+  docker run --rm --network "${ID}" --user 10001:10001 --read-only --tmpfs /tmp:size=8m --cap-drop ALL \
+    --security-opt no-new-privileges --memory 128m -e MC_CONFIG_DIR=/tmp/.mc -e MINIO_BUCKET=media \
+    -e MINIO_ROOT_USER="${ROOT_USER}" -e MINIO_ROOT_PASSWORD="${ROOT_PASSWORD}" \
+    -e MINIO_MEDIA_USER="${MEDIA_USER}" -e MINIO_MEDIA_PASSWORD="${MEDIA_PASSWORD}" \
+    --entrypoint /bin/sh "$1" -c "${SETUP_SCRIPT}" > "${OUT}/setup" 2>&1 || { cat "${OUT}/setup" >&2; fail "minio-setup failed"; }
+  tail -n 1 "${OUT}/setup" | grep -q 'ready\.$' || { cat "${OUT}/setup" >&2; fail "minio-setup did not finish"; }
+  mc_run "${NEW_MC_IMAGE}" "
+    mc alias set service http://main:9000 '${MEDIA_USER}' '${MEDIA_PASSWORD}' >/dev/null
+    mc cat service/media/a.jpg | cmp - /work/in/a.jpg
+    mc pipe service/media/probe < /work/in/small.txt >/dev/null
+    mc cat service/media/probe | cmp - /work/in/small.txt
+    mc rm main/media/probe >/dev/null" || fail "media-service's account does not work"
 }
 
 # The state written in step 1, as text that can be compared.
@@ -86,7 +121,7 @@ snapshot() {
 echo "old: ${OLD_IMAGE}"; echo "     ${OLD_MC_IMAGE}"
 echo "new: ${NEW_IMAGE}"; echo "     ${NEW_MC_IMAGE}"
 docker network create "${ID}" >/dev/null
-for v in data fresh work; do docker volume create "${ID}-${v}" >/dev/null; done
+for v in data copy fresh work; do docker volume create "${ID}-${v}" >/dev/null; done
 mc_run "${NEW_MC_IMAGE}" 'mkdir -p /work/in /work/mirror; cd /work/in
   head -c 400000 /dev/urandom > a.jpg; head -c 900000 /dev/urandom > b.jpg; head -c 9000000 /dev/urandom > big.bin
   echo small > small.txt; head -c 700000 /dev/urandom > after.jpg
@@ -94,7 +129,7 @@ mc_run "${NEW_MC_IMAGE}" 'mkdir -p /work/in /work/mirror; cd /work/in
 docker run --rm -v "${ID}-data:/a" -v "${ID}-fresh:/b" --entrypoint /bin/sh "${NEW_MC_IMAGE}" -c 'chown 10001:10001 /a /b'
 
 echo "1. old server: write and mirror"
-start main "${OLD_IMAGE}" "${ID}-data"
+start main "${OLD_IMAGE}" "${ID}-data" --network-alias minio
 mc_run "${OLD_MC_IMAGE}" '
   mc mb main/media; mc anonymous set none main/media
   mc cp --attr "Content-Type=image/jpeg;Owner=u1" /work/in/a.jpg main/media/a.jpg
@@ -110,37 +145,52 @@ mc_run "${OLD_MC_IMAGE}" '
   mc mirror --overwrite main/media /work/mirror' >/dev/null
 mc_run "${NEW_MC_IMAGE}" 'mc share download --json --expire 6h main/media/a.jpg |
   sed -E "s/.*\"share\":\"([^\"]+)\".*/\1/; s/\\\\u0026/\&/g" > /work/presigned'
+minio_setup "${OLD_MC_IMAGE}"
 snapshot > "${OUT}/before"
 grep -qx 'earlier presigned URL: 200' "${OUT}/before" || fail "the presigned URL does not work on the old server"
 grep -qx 'unsigned read: 403' "${OUT}/before" || fail "the media bucket is not private on the old server"
 
-echo "2. new server on the same volume"
-start main "${NEW_IMAGE}" "${ID}-data"
+echo "2. copy the stopped volume, then the new server on it"
+stop main
+replace "${ID}-data" "${ID}-copy"
+start main "${NEW_IMAGE}" "${ID}-data" --network-alias minio
 snapshot > "${OUT}/after"
 diff "${OUT}/before" "${OUT}/after" || fail "the upgraded server does not return the same state"
+minio_setup "${NEW_MC_IMAGE}"
 
-echo "3. new server: restore the mirror, write, delete"
+echo "3. return A: put the copy back, the old server on it, then upgrade again"
+stop main
+replace "${ID}-copy" "${ID}-data"
+start main "${OLD_IMAGE}" "${ID}-data" --network-alias minio
+snapshot > "${OUT}/returned"
+diff "${OUT}/before" "${OUT}/returned" || fail "the old server does not return the state of before the upgrade"
+minio_setup "${OLD_MC_IMAGE}"
+start main "${NEW_IMAGE}" "${ID}-data" --network-alias minio
+snapshot > "${OUT}/again"
+diff "${OUT}/before" "${OUT}/again" || fail "the second upgrade does not return the same state"
+
+echo "4. new server: restore the mirror, write, delete"
 mc_run "${NEW_MC_IMAGE}" '
   mc mb main/restored >/dev/null; mc mirror --overwrite /work/mirror main/restored >/dev/null
   for k in a.jpg b.jpg big.bin small.txt; do mc cat main/restored/$k | cmp - /work/in/$k; done
   mc cp --attr "Content-Type=image/jpeg;Owner=u2" /work/in/after.jpg main/media/after.jpg >/dev/null
   mc rm main/media/b.jpg >/dev/null'
 
-echo "4. old server on the upgraded volume (unsupported)"
-start main "${OLD_IMAGE}" "${ID}-data"
+echo "5. old server on the upgraded volume (unsupported)"
+start main "${OLD_IMAGE}" "${ID}-data" --network-alias minio
 if mc_run "${NEW_MC_IMAGE}" 'mc cat main/media/after.jpg | cmp - /work/in/after.jpg' >/dev/null 2>&1; then
   fail "the old server now reads data written by the new one: correct the runbook and this step"
 fi
 echo "   as expected, it cannot read what the new server wrote"
 
-echo "5. new server again"
-start main "${NEW_IMAGE}" "${ID}-data"
+echo "6. new server again"
+start main "${NEW_IMAGE}" "${ID}-data" --network-alias minio
 mc_run "${NEW_MC_IMAGE}" '
   for k in a.jpg big.bin small.txt after.jpg; do mc cat main/media/$k | cmp - /work/in/$k; done
   mc alias set reader http://main:9000 reader reader-password-1 >/dev/null
   mc cat reader/media/a.jpg | cmp - /work/in/a.jpg'
 
-echo "6. rollback: copy over S3 to the old server on an empty volume"
+echo "7. return B: copy over S3 to the old server on an empty volume, then replace the volume"
 start fresh "${OLD_IMAGE}" "${ID}-fresh"
 mc_run "${NEW_MC_IMAGE}" '
   mc mb fresh/media >/dev/null; mc anonymous set none fresh/media >/dev/null
@@ -151,5 +201,13 @@ mc_run "${NEW_MC_IMAGE}" '
       { echo "metadata of $k differs" >&2; exit 1; }
   done
   [ "$(mc ls -r fresh/media | wc -l)" -eq 4 ] || { echo "the deleted object came back" >&2; exit 1; }'
+stop main
+stop fresh
+replace "${ID}-fresh" "${ID}-data"
+start main "${OLD_IMAGE}" "${ID}-data" --network-alias minio
+minio_setup "${OLD_MC_IMAGE}"
+mc_run "${NEW_MC_IMAGE}" '
+  for k in a.jpg big.bin small.txt after.jpg; do mc cat main/media/$k | cmp - /work/in/$k; done
+  [ "$(mc ls -r main/media | wc -l)" -eq 4 ] || { echo "the replaced volume does not hold the four objects" >&2; exit 1; }'
 
-echo "PASS: upgrade in place, backup restore, and rollback by S3 copy."
+echo "PASS: upgrade in place, backup restore, return with the copy, and return by S3 copy."
