@@ -69,7 +69,7 @@ export interface AuthSession {
    * holds no session cannot tell whose the browser's is: it asks the server nothing and tells no tab.
    */
   destroyLocalSession(): void;
-  /** `endedByServer`: nobody pressed "Sign out", see {@link destroyLocalSession}. */
+  /** `endedByServer`: the server had ended the account's sessions first, see {@link destroyLocalSession}. */
   logout(options?: { readonly endedByServer?: boolean }): Promise<LogoutResult>;
   dispose(): void;
 }
@@ -89,8 +89,9 @@ export interface AuthSession {
  * browser since. There is room for one sign-out: one that takes the place of another account's names
  * none, and its revoke ends the browser's session whichever of the two it belongs to.
  *
- * It starts with `ended:` where the server had ended the account's sessions and nobody pressed "Sign
- * out": the account's other tabs then keep what was typed in the share form (lib/shareDraft).
+ * It starts with `ended:` where the server had ended the account's sessions first: the account's other
+ * tabs then keep what was typed in the share form, unless that was a press of "Sign out of all
+ * devices", which tells them itself (lib/shareDraft).
  */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 

@@ -23,8 +23,9 @@ const SIGNED_OUT_EVERYWHERE_KEY = 'parkio.signedOutEverywhere';
 let signedOutInAnotherTab = false;
 
 /**
- * Whether `account` can have pressed this sign-out. Under both keys its second word names the account,
- * if it is known. One that starts with `ended:` nobody pressed: the server ended the account's sessions.
+ * Whether this says that `account` pressed a sign-out. Under both keys its second word names the account,
+ * if it is known. One that starts with `ended:` says only that the server had ended the account's
+ * sessions, after a password change for example; "Sign out of all devices" has the key above.
  */
 const canBeOf = (signOut: string, account: string | undefined) =>
   !signOut.startsWith('ended:') && (signOut.split(' ')[1] ?? account) === account;
