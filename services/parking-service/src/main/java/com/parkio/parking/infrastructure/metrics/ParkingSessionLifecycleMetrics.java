@@ -36,7 +36,7 @@ public class ParkingSessionLifecycleMetrics {
                 .description("Candidate rows examined by the stale-session scheduler")
                 .register(registry);
         this.schedulerFailed = Counter.builder("parking.sessions.scheduler.failed")
-                .description("Stale-session scheduler tick failures")
+                .description("Stale-session scheduler failures: a whole tick, or one session of it")
                 .register(registry);
         this.retentionDeleted = Counter.builder("parking.sessions.retention.deleted")
                 .description("Terminal parking sessions deleted by retention (when enabled)")

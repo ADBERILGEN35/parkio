@@ -81,7 +81,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
     }
 
     @Test
-    void tryAutoCompleteReturnsFalseOnOptimisticLockConflict() {
+    void anAutoCompleteThatLosesTheRaceFailsItsOwnTransactionAndPublishesNothing() {
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
         ParkingSession session = ParkingSession.start(
@@ -95,8 +95,43 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSessionStaleRowProcessor racing = new ParkingSessionStaleRowProcessor(
                 sessions, events, ParkingSessionStalePolicy.defaults());
 
-        assertThat(racing.tryAutoComplete(session.getId(), NOW)).isFalse();
+        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), NOW))
+                .isInstanceOf(OptimisticLockingFailureException.class);
         verify(events, never()).append(any());
+    }
+
+    @Test
+    void oneFailingSessionLeavesTheRestOfThePageAloneAndIsCountedUnlessItLostARace() {
+        Instant due = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter());
+        for (var failure : java.util.List.of(new OptimisticLockingFailureException("confirmed meanwhile"),
+                new IllegalStateException("broken row"))) {
+            ParkingSession first = staleSession(due.minusSeconds(120));
+            ParkingSession second = staleSession(due.minusSeconds(60));
+            ParkingSessionRepository sessions = mock(ParkingSessionRepository.class);
+            when(sessions.findStaleActiveCandidates(any(), any(), anyInt())).thenReturn(java.util.List.of(first, second));
+            when(sessions.findReminderCandidates(anyInt(), any(), any(), anyInt()))
+                    .thenReturn(java.util.List.of(first, second));
+            ParkingSessionStaleRowProcessor rows = mock(ParkingSessionStaleRowProcessor.class);
+            when(rows.tryAutoComplete(first.getId(), NOW)).thenThrow(failure);
+            when(rows.tryAutoComplete(second.getId(), NOW)).thenReturn(true);
+            when(rows.trySendReminder(first.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenThrow(failure);
+            when(rows.trySendReminder(second.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenReturn(true);
+            SimpleMeterRegistry meters = new SimpleMeterRegistry();
+            ParkingSessionService page = new ParkingSessionService(sessions, outbox, mock(ParkingOwnerFence.class),
+                    Clock.fixed(NOW, ZoneOffset.UTC), ParkingSessionStalePolicy.defaults(), properties,
+                    new ParkingSessionLifecycleMetrics(meters), rows);
+
+            assertThat(page.autoCompleteStaleSessionsPage(10)).isEqualTo(new ParkingSessionStaleBatchResult(2, 1));
+            assertThat(page.sendDueRemindersPage(ParkingSessionReminderStage.FIRST, 10))
+                    .isEqualTo(new ParkingSessionStaleBatchResult(2, 1));
+
+            assertThat(meters.counter("parking.sessions.scheduler.failed").count())
+                    .isEqualTo(failure instanceof OptimisticLockingFailureException ? 0 : 2);
+        }
+    }
+
+    private static ParkingSession staleSession(Instant started) {
+        return ParkingSession.start(UUID.randomUUID(), ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
     }
 
     @Test
@@ -136,7 +171,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
     }
 
     @Test
-    void tryAutoCompleteReturnsFalseWhenConfirmActiveWinsOptimisticLock() {
+    void anAutoCompleteThatLosesAgainstAConfirmationPublishesNothing() {
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
         ParkingSession session = ParkingSession.start(
@@ -150,12 +185,13 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSessionStaleRowProcessor racing = new ParkingSessionStaleRowProcessor(
                 sessions, events, ParkingSessionStalePolicy.defaults());
 
-        assertThat(racing.tryAutoComplete(session.getId(), NOW)).isFalse();
+        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), NOW))
+                .isInstanceOf(OptimisticLockingFailureException.class);
         verify(events, never()).append(any());
     }
 
     @Test
-    void trySendReminderReturnsFalseOnOptimisticLockAndKeepsStageIdentityStable() {
+    void aReminderThatLosesTheRaceIsNotPublishedAndKeepsStageIdentityStable() {
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().confirmAfter())
                 .minusSeconds(60);
         ParkingSession session = ParkingSession.start(
@@ -169,8 +205,8 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSessionStaleRowProcessor racing = new ParkingSessionStaleRowProcessor(
                 sessions, events, ParkingSessionStalePolicy.defaults());
 
-        assertThat(racing.trySendReminder(
-                session.getId(), ParkingSessionReminderStage.FIRST, NOW)).isFalse();
+        assertThatThrownBy(() -> racing.trySendReminder(session.getId(), ParkingSessionReminderStage.FIRST, NOW))
+                .isInstanceOf(OptimisticLockingFailureException.class);
         verify(events, never()).append(any());
         // Domain mutates before save; OLFE means the stage was not persisted.
         verify(sessions).save(any(ParkingSession.class));

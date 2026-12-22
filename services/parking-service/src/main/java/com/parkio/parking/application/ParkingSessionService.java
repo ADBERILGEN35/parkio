@@ -26,8 +26,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -215,13 +217,32 @@ public class ParkingSessionService {
         }
         int completed = 0;
         for (ParkingSession candidate : candidates) {
-            if (staleRows.tryAutoComplete(candidate.getId(), now)) {
+            if (changed(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now))) {
                 completed++;
             }
         }
         metrics.recordAutoCompleted(completed);
         metrics.recordSchedulerProcessed(candidates.size());
         return new ParkingSessionStaleBatchResult(candidates.size(), completed);
+    }
+
+    /**
+     * Runs one candidate of a page. Its transaction has ended when a failure arrives here, so the failure
+     * ends nothing else: a session its owner changed meanwhile is skipped, any other failure is logged and
+     * counted as a scheduler failure, and the rest of the page goes on either way.
+     */
+    private boolean changed(UUID sessionId, BooleanSupplier candidate) {
+        try {
+            return candidate.getAsBoolean();
+        } catch (OptimisticLockingFailureException conflict) {
+            log.debug("Skipping a parking session changed meanwhile sessionId={}", sessionId);
+            return false;
+        } catch (RuntimeException exception) {
+            metrics.recordSchedulerFailed();
+            log.error("Stale parking session could not be processed and stays as it was sessionId={}; "
+                    + "the rest of the page goes on", sessionId, exception);
+            return false;
+        }
     }
 
     /**
@@ -258,7 +279,7 @@ public class ParkingSessionService {
         }
         int sent = 0;
         for (ParkingSession candidate : candidates) {
-            if (staleRows.trySendReminder(candidate.getId(), stage, now)) {
+            if (changed(candidate.getId(), () -> staleRows.trySendReminder(candidate.getId(), stage, now))) {
                 sent++;
             }
         }
