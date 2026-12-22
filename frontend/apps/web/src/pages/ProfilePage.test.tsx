@@ -253,7 +253,7 @@ describe('ProfilePage', () => {
   it('still saves a distance chosen just before leaving Smart Return, as it leaves', async () => {
     useProfileHandlers();
     const saved = useStoredPreferences();
-    // The choice's rest never ends here, as when the page is reloaded right after: only leaving can save it.
+    // The choice's rest never ends here, so only leaving can save it.
     const setTimer = globalThis.setTimeout;
     const restTimer = vi
       .spyOn(globalThis, 'setTimeout')
@@ -294,6 +294,111 @@ describe('ProfilePage', () => {
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(saved).toEqual([]);
     expect(showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last distance when the user leaves and comes back while a save is under way', async () => {
+    useProfileHandlers();
+    const saved = useStoredPreferences();
+    let answerFirst!: () => void;
+    const firstAnswer = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    server.use(
+      http.patch(
+        `${API_BASE}/users/me/preferences`,
+        async () => {
+          saved.push({ preferredRadiusMeters: 1000 });
+          await firstAnswer;
+          return HttpResponse.json({ ...preferences, preferredRadiusMeters: 1000 });
+        },
+        { once: true },
+      ),
+    );
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await user.click(screen.getByRole('tab', { name: 'Vehicle' }));
+    await waitFor(() => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }]), { timeout: 3000 });
+    await user.click(screen.getByRole('tab', { name: 'Smart Return' }));
+
+    // The save that the card started before it was left still shows.
+    expect(await screen.findByRole('radio', { name: '1 km' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await user.click(screen.getByRole('radio', { name: '1.5 km' }));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    answerFirst();
+
+    await waitFor(
+      () => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 1500 }]),
+      { timeout: 3000 },
+    );
+    expect(screen.getByRole('radio', { name: '1.5 km' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  /** The server stores the first distance, but its answer is lost on the way back. */
+  function useLostFirstAnswer() {
+    useProfileHandlers();
+    const saved: unknown[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        saved.push(body);
+        stored = { ...stored, ...body };
+        return saved.length === 1 ? HttpResponse.error() : HttpResponse.json(stored);
+      }),
+    );
+    return saved;
+  }
+
+  it('shows and compares with what the server holds after an answer was lost', async () => {
+    const saved = useLostFirstAnswer();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showError).mockClear();
+
+    await user.click(await screen.findByRole('radio', { name: '1 km' }));
+    await waitFor(() => expect(showError).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole('radio', { name: '1 km' })).toHaveAttribute('aria-checked', 'true'));
+
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await user.click(screen.getByRole('radio', { name: '1.5 km' }));
+    await waitFor(
+      () => expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 1500 }]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('keeps a saved distance when the reload after a lost answer comes in later', async () => {
+    const saved = useLostFirstAnswer();
+    renderProfile({ smartReturnEnabled: true, initialEntries: ['/profile?section=smart-return'] });
+    const user = userEvent.setup();
+    vi.mocked(showSuccess).mockClear();
+    const oneKm = await screen.findByRole('radio', { name: '1 km' });
+    let answerReload!: () => void;
+    const reloadAnswer = new Promise<void>((resolve) => {
+      answerReload = resolve;
+    });
+    const reloading = vi.fn();
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, async () => {
+        reloading();
+        await reloadAnswer;
+        return HttpResponse.json({ ...preferences, preferredRadiusMeters: 1000 });
+      }),
+    );
+
+    await user.click(oneKm);
+    await waitFor(() => expect(reloading).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await user.click(screen.getByRole('radio', { name: '600 m' }));
+    await waitFor(() => expect(showSuccess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    answerReload();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(saved).toEqual([{ preferredRadiusMeters: 1000 }, { preferredRadiusMeters: 600 }]);
+    expect(screen.getByRole('radio', { name: '600 m' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('saves the first distance again when another one is already on its way to the server', async () => {
