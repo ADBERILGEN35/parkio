@@ -28,6 +28,7 @@ export function ForgotPasswordPage() {
   } = useForm<ForgotPasswordFormValues>({ resolver: zodResolver(schema) });
 
   const onSubmit = handleSubmit(async (values) => {
+    setMessage(null);
     setApiError(null);
     setTraceId(undefined);
     try {
