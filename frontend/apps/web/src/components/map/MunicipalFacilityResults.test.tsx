@@ -338,7 +338,7 @@ describe('MunicipalFacilityResults', () => {
       const rows = screen.getAllByTestId('municipal-facility-result');
       const expected = [
         '57 open / 200 spaces',
-        'Full · 200 spaces',
+        'Full · Capacity: 200',
         '20 open / 200 spaces · 7m ago',
         'Occupancy out of date',
         'Occupancy unknown',

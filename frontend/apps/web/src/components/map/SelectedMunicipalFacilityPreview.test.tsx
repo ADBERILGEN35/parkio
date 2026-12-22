@@ -124,7 +124,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
       <SelectedMunicipalFacilityPreview facility={full} onClose={() => undefined} />,
     );
     expect(screen.getByTestId('municipal-full')).toHaveTextContent('Full');
-    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Full · 60 spaces');
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Full · Capacity: 60');
     const liveTone = screen.getByTestId('municipal-full').className;
 
     unmount();
