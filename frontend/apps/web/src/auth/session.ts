@@ -14,7 +14,7 @@ import {
   createCrossTabSessionSync,
   type CrossTabSessionSync,
 } from './crossTabSync';
-import { getPendingProfileFor, prunePendingProfile } from './pendingProfile';
+import { clearPendingProfile, getPendingProfileFor, prunePendingProfile } from './pendingProfile';
 import { forgetSessionHint, readSessionHint, writeSessionHint } from './sessionHint';
 
 export interface LogoutResult {
@@ -75,6 +75,10 @@ export interface AuthSession {
  * It holds a value of the sign-out's own, and a revoke ends only the sign-out it was sent for: its
  * answer can arrive after a sign-in and a newer sign-out, whose flag must stay (#751). Any value
  * counts as pending, including the `'1'` that earlier versions stored.
+ *
+ * After a space it names the account that signed out, where the tab knew it. Whoever retries the
+ * revoke passes that on, so the retry cannot end the session of an account that has signed in on
+ * this browser since.
  */
 const SIGN_OUT_PENDING_KEY = 'parkio.signOutPending';
 
@@ -99,9 +103,17 @@ function newSignOutValue(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Marks a new sign-out pending. Returns its value, or null if the flag could not be written. */
-function markSignOutPending(): string | null {
-  const value = newSignOutValue();
+/** The account that a pending sign-out's value names, if any. */
+function signedOutAccount(value: string | null): string | undefined {
+  return value?.split(' ')[1];
+}
+
+/**
+ * Marks a new sign-out, of `accountId`, pending. Returns its value, or null if the flag could not be
+ * written.
+ */
+function markSignOutPending(accountId: string | undefined): string | null {
+  const value = accountId ? `${newSignOutValue()} ${accountId}` : newSignOutValue();
   try {
     window.localStorage.setItem(SIGN_OUT_PENDING_KEY, value);
     return value;
@@ -170,6 +182,12 @@ const PUBLIC_RESTORE_MAX_RETRIES = 3;
  * another tab's restore may hold the lock.
  */
 const SLOW_RESTORE_MS = 5_000;
+
+/**
+ * The other tabs hear of a sign-out once the server has said that the browser's cookie held the
+ * session of the account that signed out, and at the latest after this long.
+ */
+const SIGN_OUT_ANSWER_WAIT_MS = 5_000;
 
 /**
  * Held by the tab whose refresh, sign-out or sign-in is using the browser's refresh cookie. The
@@ -271,7 +289,7 @@ export function createAuthSession({
 }: AuthSessionOptions): AuthSession {
   let bootstrapPromise: Promise<AuthLifecycle> | null = null;
   let logoutPromise: Promise<LogoutResult> | null = null;
-  let pendingRevoke: Promise<void> | null = null;
+  let pendingRevoke: Promise<boolean> | null = null;
   let preservedRefreshEpoch: number | null = null;
   let lastBroadcastEpoch: number | null = null;
   let restoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -286,6 +304,15 @@ export function createAuthSession({
   let generation = 0;
   /** The value of `signIns` when the sign-out that `logoutPromise` belongs to began. */
   let logoutSignIns = -1;
+  /**
+   * Whether the visitor signed out in this tab, until a session starts here again. The browser's
+   * cookie can still hold another account's session then, which this tab must not turn into.
+   */
+  let signedOutHere = false;
+  /** The account this tab holds, or held last: the one that a sign-out here is for. */
+  let accountId = authStore.getState().user?.id;
+  /** Decides whether the other tabs hear of this tab's latest sign-out; only the first call counts. */
+  let decideSignOutNews: ((tellOtherTabs: boolean) => void) | null = null;
   /**
    * Whether this page has been given the CSRF token: by a sign-in or a refresh, whose answers carry
    * it, or by fetching it. The client keeps it in memory, so a page load starts without it.
@@ -309,6 +336,35 @@ export function createAuthSession({
     return cleared;
   };
 
+  /**
+   * Holds back the news of a sign-out for the other tabs until the server has said whether the
+   * browser's cookie was the session of the account that signed out: another account may have signed
+   * in in another tab since, and its tabs must not sign out. Without an answer they all do, when the
+   * page goes away or the wait is over.
+   */
+  const holdSignOutNews = (sessionEnded: boolean) => {
+    let decided = false;
+    const decide = (tellOtherTabs: boolean) => {
+      if (decided) {
+        return;
+      }
+      decided = true;
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', tell);
+      if (tellOtherTabs) {
+        if (sessionEnded) {
+          // The browser's session ended, so a pending registration profile goes, whoever owns it.
+          clearPendingProfile();
+        }
+        crossTabSync.broadcastSessionDestruction();
+      }
+    };
+    const tell = () => decide(true);
+    const timer = setTimeout(tell, SIGN_OUT_ANSWER_WAIT_MS);
+    window.addEventListener('pagehide', tell);
+    return decide;
+  };
+
   const unsubscribeRemoteSessionDestruction = crossTabSync.subscribe(() => {
     // Remote invalidation is terminal locally but is never echoed to other tabs.
     teardown(false, { endedElsewhere: true });
@@ -325,6 +381,7 @@ export function createAuthSession({
     ) {
       generation += 1;
     }
+    accountId = state.user?.id ?? accountId;
     // An account leaves the tab, however its session ended: the next one must not continue its
     // analytics session. Also when the store holds no user for it: a restricted session, or the
     // visitor's own sign-out while the restore is still pending. Once per leave: the cleared
@@ -344,6 +401,7 @@ export function createAuthSession({
   const unsubscribeSignIn = authStore.subscribe((state, previous) => {
     if (state.accessToken && !previous.accessToken) {
       signIns += 1;
+      signedOutHere = false;
       clearSignOutPending();
       csrfTokenHeld = true;
       writeSessionHint('session');
@@ -448,21 +506,31 @@ export function createAuthSession({
     return bootstrapPromise;
   };
 
-  /** Revokes the cookie in the browser for a pending sign-out. Call it only while holding the lock. */
-  const retryPendingRevoke = (): Promise<void> => {
+  /**
+   * Revokes the cookie in the browser for a pending sign-out. Call it only while holding the lock.
+   * Resolves with whether no sign-out is pending any more because the server kept the cookie: it is
+   * the live session of an account other than the one that signed out.
+   */
+  const retryPendingRevoke = (): Promise<boolean> => {
     // It ends only the sign-out it is sent for: a newer one may be pending when it answers (#751).
     const signOut = pendingSignOut();
     pendingRevoke ??= authApi
-      .logout()
+      .logout(undefined, { expectedUserId: signedOutAccount(signOut) })
       .then(
-        () => {
-          confirmSignOut(signOut);
+        ({ revoked }) => {
+          if (revoked) {
+            confirmSignOut(signOut);
+            return false;
+          }
+          endSignOutPending(signOut);
+          return !isSignOutPending();
         },
         (error: unknown) => {
           if (error instanceof UnauthorizedError) {
             // The cookie no longer holds a session: nothing is left to revoke.
             confirmSignOut(signOut);
           }
+          return false;
         },
       )
       .finally(() => {
@@ -514,11 +582,18 @@ export function createAuthSession({
       return null;
     }
 
-    if (isSignOutPending()) {
-      // The user signed out and the server has not confirmed it: revoke, never restore.
-      await retryPendingRevoke();
+    if (isSignOutPending() && !(await retryPendingRevoke())) {
+      // The user signed out and the server had not confirmed it: revoke, never restore. Only a cookie
+      // that turned out to be another account's session goes on to be refreshed, for that account.
       return null;
     }
+    if (signedOutHere || authStore.getState().sessionEpoch !== epochAtStart) {
+      // The visitor signed out in this tab, and what the cookie holds now is not theirs. Or the tab's
+      // session changed during the revoke above.
+      preserveCurrentSessionFromSdkTeardown();
+      return null;
+    }
+    const accountAtStart = authStore.getState().user?.id;
 
     try {
       if (!csrfTokenHeld && readSessionHint() === 'session') {
@@ -543,13 +618,15 @@ export function createAuthSession({
       const signOutPending = isSignOutPending();
       if (signOutPending || (!holdsLock && signedOutSince(epochAtStart))) {
         if (!signOutPending) {
-          markSignOutPending();
+          markSignOutPending(accountAtStart);
         }
-        await retryPendingRevoke();
-        if (authStore.getState().sessionEpoch !== epochAtStart) {
-          preserveCurrentSessionFromSdkTeardown();
+        // Where the sign-out was another account's, the refreshed session goes on below.
+        if (!(await retryPendingRevoke())) {
+          if (authStore.getState().sessionEpoch !== epochAtStart) {
+            preserveCurrentSessionFromSdkTeardown();
+          }
+          return null;
         }
-        return null;
       }
       if (anotherAccountSignedInSince(generationAtStart, result.user.id)) {
         // Another account signed in while this refresh was in flight, and the answer just put this
@@ -557,7 +634,7 @@ export function createAuthSession({
         // sign-in could not take its turn (no Web Locks). Revoke the cookie, and keep that pending
         // until it is confirmed: the new session then ends at its next refresh, instead of turning
         // into the other account.
-        markSignOutPending();
+        markSignOutPending(result.user.id);
         await retryPendingRevoke();
         preserveCurrentSessionFromSdkTeardown();
         return null;
@@ -738,16 +815,28 @@ export function createAuthSession({
       const signInsAtSignOut = signIns;
       logoutSignIns = signIns;
       const signingOut: Promise<LogoutResult> = (async () => {
+        const expectedUserId = accountId;
         // Before the request: a tab closed while it waits or is in flight must not restore the
         // session.
-        const signOut = markSignOutPending();
+        const signOut = markSignOutPending(expectedUserId);
+        signedOutHere = true;
+        // An earlier sign-out's news does not wait for this one's answer.
+        decideSignOutNews?.(true);
         // Invalidate synchronously so an already in-flight refresh cannot win the race.
         ownSignOutClearing = true;
         try {
-          teardown(true);
+          // A tab that does not know its account cannot be told apart from the others: they hear of
+          // the sign-out at once.
+          teardown(!expectedUserId, { browserMayHoldAnotherAccount: Boolean(expectedUserId) });
         } finally {
           ownSignOutClearing = false;
         }
+        const decideNews = expectedUserId
+          ? holdSignOutNews(Boolean(state.accessToken || state.user))
+          : () => undefined;
+        decideSignOutNews = decideNews;
+        // The news of this sign-out is decided here, not by a late 401 of a request still under way.
+        lastBroadcastEpoch = authStore.getState().sessionEpoch;
         try {
           // The revoke takes its turn with every tab's refreshes, so it presents the newest refresh
           // cookie: one in flight may be rotating the cookie this tab holds now (#735).
@@ -757,10 +846,19 @@ export function createAuthSession({
             // cookie for it already, or a newer sign-out took its place and revokes it next. Where
             // the flag could not be written, only a sign-in in this tab can tell.
             if (signIns !== signInsAtSignOut || (signOut !== null && pendingSignOut() !== signOut)) {
+              // The cookie of a sign-in in another tab is a session of its own, whose tabs stay. A
+              // newer sign-out in another tab brings its own news.
+              decideNews(signIns !== signInsAtSignOut || readSessionHint() !== 'session');
               return false;
             }
-            await authApi.logout();
-            return true;
+            const { revoked } = await authApi.logout(undefined, { expectedUserId });
+            if (!revoked) {
+              // The cookie is the live session of another account, which signed in in another tab
+              // since: the server kept it, and only this tab signs out.
+              decideNews(false);
+              endSignOutPending(signOut);
+            }
+            return revoked;
           });
           // Only this sign-out ends: its answer may arrive after a newer one (#751).
           if (revoked) {
@@ -775,6 +873,8 @@ export function createAuthSession({
             return Object.freeze({ backendSucceeded: true });
           }
           return Object.freeze({ backendSucceeded: false });
+        } finally {
+          decideNews(true);
         }
       })().finally(() => {
         if (logoutPromise === signingOut) {
@@ -787,6 +887,7 @@ export function createAuthSession({
 
     dispose() {
       disposed = true;
+      decideSignOutNews?.(true);
       unsubscribeRemoteSessionDestruction();
       unsubscribeGeneration();
       unsubscribeSignIn();
