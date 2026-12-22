@@ -53,6 +53,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Behavioural unit tests for {@link GamificationApplicationService} using in-memory
@@ -575,6 +577,37 @@ class GamificationApplicationServiceTest {
 
         service.handleParkingSpotRejectedByModerator(moderatorRejection(spot, owner, DECIDED));
         assertPenalisedOnce(owner, 35);
+    }
+
+    /**
+     * notification-service folds a penalty into the notice of the decision it names, which is the applied
+     * rejection's {@code eventId} (D-B8). A penalty that names anything else becomes a second notice.
+     */
+    @ParameterizedTest(name = "applied rejection first: {0}")
+    @ValueSource(booleans = {true, false})
+    void thePenaltyNamesTheAppliedRejectionWhicheverEventComesFirstAndOnRedelivery(boolean appliedFirst) {
+        UUID owner = ownerWithPoints(60);
+        UUID spot = UUID.randomUUID();
+        ParkingSpotRejectedByModeratorEvent decision = moderatorRejection(spot, owner, DECIDED);
+        ParkingSpotRejectionAppliedEvent rejection = applied(spot, owner, "MODERATOR", DECIDED.plusSeconds(1));
+        List<Runnable> events = appliedFirst
+                ? List.of(() -> service.handleParkingSpotRejectionApplied(rejection),
+                        () -> service.handleParkingSpotRejectedByModerator(decision))
+                : List.of(() -> service.handleParkingSpotRejectedByModerator(decision),
+                        () -> service.handleParkingSpotRejectionApplied(rejection));
+
+        events.get(0).run();
+        assertNotPenalised(owner, 60);
+        events.get(0).run(); // redelivered before the other event
+        inbox.expireAll();
+        events.get(0).run();
+        events.get(1).run();
+        inbox.expireAll();
+        events.forEach(Runnable::run);
+
+        assertPenalisedOnce(owner, 35);
+        assertThat(outbox.events).extracting(GamificationApplicationServiceTest::relatedEventId)
+                .containsExactly(rejection.eventId(), rejection.eventId()); // points and trust, one decision
     }
 
     @Test
