@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useMap, type MapRef } from 'react-map-gl/maplibre';
 import type { MapFlightRef, MapPoint, MapViewInsets } from './mapFlight';
 
+const HALF_MARKER = 20;
 /** Half a marker and a little air: how far inside the uncovered part a marker's centre must lie. */
-const MARKER_MARGIN = 28;
+const MARKER_MARGIN = HALF_MARKER + 8;
 
 /** Where the centre of the uncovered part lies, and whether a point lies well inside that part. */
 function uncovered(map: MapRef, insets: Partial<MapViewInsets>) {
@@ -93,8 +94,9 @@ export function CenterInUncovered({
       const { clientWidth, clientHeight } = map.getContainer();
       const covered =
         at !== null &&
-        // Outside the map the user has left it behind: it is not fetched back.
-        at.x >= 0 && at.x <= clientWidth && at.y >= 0 && at.y <= clientHeight &&
+        // Wholly outside the map the user has left it behind: it is not fetched back.
+        at.x > -HALF_MARKER && at.x < clientWidth + HALF_MARKER &&
+        at.y > -HALF_MARKER && at.y < clientHeight + HALF_MARKER &&
         !to.holds(at.x + to.x - from.x, at.y + to.y - from.y);
       if (!panelMoved && !covered) return;
       map.easeTo({ padding: insets, ...(covered && center ? { center } : {}), duration: 280 });

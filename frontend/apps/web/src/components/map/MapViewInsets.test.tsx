@@ -168,6 +168,7 @@ describe('CenterInUncovered', () => {
   it.each([
     ['brings the selected place in when its card would cover it', 560, true],
     ['leaves the view alone around a selected place that stays visible', 330, false],
+    ["brings in a place whose marker the map's edge cuts through", 750, true],
     ['does not fetch back a place the user has moved out of the map', 900, false],
   ])('%s', (_, latitude, comes) => {
     const { rerender } = render(<Moves insets={LOW_SHEET} />);
