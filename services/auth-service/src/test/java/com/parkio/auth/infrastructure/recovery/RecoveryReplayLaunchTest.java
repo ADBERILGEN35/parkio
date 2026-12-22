@@ -3,6 +3,7 @@ package com.parkio.auth.infrastructure.recovery;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.parkio.auth.infrastructure.lifecycle.ErasedAccountAuditRetentionJob;
 import com.parkio.auth.infrastructure.lifecycle.ErasureDurableRecordingWorker;
 import com.parkio.auth.infrastructure.lifecycle.ErasureStuckGaugeJob;
 import com.parkio.auth.infrastructure.lifecycle.RetentionCleanupJob;
@@ -125,7 +126,8 @@ class RecoveryReplayLaunchTest {
     @Test
     void underTheProfileTheLiveComponentsAreNotInTheCommandContext() {
         for (Class<?> live : List.of(SecurityConfig.class, GatewayAuthFilter.class, RetentionCleanupJob.class,
-                ErasureStuckGaugeJob.class, ErasureDurableRecordingWorker.class, ModerationActionsKafkaConsumer.class)) {
+                ErasureStuckGaugeJob.class, ErasureDurableRecordingWorker.class, ErasedAccountAuditRetentionJob.class,
+                ModerationActionsKafkaConsumer.class)) {
             assertThat(live.getAnnotation(Profile.class)).as(live.getSimpleName()).isNotNull();
             assertThat(live.getAnnotation(Profile.class).value()).as(live.getSimpleName()).containsExactly("!recovery-replay");
         }

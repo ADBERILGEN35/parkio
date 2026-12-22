@@ -7,11 +7,14 @@ import com.parkio.parking.externalsource.osm.ConflationDecision;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -30,6 +33,18 @@ public class OsmImportSupportRepositoryAdapter implements OsmImportSupportReposi
                 WHERE source_id=:sourceId AND active=true
                 """).param("sourceId", sourceId).query(String.class).list();
         return new HashSet<>(ids);
+    }
+
+    @Override
+    public Map<String, Instant> activeLastSeen(UUID sourceId) {
+        Map<String, Instant> lastSeen = new HashMap<>();
+        jdbc.sql("""
+                SELECT external_id, last_seen_at FROM municipal_facility_source_links
+                WHERE source_id=:sourceId AND active=true
+                """).param("sourceId", sourceId)
+                .query((RowCallbackHandler) row -> lastSeen.put(
+                        row.getString("external_id"), row.getTimestamp("last_seen_at").toInstant()));
+        return lastSeen;
     }
 
     @Override
