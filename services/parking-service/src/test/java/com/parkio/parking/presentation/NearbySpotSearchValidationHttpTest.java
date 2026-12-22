@@ -1,11 +1,22 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.parking.application.port.ParkingSpotRepository;
+import com.parkio.parking.domain.LegalStatus;
+import com.parkio.parking.domain.ModerationPolicy;
+import com.parkio.parking.domain.ParkingContext;
+import com.parkio.parking.domain.ParkingSpot;
+import com.parkio.parking.domain.VehicleType;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +46,9 @@ class NearbySpotSearchValidationHttpTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private ModerationPolicy moderationPolicy;
 
     // The spot query is PostGIS (ST_DWithin), which this H2 context cannot run. The search log
     // does not depend on it: the mock answers with no spots, and the log is real.
@@ -102,6 +116,49 @@ class NearbySpotSearchValidationHttpTest {
         search(user, "41.01", "29.0");
 
         assertThat(searchLogRows()).isEqualTo(2);
+    }
+
+    /**
+     * PC-1: the check Smart Return makes before a person's return searches around their home. The person
+     * searched nothing, so the place must not end up in the search log, and the caller says no user id.
+     */
+    @Test
+    void theAutomaticSearchAroundAHomeIsAnsweredButNeverLogged() throws Exception {
+        ParkingSpot listed = listedSpot();
+        when(spots.findNearby(anyDouble(), anyDouble(), anyDouble(), anyInt())).thenReturn(List.of(listed));
+
+        mockMvc.perform(get("/internal/parking/spots/nearby")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .param("lat", "41.0")
+                        .param("lng", "29.0")
+                        .param("radius", "1000")
+                        .param("limit", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].length()").value(4))
+                .andExpect(jsonPath("$[0].id").value(listed.id().toString()))
+                .andExpect(jsonPath("$[0].addressText").value("Main St"))
+                .andExpect(jsonPath("$[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$[0].expiresAt").isNotEmpty());
+
+        assertThat(searchLogRows()).isZero();
+    }
+
+    @Test
+    void theAutomaticSearchNeedsTheServiceSecretAndChecksItsCoordinates() throws Exception {
+        mockMvc.perform(get("/internal/parking/spots/nearby").param("lat", "41.0").param("lng", "29.0"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/internal/parking/spots/nearby")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET).param("lat", "91").param("lng", "29.0"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private ParkingSpot listedSpot() {
+        Instant now = Instant.now();
+        ParkingSpot spot = ParkingSpot.create(UUID.randomUUID(), UUID.randomUUID(), 41.0, 29.0, "Main St", null, false,
+                Set.of(VehicleType.SEDAN), ParkingContext.STREET_PARKING, LegalStatus.LEGAL, Set.of(), now, moderationPolicy);
+        assertThat(spot.applyAiValidationPassed(now, moderationPolicy)).isTrue();
+        return spot;
     }
 
     private void search(UUID user, String lat, String lng) throws Exception {

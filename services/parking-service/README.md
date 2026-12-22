@@ -253,6 +253,10 @@ decision, or a decision on a spot case that does not carry the owner's id. It an
 `{ "spotId", "submittedByUser": true|false }`, never the owner id, and `404 SPOT_NOT_FOUND` for
 an unknown spot. Like every `/internal/**` path, the gateway does not route it.
 
+notification-service asks `GET /internal/parking/spots/nearby?lat&lng&radius&limit` for Smart Return's
+check around a saved home. It lists what the public search lists, but takes no user id and writes no
+`parking_spot_search_logs` row: the person searched nothing.
+
 ## Spot photo access (parking-mediated signed URLs)
 
 media-service protects media as owner/moderator-only, so a normal user cannot ask
