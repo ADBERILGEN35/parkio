@@ -136,6 +136,13 @@ describe('Turkish voice and glossary (#680)', () => {
     expect(tr[key]).toBe(term);
   });
 
+  // A spot that was reported once and then confirmed looks normal, and the next report hides it: so the
+  // text counts drivers and does not say "you, then another one".
+  it('says how many reports take a spot off the map', () => {
+    expect(tr['spot.verifySheet.reportEffect']).toMatch(/^Bir sürücü .*; iki sürücü bildirirse haritadan kalkar\.$/);
+    expect(en['spot.verifySheet.reportEffect']).toMatch(/^If one driver .*; if two drivers do, it leaves the map\.$/);
+  });
+
   it.each([
     ['publicExplore.contribute.cta', 'Share a spot'],
     ['authGate.contribute.title', 'Share a spot'],
