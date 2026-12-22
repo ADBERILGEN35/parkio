@@ -3,7 +3,9 @@
 # workflows' own pull_request filters (scripts/ci/ci_gate.py); .github/ci-gate-policy.json lists
 # the jobs that skip by design and the test-evidence lines.
 #
-# Branch protection does not require this check yet; making it required is an owner decision.
+# Branch protection on api requires this check. The script and the policy of the base branch decide
+# (owner decision 2026-12-22), so a pull request cannot relax its own gate through them. A pull request
+# that changes either file runs its own version as well, as an extra step that must pass too.
 name: CI gate
 
 on:
@@ -23,7 +25,8 @@ jobs:
   gate:
     name: CI gate
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 80 minutes of waiting, 4 for logs, and room for the pull request's own version after it.
+    timeout-minutes: 100
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -45,6 +48,36 @@ jobs:
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
 
+      # HEAD is GitHub's merge of the pull request into its base, so HEAD^1 is the base commit. Only the
+      # two gate files come from there. The workflows are those of the merge, read as data: they say
+      # which checks this pull request runs.
+      - name: Take the gate and its policy from the base branch
+        id: base
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          base="$(git rev-parse --verify 'HEAD^1')"
+          if [ "$(git rev-parse --verify 'HEAD^2')" != "$HEAD_SHA" ] || ! git merge-base --is-ancestor "$base" "origin/$BASE_REF"; then
+            echo "::error::HEAD is not the merge of $HEAD_SHA into $BASE_REF, so the base branch's gate is unknown."
+            exit 1
+          fi
+          gate="$RUNNER_TEMP/base-gate"
+          mkdir -p "$gate/scripts/ci" "$gate/.github"
+          own=false
+          for file in scripts/ci/ci_gate.py .github/ci-gate-policy.json; do
+            if ! git show "$base:$file" > "$gate/$file"; then
+              echo "::error::$BASE_REF has no $file, so nothing can judge this pull request."
+              exit 1
+            fi
+            cmp -s "$file" "$gate/$file" || own=true
+          done
+          cp -R .github/workflows "$gate/.github/workflows"
+          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
+          echo "own=$own" >> "$GITHUB_OUTPUT"
+          echo "The gate of $BASE_REF at $base decides. This pull request changes it: $own."
+
       - name: Wait for and judge the required checks
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,5 +85,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: >-
+          python3 -I "$RUNNER_TEMP/base-gate/scripts/ci/ci_gate.py" --repository "$REPOSITORY" --head-sha "$HEAD_SHA"
+          --base-ref "$BASE_REF" --timeout-minutes 80 --changed-file-list "$RUNNER_TEMP/changed-files.txt"
+
+      # It cannot turn a red gate green. It must pass, because after the merge it judges everyone.
+      - name: "Extra: this pull request's own version of the gate"
+        if: ${{ !cancelled() && steps.base.outputs.own == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: >-
           python3 scripts/ci/ci_gate.py --repository "$REPOSITORY" --head-sha "$HEAD_SHA"
-          --base-ref "$BASE_REF" --timeout-minutes 80
+          --base-ref "$BASE_REF" --timeout-minutes 5 --changed-file-list "$RUNNER_TEMP/changed-files.txt"

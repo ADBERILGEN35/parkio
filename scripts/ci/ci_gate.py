@@ -13,6 +13,10 @@ cancelled or timed out, was skipped without a policy reason, shows less test evi
 policy asks, or has evidence in a log that cannot be read. Jobs with continue-on-error are advisory
 and only reported.
 
+In CI the script and the policy are the base branch's, the workflows the pull request's (ci-gate.yml).
+So a change that the base policy refuses takes two pull requests: the first adds or relaxes the policy
+entry, with "transition": "<reason>" in it, and the second makes the change and removes that field.
+
 Usage (CI): ci_gate.py --repository OWNER/REPO --head-sha SHA --base-ref api [--timeout-minutes 80]
 """
 from __future__ import annotations
@@ -127,11 +131,15 @@ def load_workflows(directory: Path = WORKFLOWS) -> dict[str, dict]:
     return {path.name: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*.yml"))}
 
 
-def validate_policy(policy: dict, workflows: dict[str, dict]) -> list[str]:
-    """A policy entry that names a workflow or job that does not exist is stale."""
-    problems = []
+def validate_policy(policy: dict, workflows: dict[str, dict]) -> dict[str, list[str]]:
+    """{section: its stale entries}. An entry that names a workflow or job that does not exist is stale,
+    unless its "transition" field says why it is ahead of, or behind, the workflows."""
+    stale: dict[str, list[str]] = {}
     for section in ("allowed_skips", "evidence"):
+        problems = stale[section] = []
         for entry in policy.get(section, []):
+            if entry.get("transition"):
+                continue
             workflow = workflows.get(entry["workflow"])
             if workflow is None:
                 problems.append(f"policy {section}: no workflow {entry['workflow']}")
@@ -139,10 +147,9 @@ def validate_policy(policy: dict, workflows: dict[str, dict]) -> list[str]:
             names = [job.get("name", job_id) for job_id, job in workflow.get("jobs", {}).items()]
             if entry["job"] not in names:
                 problems.append(f"policy {section}: {entry['workflow']} has no job {entry['job']!r}")
-    for name in policy.get("ignore_workflows", []):
-        if name not in workflows:
-            problems.append(f"policy ignore_workflows: no workflow {name}")
-    return problems
+    stale["ignore_workflows"] = [f"policy ignore_workflows: no workflow {name}"
+                                 for name in policy.get("ignore_workflows", []) if name not in workflows]
+    return stale
 
 
 def required_checks(
@@ -347,15 +354,20 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--base-ref", required=True)
     parser.add_argument("--timeout-minutes", type=float, default=80)
     parser.add_argument("--poll-seconds", type=float, default=30)
-    parser.add_argument("--changed-file-list", help="file with one changed path per line (local dry runs)")
+    parser.add_argument("--changed-file-list", help="file with one changed path per line (without it: the diff against the merge base)")
     args = parser.parse_args(argv)
 
     workflows = load_workflows()
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
-    problems = validate_policy(policy, workflows)
-    if problems:
-        print("CI gate policy is stale:\n  " + "\n  ".join(problems))
+    # A stale evidence rule fails: the job it proves may have been renamed. A stale skip or ignored
+    # workflow excuses nothing, and it is normal while a pull request removes the job and its entry.
+    # The unit tests refuse both in the repository.
+    stale = validate_policy(policy, workflows)
+    if stale["evidence"]:
+        print("CI gate policy is stale:\n  " + "\n  ".join(stale["evidence"]))
         return 1
+    for problem in stale["allowed_skips"] + stale["ignore_workflows"]:
+        print(f"Note: {problem}")
     if args.changed_file_list:
         changed = [line for line in Path(args.changed_file_list).read_text(encoding="utf-8").splitlines() if line]
     else:

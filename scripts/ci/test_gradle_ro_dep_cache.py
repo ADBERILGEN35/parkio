@@ -519,7 +519,11 @@ class GateEvidenceTest(unittest.TestCase):
         policy = json.loads((ROOT / ".github" / "ci-gate-policy.json").read_text(encoding="utf-8"))
         (rule,) = [rule for rule in policy["evidence"] if rule["workflow"] == "image-build-dependency-cache.yml"]
         self.assertEqual(rule["job"], "Read-only dependency cache tests (no Docker)")
-        self.assertEqual(rule["min"], unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]).countTestCases())
+        tests = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]).countTestCases()
+        if rule.get("transition"):  # the next pull request removes tests
+            self.assertLess(rule["min"], tests)
+        else:
+            self.assertEqual(rule["min"], tests)
 
 
 if __name__ == "__main__":
