@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,23 @@ function Swapped() {
 }
 
 describe('InlineConfirmPanel', () => {
+  it('leaves the focus alone when the person works elsewhere by the time it closes', async () => {
+    render(
+      <>
+        <Swapped />
+        <input aria-label="note" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'leave' }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'keep' })).toHaveFocus());
+    await user.click(screen.getByRole('textbox', { name: 'note' }));
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'leave' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'note' })).toHaveFocus();
+  });
+
   it('gives the focus back to the button it took the place of (WM-19)', async () => {
     render(<Swapped />);
     const user = userEvent.setup();

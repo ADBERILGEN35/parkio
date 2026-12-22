@@ -715,7 +715,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
   const [confirmingClaim, setConfirmingClaim] = useState(false);
   const claimPromptId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  const afterQuestionRef = useRef<HTMLElement>(null);
   const cancelClaimRef = useRef<HTMLButtonElement>(null);
   // A double click must not send the irreversible claim twice before the pending state renders.
   const claimInFlight = useRef(false);
@@ -757,10 +757,10 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         claimInFlight.current = false;
       },
       onSuccess: () => {
+        // The button does not come back: after the question the keyboard stays on this card.
+        afterQuestionRef.current = headingRef.current;
         setClaimed(true);
         setConfirmingClaim(false);
-        // The question and its button are gone for good: the keyboard stays on this card.
-        headingRef.current?.focus();
         showSuccess(t('spotDetail.claimSuccess'));
       },
       onError: (error) => {
@@ -886,7 +886,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                 onDismiss={() => setConfirmingClaim(false)}
                 dismissDisabled={claimMutation.isPending}
                 initialFocusRef={cancelClaimRef}
-                returnFocusRef={claimButtonRef}
+                returnFocusRef={afterQuestionRef}
               >
                 <p
                   id={claimPromptId}
@@ -917,7 +917,9 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               </InlineConfirmPanel>
             ) : (
               <Button
-                ref={claimButtonRef}
+                ref={(button) => {
+                  afterQuestionRef.current = button;
+                }}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
                 disabled={disabled}

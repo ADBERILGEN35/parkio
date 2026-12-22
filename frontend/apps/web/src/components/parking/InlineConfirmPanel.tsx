@@ -55,6 +55,8 @@ export function InlineConfirmPanel({
     });
     return () => {
       window.cancelAnimationFrame(frame);
+      // The panel's own focus went with it: a focus that is somewhere belongs to what the person does now.
+      if (document.activeElement && document.activeElement !== document.body) return;
       // Read now, when the button is back on the page.
       (returnFocusRef?.current ?? previouslyFocused.current)?.focus?.();
     };

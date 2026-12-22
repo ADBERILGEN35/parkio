@@ -477,6 +477,54 @@ describe('SpotDetailPage', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus());
   });
 
+  it.each([
+    ['fails', 500],
+    ['succeeds', 200],
+  ])('does not take the focus from a report that is being typed when the claim %s', async (_, status) => {
+    useSpotHandlers();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, async () => {
+        await held;
+        return HttpResponse.json(
+          status === 200 ? { ...spot, status: 'FILLED' } : apiErrorBody('INTERNAL_ERROR', 'Internal error'),
+          { status },
+        );
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    const details = screen.getByRole('textbox', { name: 'Details (optional)' });
+    await user.type(details, 'the sign');
+
+    answer();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.keyboard(' says no');
+    expect(details).toHaveValue('the sign says no');
+  });
+
+  it('ends on the heading after a claim also in a browser that does not focus a pressed button', async () => {
+    useSpotHandlers();
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => HttpResponse.json({ ...spot, status: 'FILLED' })),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderSpotDetail();
+    const claim = await screen.findByRole('button', { name: 'I parked here' });
+    // Safari: the focus stays where it was before the press.
+    screen.getByRole('textbox', { name: 'Details (optional)' }).focus();
+    fireEvent.click(claim);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus();
+  });
+
   it('preserves an existing ACTIVE session when claim returns ACTIVE_PARKING_SESSION_EXISTS', async () => {
     useSpotHandlers();
     let activeFetches = 0;
