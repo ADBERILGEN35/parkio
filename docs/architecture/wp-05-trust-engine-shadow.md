@@ -251,6 +251,8 @@ The last statement also belongs to a switch back to v1 on the same image. The fa
 
 Once `outcome-history-retention` has deleted rows, the snapshots cannot be rebuilt from the ledger alone: `DELETE FROM trust_snapshot` then also drops the trust of the deleted period, except for reporters with a ledger row left, whose first row carries the snapshot before it.
 
+An image built before `outcome-history-retention` does not know that rows can be missing: once rows have been deleted, it starts a reporter without ledger rows from the initial snapshot at the next outcome, and a reporter with rows left at the next out-of-order one, and stores the result over the kept snapshot. The trust of the deleted period is then lost. Turn the dry run of `outcome-history-retention` off only when no rollback past this release is planned any more.
+
 A rollback past this release also writes rows under the erased-user id again (D-C1): the older image ledgers the outcomes of erased owners' spots under it and moves later erasures' rows there. Nothing to run for them: after the roll forward the shadow jobs delete them at their next runs (section 30).
 
 ## 26. Metrics catalogue
@@ -310,7 +312,8 @@ Current design keeps trust rows as internal historical audit keyed by internal U
 A user's trust history is kept for 365 days: `outcome-history-retention` deletes the ledger rows with the outcomes they came from, a whole spot at a time, in dry run until the owner turns that off (`wp-05-outcome-operationalization.md`, section 25). The snapshot stays, so a reporter keeps the trust the deleted rows earned:
 
 - evidence later than the snapshot adds to it, whether or not the ledger still has a row;
-- out-of-order evidence folds the rows that are left, starting from the snapshot stored with the first of them (`previous_snapshot_json`).
+- out-of-order evidence folds the rows that are left, starting from what the deleted ones had added up to. The masses and the count of a snapshot are sums over the reporter's spots, so that is the locked snapshot less the fold of the rows that are left, wherever in the history the deleted spots lie;
+- after a switch of the policy version the locked snapshot is of the other version. The fold then starts from the snapshot stored with the first row that is left (`previous_snapshot_json`), which knows the deleted rows before that row only.
 
 ## 31. Backward-compatibility proof
 

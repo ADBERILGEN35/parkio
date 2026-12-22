@@ -94,7 +94,7 @@ public class TrustShadowApplicationService {
             Optional<TrustSnapshot> locked = snapshotWrites.lock(accepted.subject(), accepted.domain());
             Update update = followsEveryRow(locked, accepted, context)
                     ? fromLockedSnapshot(locked.orElseThrow(), accepted, context)
-                    : refold(accepted, context, ledgerEntryId);
+                    : refold(locked, accepted, context, ledgerEntryId);
             TrustEvaluation evaluation = update.evaluation();
             TrustLedgerEntry entry = new TrustLedgerEntry(
                     ledgerEntryId,
@@ -190,10 +190,11 @@ public class TrustShadowApplicationService {
      * then goes on through the evidence and the rows after it, so concurrent distinct evidence persisted
      * in either order ends in the snapshot a replay of the ledger gives.
      *
-     * <p>The fold starts where the first row started. That is the initial snapshot, unless the outcome
-     * retention deleted the rows before it: then it is what those rows had added up to.
+     * <p>The fold starts from what the rows the outcome retention deleted had added up to
+     * ({@link #ofDeletedRows}).
      */
-    private Update refold(TrustEvidence evidence, TrustEvaluationContext context, UUID ledgerEntryId) {
+    private Update refold(
+            Optional<TrustSnapshot> locked, TrustEvidence evidence, TrustEvaluationContext context, UUID ledgerEntryId) {
         List<TrustLedgerEntry> rows = ledger.findBySubject(evidence.subject(), evidence.domain(), policyVersion)
                 .stream()
                 .sorted(TrustShadowApplicationService::compareEntries)
@@ -205,16 +206,56 @@ public class TrustShadowApplicationService {
                 .filter(entry -> compareCanonical(entry, context.evaluatedAt(), ledgerEntryId) > 0)
                 .toList();
         TrustEvaluationContext initialContext = before.isEmpty() ? context : TrustLedgerFold.contextOf(before.get(0));
-        TrustSnapshot start = rows.stream().findFirst()
-                .map(TrustLedgerEntry::previousSnapshot)
-                .filter(previous -> previous.effectiveEvidenceCount() > 0
-                        && !previous.lastEvaluatedAt().isAfter(context.evaluatedAt()))
-                .orElseGet(() -> engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext));
-        TrustLedgerFold fold = new TrustLedgerFold(engine, start);
+        TrustSnapshot initial = engine.initialSnapshot(evidence.subject(), evidence.domain(), initialContext);
+        TrustLedgerFold fold = new TrustLedgerFold(engine, ofDeletedRows(locked, rows, initial, initialContext));
         before.forEach(fold::apply);
         TrustEvaluation evaluation = fold.apply(evidence, context);
         after.forEach(fold::apply);
-        return new Update(evaluation, fold.snapshot());
+        return new Update(evaluation, endingNoEarlierThan(locked, fold.snapshot()));
+    }
+
+    /**
+     * What the rows that are no longer in the ledger had added up to, as a snapshot at the time of
+     * {@code context}; {@code initial} when none is missing. The retention deletes a spot at a time, so a
+     * reporter's missing rows can lie anywhere between the ones that are left. The masses and the count of a
+     * snapshot are sums over the reporter's spots, and a spot's rows go together: what the locked snapshot has
+     * beyond the rows that are left is therefore exactly what the missing ones contributed.
+     *
+     * <p>Without a locked snapshot of the running version (after a switch of the version), and for one that
+     * has less than its rows, there is only the snapshot stored with the first row that is left: it knows the
+     * missing rows before that row, not those after it.
+     */
+    private TrustSnapshot ofDeletedRows(
+            Optional<TrustSnapshot> locked,
+            List<TrustLedgerEntry> rows,
+            TrustSnapshot initial,
+            TrustEvaluationContext context) {
+        if (locked.isPresent() && policyVersion.equals(locked.get().trustPolicyVersion())) {
+            TrustLedgerFold left = new TrustLedgerFold(engine, initial);
+            rows.forEach(left::apply);
+            int positive = locked.get().positiveEvidenceMass() - left.snapshot().positiveEvidenceMass();
+            int negative = locked.get().negativeEvidenceMass() - left.snapshot().negativeEvidenceMass();
+            int count = locked.get().effectiveEvidenceCount() - left.snapshot().effectiveEvidenceCount();
+            if (positive >= 0 && negative >= 0 && count >= 0) {
+                return engine.snapshotOf(initial.subject(), initial.domain(), context, positive, negative, count);
+            }
+        }
+        return rows.stream().findFirst()
+                .map(TrustLedgerEntry::previousSnapshot)
+                .filter(previous -> previous.effectiveEvidenceCount() > 0
+                        && !previous.lastEvaluatedAt().isAfter(context.evaluatedAt()))
+                .orElse(initial);
+    }
+
+    /** The newest row can be among the missing ones; the snapshot's time does not go back behind it. */
+    private TrustSnapshot endingNoEarlierThan(Optional<TrustSnapshot> locked, TrustSnapshot folded) {
+        return locked.filter(snapshot -> policyVersion.equals(snapshot.trustPolicyVersion()))
+                .map(TrustSnapshot::lastEvaluatedAt)
+                .filter(last -> last != null && last.isAfter(folded.lastEvaluatedAt()))
+                .map(last -> engine.snapshotOf(folded.subject(), folded.domain(),
+                        new TrustEvaluationContext(last, folded.trustPolicyVersion(), folded.snapshotSchemaVersion()),
+                        folded.positiveEvidenceMass(), folded.negativeEvidenceMass(), folded.effectiveEvidenceCount()))
+                .orElse(folded);
     }
 
     private static int compareEntries(TrustLedgerEntry left, TrustLedgerEntry right) {

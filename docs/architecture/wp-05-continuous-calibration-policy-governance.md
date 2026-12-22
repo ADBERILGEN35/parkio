@@ -824,7 +824,6 @@ Dashboard: `docker/grafana/provisioning/dashboards/parkio-continuous-calibration
 - `application/port/ContinuousCalibrationObserverPort`
 - `application/calibration/TrustOutcomeCalibrationPair`, `FraudLedgerCalibrationCandidate`
 - `application/calibration/CalibrationProcessingResult`, `CalibrationFailureStage`
-- `DuplicateCalibrationObservationException`, `DuplicateCalibrationReportException`
 
 **Infrastructure**
 

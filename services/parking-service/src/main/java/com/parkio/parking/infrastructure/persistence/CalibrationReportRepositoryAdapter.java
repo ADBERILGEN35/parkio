@@ -5,6 +5,8 @@ import com.parkio.parking.application.calibration.DueCalibrationWindow;
 import com.parkio.parking.application.port.CalibrationReportPort;
 import com.parkio.parking.calibration.CalibrationCohortKey;
 import com.parkio.parking.calibration.CalibrationEngineType;
+import com.parkio.parking.calibration.CalibrationLabelCategory;
+import com.parkio.parking.calibration.CalibrationObservationHorizon;
 import com.parkio.parking.calibration.CalibrationReport;
 import com.parkio.parking.calibration.CalibrationWindow;
 import com.parkio.parking.infrastructure.persistence.calibration.CalibrationPersistenceMapper;
@@ -12,8 +14,10 @@ import com.parkio.parking.infrastructure.persistence.jpa.CalibrationReportJpaRep
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +28,10 @@ public class CalibrationReportRepositoryAdapter implements CalibrationReportPort
      * The cohorts are listed by jumping from one key to the next in the (cohort_key, predicted_at, id) index,
      * and each day of a cohort is one probe of it and one of the report's unique key, so the rows of the days
      * already reported are not read. A day is 24 hours, not "1 day", which would follow the session's time zone.
+     *
+     * <p>A key with a label or a horizon this version does not know (written by a newer image before a rollback)
+     * is left to the image that knows it: read here it would fail every run, and no later window would be
+     * reported.
      */
     private static final String FIND_DUE_WINDOW = """
             WITH RECURSIVE cohorts AS (
@@ -37,6 +45,9 @@ public class CalibrationReportRepositoryAdapter implements CalibrationReportPort
             FROM cohorts c
             CROSS JOIN generate_series(?::timestamptz, ?::timestamptz, INTERVAL '24 hours') AS d(window_start)
             WHERE split_part(c.cohort_key, '|', 1) = ?
+              AND split_part(c.cohort_key, '|', 4) IN ('*', %s)
+              AND split_part(c.cohort_key, '|', 5) IN (%s)
+              AND split_part(c.cohort_key, '|', 6) = ''
               AND EXISTS (SELECT 1 FROM calibration_observation o
                           WHERE o.cohort_key = c.cohort_key
                             AND o.predicted_at >= d.window_start
@@ -53,7 +64,7 @@ public class CalibrationReportRepositoryAdapter implements CalibrationReportPort
                                 AND late.created_at >= ?)
             ORDER BY d.window_start, c.cohort_key
             LIMIT 1
-            """;
+            """.formatted(names(CalibrationLabelCategory.values()), names(CalibrationObservationHorizon.values()));
 
     private final CalibrationReportJpaRepository jpa;
     private final CalibrationPersistenceMapper mapper;
@@ -66,6 +77,10 @@ public class CalibrationReportRepositoryAdapter implements CalibrationReportPort
         this.jpa = jpa;
         this.mapper = new CalibrationPersistenceMapper(objectMapper);
         this.jdbc = jdbc;
+    }
+
+    private static String names(Enum<?>[] values) {
+        return Arrays.stream(values).map(value -> "'" + value.name() + "'").collect(Collectors.joining(", "));
     }
 
     @Override

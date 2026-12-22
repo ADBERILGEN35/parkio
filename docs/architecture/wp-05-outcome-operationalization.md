@@ -232,7 +232,7 @@ The JPA repository orders latest rows by `evaluated_at DESC, id DESC` in `Outcom
 ## 19. Concurrency model
 
 Concurrency protections now exist at two layers:
-- trigger claiming: `OutcomeEvaluationTriggerJpaRepository.claimPendingBatch(...)` uses `FOR UPDATE SKIP LOCKED`
+- trigger claiming: `OutcomeEvaluationTriggerJpaRepository.lockPending(...)` uses `FOR UPDATE SKIP LOCKED`
 - append idempotency: `outcome_history.evaluation_id` unique constraint plus `OutcomeHistoryRepositoryAdapter.append(...)` translating unique-conflict writes into `DuplicateOutcomeHistoryException`
 
 Late evidence produces a new evaluation only when it produces a distinct deterministic evaluation id (new trigger reference and/or later cutoff).
