@@ -2510,3 +2510,143 @@ describe('ModerationPage reports without a case, their target (RVP-1)', () => {
     expect(noTarget).not.toHaveTextContent('Unknown');
   });
 });
+
+// Someone else decides while the case or the appeal is open here: the server refuses with 409.
+describe('ModerationPage after a refusal (RVP-3)', () => {
+  const closedCase: ModerationCase = {
+    ...openCase,
+    status: 'RESOLVED',
+    resolutionAction: 'REJECT',
+    resolvedAt: '2026-06-11T10:00:00Z',
+  };
+
+  /** Refuses `path` with `code`; from then on the server has `now`. */
+  function refuse(path: string, code: string, status = 409, now: ModerationCase = closedCase) {
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/${path}`, () => {
+        server.use(
+          http.get(`${API_BASE}/moderation/cases`, () => HttpResponse.json([now])),
+          http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(now)),
+        );
+        return HttpResponse.json(apiErrorBody(code, 'Refused.'), { status });
+      }),
+    );
+  }
+
+  it('shows the case as decided, with the refusal, when a colleague was first', async () => {
+    useModerationHandlers();
+    refuse('resolve', 'INVALID_CASE_STATE');
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'APPROVE');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByText(/it can no longer be assigned or resolved/)).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: 'Resolve case' })).not.toBeInTheDocument();
+    expect(within(detail).getByText('This case is already closed.')).toBeInTheDocument();
+    // The list says so too.
+    expect(within(screen.getByRole('button', { name: /Fake photo/ })).getByText('Resolved')).toBeInTheDocument();
+  });
+
+  it('shows the same when assigning the case is what was refused', async () => {
+    useModerationHandlers();
+    refuse('assign', 'INVALID_CASE_STATE');
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+
+    expect(await within(detail).findByText(/it can no longer be assigned or resolved/)).toBeInTheDocument();
+    expect(within(detail).getByText('This case is already closed.')).toBeInTheDocument();
+  });
+
+  it('drops an old refusal to assign once the case is decided from here', async () => {
+    useModerationHandlers();
+    refuse('assign', 'CASE_ASSIGNED', 409, { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID });
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+    expect(await within(detail).findByText(/just assigned to another moderator/)).toBeInTheDocument();
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () => {
+        server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+        return HttpResponse.json(closedCase);
+      }),
+    );
+
+    await user.selectOptions(within(detail).getByLabelText(/Resolve with action/), 'REJECT');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByText(/it can no longer be assigned or resolved/)).toBeInTheDocument();
+    expect(within(detail).queryByText(/just assigned to another moderator/)).not.toBeInTheDocument();
+  });
+
+  it('does not read the case again for a failure that says nothing about it', async () => {
+    useModerationHandlers();
+    refuse('resolve', 'INTERNAL_ERROR', 500);
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'APPROVE');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByText(/INTERNAL_ERROR/)).toBeInTheDocument();
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
+  });
+
+  async function answerAppeal(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByLabelText('Accept'));
+    await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept appeal' }));
+  }
+
+  it('takes away an appeal that a colleague answered, and says why', async () => {
+    useModerationHandlers();
+    let caseReads = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, () => {
+        caseReads += 1;
+        return HttpResponse.json([openCase]);
+      }),
+      http.post(`${API_BASE}/moderation/appeals/${openAppeal.id}/resolve`, () => {
+        server.use(http.get(`${API_BASE}/moderation/appeals`, () => HttpResponse.json([])));
+        return HttpResponse.json(apiErrorBody('INVALID_APPEAL_STATE', 'Already resolved.'), { status: 409 });
+      }),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await answerAppeal(userEvent.setup());
+
+    await waitFor(() => expect(screen.queryByText('Please reconsider.')).not.toBeInTheDocument());
+    // The row is gone, and its own message with it.
+    expect(showError).toHaveBeenCalledWith('This appeal was already resolved.');
+    await waitFor(() => expect(caseReads).toBe(2));
+    showError.mockRestore();
+  });
+
+  it('keeps an appeal whose answer failed, with its form', async () => {
+    useModerationHandlers();
+    let appealReads = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/appeals`, () => {
+        appealReads += 1;
+        return HttpResponse.json([openAppeal]);
+      }),
+      http.post(`${API_BASE}/moderation/appeals/${openAppeal.id}/resolve`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Boom.'), { status: 500 }),
+      ),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await answerAppeal(userEvent.setup());
+
+    expect(await screen.findByText(/INTERNAL_ERROR/)).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith('Could not resolve appeal.');
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(appealReads).toBe(1);
+    showError.mockRestore();
+  });
+});

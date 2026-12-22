@@ -932,13 +932,10 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: moderationKeys.caseDetail(caseId) }),
     ]);
 
-  // The case closed meanwhile (its spot's review ended, #814) or another moderator took it a
-  // moment earlier: show it as it is now. A refusal because the spot is the caller's own closes
-  // the form.
+  // The case may no longer be what is shown (a colleague closed or took it, or its spot's review
+  // ended, #814): show it as it is now. A refusal because the spot is the caller's own closes the form.
   const refreshAfterRefusal = (error: unknown) => {
-    if (isParkioApiError(error) && (error.code === 'CASE_EXPIRED' || error.code === 'CASE_ASSIGNED')) {
-      void invalidateCases();
-    }
+    if (isRefusal(error)) void invalidateCases();
     if (isParkioApiError(error) && error.code === 'OWN_SPOT_DECISION') noteOwnCase('spot');
     if (isParkioApiError(error) && error.code === 'OWN_CASE_DECISION') noteOwnCase('account');
   };
@@ -1066,6 +1063,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
   const spotEndReason = spotEndReasonLabel(t, moderationCase.spotEndReason);
+  const assignError = assignMutation.isError ? (
+    <FriendlyApiErrorMessage
+      error={assignMutation.error}
+      mapper={(error) => mapModerationError(t, error)}
+    />
+  ) : null;
 
   return (
     <Card>
@@ -1216,12 +1219,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   {holderMovedText}
                 </p>
               ) : null}
-              {assignMutation.isError ? (
-                <FriendlyApiErrorMessage
-                  error={assignMutation.error}
-                  mapper={(error) => mapModerationError(t, error)}
-                />
-              ) : null}
+              {assignError}
               <AdminConfirmDialog
                 open={takeOverFrom !== null}
                 title={t('detail.takeOverTitle')}
@@ -1321,23 +1319,25 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                 onConfirm={() => resolveMutation.mutate(confirming)}
               />
             ) : null}
-            {resolveMutation.isError ? (
-              <FriendlyApiErrorMessage
-                error={resolveMutation.error}
-                mapper={(error) =>
-                  mapModerationError(
-                    t,
-                    error,
-                    resolveMutation.variables &&
-                      ADMIN_MODERATION_ACTIONS.includes(resolveMutation.variables.action)
-                      ? 'admin'
-                      : 'staff',
-                  )
-                }
-              />
-            ) : null}
           </>
         )}
+        {/* Outside the form: a refusal stays readable when the case turns out to be closed. */}
+        {terminal && resolveMutation.isIdle ? assignError : null}
+        {resolveMutation.isError ? (
+          <FriendlyApiErrorMessage
+            error={resolveMutation.error}
+            mapper={(error) =>
+              mapModerationError(
+                t,
+                error,
+                resolveMutation.variables &&
+                  ADMIN_MODERATION_ACTIONS.includes(resolveMutation.variables.action)
+                  ? 'admin'
+                  : 'staff',
+              )
+            }
+          />
+        ) : null}
         {resolveMutation.isSuccess ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[14px] leading-none" />
@@ -1565,6 +1565,11 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
     defaultValues: { note: '' },
   });
 
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: moderationKeys.appealsRoot() });
+    void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
+  };
+
   // Either answer is final: the admin confirms it, with what accepting gives back in view.
   const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
   const resolveMutation = useMutation({
@@ -1575,10 +1580,18 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
       }),
     onSuccess: () => {
       showSuccess(t('appeals.resolveSuccess'));
-      void queryClient.invalidateQueries({ queryKey: moderationKeys.appealsRoot() });
-      void queryClient.invalidateQueries({ queryKey: moderationKeys.casesRoot() });
+      refresh();
     },
-    onError: () => showError(t('appeals.resolveError')),
+    onError: (error) => {
+      if (!isRefusal(error)) {
+        showError(t('appeals.resolveError'));
+        return;
+      }
+      // Answered by a colleague, for example: the next read can take this form away, so the reason
+      // is not only shown in it.
+      showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
+      refresh();
+    },
     onSettled: () => setConfirming(null),
   });
 
@@ -1654,6 +1667,11 @@ function ResolveAppealForm({ appealId, givesBack }: { appealId: string; givesBac
       ) : null}
     </form>
   );
+}
+
+/** Whether the server refused a decision, rather than failing to take it. */
+function isRefusal(error: unknown): error is ParkioApiError {
+  return isParkioApiError(error) && error.status >= 400 && error.status < 500;
 }
 
 /** How much of a decision note's limit is used. */
