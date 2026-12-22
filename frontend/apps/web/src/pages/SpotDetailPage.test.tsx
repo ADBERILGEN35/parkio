@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
+import * as toast from '@/lib/toast';
 import {
   createTestAppRuntime,
   createTestQueryClient,
@@ -839,6 +840,7 @@ describe('SpotDetailPage', () => {
     });
 
     it('keeps a photo on screen when only its link could not be renewed', async () => {
+      const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
       useSpotHandlers();
       let linkCalls = 0;
       server.use(
@@ -858,6 +860,9 @@ describe('SpotDetailPage', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
       expect(photo()).toBe(shown);
       expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
+      // The photo says nothing about the press that failed.
+      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't refresh the photo link.");
+      showError.mockRestore();
     });
   });
 

@@ -123,6 +123,7 @@
     "photoAlt": "Parking spot",
     "refreshing": "Refreshing…",
     "refreshPhoto": "Refresh photo link",
+    "photoRefreshFailed": "Couldn't refresh the photo link.",
     "address": "Address",
     "description": "Description",
     "coordinates": "Coordinates",

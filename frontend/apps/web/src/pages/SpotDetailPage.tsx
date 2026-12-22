@@ -372,6 +372,11 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
   // The answer may carry the same address (links are signed for a window): forget that it failed, so
   // the photo is asked for again.
   const retry = () => void mediaQuery.refetch().then(() => setFailedUrl(null));
+  // The photo on screen stays as it is, so a press that failed says so.
+  const refreshLink = () =>
+    void mediaQuery.refetch().then(({ isError }) => {
+      if (isError) showError(t('spotDetail.photoRefreshFailed'));
+    });
   // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
   const autoRefreshedRef = useRef(false);
   const onImageError = (url: string) => {
@@ -419,7 +424,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
             </p>
             <Button
               variant="secondary"
-              onClick={() => mediaQuery.refetch()}
+              onClick={refreshLink}
               disabled={mediaQuery.isFetching}
             >
               {mediaQuery.isFetching ? t('spotDetail.refreshing') : t('spotDetail.refreshPhoto')}

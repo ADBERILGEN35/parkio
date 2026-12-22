@@ -123,6 +123,7 @@
     "photoAlt": "Park yeri",
     "refreshing": "Yenileniyor…",
     "refreshPhoto": "Fotoğraf bağlantısını yenile",
+    "photoRefreshFailed": "Fotoğraf bağlantısı yenilenemedi.",
     "address": "Adres",
     "description": "Açıklama",
     "coordinates": "Koordinatlar",
