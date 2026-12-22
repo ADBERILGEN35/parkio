@@ -190,8 +190,10 @@ export default function NotificationsScreen() {
   const loadedCount = (count: number) => t('notifications.loadedCount', { count });
   /** Says how many are loaded now, to a screen reader too; an arrival later changes the line silently. */
   const loadOlder = async () => {
-    const { data, isFetchNextPageError } = await query.fetchNextPage();
-    if (data && !isFetchNextPageError) {
+    const shown = pages?.length ?? 0;
+    const { data } = await query.fetchNextPage();
+    // Still as many when it failed, or when a refresh or leaving the screen cancelled it.
+    if (data && data.pages.length > shown) {
       AccessibilityInfo.announceForAccessibility(loadedCount(joinNotificationPages(data.pages).length));
     }
   };

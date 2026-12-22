@@ -258,8 +258,9 @@ function NotificationsBoard({
             onFocus={() => {
               olderFocused.current = true;
             }}
-            onBlur={() => {
-              olderFocused.current = false;
+            onBlur={(event) => {
+              // Still the active element when the whole window lost the focus.
+              olderFocused.current = document.activeElement === event.currentTarget;
             }}
             onClick={() => void loadOlder()}
           >

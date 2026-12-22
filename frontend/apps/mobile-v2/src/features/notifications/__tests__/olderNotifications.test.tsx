@@ -286,6 +286,21 @@ describe('older notifications', () => {
     expect(screen.queryByText(SHOW_OLDER)).toBeNull();
   });
 
+  it('says nothing when a refresh took the place of the older ones', async () => {
+    const { older } = serve(readThenUnread(60, 0));
+    renderScreen();
+    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    older.wait = new Promise(() => {});
+
+    fireEvent.press(await screen.findByText(SHOW_OLDER));
+    await waitFor(() => expect(getMyNotifications).toHaveBeenCalledTimes(2));
+    await act(() => client.invalidateQueries({ queryKey: notificationsKeys.all }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: SHOW_OLDER })).toBeEnabled());
+    expect(loaded()).toHaveLength(1);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   it('says how many are loaded after a press only, and not under an empty filter', async () => {
     const all = readThenUnread(60, 0);
     serve(all);

@@ -1,7 +1,7 @@
 import type { AppNotification } from '@parkio/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -816,6 +816,24 @@ describe('older notifications (E2E-WC-19)', () => {
 
     expect(await screen.findByText('Update 59')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^All/ })).toHaveFocus();
+  });
+
+  it('keeps the place of a user who was in another window while the last older ones arrived', async () => {
+    const { older } = usePagingServer(readThenUnread(60, 0));
+    renderInShell(['/notifications']);
+    const user = userEvent.setup();
+    let answer = () => {};
+    older.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    const button = await showOlder();
+    await user.click(button);
+    fireEvent.blur(button); // the window's, the button stays the active element
+    answer();
+
+    const line = await screen.findByText('Your 60 most recent notifications are loaded.');
+    await waitFor(() => expect(line).toHaveFocus());
   });
 
   it('does not take the focus when the row marked as read meanwhile gave its own up', async () => {
