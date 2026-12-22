@@ -83,6 +83,45 @@ tests:
               operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention” satırlarını ve son yedeğin durumunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
+  - name: occupancy retention refused after a restart fires, although no run succeeded yet
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_occupancy_retention_skipped_total'
+        values: "0x10 1x60"
+      - series: 'parkio_municipal_occupancy_retention_last_success_unixtime'
+        values: "-1x70"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: MunicipalOccupancyRetentionStale
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalOccupancyRetentionRefused
+              severity: warning
+              owner: parking
+            exp_annotations:
+              summary: Belediye doluluk saklama temizliği yedek kapısında reddedildi
+              description: Son 26 saatte saklama temizliği tamamlanmış ve güncel bir yedek görmediği için çalışmadı. Reddedildiği sürece municipal_occupancy_snapshots büyür.
+              operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention skipped” satırındaki nedeni ve son yedeğin durumunu kontrol edin.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: a day with a successful occupancy retention run stays silent
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_occupancy_retention_skipped_total'
+        values: "0x70"
+      - series: 'parkio_municipal_occupancy_retention_last_success_unixtime'
+        values: "-1x10 600x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts: []
+
   # CL-F22: İZUM feeds smaller than the active set, reconciliation skipped.
   - name: izum two incomplete snapshots in a row stay silent
     interval: 1m

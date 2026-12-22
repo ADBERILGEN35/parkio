@@ -389,6 +389,19 @@ groups:
           operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention” satırlarını ve son yedeğin durumunu kontrol edin.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
+      # The gauge above starts at -1 in every process, so it says nothing about a run refused since the last start.
+      - alert: MunicipalOccupancyRetentionRefused
+        expr: increase(parkio_municipal_occupancy_retention_skipped_total[26h]) > 0
+        for: 30m
+        labels:
+          severity: warning
+          owner: parking
+        annotations:
+          summary: Belediye doluluk saklama temizliği yedek kapısında reddedildi
+          description: Son 26 saatte saklama temizliği tamamlanmış ve güncel bir yedek görmediği için çalışmadı. Reddedildiği sürece municipal_occupancy_snapshots büyür.
+          operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention skipped” satırındaki nedeni ve son yedeğin durumunu kontrol edin.
+          runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
       - alert: MunicipalOccupancyRetentionFailures
         expr: increase(parkio_municipal_occupancy_retention_failures_total[1h]) >= 1
         for: 0m

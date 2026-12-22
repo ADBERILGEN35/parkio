@@ -576,6 +576,18 @@ is published changes:
   - **Check:** the `municipal_sync_feed_unchanged_threshold` log line, then the source's own API
     response. Public freshness and counts are not affected, so a legitimately static feed (for example
     overnight) needs no action; a frozen upstream cache is for the source owner.
+- **MunicipalOccupancyRetentionRefused** — warning. The backup gate refused the daily occupancy clean-up
+  (04:00 UTC) in the last 26 hours, so `municipal_occupancy_snapshots` keeps growing.
+  - **Source:** `parkio_municipal_occupancy_retention_skipped_total`, which only the gate raises. It also
+    fires after a restart, when `MunicipalOccupancyRetentionStale` cannot: that one needs a success since the start.
+  - **Check:** the parking-service log line `municipal occupancy retention skipped trigger=… reason=…`.
+    `backup_stamp_dir_unset` and `backup_stamp_dir_missing`: the backup directory is not configured or not
+    mounted into the container. `backup_stamp_scan_failed`: it cannot be read. `backup_complete_missing`
+    and `backup_complete_stale`: no finished backup, or none that is recent enough.
+  - **Do not** switch the gate off to clear the alert. It resolves 26 hours after the last refusal.
+- **MunicipalOccupancyRetentionStale / MunicipalOccupancyRetentionFailures** — warning. No success for 36
+  hours although one succeeded since the start, or a run ended with an error (also a batch cut off by the
+  statement timeout). The log has the reason.
 - **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
   host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
   fail with `connect_timeout` and stale occupancy is shown as stale.
