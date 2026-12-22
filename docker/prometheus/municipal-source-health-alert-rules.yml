@@ -106,9 +106,21 @@ groups:
       # missing car parks stay listed. Three runs in a row
       # (about 6 minutes at the 2-minute schedule) is the audit's escalation point. The gauge is kept in
       # memory, so a parking-service restart starts the count again.
+      # A gap that only consists of car parks on the known-absences list does not count
+      # (parkio.municipal.izum.known-absences; each entry ends when the car park returns, or 45 days after
+      # it was acknowledged). The second half keeps the old behaviour for a parking-service without the
+      # newer gauge, so the order of a deploy or a rollback cannot silence the alert.
       - alert: MunicipalIzumIncompleteSnapshotsRepeated
         expr: |
-          parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar"} >= 3
+          (
+            parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar"} >= 3
+            or
+            (
+              parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar"} >= 3
+              unless on(source_key)
+              parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar"}
+            )
+          )
           and on(source_key)
           parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"} == 0
         for: 1m
@@ -119,8 +131,8 @@ groups:
           source_mode: SCHEDULED
         annotations:
           summary: İZUM art arda eksik tesis listesi döndürüyor
-          description: İZUM art arda {{ $value }} senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı.
-          operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
+          description: İZUM art arda {{ $value }} senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
+          operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
           runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
       # --- Unchanged feed (CL-F22, owner option C), operator only: a feed without source timestamps

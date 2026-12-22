@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/test/server';
+// `renderCard` imports it afresh in each test. The first import reads the app's whole runtime, 3 to 5 s on
+// a busy machine: here it is part of loading this file, there it was part of the first test's 5 s.
+import '@/test/utils';
 import { ActiveParkingSessionErrorCard } from './ActiveParkingSessionCard';
 
 const file = vi.hoisted(() => ({ fails: false, stalls: false, remembered: false, askedAgain: [] as string[] }));
