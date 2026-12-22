@@ -171,6 +171,23 @@ class OsmImportTransactionPostgresIT {
         assertThat(active(facility)).isFalse();
     }
 
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aFileWithoutOneReadableCarParkRemovesNothing() throws Exception {
+        String first = feature("node/5501", 38.4700, 27.2100, "Bornova Ucuncu Otopark");
+        String second = feature("node/5502", 38.4750, 27.2150, "Bornova Dorduncu Otopark");
+        importService.importPath(geojson(first, second), false);
+
+        OsmImportResult result = importService.importPath(
+                geojson(first.replace("[27.21,38.47]", "[]")), false);
+
+        assertThat(result.extracted()).isZero();
+        assertThat(result.rejected()).isEqualTo(1);
+        assertThat(result.deactivated()).isZero();
+        assertThat(active(osmLinkFacility("node/5501"))).isTrue();
+        assertThat(active(osmLinkFacility("node/5502"))).isTrue();
+    }
+
     private UUID izumFacility(String externalId, String name, double lat, double lng) {
         UUID sourceId = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
         NormalizedMunicipalFacility facility = new NormalizedMunicipalFacility(
