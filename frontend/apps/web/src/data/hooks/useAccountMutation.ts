@@ -5,7 +5,13 @@ import { useAuthStore, useAuthStoreApi } from '@/auth/store';
 export function useSignedInAccount() {
   const authStore = useAuthStoreApi();
   const accountId = useAuthStore((state) => state.user?.id);
-  return { accountId, isStillSignedIn: () => authStore.getState().user?.id === accountId };
+  const now = () => authStore.getState().user?.id;
+  return {
+    accountId,
+    isStillSignedIn: () => now() === accountId,
+    /** Unlike the above, not while nobody is: a failure is still told when the server has ended the session. */
+    isAnotherSignedIn: () => (now() ?? accountId) !== accountId,
+  };
 }
 
 /** Names an account's saves of `data` in the mutation cache, where they outlive the control that sent them. */

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
+import { parkingKeys } from '@/data/keys';
 import {
   createCancelParkingSessionMutationOptions,
   createCompleteParkingSessionMutationOptions,
@@ -7,23 +8,24 @@ import {
   createDeleteParkingSessionHistoryMutationOptions,
   createDeleteParkingSessionMutationOptions,
 } from '@/data/mutation-options/parkingSession';
+import { useAccountMutation } from './useAccountMutation';
 
 export function useCompleteParkingSessionMutation() {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useMutation(createCompleteParkingSessionMutationOptions(sdk, queryClient));
+  return useAccountMutation(parkingKeys.sessionsRoot(), createCompleteParkingSessionMutationOptions(sdk, queryClient));
 }
 
 export function useConfirmActiveParkingSessionMutation() {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useMutation(createConfirmActiveParkingSessionMutationOptions(sdk, queryClient));
+  return useAccountMutation(parkingKeys.sessionsRoot(), createConfirmActiveParkingSessionMutationOptions(sdk, queryClient));
 }
 
 export function useCancelParkingSessionMutation() {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useMutation(createCancelParkingSessionMutationOptions(sdk, queryClient));
+  return useAccountMutation(parkingKeys.sessionsRoot(), createCancelParkingSessionMutationOptions(sdk, queryClient));
 }
 
 export function useDeleteParkingSessionMutation() {
@@ -35,5 +37,5 @@ export function useDeleteParkingSessionMutation() {
 export function useDeleteParkingSessionHistoryMutation() {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useMutation(createDeleteParkingSessionHistoryMutationOptions(sdk, queryClient));
+  return useAccountMutation(parkingKeys.sessionsRoot(), createDeleteParkingSessionHistoryMutationOptions(sdk, queryClient));
 }

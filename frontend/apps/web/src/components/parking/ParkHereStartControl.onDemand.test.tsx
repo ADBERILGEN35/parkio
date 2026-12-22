@@ -170,7 +170,10 @@ it('stays busy until the server has said whether the dialog is gone, and says no
   expect(toast.showError).not.toHaveBeenCalled();
 });
 
-it('says nothing to a driver who signed out while the dialog loaded', async () => {
+it.each([
+  { next: 'nobody', signInNext: false },
+  { next: 'another account', signInNext: true },
+])('says nothing to a driver who signed out while the dialog loaded, with $next signed in by then', async ({ signInNext }) => {
   const { cta, runtime } = renderControl();
   const user = userEvent.setup();
   await user.click(cta);
@@ -179,7 +182,16 @@ it('says nothing to a driver who signed out while the dialog loaded', async () =
   const answer = holdFile();
   await user.click(cta);
   expect(cta).toHaveAttribute('aria-busy', 'true');
-  act(() => resetAuth(runtime));
+  act(() => {
+    resetAuth(runtime);
+    if (!signInNext) return;
+    runtime.authStore.getState().setSession('other-access-token', {
+      id: '0f4af9c8-92db-49b1-bb3e-e1e09f727c91',
+      email: 'other@parkio.dev',
+      status: 'ACTIVE',
+      roles: ['USER'],
+    });
+  });
   await answer();
 
   await waitFor(() => expect(cta).toHaveAttribute('aria-disabled', 'false'));

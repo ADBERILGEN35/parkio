@@ -13,6 +13,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { newVersionOffered } from '@/app/onDemandFile';
 import { useAuthStoreApi } from '@/auth/store';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useStartParkingSessionMutation } from '@/data/hooks/useStartParkingSessionMutation';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
@@ -50,6 +51,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const authStore = useAuthStoreApi();
   const queryClient = useQueryClient();
   const startMutation = useStartParkingSessionMutation();
+  const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   const [phase, setPhase] = useState<ParkHerePhase>('idle');
   const [question, setQuestion] = useState<PinQuestion | null>(null);
   const inFlightRef = useRef(false);
@@ -61,6 +63,8 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const start = useCallback(async (marked?: LatLng) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    // Every wait below can outlive a sign-out, and another account's sign-in after it.
+    const isTheirs = () => authStore.getState().isAuthenticated && isStillSignedIn();
 
     // The button stays busy until the dialog is there, so the dialog takes the focus from the button.
     const ask = async (next: PinQuestion) => {
@@ -71,7 +75,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       );
       setPhase('idle');
       // Signed out, or on another page by now.
-      if (!authStore.getState().isAuthenticated || !regionRef.current) return;
+      if (!isTheirs() || !regionRef.current) return;
       if (!failure) {
         setQuestion(next);
         return;
@@ -90,7 +94,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         preloadParkingParts();
         const position = await acquireBrowserPosition();
         // Geolocation can resolve after logout — never write private session data then.
-        if (!authStore.getState().isAuthenticated) {
+        if (!isTheirs()) {
           setPhase('idle');
           return;
         }
@@ -120,16 +124,20 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
       try {
         await startMutation.mutateAsync({ latitude: place.lat, longitude: place.lng });
         setQuestion(null);
-        trackParkingSessionStarted('map_location');
-        showSuccess(t('parkingSession.start.success'));
+        if (isTheirs()) {
+          trackParkingSessionStarted('map_location');
+          showSuccess(t('parkingSession.start.success'));
+        }
         setPhase('idle');
       } catch (error) {
-        if (isActiveParkingSessionConflict(error)) {
-          try {
-            await refetchActiveParkingSession(queryClient, sdk);
-          } catch {
-            // Cache may still be empty; toast still explains the conflict.
-          }
+        const conflict = isActiveParkingSessionConflict(error);
+        if (conflict && isTheirs()) {
+          // Cache may still be empty; toast still explains the conflict.
+          await refetchActiveParkingSession(queryClient, sdk).catch(() => undefined);
+        }
+        if (isAnotherSignedIn()) {
+          setQuestion(null);
+        } else if (conflict) {
           setQuestion(null);
           trackParkHereFailed('conflict', 'map_location');
           showInfo(t('parkingSession.start.alreadyActive'));
@@ -154,7 +162,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     } finally {
       inFlightRef.current = false;
     }
-  }, [authStore, queryClient, sdk, startMutation, t]);
+  }, [authStore, isAnotherSignedIn, isStillSignedIn, queryClient, sdk, startMutation, t]);
 
   const label =
     phase === 'locating'

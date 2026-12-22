@@ -38,7 +38,7 @@ export function ParkHereAtFacilityButton({
   const onClick = useCallback(async () => {
     const target: ParkedCarTargetRef = municipalParkTarget(facilityId, displayLabel);
     const outcome = await start({ latitude, longitude, target, originSurface });
-    if (outcome.status === 'busy') return;
+    if (outcome.status === 'busy' || outcome.status === 'signed-out') return;
     if (outcome.status === 'success') {
       showSuccess(t('parkedCar.parkHere.success'));
       onParked?.();
