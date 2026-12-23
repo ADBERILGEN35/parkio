@@ -62,6 +62,8 @@ Kafka listeners (group `parkio.analytics`):
 - `parkio.parking.session` → `ParkingSessionEventsKafkaConsumer` (S1-P0-09)
 - `parkio.gamification.score` → `GamificationScoreKafkaConsumer`
 - `parkio.notification.notification` → `NotificationEventsKafkaConsumer`
+- `parkio.moderation.action` → `ModerationActionsKafkaConsumer`
+- `parkio.privacy.erasure` → `UserErasureKafkaConsumer` (group `parkio.analytics.erasure`)
 
 Session lifecycle details: `docs/architecture/PARKING-SESSION-ANALYTICS-INGESTION.md`.
 
@@ -118,8 +120,8 @@ MALFORMED_REQUEST` (not a date: `must be a date in the form yyyy-MM-dd`); each n
 
 - Snapshot **recompute** job (raw `analytics_events` rows only cover the last 45 days).
 - Weekly/monthly rollups (the `TimeGranularity` enum is defined; only daily is wired).
-- The `outbox_events` table is provisioned but unused (analytics emits no events yet);
-  no BI tooling or dashboards are implemented here.
+- No BI tooling or dashboards are implemented here. The service emits no analytics events; its
+  `outbox_events` table carries only the answers to account erasures.
 
 ## Run locally
 

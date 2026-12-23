@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -48,6 +49,7 @@ public class MunicipalFacilitySyncService {
     private final OsmImportSupportRepository setReconciliation;
     private final Clock clock;
     private final StableRejectedRecords stableRejected;
+    private final KnownFeedAbsences knownIzumAbsences;
     private final MunicipalSyncBackoff backoff = new MunicipalSyncBackoff();
 
     public MunicipalFacilitySyncService(
@@ -68,7 +70,21 @@ public class MunicipalFacilitySyncService {
             OsmImportSupportRepository setReconciliation,
             Clock clock,
             StableRejectedRecords stableRejected) {
+        this(adapters, sources, runs, ingestWriter, setReconciliation, clock, stableRejected,
+                KnownFeedAbsences.none());
+    }
+
+    public MunicipalFacilitySyncService(
+            List<MunicipalParkingSourceAdapter> adapters,
+            MunicipalDataSourceRepository sources,
+            MunicipalSourceSyncRunRepository runs,
+            MunicipalFacilityIngestWriter ingestWriter,
+            OsmImportSupportRepository setReconciliation,
+            Clock clock,
+            StableRejectedRecords stableRejected,
+            KnownFeedAbsences knownIzumAbsences) {
         this.stableRejected = stableRejected;
+        this.knownIzumAbsences = knownIzumAbsences;
         this.adapters = adapters.stream().collect(Collectors.toUnmodifiableMap(
                 MunicipalParkingSourceAdapter::sourceKey, Function.identity()));
         this.sources = sources;
@@ -301,6 +317,23 @@ public class MunicipalFacilitySyncService {
                 }
             }
 
+            // Which car parks a smaller İZUM list left out, for the operator alert only: nothing below
+            // changes what stays active. An entry of the known list explains a gap; anything else does not.
+            Set<String> knownAbsent = Set.of();
+            boolean onlyKnownAbsences = false;
+            if (incompleteSnapshotSkipped && IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)) {
+                Set<String> missing = new TreeSet<>(previouslyActive);
+                missing.removeAll(seen);
+                knownAbsent = knownAbsent(source.id(), missing, fetchedAt);
+                Set<String> unexplained = new TreeSet<>(missing);
+                unexplained.removeAll(knownAbsent);
+                onlyKnownAbsences = rejected == 0 && unexplained.isEmpty() && !knownAbsent.isEmpty();
+                log.warn("municipal_sync_missing_facilities sourceKey={} runId={} rejected={} known={} knownIds=\"{}\" "
+                                + "unexplained={} unexplainedIds=\"{}\"",
+                        sourceKey, runId.get(), rejected, knownAbsent.size(), printable(knownAbsent),
+                        unexplained.size(), printable(unexplained));
+            }
+
             int activeLinkCount = setReconciliation.activeExternalIds(source.id()).size();
             if (status == MunicipalSyncRunStatus.SUCCESS && accepted != seen.size()) {
                 log.warn(
@@ -323,7 +356,8 @@ public class MunicipalFacilitySyncService {
 
             MunicipalSyncResult result = new MunicipalSyncResult(status, received, accepted, rejected,
                     inserted, updated, unchanged, occupancyInserted, deactivated, reactivated,
-                    activeLinkCount, null, null, incompleteSnapshotSkipped, feedChange);
+                    activeLinkCount, null, null, incompleteSnapshotSkipped, feedChange,
+                    knownAbsent.size(), onlyKnownAbsences);
             if (!runs.complete(runId.get(), clock.instant(), result, fingerprint, null)) {
                 log.warn(
                         "municipal_sync_complete_ignored sourceKey={} runId={} reason=ownership_lost",
@@ -350,6 +384,17 @@ public class MunicipalFacilitySyncService {
                     MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     MunicipalSourceFailureClassifier.wireValue(failure), truncate(failure.getMessage())));
         }
+    }
+
+    /** The missing car parks whose absence is recorded and still holds, sorted for the log. */
+    private Set<String> knownAbsent(UUID sourceId, Set<String> missing, Instant now) {
+        if (missing.stream().noneMatch(knownIzumAbsences::names)) {
+            return Set.of();
+        }
+        Map<String, Instant> lastSeen = setReconciliation.activeLastSeen(sourceId);
+        return missing.stream()
+                .filter(id -> knownIzumAbsences.covers(id, lastSeen.get(id), now))
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     private MunicipalSyncResult completeFailed(
@@ -458,5 +503,12 @@ public class MunicipalFacilitySyncService {
     /** A provider's id as one quoted log token: its length capped, characters that could break it made safe. */
     private static String printable(String externalId) {
         return MunicipalLogText.quotable(externalId, MAX_LOGGED_ID_LENGTH);
+    }
+
+    /** The first ids of a set as one quoted log token; the count next to it says how many there are. */
+    private static String printable(Set<String> externalIds) {
+        return externalIds.stream().limit(MAX_REFUSED_RECORD_LINES)
+                .map(MunicipalFacilitySyncService::printable)
+                .collect(Collectors.joining(","));
     }
 }

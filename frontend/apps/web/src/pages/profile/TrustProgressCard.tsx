@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyStatsQuery } from '@/data/hooks/useMeQueries';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, formatNumber } from '@/lib/format';
 import { trustBandTone } from './accountVisuals';
 
 export function TrustProgressCard() {
@@ -23,8 +23,8 @@ export function TrustProgressCard() {
         <FriendlyApiErrorMessage error={stats.error} onRetry={stats.refetch} retrying={stats.isFetching} />
       ) : (
         <div className="flex flex-col gap-md">
-          <div className="grid grid-cols-2 gap-md">
-            <MetricCard label={t('trust.totalPoints')} value={stats.data.totalPoints} icon="stars" />
+          <div className="grid grid-cols-2 gap-md tight:grid-cols-1">
+            <MetricCard label={t('trust.totalPoints')} value={formatNumber(stats.data.totalPoints)} icon="stars" />
             <MetricCard
               label={t('trust.currentLevel')}
               value={stats.data.currentLevel}
@@ -46,7 +46,7 @@ export function TrustProgressCard() {
             to="/gamification"
             className="inline-flex items-center gap-xs self-start text-label-md font-semibold text-primary hover:underline"
           >
-            <Icon name="trending_up" className="text-[18px] leading-none" />
+            <Icon name="trending_up" className="text-[1.125rem] leading-none" />
             {t('trust.viewHistory')}
           </Link>
 

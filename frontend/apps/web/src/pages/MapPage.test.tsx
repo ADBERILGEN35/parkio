@@ -20,6 +20,9 @@ import {
   withLocale,
 } from '@/test/utils';
 import { MapPage } from './MapPage';
+// Files the page loads on demand. Loaded with the tests, they are there when a test waits a second for them.
+import '@/components/parking/parkingOnDemand';
+import '@/features/smart-parking-assistant/MapAssistant';
 
 let runtime: WebAppRuntime;
 const TEST_NOW = new Date('2026-07-25T22:00:00.000Z');
@@ -50,7 +53,10 @@ const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined
 // The width of the visible map the stub reports with each settled view: about street zoom on a laptop.
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 // What the page told the map about its panels in the last render.
-const stubMapProps = vi.hoisted(() => ({ last: {} as { centerInUncovered?: boolean }, tileNotice: false }));
+const stubMapProps = vi.hoisted(() => ({
+  last: {} as { centerInUncovered?: boolean; zoom?: number },
+  tileNotice: false,
+}));
 
 // Leaflet can't render in jsdom; stub the map. It exposes the resolved center so
 // the fallback viewport can be asserted, plus a button that simulates clicking
@@ -80,7 +86,15 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     parkedCarFocusRequest,
     centerInUncovered,
     tileNoticeTarget,
+    zoom,
+    onLocate,
+    locating,
+    showFloatingControls,
   }: {
+    zoom?: number;
+    onLocate?: () => void;
+    locating?: boolean;
+    showFloatingControls?: boolean;
     parkedCarFocusRequest?: { latitude: number; longitude: number } | null;
     centerInUncovered?: boolean;
     tileNoticeTarget?: HTMLElement | null;
@@ -105,7 +119,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
-    stubMapProps.last = { centerInUncovered };
+    stubMapProps.last = { centerInUncovered, zoom };
     fanOutRequests.push(fanOutMunicipalMarkers);
     communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
@@ -115,6 +129,16 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         {selectionSummary}
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
+      {/* On the map's control rail, where the page shows it. */}
+      {showFloatingControls ? (
+        <button
+          type="button"
+          data-testid="stub-rail-locate"
+          aria-label="Use my location"
+          disabled={locating}
+          onClick={onLocate}
+        />
+      ) : null}
       {/* The map's notice about its tiles, which it draws in the page's top overlay. */}
       {stubMapProps.tileNotice && tileNoticeTarget
         ? createPortal(<button type="button">stub-tile-retry</button>, tileNoticeTarget)
@@ -258,12 +282,14 @@ const UNANSWERED_GEOLOCATION: Partial<Geolocation> = { getCurrentPosition: () =>
 function stubWindowSize(width: number, height: number) {
   let size = { width, height };
   const matches = (query: string) => {
-    const conditions = [...query.matchAll(/\((min|max)-(width|height): (\d+)px\)/g)];
+    const conditions = [...query.matchAll(/\((min|max)-(width|height): ([\d.]+)rem\)/g)];
     return (
       conditions.length > 0 &&
-      conditions.every(([, bound, side, px]) => {
+      conditions.every(([, bound, side, rem]) => {
         const actual = size[side as 'width' | 'height'];
-        return bound === 'min' ? actual >= Number(px) : actual <= Number(px);
+        // The page's queries count in rem, 16 px each at the browser's normal text size.
+        const limit = Number(rem) * 16;
+        return bound === 'min' ? actual >= limit : actual <= limit;
       })
     );
   };
@@ -376,7 +402,7 @@ const valiItems: GeocodeResult[] = [
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function openSearchOptions(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Filters and search options' }));
+  await user.click(screen.getByRole('button', { name: 'Search options' }));
 }
 
 const spot: PublicSpot = {
@@ -413,14 +439,14 @@ const smartReturnSettings: SmartReturnSettings = {
 };
 
 const ENGLISH_FORM = {
-  options: 'Filters and search options',
+  options: 'Search options',
   lat: 'Latitude',
   lng: 'Longitude',
   radius: 'Radius (m, default 1000)',
   search: 'Search nearby',
 };
 const TURKISH_FORM = {
-  options: 'Filtreler ve arama seçenekleri',
+  options: 'Arama seçenekleri',
   lat: 'Enlem',
   lng: 'Boylam',
   radius: 'Yarıçap (m, varsayılan 1000)',
@@ -640,6 +666,755 @@ describe('MapPage', () => {
     });
   });
 
+  describe('Smart Return started from a map that is open already (WM-3)', () => {
+    function openPlainMap() {
+      const asked = { preferences: 0 };
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, () => {
+          asked.preferences += 1;
+          return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      return { router, asked };
+    }
+    const atHome = () => waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428'));
+
+    it('goes home, and stays there when a position asked for before comes late', async () => {
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router, asked } = openPlainMap();
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Use my location' }));
+      // The stored distance is asked for only where it is used.
+      expect(asked.preferences).toBe(0);
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+      expect(asked.preferences).toBe(1);
+
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    });
+
+    it('goes home, and drops the single hit of a search typed before that', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let answered = false;
+      const { router } = openPlainMap();
+      server.use(
+        http.get(GEOCODING_URL, async () => {
+          await held;
+          answered = true;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+      );
+      await userEvent.setup().type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+
+      answer();
+      await waitFor(() => expect(answered).toBe(true));
+      await act(() => wait(50));
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
+    it('waits for the distance also on a map that has been open for a while', async () => {
+      const now = Date.now();
+      vi.useRealTimers();
+      vi.useFakeTimers({ now, shouldAdvanceTime: true });
+      try {
+        const { router } = openPlainMap();
+        const searched: (string | null)[] = [];
+        server.use(
+          http.get(`${API_BASE}/users/me/preferences`, async () => {
+            await delay(500);
+            return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+          }),
+          http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+            searched.push(new URL(request.url).searchParams.get('radius'));
+            return HttpResponse.json([spot]);
+          }),
+        );
+        await act(() => vi.advanceTimersByTimeAsync(4_000));
+        searched.length = 0;
+
+        await act(() => router.navigate('/map?smartReturn=1'));
+        await atHome();
+
+        await waitFor(() => expect(searched).toEqual(['2500']));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('goes home again when it is started once more, after a search elsewhere', async () => {
+      const { router } = openPlainMap();
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+
+      await act(() => router.navigate('/map'));
+      await act(() => router.navigate('/map?smartReturn=1'));
+
+      await atHome();
+    });
+  });
+
+  describe('a position the browser knows only roughly (WM-22)', () => {
+    const approximate = 'Your location is only approximate. Search for a place for more accurate results.';
+
+    async function openAt(accuracy: number) {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2, accuracy } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />);
+      await waitFor(() => expect(searched).toEqual(['?lat=38.5&lng=27.2']));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+    }
+
+    it('searches there, but shows the city instead of a street, and says so until the next search', async () => {
+      await openAt(5_000);
+
+      expect(stubMapProps.last.zoom).toBe(12);
+      expect(screen.getByText(approximate)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      expect(screen.queryByText(approximate)).not.toBeInTheDocument();
+    });
+
+    it.each([30, 1_000])('shows the street of a position known to %d m', async (accuracy) => {
+      await openAt(accuracy);
+
+      expect(stubMapProps.last.zoom).toBe(15);
+      expect(screen.queryByText(approximate)).not.toBeInTheDocument();
+    });
+  });
+
+  it('takes the Smart Return banner away once the user searches elsewhere (WM-11)', async () => {
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+    );
+    renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+    expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+    expect(screen.getByText('Near your saved home area')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+    expect(await screen.findByText('Near selected map point')).toBeInTheDocument();
+    expect(screen.queryByText('Showing parking near your saved home.')).not.toBeInTheDocument();
+  });
+
+  describe('Smart Return distance (EN-3)', () => {
+    async function openSmartReturnMap(preferences: () => Response, url = '/map?smartReturn=1') {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, preferences),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: [url] });
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+      return { searched, router };
+    }
+    const storedDistance = (preferredRadiusMeters: number) => () =>
+      HttpResponse.json({ preferredRadiusMeters, notificationsEnabled: true, preferredLocale: 'en' });
+
+    it('searches around the home with the stored distance, and with the usual one once the banner is closed', async () => {
+      const { searched, router } = await openSmartReturnMap(storedDistance(2500));
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500']);
+      // The distance is the account's, not one typed into the form: the URL does not carry it.
+      expect(router.state.location.search).toBe('?smartReturn=1');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+      await waitFor(() =>
+        expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500', '?lat=38.4237&lng=27.1428']),
+      );
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
+    it('waits for the distance, and does not search once without and once with it', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/users/me/preferences`, async () => {
+          await held;
+          return storedDistance(2500)();
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await waitFor(() => expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toBeDefined());
+      await act(() => wait(50));
+      expect(searched).toEqual([]);
+
+      answer();
+
+      await waitFor(() => expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500']));
+    });
+
+    it('does not wait longer than 3 s for the distance, and takes it when it comes after all', async () => {
+      const now = Date.now();
+      vi.useRealTimers();
+      vi.useFakeTimers({ now, shouldAdvanceTime: true });
+      try {
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        const searched: string[] = [];
+        server.use(
+          http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+          http.get(`${API_BASE}/users/me/preferences`, async () => {
+            await held;
+            return storedDistance(2500)();
+          }),
+          http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+            searched.push(new URL(request.url).search);
+            return HttpResponse.json([spot]);
+          }),
+        );
+        renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(searched).toEqual([]);
+
+        await act(() => vi.advanceTimersByTimeAsync(1_500));
+        await waitFor(() => expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000']));
+        expect(screen.getByText('Showing parking near your saved home.')).toBeInTheDocument();
+
+        answer();
+        await waitFor(() =>
+          expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000', '?lat=38.4237&lng=27.1428&radius=2500']),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('searches elsewhere with the usual distance', async () => {
+      const { searched } = await openSmartReturnMap(storedDistance(300));
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await waitFor(() =>
+        expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=300', '?lat=41.5&lng=29.5']),
+      );
+    });
+
+    it('does not say that a selected spot is gone when only the smaller distance leaves it out', async () => {
+      await openSmartReturnMap(storedDistance(2500));
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+          HttpResponse.json(new URL(request.url).searchParams.get('radius') === '2500' ? [spot] : []),
+        ),
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-spot' }));
+      expect(screen.getByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+      await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
+      expect(screen.getByTestId('map-selection-gone')).toBeEmptyDOMElement();
+    });
+
+    it('takes 1,000 m where the stored distance cannot be read', async () => {
+      const { searched } = await openSmartReturnMap(() => new HttpResponse(null, { status: 500 }));
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000']);
+    });
+
+    it('takes a radius in the URL before the stored distance', async () => {
+      const { searched } = await openSmartReturnMap(storedDistance(300), '/map?smartReturn=1&radius=2000');
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2000']);
+    });
+  });
+
+  describe('Smart Return map whose settings cannot be read (WM-12)', () => {
+    const failure = 'Your saved home could not be loaded.';
+
+    /** The settings answer 500 until `settings.fail` is false. */
+    function serveFailingSettings() {
+      const settings = { fail: true, requests: 0 };
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => {
+          settings.requests += 1;
+          return settings.fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          searched.push(`${query.get('lat')},${query.get('lng')}`);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      return { settings, searched };
+    }
+
+    it('keeps saying so, with the focus on the button, while a retry runs and fails', async () => {
+      serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let retries = 0;
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          retries += 1;
+          await held;
+          return new HttpResponse(null, { status: 500 });
+        }),
+      );
+      const retry = screen.getByRole('button', { name: 'Try again' });
+
+      await userEvent.setup().click(retry);
+      await waitFor(() => expect(retries).toBe(1));
+      await act(() => wait(30));
+
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toHaveFocus();
+
+      answer();
+      await act(() => wait(50));
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toHaveFocus();
+    });
+
+    it('goes home for a retry, also when a position asked for before it comes later', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      act(() => fix());
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+      settings.fail = false;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(searched).toHaveLength(2);
+    });
+
+    it('goes to a position asked for before the retry when the home fails again', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let fix: (latitude: number) => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = (latitude) => success({ coords: { latitude, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      act(() => fix(38.5));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      const before = settings.requests;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(settings.requests).toBe(before + 1));
+      await act(() => wait(50));
+
+      act(() => fix(38.6));
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2']));
+    });
+
+    it('does not bring back a position asked for before a point the user picked', async () => {
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => new HttpResponse(null, { status: 500 })),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Use my location' }));
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await act(() => router.navigate('/map?smartReturn=1'));
+
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('starts at the position when Smart Return began before it came and the home cannot be read', async () => {
+      const { searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map'] });
+      await act(() => router.navigate('/map?smartReturn=1'));
+      act(() => fix());
+
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+    });
+
+    it('still starts at the position when a retry fails, also when the position came while it ran', async () => {
+      const { searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      act(() => fix());
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+      expect(screen.getByText(failure)).toBeInTheDocument();
+    });
+
+    describe.each([
+      ['a phone', 390, 844],
+      ['a desktop', 1280, 800],
+    ])('after a retry by keyboard on %s', (_, width, height) => {
+      let size: ReturnType<typeof stubWindowSize>;
+      beforeEach(() => {
+        size = stubWindowSize(width, height);
+      });
+      afterEach(() => size.restore());
+
+      it.each([
+        ['the home', smartReturnSettings, 'Showing parking near your saved home.'],
+        [
+          'the way to set it up',
+          { ...smartReturnSettings, homeLatitude: null, homeLongitude: null },
+          'Set up Smart Return in Profile to search near your saved home.',
+        ],
+      ])('moves the focus to the notice about %s', async (__, answer, said) => {
+        serveFailingSettings();
+        renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+        await screen.findByText(failure);
+        server.use(http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(answer)));
+
+        screen.getByRole('button', { name: 'Try again' }).focus();
+        await userEvent.setup().keyboard('{Enter}');
+
+        const notice = await screen.findByText(said);
+        await waitFor(() => expect(notice.parentElement).toHaveFocus());
+      });
+    });
+
+    it('leaves the focus where it is when the button did not have it any more', async () => {
+      serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+      );
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      await userEvent.setup().click(retry);
+      act(() => retry.blur());
+
+      answer();
+
+      await screen.findByText('Showing parking near your saved home.');
+      await act(() => wait(30));
+      expect(document.body).toHaveFocus();
+    });
+
+    it('leaves the focus where the user puts it between the button and the notice', async () => {
+      const { settings } = serveFailingSettings();
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/preferences`, async () => {
+          await held;
+          return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      settings.fail = false;
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.queryByText(failure)).not.toBeInTheDocument());
+      expect(document.body).toHaveFocus();
+      const search = screen.getByLabelText('Search location');
+      await user.click(search);
+
+      answer();
+
+      await screen.findByText('Showing parking near your saved home.');
+      await act(() => wait(30));
+      expect(search).toHaveFocus();
+    });
+
+    it('says so, starts at the position, and searches around the home after a retry', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+
+      settings.fail = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
+      expect(screen.queryByText(failure)).not.toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
+    it('starts at the default centre without a position, and keeps the notice while a retry fails', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (_success, error) =>
+          error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+
+      expect(await screen.findByText(/Location permission was not granted, so parking around/)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      await userEvent.setup().click(retry);
+      await waitFor(() => expect(settings.requests).toBe(2));
+
+      expect(screen.getByText(failure)).toBeInTheDocument();
+      expect(retry).toBeInTheDocument();
+    });
+
+    it('goes home with a retry pressed after "Use my location"', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let latitude = 38.5;
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      const user = userEvent.setup();
+      await screen.findByText(failure);
+      latitude = 38.6;
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2']));
+
+      settings.fail = false;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2', '38.4237,27.1428']));
+    });
+
+    it('leaves a place the user chose alone when the settings come later by themselves', async () => {
+      const { settings, searched } = serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(searched).toEqual(['41.5,29.5']));
+      // The search is no longer about the home.
+      expect(screen.queryByText(failure)).not.toBeInTheDocument();
+
+      settings.fail = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+        await wait(50);
+      });
+
+      expect(searched).toEqual(['41.5,29.5']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('says nothing about a position that fails once the map is at the home', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let refuse: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (_success, error) => {
+          refuse = () => error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      settings.fail = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
+
+      act(() => refuse());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.queryByText(/Location permission was not granted/)).not.toBeInTheDocument();
+      expect(screen.getByText('Near your saved home area')).toBeInTheDocument();
+    });
+
+    it('goes home when the settings come by themselves after the page has started without them', async () => {
+      const { settings, searched } = serveFailingSettings();
+      stubGeolocation({
+        getCurrentPosition: (success) =>
+          success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition),
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+
+      settings.fail = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: meKeys.smartReturn() });
+      });
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+    });
+  });
+
+  // A reload, or Back from a detail page, opens the map the URL describes also in this mode (E2E-WB-41).
+  describe('Smart Return map with a search in the URL (WM-3)', () => {
+    async function openedAt(url: string) {
+      const searched: string[] = [];
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: [url] });
+      await waitFor(() =>
+        expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toMatchObject({ homeLatitude: 38.4237 }),
+      );
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+      return searched;
+    }
+
+    it('stays at the place in the URL', async () => {
+      const searched = await openedAt('/map?smartReturn=1&lat=38.46&lng=27.1&place=Bornova');
+
+      expect(searched).toEqual(['?lat=38.46&lng=27.1']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+      expect(screen.getByText('Near Bornova')).toBeInTheDocument();
+    });
+
+    it('searches around the saved home with the radius and the limit in the URL', async () => {
+      const searched = await openedAt('/map?smartReturn=1&radius=2500&limit=7');
+
+      expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500&limit=7']);
+    });
+
+    it('takes the single hit of a search typed before the saved home was known, which comes after it', async () => {
+      const searched: string[] = [];
+      const answers = { home: () => undefined as void, place: () => undefined as void };
+      const home = new Promise<void>((resolve) => (answers.home = resolve));
+      const hit = new Promise<void>((resolve) => (answers.place = resolve));
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await home;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(GEOCODING_URL, async () => {
+          await hit;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await userEvent.setup().type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      answers.home();
+      await waitFor(() => expect(searched).toHaveLength(1));
+      expect(searched[0]).toContain('lat=38.4237&lng=27.1428');
+
+      answers.place();
+
+      await waitFor(() => expect(searched).toHaveLength(2));
+      expect(searched[1]).toBe('?lat=38.46&lng=27.1');
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+    });
+
+    it('stays at a point the user picked before the saved home was known', async () => {
+      const searched: string[] = [];
+      let answerSettings: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSettings = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          searched.push(new URL(request.url).search);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(searched).toHaveLength(1));
+
+      answerSettings();
+      await waitFor(() => expect(runtime.queryClient.getQueryData(meKeys.smartReturn())).toBeDefined());
+      await act(() => wait(50));
+
+      expect(searched).toEqual(['?lat=41.5&lng=29.5']);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+  });
+
   const aroundTheCentre = 'parking around the Izmir city centre is shown. You can search elsewhere.';
   it.each([
     ['refused', { code: 1 }, `Location permission was not granted, so ${aroundTheCentre}`],
@@ -697,6 +1472,40 @@ describe('MapPage', () => {
     }
   });
 
+  it.each([
+    [
+      'chooses a place',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(screen.getByLabelText('Search location'), 'vali');
+        await user.click(await screen.findByRole('option', { name: /Vali Nevzat Ayaz Lisesi/ }));
+      },
+      'Near Vali Nevzat Ayaz Lisesi',
+    ],
+    [
+      'taps the map',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'stub-pick-center' })),
+      'Near selected map point',
+    ],
+  ])('takes the notice about the default centre away once the user %s (WM-1)', async (_, searchElsewhere, line) => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+      http.get(GEOCODING_URL, () => HttpResponse.json({ results: valiItems })),
+    );
+    stubGeolocation({
+      getCurrentPosition: (_success, error) =>
+        error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError),
+    });
+    renderWithProviders(<MapPage />);
+    const notice = `Location permission was not granted, so ${aroundTheCentre}`;
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+
+    await searchElsewhere(userEvent.setup());
+
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
   it('leaves a search the user already made where it is when the position fails afterwards', async () => {
     const searched: string[] = [];
     server.use(
@@ -718,9 +1527,9 @@ describe('MapPage', () => {
 
     act(() => fail());
 
-    expect(
-      await screen.findByText('We could not determine your location. You can search manually.'),
-    ).toBeInTheDocument();
+    // The position is no longer what the page waits for: no notice about it, and the button is back.
+    expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
     expect(searched).toEqual(['41.5']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
   });
@@ -1064,7 +1873,7 @@ describe('MapPage', () => {
       renderWithProviders(<MapPage />);
       const user = userEvent.setup();
 
-      await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+      await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
       await user.type(screen.getByLabelText('Enlem'), '38,4,2');
       await user.type(screen.getByLabelText('Boylam'), '190');
       await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
@@ -1545,6 +2354,114 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     });
   });
 
+  describe('and the phone sheet, which the first position opens (LK-4)', () => {
+    const FOUND = { coords: { latitude: 38.5, longitude: 27.2, accuracy: 10 } } as GeolocationPosition;
+    const sheet = (state: string) => screen.findByRole('button', { name: new RegExp(`Search results, ${state}`) });
+
+    /** The page with the record's answer and the position held back, for the test to give. */
+    async function openPage(record: typeof activeParkingSession | null) {
+      const position = { found: () => undefined as void, refused: () => undefined as void };
+      const answer = { record: () => undefined as void };
+      const held = new Promise<void>((resolve) => {
+        answer.record = resolve;
+      });
+      stubGeolocation({
+        getCurrentPosition: (success, error) => {
+          position.found = () => act(() => success(FOUND));
+          position.refused = () => act(() => error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError));
+        },
+      });
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/sessions/active`, async () => {
+          await held;
+          return record ? HttpResponse.json(record) : new HttpResponse(null, { status: 204 });
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      await sheet('collapsed');
+      return {
+        findPosition: () => position.found(),
+        refusePosition: () => position.refused(),
+        answerRecord: () => answer.record(),
+      };
+    }
+
+    it('stays down over a running record, whose card shows', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      answerRecord();
+      expect(await screen.findByTestId('active-parking-session-card')).toBeInTheDocument();
+
+      findPosition();
+      await expectSettledMapSheetSummary(/No/);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+      expect(await sheet('collapsed')).toBeInTheDocument();
+      expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
+    });
+
+    it('goes down again for a record that is known after the position', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      findPosition();
+      expect(await sheet('half')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('active-parking-session-card')).toBeInTheDocument();
+      expect(await sheet('collapsed')).toBeInTheDocument();
+    });
+
+    it('stays where the user put it when the record comes', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      const user = userEvent.setup();
+      findPosition();
+      await user.click(await sheet('half'));
+      expect(await sheet('expanded')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('expanded')).toBeInTheDocument();
+    });
+
+    it('stays open for a position the user asked for when the record comes', async () => {
+      const { answerRecord, findPosition, refusePosition } = await openPage(activeParkingSession);
+      refusePosition();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Use my location' }));
+      findPosition();
+      expect(await sheet('half')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+
+    it("stays open for the results of the user's own search when the record comes", async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      const user = userEvent.setup();
+      findPosition();
+      await sheet('half');
+      await openSearchOptions(user);
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+
+    it.each(['before', 'after'])('stays open without a record, known %s the position, also when one starts later', async (order) => {
+      const { answerRecord, findPosition } = await openPage(null);
+      const [first, second] = order === 'before' ? [answerRecord, findPosition] : [findPosition, answerRecord];
+      first();
+      await wait(50);
+      second();
+      expect(await sheet('half')).toBeInTheDocument();
+      await waitFor(() => expect(runtime.queryClient.getQueryData(parkingKeys.activeSession())).toBeNull());
+
+      // Started elsewhere, on another device of theirs: the results they look at stay.
+      act(() => runtime.queryClient.setQueryData(parkingKeys.activeSession(), activeParkingSession));
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+  });
+
   it('keeps the Active card when coordinates are unusable and hides Park Here', async () => {
     const coords = await import('@/components/map/parkedCarCoords');
     const spy = vi.spyOn(coords, 'isUsableParkedCoordinate').mockReturnValue(false);
@@ -1614,12 +2531,53 @@ describe('MapPage Parking Session (Park Here)', () => {
     expect(screen.getByRole('button', { name: /start a parking session/i })).toBeInTheDocument();
   });
 
+  it('has one locate button on a phone, on the rail, and none in the search row while a card hides the rail (LK-34)', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    const locate = () => screen.queryAllByRole('button', { name: 'Use my location' });
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+    expect(locate()).toEqual([screen.getByTestId('stub-rail-locate')]);
+
+    // A selected place's card takes the rail's room.
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+    expect(locate()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(locate()).toEqual([screen.getByTestId('stub-rail-locate')]));
+  });
+
+  it.each([
+    ['on a desktop', true, () => new HttpResponse(null, { status: 204 })],
+    // It carries the way back to the parked car.
+    ['on a phone with a running record', false, () => HttpResponse.json(activeParkingSession)],
+  ])('keeps the control rail beside a selected place %s (LK-34)', async (_, isDesktop, active) => {
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+        http.get(`${API_BASE}/parking/sessions/active`, active),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await screen.findByTestId(isDesktop ? 'park-here-start' : 'active-parking-session-card');
+      await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      expect(screen.getByTestId('stub-rail-locate')).toBeInTheDocument();
+    } finally {
+      desktop.restore();
+    }
+  });
+
   it.each([
     ['phone', false],
     ['desktop', true],
-  ])('keeps "I parked" on one row only on a phone with a place selected: %s (WEBX-07)', async (_, isDesktop) => {
+  ])('keeps "I parked" on one row only while a place is selected: %s (WEBX-07, LK-3)', async (_, isDesktop) => {
     // WMAP-27: on a phone the selected place's card and "I parked" share the room above the sheet,
-    // which a toast makes smaller, so "I parked" keeps one row while a place is selected.
+    // which a toast makes smaller. On a laptop they share the room below the search panel.
     const desktop = stubDesktopQuery(isDesktop);
     try {
       server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
@@ -1634,11 +2592,7 @@ describe('MapPage Parking Session (Park Here)', () => {
       await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
       expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
 
-      if (isDesktop) {
-        expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
-      } else {
-        expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
-      }
+      expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
 
       await user.click(screen.getByRole('button', { name: /close/i }));
       await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
@@ -1912,7 +2866,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'stub-select-first-facility' }));
     expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
+    // The fixture's only source is OpenStreetMap.
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Car park');
   });
 
   it('sends explicit municipal radiusMeters=5000 without changing community radius query', async () => {
@@ -1989,6 +2944,80 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
     await waitFor(() => {
       expect(facilityCalls.at(-1)).toBe('10000');
       expect(facilityCalls.filter((value) => value === '10000').length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  describe('while the search after an empty one runs (WM-7)', () => {
+    /** Answers the first search at once and holds the ones `held` picks until the test lets them go. */
+    function serveNearby(path: string, held: (query: URLSearchParams) => boolean, rows: unknown[]) {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}${path}`, async ({ request }) => {
+          if (!held(new URL(request.url).searchParams)) return HttpResponse.json([]);
+          await gate;
+          return HttpResponse.json(rows);
+        }),
+      );
+      return () => release();
+    }
+
+    it('shows the car parks of a wider radius as loading, not as missing, and keeps the keyboard', async () => {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+      const answer = serveNearby('/parking/facilities/nearby', (query) => query.get('radiusMeters') === '10000', [
+        makeMunicipalFacility({ id: 'wide', displayName: 'Uzak Otopark' }),
+      ]);
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      const user = userEvent.setup();
+      expect(await screen.findByTestId('municipal-facility-empty')).toHaveTextContent(/within 5 km/i);
+      await expectSettledMapSheetSummary(/No visible results/);
+
+      await user.click(screen.getByTestId('municipal-radius-expand'));
+
+      expect(await screen.findByTestId('municipal-facility-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('municipal-facility-empty')).not.toBeInTheDocument();
+      expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent('Searching nearby…');
+      expect(screen.getByTestId('municipal-radius-select')).toBeEnabled();
+      // The pressed button is gone: the focus stays in its list, at the top.
+      expect(screen.getByTestId('municipal-facility-results')).toHaveFocus();
+
+      answer();
+      expect(await screen.findByText('Uzak Otopark')).toBeInTheDocument();
+      expect(screen.queryByTestId('municipal-facility-loading')).not.toBeInTheDocument();
+    });
+
+    it('keeps the spots of the search before on screen until the next answer', async () => {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, async ({ request }) => {
+          if (new URL(request.url).searchParams.get('lat') === '41.5') await new Promise(() => undefined);
+          return HttpResponse.json([spot]);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5'));
+
+      expect(screen.getByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: 'Searching nearby spots' })).not.toBeInTheDocument();
+    });
+
+    it('shows the spots of the next place as loading, not as missing', async () => {
+      const answer = serveNearby('/parking/spots/nearby', (query) => query.get('lat') === '41.5', [spot]);
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      expect(await screen.findByText('No spots nearby', { selector: 'h1,h2,h3,p' })).toBeInTheDocument();
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      expect(await screen.findByRole('status', { name: 'Searching nearby spots' })).toBeInTheDocument();
+      expect(screen.queryByText('No spots nearby')).not.toBeInTheDocument();
+      expect(screen.getByTestId('map-sheet-summary')).toHaveTextContent('Searching nearby…');
+
+      answer();
+      expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
     });
   });
 
@@ -2423,7 +3452,12 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
     expect(screen.queryByTestId('selected-municipal-facility-preview')).not.toBeInTheDocument();
   });
 
-  it('announces marker-driven selection without repeating the same message for list selection', async () => {
+  it.each([
+    ['municipal facility: Announce Lot', { contributingSourceKeys: ['izmir-izum-otoparklar'] }],
+    // OpenStreetMap lists every kind of car park: the card does not call these municipal either.
+    ['car park: Announce Lot', { contributingSourceKeys: ['osm-geofabrik-turkey'] }],
+    ['car park: Car park', { contributingSourceKeys: ['osm-geofabrik-turkey'], displayName: null, addressText: null }],
+  ])('announces marker-driven selection without repeating the same message for list selection: %s', async (selected, facility) => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
       http.get(`${API_BASE}/parking/facilities/nearby`, () =>
@@ -2433,6 +3467,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
             displayName: 'Announce Lot',
             latitude: 38.42,
             longitude: 27.14,
+            ...facility,
           }),
         ]),
       ),
@@ -2447,11 +3482,28 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'stub-select-first-facility' }));
     expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
-      'Selected municipal facility: Announce Lot',
+      `Selected ${selected}`,
     );
 
     await user.click(screen.getByTestId('municipal-facility-result'));
     expect(screen.getByTestId('stub-map-selection')).toHaveTextContent('');
+  });
+
+  it('announces a spot without an address by its coordinates, as its card does (WM-13)', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([{ ...spot, addressText: null }])),
+      http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />);
+    const user = userEvent.setup();
+    await searchNear(user);
+
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+
+    expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
+      'Selected community spot: 41.51000, 29.51000',
+    );
+    expect(screen.getByTestId('selected-spot-preview')).toHaveTextContent('41.51000, 29.51000');
   });
 
   it('hydrates municipal filters and layer visibility from URL params', async () => {
@@ -2604,7 +3656,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
 
     renderWithProviders(<MapPage municipalDiscoveryEnabled />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+    await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
     await user.type(screen.getByLabelText('Enlem'), '38.42');
     await user.type(screen.getByLabelText('Boylam'), '27.14');
     await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
@@ -2878,7 +3930,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
 
     renderWithProviders(<MapPage municipalDiscoveryEnabled />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+    await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
     await user.type(screen.getByLabelText('Enlem'), '38.42');
     await user.type(screen.getByLabelText('Boylam'), '27.14');
     await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
@@ -3135,9 +4187,9 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
 
     expect(await screen.findByText('Showing parking near your saved home.')).toBeInTheDocument();
-    // The search around the saved home writes its own radius.
+    // The distance of the search around the saved home is the account's and stays out of the URL.
     await waitFor(() => {
-      expect(router.state.location.search).toBe('?smartReturn=1&radius=1000');
+      expect(router.state.location.search).toBe('?smartReturn=1');
     });
     expect(screen.queryByTestId('map-layer-visibility-controls')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-facility-filters')).not.toBeInTheDocument();
@@ -3559,6 +4611,27 @@ describe('MapPage searches where the user points the map', () => {
       await waitFor(() => expect(radii).toEqual(['50000']));
     });
 
+    it('does not search around the saved home with the default radius instead', async () => {
+      const radii = countSearches();
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await typeRadius(userEvent.setup(), '50.000');
+
+      answer();
+
+      expect(await screen.findByText(separatorsMessage)).toBeInTheDocument();
+      expect(radii).toEqual([]);
+    });
+
     it('does not search this area with the default radius instead', async () => {
       const radii = countSearches();
       locateAt(38.5, 27.2);
@@ -3776,6 +4849,132 @@ describe('MapPage searches where the user points the map', () => {
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
     expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+  });
+
+  describe('while "Use my location" waits for its answer (WM-2)', () => {
+    /** The page with a refused first position, then a pressed "Use my location" the test answers. */
+    async function pressLocateAndWait() {
+      const answer: { fix: () => void; fail: () => void } = { fix: () => undefined, fail: () => undefined };
+      let refuse = true;
+      stubGeolocation({
+        getCurrentPosition: (success, error) => {
+          if (refuse) {
+            refuse = false;
+            error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+            return;
+          }
+          answer.fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+          answer.fail = () => error?.({ code: 2, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+        },
+      });
+      serveSpotOnlyAt('38.46');
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await screen.findByText(/Location permission was not granted/);
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeDisabled();
+      return { answer, user };
+    }
+
+    it('keeps the place the user chose meanwhile, and the button works again', async () => {
+      const { answer, user } = await pressLocateAndWait();
+      await searchPlaceInKarsiyaka(user);
+
+      act(() => answer.fix());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+      expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
+
+      // The next press is a new question.
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      act(() => answer.fix());
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2'));
+    });
+
+    it('says nothing about a position that fails after a point picked on the map', async () => {
+      const { answer, user } = await pressLocateAndWait();
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      act(() => answer.fail());
+
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a typed search that is still on its way (WM-17)', () => {
+    async function submitAndHold(user: ReturnType<typeof userEvent.setup>) {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(GEOCODING_URL, async () => {
+          await held;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+      );
+      await user.type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      return async () => {
+        answer();
+        await act(() => wait(80));
+      };
+    }
+
+    it.each([
+      ['phone', 390, 844],
+      ['desktop', 1280, 800],
+    ])('does not move the map after the user has picked a point on it (%s)', async (_, width, height) => {
+      const size = stubWindowSize(width, height);
+      try {
+        serveSpotOnlyAt('41.5');
+        renderWithProviders(<MapPage />);
+        const user = userEvent.setup();
+        const answer = await submitAndHold(user);
+        await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+        await answer();
+
+        expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+      } finally {
+        size.restore();
+      }
+    });
+
+    it('does not move the map after the user has asked for their own position', async () => {
+      serveSpotOnlyAt('38.5');
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      const user = userEvent.setup();
+      const answer = await submitAndHold(user);
+      locateAt(38.5, 27.2);
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+      await answer();
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+    });
+
+    it('moves the map when it was asked after the position, which came first', async () => {
+      serveSpotOnlyAt('38.46');
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=41.5&lng=29.5'] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Use my location' }));
+      const answer = await submitAndHold(user);
+      act(() => fix());
+
+      await answer();
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
+    });
   });
 
   it('keeps a chosen place in the URL without a history entry, and never the device position', async () => {
@@ -4244,6 +5443,21 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
   });
 
+  it('names the place it searches around after a favourite car park without a name, by its source', async () => {
+    const nameless = { ...favourite, displayName: null, addressText: null };
+    assistantPicks.favouriteFacilityId = nameless.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nameless.id), nameless);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    // Known from OpenStreetMap alone.
+    expect(await screen.findByText('Near Car park')).toBeInTheDocument();
+  });
+
   it('keeps a favourite car park selected that the facility filters leave out of the list', async () => {
     // Live numbers with free spaces pass the "available" filter; the favourite, without numbers, does not.
     const liveLot = makeMunicipalFacility({
@@ -4557,6 +5771,23 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     expect(screen.getByTestId('map-center')).toHaveTextContent(centre ?? '');
   });
 
+  it('takes the notice about the wait away with a search elsewhere, and keeps the locate controls off (WM-1)', async () => {
+    stubLateGeolocation();
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await screen.findByTestId('map-center');
+    await advance(3_000);
+    expect(await screen.findByText(pendingNotice)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+    await waitFor(() => expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument());
+    // The page's own request is still on its way.
+    for (const control of screen.getAllByRole('button', { name: /Use my location|Locating/ })) {
+      expect(control).toBeDisabled();
+    }
+  });
+
   it('clears its one wait when the page is gone before it ends, and searches nothing', async () => {
     stubLateGeolocation();
     const setTimer = vi.spyOn(globalThis, 'setTimeout');
@@ -4645,6 +5876,26 @@ describe('MapPage panels, order and keyboard', () => {
     expect(follows(await screen.findByText('Stub Address 7'), await screen.findByText('Municipal Lot'))).toBe(true);
   });
 
+  it('orders the lists anew when closing the Smart Return notice narrows the search', async () => {
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+      http.get(`${API_BASE}/users/me/preferences`, () =>
+        HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' }),
+      ),
+      http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
+        HttpResponse.json(new URL(request.url).searchParams.has('radius') ? [spot] : []),
+      ),
+    );
+    screenSize = stubWindowSize(390, 844);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: ['/map?smartReturn=1'] });
+    expect(follows(await screen.findByText('Stub Address 7'), await screen.findByText('Municipal Lot'))).toBe(true);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
+
+    const nothing = await screen.findByText(/Municipal facilities above/);
+    expect(follows(await screen.findByText('Municipal Lot'), nothing)).toBe(true);
+  });
+
   it('lists the municipal car parks first where the drivers have shared nothing', async () => {
     server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
     renderAt(390, 844);
@@ -4714,7 +5965,7 @@ describe('MapPage panels, order and keyboard', () => {
   ])('%s', async (_, control, open) => {
     stubMapProps.tileNotice = true;
     renderAt(720, 450);
-    const options = await screen.findByRole('button', { name: 'Filters and search options' });
+    const options = await screen.findByRole('button', { name: 'Search options' });
     await userEvent.setup().click(options);
     expect(options).toHaveAttribute('aria-expanded', 'true');
 
@@ -4722,6 +5973,18 @@ describe('MapPage panels, order and keyboard', () => {
     act(() => target.focus());
 
     expect(options).toHaveAttribute('aria-expanded', open);
+  });
+
+  it("shows the map's notice in the search panel on a desktop, which would cover it on the map", async () => {
+    stubMapProps.tileNotice = true;
+    renderAt(1366, 768);
+
+    const retry = await screen.findByRole('button', { name: 'stub-tile-retry' });
+    const panel = retry.closest<HTMLElement>('.glass-panel')!;
+    expect(panel).toContainElement(screen.getByRole('heading', { level: 1 }));
+    // It comes and goes with the tiles: what a person searches with stays where it is.
+    const locate = within(panel).getByRole('button', { name: 'Use my location' });
+    expect(locate.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('takes the keyboard from a marker to its card, and back when Escape closes it', async () => {

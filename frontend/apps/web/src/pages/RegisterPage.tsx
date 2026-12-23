@@ -5,7 +5,7 @@ import { passwordRequirementState, type RegisterProfileFormValues } from '@parki
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import { PasswordInput } from '@/components/auth/PasswordInput';
-import { useMemo, useState, useEffect } from 'react';
+import { useId, useMemo, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -70,6 +70,7 @@ export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
   const { authApi } = sdk;
   const { t, i18n } = useTranslation(['auth', 'common', 'validation', 'errors']);
+  const termsErrorId = useId();
   const navigate = useNavigate();
   const { key: entryKey, state: locationState } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -227,7 +228,7 @@ export function RegisterPage() {
     return (
       <AuthSplitLayout title={t('auth:register.title')} subtitle={t('auth:register.subtitle')}>
         <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant" role="status">
-          <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+          <Icon name="progress_activity" className="animate-spin text-[1.125rem] leading-none text-primary" />
           {t('auth:register.checkingMode')}
         </p>
       </AuthSplitLayout>
@@ -242,7 +243,7 @@ export function RegisterPage() {
       >
         <div className="flex flex-col gap-sm">
           <Button type="button" onClick={retryRegistrationMode} className="w-full">
-            <Icon name="refresh" className="text-[18px] leading-none" />
+            <Icon name="refresh" className="text-[1.125rem] leading-none" />
             {t('auth:register.retryMode')}
           </Button>
           <Link
@@ -339,6 +340,8 @@ export function RegisterPage() {
             <input
               type="checkbox"
               className="mt-[3px] h-4 w-4 shrink-0 rounded border-outline-variant text-primary focus:ring-primary"
+              aria-invalid={errors.termsAccepted ? true : undefined}
+              aria-describedby={errors.termsAccepted ? termsErrorId : undefined}
               {...register('termsAccepted')}
             />
             <span>
@@ -370,7 +373,9 @@ export function RegisterPage() {
             {t('auth:register.legalEnglishOnly')}
           </p>
           {errors.termsAccepted?.message ? (
-            <span className="text-label-sm text-error">{errors.termsAccepted.message}</span>
+            <span id={termsErrorId} role="alert" className="text-label-sm text-error">
+              {errors.termsAccepted.message}
+            </span>
           ) : null}
         </div>
 
@@ -378,7 +383,7 @@ export function RegisterPage() {
 
         <Button type="submit" disabled={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:register.submitting') : t('auth:register.submit')}
-          {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
+          {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
         </Button>
       </form>
 

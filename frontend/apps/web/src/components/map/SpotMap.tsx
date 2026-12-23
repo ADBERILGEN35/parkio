@@ -3,6 +3,7 @@ import { Icon, cn } from '@parkio/ui';
 import { useState } from 'react';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import { DETAIL_ZOOM, getMapStyle } from './mapConfig';
+import { SpotPin } from './SpotPin';
 import { useMapLibreLocale } from './useMapLibreLocale';
 
 export interface SpotMapProps {
@@ -13,24 +14,24 @@ export interface SpotMapProps {
   ariaLabel?: string;
   /**
    * Marker presentation. `municipal` reuses inventory visual language (garage pin)
-   * without forking the map stack; default keeps the community SpotMap pin.
+   * without forking the map stack; default is the pin of a community spot.
    */
   markerPresentation?: 'default' | 'municipal';
-  /**
-   * Called when MapLibre reports a map error (tiles/style). Does not retry. Without it, a style that
-   * cannot be loaded ends in the map's own "could not load" box (`lazyMaps`), which offers a retry.
-   */
-  onError?: () => void;
+  /** One finger scrolls the page the map stands on; the map moves with two. */
+  cooperativeGestures?: boolean;
 }
 
-/** Read-only map centered on a single spot, with one marker. */
+/**
+ * Read-only map centered on a single spot, with one marker. A style that cannot be loaded ends in the
+ * map's own "could not load" box (`lazyMaps`), which offers a retry.
+ */
 export function SpotMap({
   latitude,
   longitude,
   height = 220,
   ariaLabel,
   markerPresentation = 'default',
-  onError,
+  cooperativeGestures = false,
 }: SpotMapProps) {
   // Without the map's worker or WebGL 2 the map would stay empty: its box says that it could not load
   // (D-F3a).
@@ -52,15 +53,12 @@ export function SpotMap({
         mapStyle={getMapStyle()}
         locale={mapLibreLocale}
         scrollZoom={false}
+        cooperativeGestures={cooperativeGestures}
         dragRotate={false}
         pitchWithRotate={false}
         style={{ height: '100%', width: '100%', borderRadius: '0.5rem' }}
         onStyleData={() => setStyleReady(true)}
         onError={(event) => {
-          if (onError) {
-            onError();
-            return;
-          }
           // A tile or source that fails names itself; the rest of the map still shows.
           if (!styleReady && !('sourceId' in event) && !('tile' in event)) {
             setStyleError(event.error instanceof Error ? event.error : new Error('The map style failed to load'));
@@ -79,12 +77,14 @@ export function SpotMap({
               )}
             >
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-secondary text-on-secondary shadow-sm">
-                <Icon name="local_parking" className="text-[14px] leading-none" filled />
+                <Icon name="local_parking" className="text-[0.875rem] leading-none" filled />
               </span>
             </div>
           </Marker>
         ) : (
-          <Marker longitude={longitude} latitude={latitude} anchor="bottom" />
+          <Marker longitude={longitude} latitude={latitude} anchor="center">
+            <SpotPin />
+          </Marker>
         )}
       </Map>
     </div>

@@ -19,7 +19,7 @@ import {
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { isListedSpot } from '@/lib/communityWarning';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
@@ -58,7 +58,7 @@ export interface SpotResultCardProps {
   /** When provided, renders a "Show on map" control that selects this spot. */
   onSelect?: () => void;
   /**
-   * Clock for the remaining-time and freshness labels (#669). Discovery passes a ticking
+   * Clock for the remaining-time and freshness labels (#669). The lists pass a ticking
    * clock so "4 dk kaldı" counts down; without it the labels use the time of render.
    */
   nowMs?: number;
@@ -94,7 +94,7 @@ function SpotResultCardImpl({
   const showsSubmissionAge =
     awaitingReview || spot.status === 'REVIEW_FAILED' || spot.status === 'REJECTED';
   const listed = isListedSpot(spot);
-  const freshness = getTrustFreshnessVisual(spot.updatedAt, now);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt, now) : null;
   const ownerMetrics = showOwnerMetrics ? readOwnerMetrics(spot) : {};
   const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
   const discovery = typeof onSelect === 'function';
@@ -116,18 +116,18 @@ function SpotResultCardImpl({
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-xs">
+      <div className="flex items-start justify-between gap-xs tight:flex-wrap">
         <Link
           to={`/spots/${spot.id}`}
           state={detailState}
-          className="block min-w-0 flex-1 break-words text-body-md font-semibold leading-snug text-on-surface no-underline hover:text-primary hover:underline"
+          className="-my-1 block min-w-0 flex-1 break-words py-1 tight:basis-full text-body-md font-semibold leading-snug text-on-surface no-underline hover:text-primary hover:underline"
         >
           {address}
         </Link>
-        <div className="flex shrink-0 items-center gap-xs">
+        <div className="flex shrink-0 items-center gap-xs tight:shrink tight:flex-wrap">
           {distanceMeters !== null ? (
             <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-primary/10 px-sm py-xs text-label-sm font-semibold text-primary">
-              <Icon name="near_me" className="text-[13px] leading-none" />
+              <Icon name="near_me" className="text-[0.8125rem] leading-none" />
               {formatDistance(distanceMeters)}
             </span>
           ) : null}
@@ -137,16 +137,21 @@ function SpotResultCardImpl({
 
       {showsSubmissionAge ? (
         <p className="m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold text-on-surface-variant">
-          <Icon name={awaitingReview ? 'hourglass_top' : 'history'} className="text-[14px] leading-none" />
+          <Icon name={awaitingReview ? 'hourglass_top' : 'history'} className="text-[0.875rem] leading-none" />
           {t('spotDetail.submittedAgo', {
             ns: 'parking',
             time: formatRelativeAgo(spot.createdAt, undefined, now),
           })}
         </p>
       ) : (
-        <p className={cn('m-0 mt-xs flex items-center gap-xs text-label-sm font-semibold', freshness.className)}>
-          <Icon name={freshness.icon} className="text-[14px] leading-none" />
-          {freshnessLabel(freshness.freshness, t)} ·{' '}
+        <p
+          className={cn(
+            'm-0 mt-xs flex items-center gap-xs text-label-sm font-semibold',
+            freshness?.className ?? 'text-on-surface-variant',
+          )}
+        >
+          <Icon name={freshness?.icon ?? 'history'} className="text-[0.875rem] leading-none" />
+          {freshness ? `${freshnessLabel(freshness.freshness, t)} · ` : ''}
           {t('spotDetail.updatedAgo', {
             ns: 'parking',
             time: formatRelativeAgo(spot.updatedAt, undefined, now),
@@ -161,9 +166,15 @@ function SpotResultCardImpl({
           never got a lifetime has none. */}
       {spot.expiresAt && (listed || spot.status === 'EXPIRED') ? (
         <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
-          <Icon name="schedule" className="text-[14px] leading-none" />
-          {listed ? `${formatRemaining(spot.expiresAt, undefined, now)} · ` : ''}
-          {t('spotDetail.expiresAt', { ns: 'parking', time: formatInstant(spot.expiresAt) })}
+          <Icon name="schedule" className="text-[0.875rem] leading-none" />
+          {/* Whether a listed spot is over comes from the server: past its end it is in its last minute. */}
+          {listed
+            ? `${formatRemaining(spot.expiresAt, undefined, new Date(Math.min(now.getTime(), Date.parse(spot.expiresAt) - 1)))} · `
+            : ''}
+          {t(listed ? 'spotDetail.expiresAt' : 'spotDetail.endedAt', {
+            ns: 'parking',
+            time: formatInstant(spot.expiresAt),
+          })}
         </p>
       ) : null}
 
@@ -193,7 +204,7 @@ function SpotResultCardImpl({
           >
             <Icon
               name={compatibility.compatible ? 'check_circle' : 'info'}
-              className="text-[14px] leading-none"
+              className="text-[0.875rem] leading-none"
             />
             {compatibility.label}
           </span>
@@ -210,7 +221,7 @@ function SpotResultCardImpl({
         <div className="mt-sm flex flex-wrap gap-md text-label-sm text-on-surface-variant">
           {ownerMetrics.verificationCount !== undefined ? (
             <span className="flex items-center gap-xs">
-              <Icon name="verified" className="text-[14px] leading-none" />
+              <Icon name="verified" className="text-[0.875rem] leading-none" />
               {t('spotDetail.verifications', {
                 ns: 'parking',
                 count: ownerMetrics.verificationCount,
@@ -219,7 +230,7 @@ function SpotResultCardImpl({
           ) : null}
           {ownerMetrics.confidenceScore !== undefined ? (
             <span className="flex items-center gap-xs">
-              <Icon name="speed" className="text-[14px] leading-none" />
+              <Icon name="speed" className="text-[0.875rem] leading-none" />
               {t('spotDetail.confidenceValue', {
                 ns: 'parking',
                 score: confidenceText(ownerMetrics.confidenceScore),
@@ -228,7 +239,7 @@ function SpotResultCardImpl({
           ) : null}
           {ownerMetrics.filledReportCount !== undefined ? (
             <span className="flex items-center gap-xs">
-              <Icon name="report" className="text-[14px] leading-none" />
+              <Icon name="report" className="text-[0.875rem] leading-none" />
               {t('spotDetail.filledReports', {
                 ns: 'parking',
                 count: ownerMetrics.filledReportCount,
@@ -245,7 +256,7 @@ function SpotResultCardImpl({
             state={detailState}
             className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
           >
-            <Icon name="arrow_forward" className="text-[16px] leading-none" />
+            <Icon name="arrow_forward" className="text-[1rem] leading-none" />
             {t('preview.viewDetails')}
           </Link>
           <IconButton

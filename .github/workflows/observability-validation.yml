@@ -64,6 +64,22 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/test_preflight_jwt_placeholder.py"
+      - "docker/.env.invite-production.example"
+      - "scripts/test-azure-deployment-profile.sh"
+      - "docker/.env.azure-hosted-beta.example"
+      - "docker/docker-compose.azure-hosted-beta.yml"
+      - "scripts/test-deploy-common-source-without-root.sh"
+      - "scripts/lib/prod-nonroot-volume-gate.sh"
+      - "scripts/lib/dark-gateway-url.sh"
+      - "scripts/lib/invite-edge-mode.sh"
+      - "scripts/lib/prod-compose-overlays.sh"
+      - "scripts/verify-backup.sh"
+      - "scripts/restore-drill.sh"
+      - "scripts/test-deploy-disk-preflight.sh"
+      - "scripts/lib/disk-space.sh"
+      - "scripts/test-parking-session-smoke.sh"
+      - "scripts/lib/parking-session-smoke-*.cjs"
       - "scripts/probe-ispark-access-windows.sh"
       - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
@@ -135,6 +151,22 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/test_preflight_jwt_placeholder.py"
+      - "docker/.env.invite-production.example"
+      - "scripts/test-azure-deployment-profile.sh"
+      - "docker/.env.azure-hosted-beta.example"
+      - "docker/docker-compose.azure-hosted-beta.yml"
+      - "scripts/test-deploy-common-source-without-root.sh"
+      - "scripts/lib/prod-nonroot-volume-gate.sh"
+      - "scripts/lib/dark-gateway-url.sh"
+      - "scripts/lib/invite-edge-mode.sh"
+      - "scripts/lib/prod-compose-overlays.sh"
+      - "scripts/verify-backup.sh"
+      - "scripts/restore-drill.sh"
+      - "scripts/test-deploy-disk-preflight.sh"
+      - "scripts/lib/disk-space.sh"
+      - "scripts/test-parking-session-smoke.sh"
+      - "scripts/lib/parking-session-smoke-*.cjs"
       - "scripts/probe-ispark-access-windows.sh"
       - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
@@ -289,7 +321,7 @@ jobs:
           PY
 
       - name: Install cosign (pinned for preflight)
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         with:
           cosign-release: v2.5.3
 
@@ -341,6 +373,11 @@ jobs:
           ./scripts/test-production-recovery-evidence.sh
           bash scripts/test-preflight-cosign-pin.sh
           bash scripts/test-preflight-hosted-beta.sh
+          python3 scripts/test_preflight_jwt_placeholder.py
+          bash scripts/test-azure-deployment-profile.sh
+          bash scripts/test-deploy-common-source-without-root.sh
+          bash scripts/test-deploy-disk-preflight.sh
+          bash scripts/test-parking-session-smoke.sh
           bash scripts/test-caddy-gateway-snippet.sh
           bash scripts/test-probe-ispark-access-windows.sh
           bash scripts/ops/test-r01-target-override.sh

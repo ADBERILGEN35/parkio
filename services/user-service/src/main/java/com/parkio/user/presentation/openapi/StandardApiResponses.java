@@ -26,7 +26,8 @@ import java.lang.annotation.Target;
         @ApiResponse(responseCode = "500", description = "Unexpected server error",
                 content = @Content(schema = @Schema(implementation = ApiError.class))),
         @ApiResponse(responseCode = "503",
-                description = "PROFILE_BUSY: the request waited its full bound behind an account erasure; retry",
+                description = "PROFILE_BUSY: the request waited its full bound behind an account erasure or another change "
+                        + "of the user's lists; retry",
                 content = @Content(schema = @Schema(implementation = ApiError.class)))
 })
 public @interface StandardApiResponses {

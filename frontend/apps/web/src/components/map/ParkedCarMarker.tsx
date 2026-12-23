@@ -34,7 +34,7 @@ export const ParkedCarMarker = memo(function ParkedCarMarker({
         selected && 'scale-110 shadow-xl ring-4 ring-primary/30',
       )}
     >
-      <Icon name="directions_car" className="relative text-[22px] leading-none" filled />
+      <Icon name="directions_car" className="relative text-[1.375rem] leading-none" filled />
     </button>
   );
 });

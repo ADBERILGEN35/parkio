@@ -26,7 +26,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (uyarı)
               description: İSPARK uyarı SLA penceresi (600s / ~5 kaçırılan 2 dakikalık döngü) içinde başarılı senkron tamamlamadı.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: ispark disabled suppresses age alert
@@ -60,8 +60,8 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: Belediye kaynağı ardışık hata eşiği (uyarı)
-              description: İZUM senkron ardışık hataları yükseldi. Operasyonel SLA durumunu ve sınırlı hata kategorisini actuator health ayrıntılarından kontrol edin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              description: İZUM senkron ardışık hataları yükseldi. Operasyonel SLA durumunu panodan, sınırlı hata kategorisini runbook’taki son senkronlar sorgusundan kontrol edin.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: occupancy retention failure alert fires
@@ -80,8 +80,47 @@ tests:
             exp_annotations:
               summary: Belediye doluluk saklama hatası bildirildi
               description: Saklama temizliği hata fırlattı. Ingestion ve Public Explore devam etmeli; parking-service günlüklerini inceleyin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention” satırlarını ve son yedeğin durumunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: occupancy retention refused after a restart fires, although no run succeeded yet
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_occupancy_retention_skipped_total'
+        values: "0x10 1x60"
+      - series: 'parkio_municipal_occupancy_retention_last_success_unixtime'
+        values: "-1x70"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: MunicipalOccupancyRetentionStale
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalOccupancyRetentionRefused
+              severity: warning
+              owner: parking
+            exp_annotations:
+              summary: Belediye doluluk saklama temizliği yedek kapısında reddedildi
+              description: Son 26 saatte saklama temizliği tamamlanmış ve güncel bir yedek görmediği için çalışmadı. Reddedildiği sürece municipal_occupancy_snapshots büyür.
+              operator_action: Runbook’u açın; parking-service günlüklerinde “municipal occupancy retention skipped” satırındaki nedeni ve son yedeğin durumunu kontrol edin.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+
+  - name: a day with a successful occupancy retention run stays silent
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_occupancy_retention_skipped_total'
+        values: "0x70"
+      - series: 'parkio_municipal_occupancy_retention_last_success_unixtime'
+        values: "-1x10 600x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: MunicipalOccupancyRetentionRefused
+        exp_alerts: []
 
   # CL-F22: İZUM feeds smaller than the active set, reconciliation skipped.
   - name: izum two incomplete snapshots in a row stay silent
@@ -118,10 +157,75 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: İZUM art arda eksik tesis listesi döndürüyor
-              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı.
-              operator_action: Runbook’u açın; senkron loglarında municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
+              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
+              operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
       - eval_time: 9m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  # The known-absences list. The tests above have no unexplained gauge, like a parking-service from before it.
+  - name: an izum gap made only of known absences stays silent
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0+1x600"
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0x600"
+      - series: 'parkio_municipal_sync_known_absent_facilities{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "1x600"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "0x600"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+      - eval_time: 10h
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  # Another car park goes missing, a known one returned and left again, or its review is due: for the rule all
+  # three are a growing unexplained gauge while the older streak has been running for hours.
+  - name: an unexplained izum absence next to a known one fires after three runs and resolves with it
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_incomplete_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "100+1x12"
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "0 1 1 2 2 3 3 3 0 0 0 0 0"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "0x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts:
+          - exp_labels:
+              alertname: MunicipalIzumIncompleteSnapshotsRepeated
+              severity: warning
+              owner: parking
+              source_key: izmir-izum-otoparklar
+              source_mode: SCHEDULED
+            exp_annotations:
+              summary: İZUM art arda eksik tesis listesi döndürüyor
+              description: İZUM art arda 3 senkronda aktif tesis kümesinden küçük bir liste döndürdü ve mutabakat yapılmadı; listede olmayan tesisler aktif kaldı. Eksiklerden en az biri bilinen eksikler listesinde değil, listeye girdikten sonra geri gelip yeniden kaybolmuş ya da yeniden bakma süresi dolmuş; ya da bazı kayıtlar reddedildi.
+              operator_action: Runbook’u açın; hangi tesislerin eksik olduğu senkron loglarındaki municipal_sync_missing_facilities satırında. Ayrıca municipal_sync_skip_reconcile_incomplete_snapshot ve municipal_sync_skip_reconcile_untrusted_snapshot satırlarını ve aktif bağlantı sayısını kontrol edin; reddedilen kayıtlar municipal_sync_record_rejected satırlarında ve parkio_municipal_izum_rejected_records_total sayacında.
+              runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
+      - eval_time: 9m
+        alertname: MunicipalIzumIncompleteSnapshotsRepeated
+        exp_alerts: []
+
+  - name: a disabled izum source suppresses an unexplained absence too
+    interval: 1m
+    input_series:
+      - series: 'parkio_municipal_sync_consecutive_unexplained_snapshots{source_key="izmir-izum-otoparklar",source_mode="SCHEDULED"}'
+        values: "5x6"
+      - series: 'parkio_municipal_source_operational_state{source_key="izmir-izum-otoparklar",state="DISABLED"}'
+        values: "1x6"
+    alert_rule_test:
+      - eval_time: 4m
         alertname: MunicipalIzumIncompleteSnapshotsRepeated
         exp_alerts: []
 
@@ -218,7 +322,7 @@ tests:
             exp_annotations:
               summary: 'konya-bb-otopark-bilgileri art arda başarısız senkron'
               description: 'konya-bb-otopark-bilgileri art arda 2 senkronda başarısız oldu; listesi ve doluluğu güncellenmiyor.'
-              operator_action: Runbook’u açın; actuator health, kaynak SLA’sı ve senkron loglarındaki hata kategorisini kontrol edin.
+              operator_action: Runbook’u açın; runbook’taki son senkronlar sorgusunu ve senkron loglarındaki hata kategorisini kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: a disabled kayseri source and one anpark failure stay silent
@@ -487,8 +591,8 @@ tests:
               source_mode: SCHEDULED
             exp_annotations:
               summary: İSPARK ardışık hata eşiği (uyarı)
-              description: İSPARK senkron ardışık hataları yükseldi. Operasyonel SLA durumunu ve sınırlı hata kategorisini actuator health ayrıntılarından kontrol edin.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              description: İSPARK senkron ardışık hataları yükseldi. Operasyonel SLA durumunu panodan, sınırlı hata kategorisini runbook’taki son senkronlar sorgusundan kontrol edin.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: ispark night access window holds back the critical alerts across midnight
@@ -523,7 +627,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (uyarı)
               description: İSPARK uyarı SLA penceresi (600s / ~5 kaçırılan 2 dakikalık döngü) içinde başarılı senkron tamamlamadı.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: an ispark outage that outlasts the night access window pages critical after it closes
@@ -557,7 +661,7 @@ tests:
             exp_annotations:
               summary: İSPARK ardışık hata eşiği (kritik)
               description: İSPARK senkron ardışık hataları kritik. Sınırlı error_category ile upstream timeout ile schema_contract ayrımını yapın. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
       - eval_time: 30h10m
         alertname: MunicipalIsparkSecondsSinceSuccessCritical
@@ -572,7 +676,7 @@ tests:
             exp_annotations:
               summary: İSPARK son başarıdan beri geçen süre (kritik)
               description: İSPARK kritik SLA penceresi (1800s) içinde başarılı senkron tamamlamadı. Genel doluluk STALE/null olabilir. Bilinen İBB erişim pencerelerinde (15:00-17:00 ve 22:00-06:00 UTC) pencereyle başlayan ve yalnız connect_timeout veren kesinti bu alarmı açmaz; kesinti pencere kapandıktan sonra da sürerse açar.
-              operator_action: Runbook’u açın; actuator health ve kaynak SLA’sını doğrulayın.
+              operator_action: Runbook’u açın; “Parkio - Municipal Source Health” panosunu ve runbook’taki son senkronlar sorgusunu kontrol edin.
               runbook_url: https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/municipal-parking-source-runbook.md
 
   - name: an ispark outage that began before the evening access window keeps paging critical in it

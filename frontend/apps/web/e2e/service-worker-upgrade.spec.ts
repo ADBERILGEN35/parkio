@@ -188,6 +188,32 @@ test('serves the offline shell after an upgrade', async ({ page }) => {
   await expect(page).toHaveTitle(offlineTitle);
 });
 
+test('a device without room gets every file, and the next release all the same (RVW-1)', async ({ page }) => {
+  await visit(page, releaseA);
+  const cdp = await page.context().newCDPSession(page);
+  const { usage } = await cdp.send('Storage.getUsageAndQuota', { origin });
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage });
+  const write = () =>
+    page.evaluate(async () => {
+      const cache = await caches.open((await caches.keys())[0]);
+      return cache.put('/probe', new Response('x'.repeat(100_000))).catch((error: Error) => error.name);
+    });
+  expect(await write()).toBe('QuotaExceededError');
+
+  // The worker of release A answers for a file that it does not have and cannot keep.
+  server.root = releaseB.root;
+  await page.goto(`${origin}/`);
+  await expect(page.locator('#release')).toHaveText('B');
+
+  expect(await deploy(page, releaseB)).toMatch(/activated|unchanged/);
+  await expect.poll(async () => (await cacheState(page)).names).toEqual([expect.stringContaining('b2b2b2b2b2b2b2b2')]);
+
+  // The old release's files made room for the offline page.
+  server.down = true;
+  await page.goto(`${origin}/explore`);
+  await expect(page).toHaveTitle(offlineTitle);
+});
+
 test('an unregister release removes the worker and its caches at the next update (D-F2 kill switch)', async ({
   page,
 }) => {

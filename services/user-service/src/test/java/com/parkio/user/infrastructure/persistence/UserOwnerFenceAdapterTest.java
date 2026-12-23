@@ -7,7 +7,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.parkio.user.domain.exception.UserErrorCode;
@@ -63,6 +66,50 @@ class UserOwnerFenceAdapterTest {
 
         assertThatThrownBy(() -> fence.admitWrite(USER)).isInstanceOfSatisfying(UserException.class,
                 e -> assertThat(e.errorCode()).isEqualTo(UserErrorCode.PROFILE_BUSY));
+    }
+
+    @Test
+    void aTurnThatDoesNotComeWithinTheBoundFailsWithProfileBusy() {
+        UserOwnerFenceAdapter fence = postgresqlFence();
+        when(jdbc.queryForList(startsWith("SELECT pg_advisory_xact_lock("),
+                eq(UserOwnerFenceAdapter.LISTS_LOCK_CLASS), anyInt(), eq("2000ms")))
+                .thenThrow(new CannotAcquireLockException("lock timeout",
+                        new SQLException("canceling statement due to lock timeout", "55P03")));
+
+        assertThatThrownBy(() -> fence.holdLists(USER)).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.errorCode()).isEqualTo(UserErrorCode.PROFILE_BUSY));
+    }
+
+    /** The bound is for this one wait: what the transaction does afterwards keeps its own lock timeout. */
+    @Test
+    void theLockTimeoutOfTheTransactionIsRestoredOnceTheTurnHasCome() {
+        UserOwnerFenceAdapter fence = postgresqlFence();
+
+        fence.holdLists(USER);
+
+        var order = inOrder(jdbc);
+        order.verify(jdbc).queryForList(startsWith("SELECT pg_advisory_xact_lock("),
+                eq(UserOwnerFenceAdapter.LISTS_LOCK_CLASS), eq(UserOwnerFenceAdapter.key(USER)), eq("2000ms"));
+        order.verify(jdbc).queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class, "0");
+    }
+
+    @Test
+    void aTurnOutsideATransactionWouldEndAtOnceAndIsRefused() {
+        UserOwnerFenceAdapter fence = postgresqlFence();
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+
+        assertThatThrownBy(() -> fence.holdLists(USER)).isInstanceOf(IllegalStateException.class);
+    }
+
+    /** The advisory locks are PostgreSQL's; the tests on H2 run without a turn, as they run without the fence. */
+    @Test
+    void onAnotherDatabaseATurnAsksForNothing() {
+        UserOwnerFenceAdapter fence = new UserOwnerFenceAdapter(jdbc, Duration.ofSeconds(2));
+
+        fence.holdLists(USER);
+
+        verify(jdbc).execute(any(ConnectionCallback.class));
+        verifyNoMoreInteractions(jdbc);
     }
 
     @Test

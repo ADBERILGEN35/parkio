@@ -114,7 +114,7 @@ Configured ACK set (`DEFAULT_PARTICIPANTS` /
 | Gateway waitlist | Email-hash only; no `authUserId`. Separate workflow. |
 | Ranking evaluation / shadow tables | No account user id (aggregates / correlation ids). |
 | Analytics daily/parking snapshots | Documented as aggregates without `user_id`. |
-| Municipal operator VARCHAR / public explore | Not account-linked. |
+| Municipal registry reviewer columns / public explore | The reviewer is an administrator's account id on a car park record; left unchanged by erasure (PRIV-001). |
 | SPA telemetry | Designed without user id / coords / facility ids. |
 | Gateway Redis status cache | Derived cache, not a recovery dataset. |
 
@@ -450,7 +450,7 @@ MinIO bucket.
 `ErasureCheckpointProducer` publishes signed checkpoints (stage 2) to the
 object-lock store. The bean exists only with
 `parkio.privacy.account-erasure.durable-store.checkpoint.enabled=true`
-(`PARKIO_ERASURE_CHECKPOINT_ENABLED`, default `false`), which also requires the
+(`PARKIO_ERASURE_CHECKPOINT_ENABLED`, default `false`, not mapped in Compose for production), which also requires the
 object-lock store, and nothing in the service calls it. The cadence is an
 operator decision, so there is no schedule. The Python guard
 `checkpoint_producer_is_disabled` checks the default and the absence of callers.

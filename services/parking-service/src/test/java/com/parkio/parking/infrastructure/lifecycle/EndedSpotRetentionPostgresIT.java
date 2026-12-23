@@ -101,6 +101,9 @@ class EndedSpotRetentionPostgresIT {
     private final FakeModeration moderation = new FakeModeration();
     private SimpleMeterRegistry meters;
 
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<ParkingRecordRetentionJob> jobs = new ArrayList<>();
+
     @BeforeEach
     void clean() {
         jdbc.execute("TRUNCATE parking_spots, parking_spot_view_logs, outbox_events, erased_user_tombstones CASCADE");
@@ -404,9 +407,11 @@ class EndedSpotRetentionPostgresIT {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         Settings off = new Settings(false, true, Duration.ofDays(30), 100);
         meters = new SimpleMeterRegistry();
-        return new ParkingRecordRetentionJob(jdbc, clock, meters, off, off, off, off, off,
+        ParkingRecordRetentionJob job = new ParkingRecordRetentionJob(jdbc, clock, meters, off, off, off, off, off,
                 List.of(new EndedSpotRetention(jdbc, ownerFence, moderation, outbox, transactionManager, clock, meters,
                         true, dryRun, Duration.ofDays(365), batchSize)));
+        jobs.add(job);
+        return job;
     }
 
     private static Timestamp daysAgo(int days) {

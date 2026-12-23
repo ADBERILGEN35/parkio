@@ -44,7 +44,7 @@ docker run -p 8081:8081 parkio/auth-service
 ## Roles
 
 Roles are stored and carried in the JWT `roles` claim by their **unprefixed**
-names — `USER`, `MODERATOR`, `ADMIN` (the `RoleName` domain enum). The Spring
+names — `USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN` (the `RoleName` domain enum). The Spring
 Security `ROLE_` prefix is applied only when building authorities in
 `JwtAuthenticationFilter`, so `hasRole("USER")` works downstream while tokens
 stay clean.
@@ -63,27 +63,22 @@ same server-side validation.
 
 ## Login brute-force protection
 
-auth-service applies Redis-backed per-account protection keyed by normalized
-email. This complements the gateway's Redis token-bucket rate limits, which
-remain per authenticated user or anonymous client IP.
+auth-service slows down repeated password checks of an account, per client and, for
+clients it does not know, per account. This complements the gateway's Redis token-bucket
+rate limits, which remain per authenticated user or anonymous client IP. The policy, its
+waits, the Redis keys and the answers are described in one place:
+`docs/architecture/login-throttling.md`.
 
-Policy:
-
-- 5 failed attempts: lock the normalized-email key for 30 seconds.
-- 10 failed attempts: lock for 5 minutes.
-- 20 failed attempts: lock for 1 hour.
-- Successful login clears the failed-attempt counter and any lock key.
-
-The failed-attempt and lock keys live in Redis (`auth:login:failures:*`,
-`auth:login:lock:*`), so the policy works across multiple auth-service
-instances. Configure Redis with `SPRING_DATA_REDIS_HOST` and
+The counters live in Redis, so the policy works across multiple auth-service
+instances. Their keys hold keyed digests, not e-mail addresses, so nobody's entries can
+be found by name. Configure Redis with `SPRING_DATA_REDIS_HOST` and
 `SPRING_DATA_REDIS_PORT`; production Redis should use network isolation plus
 AUTH/TLS where the provider supports it.
 
-Wrong password, unknown email and locked-account responses all return the same
-generic `401 INVALID_CREDENTIALS` shape. This intentionally avoids revealing
-whether an email exists or whether the account key is locked. Internally, logs
-record lock events without raw email addresses, and Micrometer exposes:
+A wrong password and an unknown email return the same generic `401 INVALID_CREDENTIALS`,
+and a throttled attempt returns `429 RATE_LIMITED` with `Retry-After`, whether the
+address has an account or not. Internally, logs record throttled attempts without raw
+email addresses, and Micrometer exposes:
 
 - `login_failures_total`
 - `login_lockouts_total`
@@ -116,7 +111,7 @@ The public key is exposed at
 ## Token claims: issuer and audience
 
 Issued access tokens carry `iss`, `aud`, `sub` (user id), `email`, `roles`,
-`status`, `iat` and `exp`.
+`status`, `session_epoch`, `sid` (the session, see below), `iat` and `exp`.
 
 - **Issuer (`iss`)** identifies *who signed* the token: `PARKIO_JWT_ISSUER`
   (default `parkio-auth`).
@@ -166,7 +161,8 @@ the user ID and family ID. The client still receives the generic
 Expired or unknown tokens, and tokens ended by sign-out, a password change, an
 operator or an earlier reuse detection, receive the same generic response without
 triggering family revocation or a new session epoch. A refused cookie refresh also
-expires the refresh cookies, so the browser does not present the token again.
+expires the refresh cookies, so the browser does not present the token again; only a
+refresh that lost the race for its token to another one leaves them (see the grace replay).
 
 **Grace replay.** A rotated token presented again within
 `parkio.security.jwt.refresh-reuse-grace` (default `PT10S`, `PT0S` turns it off, more than `PT60S`
@@ -174,8 +170,9 @@ stops the start) while its successor is unused is answered once with that same s
 access token: a lost answer, an immediate retry or a second tab does not end the session. A second
 replay, a replay after the window, after the successor was used or ended, or of a token whose account can
 no longer sign in is reuse as above. Two rotations of one token at the same moment end the same way: the
-second gets the first one's successor through this replay (with the window off it gets the plain
-`401 INVALID_REFRESH_TOKEN` and the cookie stays). The successor is derived from the presented token with
+second gets the first one's successor through this replay. With the window off, or as a third one at the
+same moment, it gets the plain `401 INVALID_REFRESH_TOKEN` and the cookie stays, because the browser may
+already hold the first one's. The successor is derived from the presented token with
 HMAC-SHA256 under a key derived from the JWT signing key (HKDF-SHA256), so every instance finds the same
 one. During a signing-key rollout an honest replay that reaches an instance holding the other key derives
 another successor and ends the family as reuse: it fails closed. The grace is one replay per token: if a
@@ -189,9 +186,12 @@ reuse, it expired) is refused like an ended token, with nothing written: replayi
 the account's other sessions again and again.
 
 Optimistic locking prevents two concurrent refreshes of the same token from
-creating two valid children. `logout` remains idempotent and revokes only the
-presented token with reason `LOGOUT` (per-device); `logout-all` (below) revokes
-every family and immediately invalidates outstanding access tokens.
+creating two valid children. `logout` is idempotent and ends one session (per-device):
+the family of the presented token, with reason `LOGOUT`. It does so with a token that a
+refresh has already replaced as well, because the client may never have received the
+refresh's answer, or somebody else may have refreshed first; it is no reuse, so no other
+session ends. Only a replaced token past its own expiry ends nothing. `logout-all` (below)
+revokes every family and immediately invalidates outstanding access tokens.
 
 ## Session epoch (access-token revocation)
 
@@ -211,7 +211,8 @@ on security-sensitive session invalidation:
 - **`logout-all`** — see below;
 - **suspension** (`UserSuspended`) — alongside revoking every refresh family;
 - **password reset/change** — every credential rotation revokes all refresh
-  families and invalidates outstanding access tokens.
+  families and invalidates outstanding access tokens;
+- **account deletion** — when it is requested, alongside revoking every refresh family.
 
 Single-device `logout` deliberately does **not** bump the epoch: revoking one device must
 not log the user out of their other devices. The bump is monotonic and never reset, so a
@@ -221,15 +222,15 @@ restore after suspension does not resurrect old access tokens.
 refresh cookie/body token) revokes every active refresh-token family for the caller with reason
 `LOGOUT` and bumps the session epoch. It is idempotent.
 
-`logout-all`, `change-password` and `reset-password` leave the browser's refresh cookie in place. A
-browser never sends them the cookie (its paths are `refresh-token` and `logout`), and their answer can
-arrive after another account has signed in there, whose cookie it would expire. The cookie left behind
-holds a revoked token: the next `refresh-token` answers `401 INVALID_REFRESH_TOKEN` and the next `logout`
-`204`, both clear it, and neither ends another session. After a `logout-all` or a `change-password` the web
-app sends that `logout` at once.
+`logout-all`, `change-password`, `reset-password` and the account deletion (`DELETE /api/v1/account`) leave
+the browser's refresh cookie in place. A browser never sends them the cookie (its paths are `refresh-token`
+and `logout`), and their answer can arrive after another account has signed in there, whose cookie it would
+expire. The cookie left behind holds a revoked token: the next `refresh-token` answers
+`401 INVALID_REFRESH_TOKEN` and the next `logout` `204`, both clear it, and neither ends another session.
+After a `logout-all` or a `change-password` the web app sends that `logout` at once.
 
 `POST /api/v1/auth/logout` takes an optional `expectedUserId` in its body: when the presented
-refresh token is a live session of another account, it ends nothing, keeps the cookie and
+refresh token belongs to a live session of another account, it ends nothing, keeps the cookie and
 answers `200 {"revoked": false}`; otherwise it works as before (`204`). Every access token of a
 session carries `sid`, the session's refresh-token family id; sign-out everywhere, password
 change and reset, operator session ends and refresh-token reuse publish `UserSessionsRevoked`
@@ -245,12 +246,15 @@ gateway-service README for the edge enforcement and fail-closed behavior.
 ## Account recovery and credential rotation
 
 `POST /api/v1/auth/forgot-password` accepts an email address and always returns
-`200 OK`. Unknown users, pending-verification users, inactive users and
-cooldown-limited requests are indistinguishable to the caller. For verified active
-accounts outside the cooldown window, auth-service consumes any previous active
-reset tokens for that user, generates a new secure random token, stores only its
-one-way hash in `password_reset_tokens`, and sends the raw token through the
-password reset email sender. Reset tokens expire after
+`200 OK`. Unknown users, accounts that may not reset and cooldown-limited requests
+are indistinguishable to the caller. These accounts may reset: verified active ones;
+those still pending verification (see below); and verified suspended ones, because an
+appeal needs the password. A suspended account stays suspended: sign-in is refused as
+before, and only the appeal session opens with the new password. Banned accounts and
+those deleted or being deleted get no mail. Outside the cooldown window auth-service
+generates a new secure random token, sends it through the password reset email sender,
+and once the provider has taken the mail consumes the user's previous active reset
+tokens and stores the new one's one-way hash in `password_reset_tokens`. Reset tokens expire after
 `parkio.security.password-reset.token-ttl` (1 hour by default). Request
 cooldown is Redis-backed through `parkio.security.password-reset.request-cooldown`
 (5 minutes by default), keyed by normalized email.
@@ -269,7 +273,7 @@ the raw token and hash are not included in responses or production logs.
 password through the login throttle (the same per-client and per-account budget as
 login; a wrong current password is answered `400 CURRENT_PASSWORD_INCORRECT`, not
 the login's 401 that clients read as an ended session, and a throttled attempt
-exactly like it, see
+`429 RATE_LIMITED` with `Retry-After`, see
 `docs/architecture/login-throttling.md`), applies the same password policy to the
 new password, refuses one equal to the current password (`400 PASSWORD_UNCHANGED`,
 nothing is revoked), then performs the
@@ -278,9 +282,9 @@ same session invalidation as reset-password: all refresh families are revoked an
 must sign in again after a successful change; this intentionally avoids leaving a
 possibly compromised current session alive.
 
-Pending-verification accounts do not receive reset emails and cannot complete
-password reset. They must finish email verification first or request a new
-verification link.
+Pending-verification accounts receive a reset email as well: the link went to the
+address, so completing the reset also verifies the account. One that registered with an
+invite can do so only while the invite is still reserved for it.
 
 Transactional email is provider-backed in hosted beta/production. Local/dev uses
 the logging fallback by default and logs only an email hash unless
@@ -302,9 +306,9 @@ user cannot log in until email verification succeeds; attempted login returns
 `403 ACCOUNT_NOT_VERIFIED` without issuing access or refresh tokens.
 
 `POST /api/v1/auth/verify-email` accepts the raw token, hashes it, checks the
-stored hash and expiry, then marks the account `ACTIVE` and verified. Repeating a
-valid verification for an already verified account is idempotent. Invalid or
-expired tokens return the safe `INVALID_VERIFICATION_TOKEN` error.
+stored hash and expiry, then marks the account verified and, when it was pending,
+`ACTIVE`. A link works once: a used, invalid or expired one returns the safe
+`400 INVALID_VERIFICATION_TOKEN` error.
 
 `POST /api/v1/auth/resend-verification` accepts an email address and always
 returns `202 Accepted`. It is enumeration-safe: unknown, already verified and
@@ -342,9 +346,9 @@ are exported at `/actuator/prometheus` as `email_sent_total`,
 synchronously, outside any database transaction, so no pooled connection is held during
 the provider call. There is **no** application
 retry loop (avoids duplicate sends). `ResendEmailSender` sets Resend's
-`Idempotency-Key` header (`auth/<template>/<emailHash>/<tokenFingerprint>`, ≤256 chars,
+`Idempotency-Key` header (`auth/<template>/<tokenFingerprint>`, ≤256 chars,
 24h retention per Resend docs). That key only deduplicates **retries of the same**
-template + recipient + raw token. A new registration or resend that mints a **new**
+template + raw token. A new registration or resend that mints a **new**
 token intentionally uses a new key and is a distinct send. Provider HTTP acceptance
 (`email_sent`) is **not** inbox delivery proof.
 
@@ -362,7 +366,9 @@ the message may still have gone out, so the cooldown stays and a repeated reques
 cannot send a second one.
 Admin resend still maps delivery failure to `503 EMAIL_DELIVERY_UNAVAILABLE`.
 Register commits the account first and sends afterwards: a failed delivery is logged,
-the answer stays `201`, and the link can be requested again.
+the answer stays `201`, and the link can be requested again. The registration cooldown
+(one mail per address and hour) is given back under the same rule, so registering again
+after a refusal mails a new link.
 
 | Outcome | Account / token state |
 |---|---|
@@ -374,8 +380,8 @@ the answer stays `201`, and the link can be requested again.
 introduce an `email_outbox` table (same pattern as notification-service push attempts):
 persist the template + recipient hash + idempotency key, drain with a scheduled worker,
 bounded backoff, and DLQ after `max-attempts`. Do not add unbounded retries or signed
-delivery webhooks without a separate decision. Until then, monitor `email_failed_total`
-and alert on sustained failures.
+delivery webhooks without a separate decision. Until then `email_failed_total` is the only
+sign; the alert `EmailDeliveryFailing` reads it.
 
 ## Refresh-token transport and CSRF boundary
 
@@ -391,7 +397,7 @@ For native mobile requests (`X-Parkio-Client: mobile` with no browser
 refresh include the raw refresh token in the JSON body, and refresh/logout read
 the presented token from the JSON body. Refresh rotation keeps the same
 reuse-detection semantics: the presented token is revoked and the child token is
-issued. Logout revokes the current body token.
+issued. Logout ends the session that the body token belongs to.
 
 Because web refresh/logout use an ambient cookie, the presentation layer
 validates `Origin` or `Referer` against
@@ -418,7 +424,8 @@ the transaction commits, poison records → `parkio.dlt.auth`):
   `ADMIN_REVOKED`, in the same transaction. Login and refresh both call
   `ensureCanAuthenticate()`, so a suspended user can neither log in nor mint new
   access tokens by refreshing.
-- **`UserRestored`** sets the status back to `ACTIVE` so future logins succeed.
+- **`UserRestored`** lifts the suspension: the status is `ACTIVE` again, or
+  `PENDING_VERIFICATION` when the address was never verified.
   Tokens revoked during the suspension stay revoked — restoration never
   resurrects old sessions.
 - **Ordering:** `auth_users.status_changed_at` records the `occurredAt` of the

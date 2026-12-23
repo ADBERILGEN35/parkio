@@ -27,6 +27,12 @@ enable public publication. `CanonicalFieldPrecedencePolicy` is the central polic
 - AGING/HISTORICAL tariffs never become CURRENT;
 - source publication gates remain independent, and IZELMAN publication remains off by default.
 
+An import of a source leaves the shared columns of a car park alone while an active link of a source
+that goes before it exists (live municipal feeds, then İZELMAN, then OSM). It claims no field
+provenance there, and only takes over a restrictive access. With
+`parkio.municipal.osm.publish-restricted` off (the default) an OSM record with a restrictive access is
+not imported at all, so none reaches a linked car park.
+
 ## Candidate generation and review
 
 `LinkCandidatePolicy` supports IZUM-OSM, IZUM-IZELMAN, and OSM-IZELMAN. Distance alone and name
@@ -36,8 +42,10 @@ access exclusivity, address/district conflict, capacity divergence) are retained
 Automatic linking is forbidden in code and config.
 
 The candidate uniqueness key includes both source identities, both source versions, and algorithm
-version. Therefore a rejected candidate is suppressed for unchanged source versions, while changed
-source content can produce a new candidate. Reviews use optimistic versions and append immutable
+version. A source version is a hash of what the matcher reads of a record (name, operator, address,
+district, type, access, position, and whether the two capacities diverge), not the raw record hash,
+which changes with İZUM's free and occupied counts. Therefore a rejected candidate is suppressed for
+unchanged source versions, while changed source content can produce a new candidate. Reviews use optimistic versions and append immutable
 audit rows. Accept/reopen is reversible: source links can be restored to the original facilities,
 aliases removed, and superseded facilities reactivated without deleting history.
 
@@ -76,7 +84,7 @@ Registry metrics use only bounded labels: `source_family_pair`, `outcome`, `reas
 `review_state`, `field_name`, and `algorithm_version`. The `municipalRegistry` health contribution
 reports alias integrity, orphan links, no-active-source facilities, unresolved candidates, invalid
 tariff precedence, inactive-facility availability, and duplicate external IDs. It always reports UP
-and therefore cannot fail liveness.
+and therefore cannot fail liveness; `/actuator/health` does not show the report.
 
 Operator provenance/coverage aggregates (allow-listed fields only) are exposed by the
 read-only [DATA-WP-15](wp-data-15-engineering-specification.md) quality report API

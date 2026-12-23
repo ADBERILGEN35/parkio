@@ -92,7 +92,7 @@ export function nearbyMunicipalFacilitiesQueryOptions(
   });
 }
 
-function isNotFound(error: unknown): boolean {
+export function isNotFound(error: unknown): boolean {
   return isParkioApiError(error) && error.status === 404;
 }
 

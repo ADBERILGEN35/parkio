@@ -97,7 +97,7 @@ class RateLimitedResponseIntegrationTest {
     }
 
     @Test
-    void aDeniedAuthenticatedRequestGetsTheSameApiErrorWithoutTheParkingCachePolicy() {
+    void aDeniedAuthenticatedRequestGetsTheSameApiErrorAndTheRuleOfSignedInRequests() {
         webTestClient.get().uri("/api/v1/users/me")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
                 .header(GatewayHeaders.CORRELATION_ID, "corr-rate-limited-user")
@@ -106,7 +106,7 @@ class RateLimitedResponseIntegrationTest {
                 .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, "corr-rate-limited-user")
                 .expectHeader().valueEquals("X-RateLimit-Remaining", "0")
                 .expectHeader().valueEquals(HttpHeaders.RETRY_AFTER, "3")
-                .expectHeader().doesNotExist(HttpHeaders.CACHE_CONTROL)
+                .expectHeader().valueEquals(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("RATE_LIMITED")
                 .jsonPath("$.traceId").isEqualTo("corr-rate-limited-user");

@@ -30,6 +30,17 @@ class IzelmanCsvReaderTest {
     }
 
     @Test
+    void keepsTheColumnsInTheOrderOfTheFile() {
+        String[] header = {"OTOPARK_ADI", "ILCE", "0-1 SAAT", "1-2 SAAT", "2-4 SAAT", "4-8 SAAT", "8-12 SAAT", "12-24 SAAT"};
+        var parsed = reader.read((String.join(";", header) + "\nKonak;Konak;10;20;30;40;50;60\n")
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertThat(parsed.rows().getFirst().keySet()).containsExactly(header);
+        assertThat(parsed.rows().getFirst().values()).containsExactly(
+                "Konak", "Konak", "10", "20", "30", "40", "50", "60");
+    }
+
+    @Test
     void rejectsFormulaInjection() {
         assertThatThrownBy(() -> reader.read("OTOPARK_ADI;ILCE\n=cmd;Konak\n".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("formula-like");

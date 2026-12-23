@@ -92,6 +92,7 @@ dependencies {
     runtimeOnly(libs.postgresql)
 
     testImplementation(libs.spring.boot.starter.test)
+    testImplementation(testFixtures(project(":platform:parkio-platform")))
     // @AutoConfigureMetrics: the Prometheus endpoint tests need metrics export in the test context.
     testImplementation(libs.spring.boot.micrometer.metrics.test)
     testImplementation(libs.micrometer.registry.prometheus)
