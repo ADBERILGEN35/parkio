@@ -376,6 +376,22 @@ After retry/redrive:
 4. Confirm Kafka exporter DLT retained offset depth stops growing. DLT records remain until topic retention removes them; depth may not immediately go to zero.
 5. Confirm target consumer inbox/dedup table contains the `eventId` when processing succeeds.
 
+## A handled dead letter keeps the alert on
+
+`KafkaDltMessagesPresent` counts the records the topic still holds. A redriven or obsolete record
+stays there until its retention ends (14 days, up to 7 more when later records share its segment), and
+the critical alert repeats every hour until then. When every record of the topic is handled:
+
+1. Write down the record's partition, offset and `eventId`, and whether it was redriven or why it is
+   obsolete.
+2. Silence the alert in the Alertmanager UI for this topic only: `alertname=KafkaDltMessagesPresent` and
+   `topic=parkio.dlt.<service>`, with the note as the comment and the end of the record's retention as
+   the end. The alert has no `service` label; without `topic` the silence covers the dead letters of all
+   services.
+3. While the silence is on, a new dead letter in this topic is reported by `KafkaDltGrowing` only, as a
+   warning. It resolves by itself after about an hour although the letter is still there. Handle the letter
+   like the first one, and extend the silence.
+
 ## Rollback
 
 - Outbox retry rollback is operational: if a retried row dead-letters again, do not retry repeatedly. Acknowledge only after manual remediation or escalate to a code/config fix.
