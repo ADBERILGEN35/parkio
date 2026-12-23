@@ -15,6 +15,7 @@ import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { casesAboutMeQueryOptions } from '@/data/query-options/reports';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -186,7 +187,7 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
           <View style={styles.ownerFooter}>
             <Chip
               icon="check-circle-outline"
-              label={t('spot.verifications', { count: spot.verificationCount })}
+              label={countLabel(t, 'spot.verifications', spot.verificationCount)}
               size="sm"
             />
             <Chip

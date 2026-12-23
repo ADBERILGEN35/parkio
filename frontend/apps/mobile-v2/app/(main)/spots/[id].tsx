@@ -38,6 +38,7 @@ import {
   activeParkingSessionQueryOptions,
   spotDetailQueryOptions,
 } from '@/data/query-options/parking';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import {
   getRejectionPresentation,
@@ -440,7 +441,7 @@ export default function SpotDetailScreen() {
               <View style={styles.ownerCounters}>
                 <Chip
                   icon="check-circle-outline"
-                  label={t('spot.verifications', { count: ownSpot.verificationCount })}
+                  label={countLabel(t, 'spot.verifications', ownSpot.verificationCount)}
                   size="sm"
                 />
                 <Chip

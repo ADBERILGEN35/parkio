@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Glass } from '@/components/ui/Glass';
 import { PressableScale } from '@/components/ui/PressableScale';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
@@ -116,7 +117,7 @@ export function MunicipalSummaryBanner({
 
   const totalLabel = resultLimitReached
     ? t('map.municipal.summary.totalCapped', { count: resultLimit })
-    : t('map.municipal.summary.total', { count: summary.total });
+    : countLabel(t, 'map.municipal.summary.total', summary.total);
 
   const lines: string[] = [totalLabel];
   if (summary.live > 0) {

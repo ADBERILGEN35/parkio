@@ -52,11 +52,16 @@ function catalogueKeys() {
   return keys;
 }
 
+/** `countLabel(t, 'spot.verifications', n)` reaches `spot.verificationsOne` as well. */
+const COUNTS = /\bcountLabel\(/;
+
 const literals = new Set();
 const built = new Set();
+let counts = false;
 const visit = (node) => {
   if (ts.isStringLiteralLike(node)) {
     literals.add(node.text);
+    if (counts) literals.add(`${node.text}One`);
   } else if (ts.isTemplateExpression(node)) {
     built.add(node.head.text + node.templateSpans.map((span) => HOLE + span.literal.text).join(''));
   } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
@@ -66,7 +71,9 @@ const visit = (node) => {
   ts.forEachChild(node, visit);
 };
 for (const file of sourceRoots.flatMap(sourceFiles)) {
-  if (file !== catalogue) visit(parse(file));
+  if (file === catalogue) continue;
+  counts = COUNTS.test(fs.readFileSync(file, 'utf8'));
+  visit(parse(file));
 }
 const patterns = [...built]
   .filter((text) => NAMES_A_GROUP.test(text))
