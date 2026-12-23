@@ -2,7 +2,7 @@
 import { rollup, type OutputChunk, type Plugin } from 'rollup';
 import { describe, expect, it } from 'vitest';
 import { PROTECTED_ON_DEMAND, STAFF_ONLY, staticImportsOutOfGroup } from '../vite-plugins/bootAssets';
-import { isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
+import { authPagesFilePlugin, authPagesFileProblem, isAuthPagesFile, isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
 
 const ROOT = '/repo/frontend/apps/web';
 
@@ -118,6 +118,41 @@ describe('staff-only code and the small-chunk merging', () => {
       moduleSideEffects: 'no-treeshake',
     });
     expect(transform('', `${ROOT}/src/components/moderation/DecisionSummary.tsx`)).toBeNull();
+  });
+
+  it('keeps the file of the sign-in pages out of the merging, so no other page loads it', async () => {
+    const entry = `${ROOT}/src/start.ts`;
+    const auth = `${ROOT}/src/pages/authPages.ts`;
+    const sources: Record<string, string> = {
+      [entry]: `export const auth = () => import('./pages/authPages'); export const profile = () => import('./pages/ProfilePage');`,
+      [auth]: `import { badge } from '../components/Badge'; export const LoginPage = () => badge('primary') + '${'e'.repeat(3200)}';`,
+    };
+    const exportsOfAuthPages = async (plugins: Plugin[]) => {
+      const local: Plugin = { name: 'auth-sources', load: (id) => sources[id] ?? null };
+      const bundle = await rollup({ input: entry, plugins: [local, inMemory, ...plugins] });
+      const { output } = await bundle.generate({ format: 'es', experimentalMinChunkSize: 3000 });
+      await bundle.close();
+      const chunks = output.filter((file): file is OutputChunk => file.type === 'chunk');
+      const file = chunks.find((chunk) => chunk.moduleIds.includes(auth))!;
+      return { names: file.exports, importers: chunks.filter((chunk) => chunk.imports.includes(file.fileName)).length };
+    };
+
+    expect((await exportsOfAuthPages([])).importers).toBeGreaterThan(0);
+    expect(await exportsOfAuthPages([staffOnDemandPlugin() as Plugin])).toEqual({ names: ['LoginPage'], importers: 0 });
+    // The build itself stops when that is lost, or when the file was renamed and the mark matches nothing.
+    await expect(exportsOfAuthPages([authPagesFilePlugin() as Plugin])).rejects.toThrow('imports the sign-in pages');
+    await expect(
+      exportsOfAuthPages([staffOnDemandPlugin() as Plugin, authPagesFilePlugin() as Plugin]),
+    ).resolves.toMatchObject({ importers: 0 });
+    const file = (exports: string[]) =>
+      authPagesFileProblem({
+        'a.js': { type: 'chunk', fileName: 'a.js', moduleIds: ['C:/app/src/pages/authPages.ts'], imports: [], exports },
+      } as unknown as Parameters<typeof authPagesFileProblem>[0]);
+    expect(file(['P', 'a'])).toContain('does not export its pages under their names');
+    expect(file(['LoginPage'])).toBeNull();
+    await expect(build([authPagesFilePlugin() as Plugin])).rejects.toThrow('no file holds src/pages/authPages.ts');
+    expect(isAuthPagesFile('C:\\repo\\frontend\\apps\\web\\src\\pages\\authPages.ts')).toBe(true);
+    expect(isAuthPagesFile(`${ROOT}/src/pages/LoginPage.tsx`)).toBe(false);
   });
 
   it('recognises the staff code by path, Windows ids and query suffixes included', () => {

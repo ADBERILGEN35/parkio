@@ -136,9 +136,10 @@
     --skeleton-highlight: var(--color-surface-container-lowest);
     --skeleton-highlight-opacity: 0.55;
 
-    /* App shell chrome — desktop top nav is md+ only; mobile uses bottom nav. */
-    --parkio-desktop-nav-height: 4rem;
-    --parkio-mobile-nav-height: 4rem;
+    /* App shell chrome — desktop top nav is md+ only; mobile uses bottom nav. With larger text the
+     * bars grow only as far as their one line needs: they take their room from the page. */
+    --parkio-desktop-nav-height: min(4rem, 80px);
+    --parkio-mobile-nav-height: min(4rem, 80px);
     --parkio-mobile-nav-offset: calc(
       var(--parkio-mobile-nav-height) + env(safe-area-inset-bottom, 0px)
     );
@@ -158,6 +159,8 @@
   }
 
   body {
+    /* A word wider than its box breaks instead of running out of it, as with enlarged text on a phone. */
+    overflow-wrap: break-word;
     @apply bg-background font-sans text-body-md text-on-background antialiased;
   }
 }
@@ -215,7 +218,7 @@
     /* On a phone only the offline banner's room, while it shows (OfflineBanner). */
     padding-top: var(--parkio-offline-inset, 0px);
   }
-  @media (min-width: 768px) {
+  @media (min-width: 48rem) {
     .pt-desktop-nav {
       padding-top: var(--parkio-desktop-nav-height);
     }
@@ -225,7 +228,7 @@
   .pb-mobile-nav {
     padding-bottom: var(--parkio-mobile-nav-offset);
   }
-  @media (min-width: 768px) {
+  @media (min-width: 48rem) {
     .pb-mobile-nav {
       padding-bottom: 0;
     }
@@ -236,6 +239,10 @@
    * browser's default black focus rectangle for pointer/touch, keep focus-visible
    * for keyboard users.
    */
+  .parkio-route-focus {
+    /* Scrolled to, it stands clear of the fixed navigation. */
+    scroll-margin: calc(var(--parkio-desktop-nav-height) + 1rem) 0 calc(var(--parkio-mobile-nav-offset) + 1rem);
+  }
   .parkio-route-focus:focus {
     outline: none;
   }

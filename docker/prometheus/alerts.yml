@@ -71,7 +71,7 @@ groups:
 
       - alert: DatabaseConnectionPoolExhausted
         # Threads are blocked waiting for a HikariCP connection for 5m -> pool exhausted
-        # (slow queries, leak, or undersized pool). Gateway has no datasource (no series).
+        # (slow queries, leak, or undersized pool). Covers every service with a database, the gateway too.
         expr: hikaricp_connections_pending > 0
         for: 5m
         labels:
@@ -177,11 +177,14 @@ groups:
           description: "{{ $labels.service }} is unreachable for >2m. Check docker compose ps and service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#coreservicedown"
 
+      # At least 100 requests in the window: a photo check takes many seconds by design, and among little
+      # traffic two of them already move the 95 % value.
       - alert: GatewayHighLatencyP95
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service"}[5m]))
+            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service",uri!~"/actuator.*"}[5m]))
           ) > 2
+          and sum(increase(http_server_requests_seconds_count{service="gateway-service",uri!~"/actuator.*"}[5m])) >= 100
         for: 10m
         labels:
           severity: critical
@@ -189,6 +192,29 @@ groups:
           summary: "Gateway p95 latency is high"
           description: "Gateway p95 request latency exceeds 2s for >10m. Check downstream services and host saturation."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayhighlatencyp95"
+
+      # The addresses people open, probed from this host through DNS, TLS and Caddy. The targets are in
+      # docker/prometheus/targets/public.yml, which only the production overlay mounts. An outage of the whole
+      # host needs the external heartbeat (docs/operations/alerting.md).
+      - alert: PublicAddressDown
+        expr: probe_success{job="blackbox-public"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+          description: "The public address of {{ $labels.component }} has not given its expected answer for 5m. People can not use it, although the services may be up."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#publicaddressdown"
+
+      - alert: PublicCertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-public"} - time() < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} runs out"
+          description: "Less than 14 days are left. Caddy renews 30 days before the end, so the renewal has been failing for two weeks."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#publiccertificateexpiressoon"
 
       - alert: OutboxUnpublishedBacklogHigh
         expr: parkio_outbox_unpublished_count > 500
@@ -282,7 +308,7 @@ groups:
           severity: critical
         annotations:
           summary: "Production-mode offsite backup failed"
-          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check Azure/S3 credentials and backup-offsite logs."
+          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check the offsite destination, the access to it (production: the VM's service account on the bucket) and the backup log."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/backup-runbook.md#failed-backups"
 
       - alert: BackupOffsiteStale
@@ -452,25 +478,28 @@ groups:
       - alert: MediaUploadFailuresHigh
         # >50% of upload attempts rejected over 15m -> client/integration breakage (some
         # rejects are normal validation, a sustained majority is not).
+        # A real share with a floor of 6 attempts: this service sees a few uploads an hour, so a divisor
+        # of at least one a second would keep the alert quiet for ever.
         expr: |
-          sum(rate(parkio_media_rejected_count_total[15m]))
-            / clamp_min(
-                sum(rate(parkio_media_rejected_count_total[15m]))
-                + sum(rate(parkio_media_upload_count_total[15m])), 1)
+          sum(increase(parkio_media_rejected_count_total[15m]))
+            / (sum(increase(parkio_media_rejected_count_total[15m]))
+                + sum(increase(parkio_media_upload_count_total[15m])))
             > 0.5
+          and sum(increase(parkio_media_rejected_count_total[15m]))
+                + sum(increase(parkio_media_upload_count_total[15m])) >= 6
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "Most media uploads are being rejected"
-          description: "Over 50% of media upload attempts were rejected in the last 15m. Check validation rules, client behaviour, and media-service logs."
+          description: "Over 50% of at least 6 media upload attempts were rejected in the last 15m. A few people with files of a wrong type are enough at low traffic; check validation rules, client behaviour, and media-service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/observability-metrics.md#runbook--mediauploadfailureshigh"
 
       - alert: AuthLoginFailuresHigh
         # Sustained high absolute login-failure rate (>0.2/s ~= 12/min) for 10m -> likely
         # credential stuffing or a broken login path. Ratio-based would under-fire at the
         # very low volumes typical of a closed beta, so this uses an absolute rate.
-        expr: sum(rate(parkio_auth_login_failure_count_total[5m])) > 0.2
+        expr: sum(rate(login_failures_total[5m])) > 0.2
         for: 10m
         labels:
           severity: warning
@@ -478,6 +507,29 @@ groups:
           summary: "Elevated login failures"
           description: "Login failures exceed ~12/min over 10m. Possible credential stuffing or an auth outage — correlate with GatewayRateLimitSpike and auth-service logs."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/observability-metrics.md#runbook--authloginfailureshigh"
+
+      - alert: EmailDeliveryFailing
+        # Registration, resend and password reset answer the same whether the letter left or not, so
+        # nobody else reports an expired key or a sender domain that lost its verification. A count, not a
+        # share: a few letters a day are the whole traffic.
+        expr: sum(increase(email_failed_total[30m])) > 2.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "E-mails are not being delivered"
+          description: "auth-service failed to hand {{ $value | printf \"%.0f\" }} letters to the e-mail provider in the last 30m. Verification and password-reset letters do not arrive, and the answers to the users do not show it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#emaildeliveryfailing"
+
+      - alert: MediaScanFailing
+        # The scanner accepts connections (ClamAVDown stays quiet) but the scans time out or fail, and
+        # every such upload is refused with 503.
+        expr: sum(increase(media_scan_failed_total[15m])) > 2.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Photo uploads fail because the malware scan does not answer"
+          description: "{{ $value | printf \"%.0f\" }} uploads were refused in the last 15m because ClamAV could not finish the scan. No photo can be uploaded while this lasts."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#mediascanfailing"
 
       - alert: GatewayRateLimitSpike
         # >1/s (~60/min) requests rejected with 429 for 10m -> abuse or misconfigured limits.
@@ -488,21 +540,25 @@ groups:
         annotations:
           summary: "Gateway is rejecting many requests (429)"
           description: "The edge rate limiter is rejecting >60 req/min over 10m. Investigate abuse, a noisy client, or limits that are too tight (PARKIO_RL_* envs)."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayratelimitspike"
 
       - alert: NotificationDeliveryFailuresHigh
-        # >50% of delivery attempts fail over 15m -> provider/credential/integration issue.
+        # >50% of delivery attempts fail over 15m -> provider/credential/integration issue. Floor of 6
+        # attempts, as in MediaUploadFailuresHigh.
         expr: |
-          sum(rate(parkio_notification_delivery_worker_failure_count_total[15m]))
-            / clamp_min(
-                sum(rate(parkio_notification_delivery_worker_failure_count_total[15m]))
-                + sum(rate(parkio_notification_delivery_worker_success_count_total[15m])), 1)
+          sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+            / (sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+                + sum(increase(parkio_notification_delivery_worker_success_count_total[15m])))
             > 0.5
+          and sum(increase(parkio_notification_delivery_worker_failure_count_total[15m]))
+                + sum(increase(parkio_notification_delivery_worker_success_count_total[15m])) >= 6
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "Notification delivery failure rate is high"
-          description: "Over 50% of notification delivery attempts failed in the last 15m. Check the delivery provider/credentials and notification-service logs."
+          description: "Over 50% of at least 6 notification delivery attempts failed in the last 15m. Check the delivery provider/credentials and notification-service logs."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#notificationdeliveryfailureshigh"
 
       - alert: KafkaConsumerLagHigh
         # Beta-sized early warning. The sustained critical alert above handles longer outages.
@@ -534,8 +590,9 @@ groups:
       - alert: GatewayLatencyP95High
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service"}[5m]))
+            sum by (le) (rate(http_server_requests_seconds_bucket{service="gateway-service",uri!~"/actuator.*"}[5m]))
           ) > 1
+          and sum(increase(http_server_requests_seconds_count{service="gateway-service",uri!~"/actuator.*"}[5m])) >= 100
         for: 10m
         labels:
           severity: warning
@@ -545,7 +602,8 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#gatewayhighlatencyp95"
 
       - alert: OutboxDeadletterGrowing
-        expr: increase(parkio_outbox_deadlettered_count[1h]) > 0
+        # A gauge: increase() would take a fall (5 rows, one redriven) for a restart and report growth.
+        expr: delta(parkio_outbox_deadlettered_count[1h]) > 0
         for: 5m
         labels:
           severity: warning
@@ -804,6 +862,18 @@ groups:
           description: "The moderation timeout job in parking-service moved at least one spot to REVIEW_FAILED with reason STALE_BEFORE_PUBLICATION in the last hour: it got no review and no AI verdict before max-publishable-age (30m from submission by default), so it was never published. The owner sees that the review could not be completed. Find the spots in the parking-service log (reason=STALE_BEFORE_PUBLICATION) and check why their review stalled."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#parkiospotreviewexpired"
 
+      - alert: ParkioSpotExpiredBeforeApproval
+        # A spot's ten minutes start with its approval. One that ended without ever having been published
+        # is the fault of July 2026 again. The counter, not the gauge parkio_parking_expired_before_approved:
+        # rows from before V16 can keep that one above 0 for ever.
+        expr: increase(parkio_parking_expired_before_approved_count_total{service="parking-service"}[1h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A spot expired before it was ever published"
+          description: "parking-service ended at least one spot in the last hour that had never been approved. Its life ran while it waited for a decision, so drivers never saw it."
+          runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/spot-moderation-lifecycle-runbook.md#metrics"
+
   # Trust shadow job (parking-service). An outcome whose runs keep failing is set aside for a day at a time
   # after five failed runs in a row, so it cannot fill every batch. The gauge reads the attempts table at most
   # once a minute; it is 0 when nothing is set aside.
@@ -934,8 +1004,8 @@ groups:
         # the same for every photo, so any one in 15m fires, once per error_type. error_type is the Claude
         # API's error type: authentication_error (invalid, expired or revoked key), permission_error,
         # billing_error (credit or payment), not_found_error (retired or unknown model), rate_limit_error
-        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error
-        # or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
+        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error,
+        # conflict_error or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
         # series at 0, so increase() sees the first error.
         expr: sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{job="parkio-services",category="http_4xx"}[15m])) > 0
         labels:
@@ -1089,7 +1159,8 @@ groups:
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/alert-response-runbook.md#slackbizdeliveryunknown"
 
       - alert: SlackBizDltGrowth
-        expr: increase(parkio_slack_biz_dlt_rows[1h]) > 0
+        # A gauge, as in OutboxDeadletterGrowing.
+        expr: delta(parkio_slack_biz_dlt_rows[1h]) > 0
         for: 10m
         labels:
           severity: warning
@@ -1132,8 +1203,8 @@ groups:
         # still fires through relay_db_open == 0, delivery enabled or not.
         # A worker that crash-loops after taking the lock refreshes the heartbeat on every start, yet
         # takes no row: the oldest queued or retry row keeps aging (#599). The worker polls every 2s and
-        # the retry budget (5 attempts, backoff up to 60s or Slack's Retry-After) ends a row within
-        # minutes, so 900s is well above delivery in progress. A backlog queued while delivery was
+        # the retry budget (5 attempts, pauses of at most 892s together unless Slack's Retry-After is
+        # longer) ends a row before 900s. A row sent again by an operator counts from then on. A backlog queued while delivery was
         # disabled is old once delivery is enabled; it stays below `for` if it drains within 15m.
         # Each arm needs its series. With an exporter that lacks one, that arm is empty and the rule
         # reduces to the others, so rule reload and script update are safe in either order.

@@ -339,7 +339,11 @@ public class ParkingApplicationService {
         return publicView(spot);
     }
 
-    /** {@code spot} as any caller who may see it sees it: with its community warning, if any. */
+    /**
+     * {@code spot} as any caller who may see it sees it: with its community warning, if any. Without a
+     * transaction: it reads nothing, and a search asks it for every spot it found, which took a connection each.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpotView publicView(ParkingSpot spot) {
         return new SpotView(spot, spot.communityWarning(clock.instant(), rules.singleReportHides()), null, null);
     }
@@ -824,8 +828,9 @@ public class ParkingApplicationService {
      * history row with the same reason closes the undo. Idempotent: a repeated suspension finds nothing
      * open. An owner being erased is left to the erasure, which ends the spots itself.
      *
-     * <p>Only spots created no later than {@code suspendedAt} end: a suspended account cannot share, so a
-     * newer spot means the account was restored since, and this suspension arrived late.
+     * <p>Only spots created no later than {@code suspendedAt} end. A newer spot means the account was
+     * restored since and this suspension arrived late, or it was shared in the seconds until the gateway knew
+     * of the suspension. That one runs out by itself (owner decision D-B5).
      *
      * @param suspendedAt when the suspension was decided; null or the epoch (the producer's value when the
      *                    time is unknown, as in a re-emitted old suspension) means now

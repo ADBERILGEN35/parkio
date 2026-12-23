@@ -19,11 +19,19 @@ export function spotCommunityWarning(spot: { communityWarning?: string | null })
  * Whether the map lists the spot, so that its remaining time still means something: published and
  * confirmed or unreported, or suspicious through one report, which the server marks with a warning.
  * A suspicious spot whose warning is null has left the map, although its answer still carries
- * `expiresAt`. An answer without the field (the owner's own list, an older server) does not say so.
+ * `expiresAt`. An answer without the field (an older server) does not say so.
  */
 export function isListedSpot(spot: { status: ParkingStatus; communityWarning?: string | null }): boolean {
   if (spot.status === 'SUSPICIOUS') return spot.communityWarning !== null;
   return spot.status === 'ACTIVE' || spot.status === 'VERIFIED';
+}
+
+/**
+ * Whether the time of the spot's last change says how fresh it is ("Yeni", the check mark). A report,
+ * a claim and the end of the listing change a spot too, and none of them confirms it.
+ */
+export function showsFreshness(spot: { status: ParkingStatus; communityWarning?: string | null }): boolean {
+  return (spot.status === 'ACTIVE' || spot.status === 'VERIFIED') && !spot.communityWarning;
 }
 
 /**

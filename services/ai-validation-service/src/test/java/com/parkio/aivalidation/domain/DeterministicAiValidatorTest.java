@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Classifier-driven outcomes for the placeholder validator (fail-closed by default). */
 class DeterministicAiValidatorTest {
@@ -122,6 +124,21 @@ class DeterministicAiValidatorTest {
         assertThat(second.emptySpaceConfidence()).isEqualTo(first.emptySpaceConfidence());
         assertThat(second.legalRiskScore()).isEqualTo(first.legalRiskScore());
         assertThat(second.aiConfidence()).isEqualTo(first.aiConfidence());
+    }
+
+    /**
+     * Without a spot, moderation-service opens a case about a photo only for a legal risk, and media-service's
+     * clean-up of unused photos does not ask it about cases. No verdict reports a legal risk today; whoever adds
+     * one has to teach the clean-up to keep a photo with an open case first (media-service README, "Owner step").
+     */
+    @ParameterizedTest
+    @EnumSource(ContentRiskClassifier.Verdict.class)
+    void noVerdictReportsALegalRisk(ContentRiskClassifier.Verdict verdict) {
+        AiValidationResult result = new DeterministicAiValidator(mediaId -> verdict)
+                .validate(UUID.randomUUID(), null, null, NOW);
+
+        assertThat(result.legalRiskScore()).isLessThan(AiValidationStatusPolicy.LEGAL_RISK_WARNING_AT);
+        assertThat(result.detectedRiskTypes()).noneMatch(AiRiskType::isLegalRisk);
     }
 
     @Test

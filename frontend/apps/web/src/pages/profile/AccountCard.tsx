@@ -1,17 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isParkioSdkError } from '@parkio/api-client';
+import { accountDeletionTexts } from '@parkio/types';
 import { passwordRequirementState, type ChangePasswordFormValues } from '@parkio/validation';
 import { Button, Icon, SoftBadge } from '@parkio/ui';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { performLogout } from '@/auth/logout';
 import { useAuthStore } from '@/auth/store';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { useAccountDeletionStatusQuery } from '@/data/hooks/useAccountDeletionStatusQuery';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
@@ -21,6 +23,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
 import { accountStatusTone } from './accountVisuals';
 
 /**
@@ -33,7 +36,7 @@ export function AccountCard() {
     authSession,
     sdk: { authApi },
   } = useAppRuntime();
-  const { t } = useTranslation(['settings', 'common', 'validation', 'errors']);
+  const { t, i18n } = useTranslation(['settings', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const roles = useAuthStore((s) => s.roles);
@@ -51,6 +54,7 @@ export function AccountCard() {
 
   // Best-effort enrichment only — already cached by ImpactHero, never blocks sign-out.
   const profile = useMyProfileQuery();
+  const deletion = useAccountDeletionStatusQuery();
   const {
     register,
     handleSubmit,
@@ -203,7 +207,7 @@ export function AccountCard() {
           {passwordMessage ? <p className="m-0 text-label-sm text-success">{passwordMessage}</p> : null}
           <div>
             <Button type="submit" disabled={isSubmitting}>
-              <Icon name="lock_reset" className="text-[16px] leading-none" />
+              <Icon name="lock_reset" className="text-[1rem] leading-none" />
               {isSubmitting ? t('account.changing') : t('account.changePassword')}
             </Button>
           </div>
@@ -211,15 +215,15 @@ export function AccountCard() {
 
         <div className="rounded-2xl bg-surface-container p-md">
           <h3 className="m-0 flex items-center gap-xs text-title-lg text-on-surface">
-            <Icon name="shield_lock" className="text-[18px] leading-none text-primary" />
-            {t('account.sessionControls')}
+            <Icon name="shield_lock" className="text-[1.125rem] leading-none text-primary tight:hidden" />
+            <span className="min-w-0">{t('account.sessionControls')}</span>
           </h3>
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
             {t('account.sessionHelp')}
           </p>
           <div className="mt-md flex flex-wrap gap-sm">
             <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut || loggingOutAll}>
-              <Icon name="logout" className="text-[16px] leading-none" />
+              <Icon name="logout" className="text-[1rem] leading-none" />
               {signingOut ? t('account.signingOut') : t('actions.signOut', { ns: 'common' })}
             </Button>
             <Button
@@ -228,11 +232,22 @@ export function AccountCard() {
               onClick={onLogoutAll}
               disabled={signingOut || loggingOutAll}
             >
-              <Icon name="power_settings_new" className="text-[16px] leading-none" />
+              <Icon name="power_settings_new" className="text-[1rem] leading-none" />
               {loggingOutAll ? t('account.loggingOut') : t('account.logoutAll')}
             </Button>
           </div>
         </div>
+
+        {/* Only once the server has said that it offers deletion. */}
+        {deletion.data?.status ? (
+          <Link
+            to={getRoutePath(ROUTE_IDS.DELETE_ACCOUNT)}
+            className="mt-md inline-flex min-h-11 items-center gap-xs text-label-md font-semibold text-error hover:underline"
+          >
+            <Icon name="delete" className="text-[1.125rem] leading-none" />
+            {accountDeletionTexts(i18n.language === 'en' ? 'en' : 'tr').entry}
+          </Link>
+        ) : null}
       </div>
     </SettingsSectionCard>
   );

@@ -1,33 +1,16 @@
 import type { Destination, DestinationSource } from '@parkio/types';
+import { ASSISTANT_QUERY_KEYS, stripAssistantUrlParams } from './assistantUrlParams';
 
 /**
  * URL-safe assistant destination identity (WP-SPA-08).
  * Coexists with map discovery params; never encodes recommendation payloads.
  */
 
-export const ASSISTANT_QUERY_KEYS = {
-  destLat: 'destLat',
-  destLng: 'destLng',
-  destLabel: 'destLabel',
-  destSource: 'destSource',
-  destProvider: 'destProvider',
-  destPlaceId: 'destPlaceId',
-  destSubtitle: 'destSubtitle',
-  candidate: 'candidate',
-} as const;
-
-const MANAGED = new Set<string>(Object.values(ASSISTANT_QUERY_KEYS));
-
 const SOURCES: readonly DestinationSource[] = ['GEOCODING', 'MAP_PIN', 'SYSTEM'];
 
 export type AssistantUrlState = {
   destination: Destination | null;
   candidateId: string | null;
-};
-
-export const EMPTY_ASSISTANT_URL_STATE: AssistantUrlState = {
-  destination: null,
-  candidateId: null,
 };
 
 function lastValue(values: readonly string[]): string | null {
@@ -50,22 +33,8 @@ function parseSource(raw: string | null): DestinationSource | null {
   return SOURCES.includes(raw as DestinationSource) ? (raw as DestinationSource) : null;
 }
 
-function unmanagedEntries(searchParams: URLSearchParams): Array<[string, string]> {
-  return Array.from(searchParams.entries()).filter(([key]) => !MANAGED.has(key));
-}
-
-/**
- * Parse assistant destination from URL. Malformed coords → empty assistant state.
- * When assistantEnabled is false, always returns empty (params ignored).
- */
-export function parseAssistantUrlState(
-  searchParams: URLSearchParams,
-  { assistantEnabled = true }: { assistantEnabled?: boolean } = {},
-): AssistantUrlState {
-  if (!assistantEnabled) {
-    return EMPTY_ASSISTANT_URL_STATE;
-  }
-
+/** Parse assistant destination from URL. Malformed coords → empty assistant state. */
+export function parseAssistantUrlState(searchParams: URLSearchParams): AssistantUrlState {
   const lat = parseCoord(lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLat)));
   const lng = parseCoord(lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLng)));
   const label = lastValue(searchParams.getAll(ASSISTANT_QUERY_KEYS.destLabel));
@@ -107,14 +76,10 @@ export function parseAssistantUrlState(
 export function serializeAssistantUrlState(
   searchParams: URLSearchParams,
   state: AssistantUrlState,
-  { assistantEnabled = true }: { assistantEnabled?: boolean } = {},
 ): URLSearchParams {
-  const next = new URLSearchParams();
-  for (const [key, value] of unmanagedEntries(searchParams)) {
-    next.append(key, value);
-  }
+  const next = stripAssistantUrlParams(searchParams);
 
-  if (!assistantEnabled || !state.destination) {
+  if (!state.destination) {
     return next;
   }
 
@@ -136,14 +101,6 @@ export function serializeAssistantUrlState(
     next.set(ASSISTANT_QUERY_KEYS.candidate, state.candidateId);
   }
 
-  return next;
-}
-
-export function stripAssistantUrlParams(searchParams: URLSearchParams): URLSearchParams {
-  const next = new URLSearchParams();
-  for (const [key, value] of unmanagedEntries(searchParams)) {
-    next.append(key, value);
-  }
   return next;
 }
 

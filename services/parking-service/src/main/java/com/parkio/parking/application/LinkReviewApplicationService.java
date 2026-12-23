@@ -64,6 +64,7 @@ public class LinkReviewApplicationService {
                 && chosenFacilityId.equals(candidate.chosenFacilityId())) {
             return candidate;
         }
+        requireNotAccepted(candidate);
         if (!chosenFacilityId.equals(candidate.facilityAId())
                 && !chosenFacilityId.equals(candidate.facilityBId())) {
             throw new IllegalArgumentException("chosenFacilityId must be one of the candidate facilities");
@@ -72,7 +73,10 @@ public class LinkReviewApplicationService {
         RegistryPersistencePort.Candidate updated = persistence.review(
                 id, expectedVersion, "ACCEPTED", requireReviewer(reviewer),
                 "reviewed_multi_signal_link", chosenFacilityId, now);
-        persistence.attachSourceLinksAndSupersede(candidate, chosenFacilityId, reviewer, now);
+        if (!persistence.attachSourceLinksAndSupersede(candidate, chosenFacilityId, reviewer, now)) {
+            throw new IllegalStateException(
+                    "One of the two car parks is already merged by another candidate; reopen that one first");
+        }
         metrics.review(candidate.sourceFamilyPair(), "ACCEPTED", candidate.algorithmVersion());
         return updated;
     }
@@ -115,11 +119,19 @@ public class LinkReviewApplicationService {
         if (state.equals(candidate.reviewState())) {
             return candidate;
         }
+        requireNotAccepted(candidate);
         RegistryPersistencePort.Candidate updated = persistence.review(
                 id, expectedVersion, state, requireReviewer(reviewer),
                 boundedReason(reason), null, clock.instant());
         metrics.review(candidate.sourceFamilyPair(), state, candidate.algorithmVersion());
         return updated;
+    }
+
+    /** Only {@link #reopen} separates the two car parks again; another decision would leave them merged. */
+    private static void requireNotAccepted(RegistryPersistencePort.Candidate candidate) {
+        if ("ACCEPTED".equals(candidate.reviewState())) {
+            throw new IllegalStateException("This candidate is accepted; reopen it first");
+        }
     }
 
     private RegistryPersistencePort.Candidate requireCandidate(UUID id) {

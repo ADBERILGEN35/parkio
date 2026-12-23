@@ -12,6 +12,7 @@ export {
   destinationDuplicateKey,
   normalizeSearchText,
 } from './destination-search-compose';
+export { savedPlaceTitle } from './saved-place-title';
 export {
   QUICK_ACTION_BASE_ORDER,
   asAssistantSearchItem,
@@ -22,6 +23,7 @@ export {
   favouriteDestinationsAvailability,
   favouriteParkingAvailability,
   homeAvailability,
+  homeOrWorkBodyFromItem,
   isAssistantDestinationOrigin,
   parkedCarAvailability,
   recentDestinationsAvailability,

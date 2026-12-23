@@ -81,7 +81,8 @@ public class MunicipalFacilityQueryService {
         validate(lat, lng, radiusMeters, limit);
         if (!discovery.isDuplicatePresentationEnabled()) {
             List<MunicipalFacilityRepository.Facility> rows =
-                    facilities.nearby(lat, lng, radiusMeters, limit).stream()
+                    facilities.nearby(lat, lng, radiusMeters, limit, publicationPolicy.publishableSourceKeys())
+                            .stream()
                             .filter(this::isDiscoverable)
                             .toList();
             OccupancyLookup occupancy = prefetchOccupancy(rows);
@@ -91,7 +92,7 @@ public class MunicipalFacilityQueryService {
         int fetchLimit = DiscoveryDuplicatePresentationPolicy.boundedFetchLimit(
                 limit, discovery.getOverfetchFactor(), discovery.getOverfetchAbsoluteMax());
         List<MunicipalFacilityRepository.Facility> rows =
-                facilities.nearby(lat, lng, radiusMeters, fetchLimit);
+                facilities.nearby(lat, lng, radiusMeters, fetchLimit, publicationPolicy.publishableSourceKeys());
 
         List<MunicipalFacilityRepository.Facility> discoverable = new ArrayList<>();
         for (MunicipalFacilityRepository.Facility facility : rows) {

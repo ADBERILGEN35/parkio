@@ -1,5 +1,5 @@
 import type { GeocodeResult } from '@parkio/types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'jest-axe';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
@@ -184,6 +184,71 @@ describe('PlaceSearch', () => {
       'Banaz, Uşak',
       'Ulus',
     ]);
+  });
+
+  describe('a submitted search whose single answer comes late (WM-17)', () => {
+    /** Types and submits "Konak", and returns what lets the held answer go. */
+    async function submitAndHold(props: { questionRef?: { current: number } } = {}) {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({ results: [place('1', 'Konak')] });
+        }),
+      );
+      const onSelect = vi.fn();
+      renderWithProviders(<PlaceSearch onSelect={onSelect} {...props} />);
+      const input = await typeKonak();
+      fireEvent.submit(input);
+      await screen.findByRole('status', { name: 'Searching places' });
+      return {
+        input,
+        onSelect,
+        answer: async () => {
+          answer();
+          await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+        },
+      };
+    }
+
+    it('takes it when nothing else happened', async () => {
+      const { onSelect, answer } = await submitAndHold({ questionRef: { current: 4 } });
+      await answer();
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not take it after Escape', async () => {
+      const { input, onSelect, answer } = await submitAndHold();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await answer();
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(input).toHaveValue('Konak');
+    });
+
+    it('does not take it after another choice on the page', async () => {
+      const questionRef = { current: 4 };
+      const { onSelect, answer } = await submitAndHold({ questionRef });
+      questionRef.current += 1;
+      await answer();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  it('opens the list again after Escape without asking again', async () => {
+    const calls = serveSearch({ results: konakMatches });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    const input = await typeKonak();
+    await screen.findByRole('option', { name: /Konak Mahallesi/ });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(calls.count).toBe(1);
   });
 
   describe('as a combobox', () => {

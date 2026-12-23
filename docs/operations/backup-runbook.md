@@ -106,7 +106,7 @@ that still holds a plaintext `minio/` tree.
 |----------|---------|---------|
 | `BACKUP_DIR` | Local destination | `./backups` |
 | `BACKUP_RETENTION_DAYS` | Local prune | `14` |
-| `BACKUP_OFFSITE_RETENTION_DAYS` | Documented offsite lifecycle | `14` |
+| `BACKUP_OFFSITE_RETENTION_DAYS` | Recorded in the manifest as the offsite lifecycle; deletes nothing | `35` |
 | `BACKUP_PRODUCTION_MODE` | Fail-closed encrypt+offsite | `0` (dev) |
 | `BACKUP_ENCRYPT_PASSPHRASE` | AES-256-CBC PBKDF2 for **DB dumps** and **MinIO** offsite artifact | empty (off) |
 | `BACKUP_OFFSITE_KIND` | `s3` / `azure` / `gcs` / empty=auto (auto never picks `gcs`) | auto |
@@ -158,7 +158,9 @@ Alerts (see [alerting.md](./alerting.md)): **BackupFailed**, **BackupStale**, **
 
 The authorized live acceptance of `BackupStale` delivery (synthetic second textfile for an unused production scope, FIRING and RESOLVED exactly once) is planned in [alerting-live-backup-stale-acceptance.md](./alerting-live-backup-stale-acceptance.md).
 
-## Failed backups {#failed-backups}
+<a id="failed-backups"></a>
+
+## Failed backups
 
 1. Read `/var/log/parkio-backup.log` or script stdout.
 2. Check `parkio_backup_last_success` and `parkio_backup_offsite_last_success`.

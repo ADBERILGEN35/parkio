@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -148,7 +149,7 @@ class Pa06PublicAggregatePrivacyTest {
 
         assertThat(result.communitySpotCountInScope()).isNull();
         verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS);
-        verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt());
+        verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet());
     }
 
     private static MunicipalFacilityRepository.Facility facility(UUID id, double lat, double lng) {

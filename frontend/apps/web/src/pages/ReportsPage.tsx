@@ -1,13 +1,14 @@
 import { isReportCaseClosed, type ModerationAppeal, type ModerationReport } from '@parkio/types';
 import { Card, EmptyState, Icon, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { focusTarget, isFocusLost } from '@/components/routeFocus';
 import { reportsKeys } from '@/data/keys';
 import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { AppealForm } from '@/features/appeals/AppealForm';
@@ -19,17 +20,48 @@ export function ReportsPage() {
   const { t } = useTranslation('parking');
   const [searchParams] = useSearchParams();
   const cases = useCasesAboutMeQuery();
-  // `null` until the user picks a case; a notification's `?caseId=` preselects it while it
-  // can still be appealed.
-  const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
-  const requestedCaseId = searchParams.get('caseId');
-  const requestedAppealable = cases.data?.some(
-    (item) => item.id === requestedCaseId && item.appealable,
-  )
-    ? requestedCaseId
-    : null;
-  const selectedCaseId = picked ? picked.caseId : requestedAppealable;
+  // `null` until a case is picked: by the user, or by a notification's `?caseId=` once it is known
+  // that the decision can be appealed. From then on the form stays, whatever a later read says: it
+  // holds the typed note, and the reason when the appeal is refused. An address picks once.
+  const [picked, setPicked] = useState<{
+    caseId: string | null;
+    address: string | null;
+    byUser: boolean;
+  } | null>(null);
   const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
+  const requestedCaseId = searchParams.get('caseId');
+  if (
+    picked?.address !== requestedCaseId &&
+    cases.data?.some((item) => item.id === requestedCaseId && item.appealable)
+  ) {
+    setPicked({ caseId: requestedCaseId, address: requestedCaseId, byUser: false });
+    setSubmittedAppeal(null);
+  }
+  const pick = (caseId: string | null) =>
+    setPicked({ caseId, address: requestedCaseId, byUser: true });
+  const selectedCaseId = picked?.caseId ?? null;
+  const appealRef = useRef<HTMLDivElement>(null);
+  const appealHeadingId = useId();
+
+  // The appeal stands beside the lists on a wide screen and below them on a phone: bring it into view
+  // and move the focus there when a decision is picked, also the same one again, and when it is sent.
+  useEffect(() => {
+    const appeal = appealRef.current;
+    if (!picked || !appeal) return;
+    // Opened by the address, late perhaps: only while the focus is where the page's opening left it.
+    if (!picked.byUser && !isFocusLost() && !document.activeElement?.matches('.parkio-route-focus')) return;
+    appeal.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    focusTarget(appeal);
+  }, [picked]);
+
+  // The reports stand above it on a phone: arriving later, they push it out of sight again.
+  const reportsPending = useMyReportsQuery().isPending;
+  useEffect(() => {
+    const appeal = appealRef.current;
+    const focused = document.activeElement;
+    if (reportsPending || !focused || !appeal?.contains(focused)) return;
+    focused.scrollIntoView?.({ block: focused === appeal ? 'start' : 'nearest', behavior: 'smooth' });
+  }, [reportsPending]);
 
   return (
     <PageShell title={t('reports.title')}>
@@ -39,18 +71,26 @@ export function ReportsPage() {
             query={cases}
             selectedCaseId={selectedCaseId}
             onAppeal={(caseId) => {
-              setPicked({ caseId });
+              pick(caseId);
               setSubmittedAppeal(null);
             }}
           />
           <MyReportsCard />
         </div>
-        <div className="lg:col-span-1">
+        <div
+          ref={appealRef}
+          role="region"
+          aria-labelledby={appealHeadingId}
+          // Opened from a notification, this is what the page is about.
+          data-route-focus={selectedCaseId && selectedCaseId === requestedCaseId ? '' : undefined}
+          className="scroll-mt-[calc(var(--parkio-desktop-nav-height)+1rem)] lg:col-span-1"
+        >
           <AppealCard
+            headingId={appealHeadingId}
             caseId={selectedCaseId}
             submittedAppeal={submittedAppeal}
             onSubmitted={(appeal) => {
-              setPicked({ caseId: null });
+              pick(null);
               setSubmittedAppeal(appeal);
             }}
           />
@@ -120,7 +160,7 @@ function MyReportsCard() {
         </ul>
       )}
       <p className="m-0 mt-md flex items-start gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {t('reports.footnote')}
       </p>
     </Card>
@@ -190,10 +230,12 @@ function ReportItem({ report }: { report: ModerationReport }) {
  * decision picked in "Decisions about you", with its case filled in.
  */
 function AppealCard({
+  headingId,
   caseId,
   submittedAppeal,
   onSubmitted,
 }: {
+  headingId: string;
   caseId: string | null;
   submittedAppeal: ModerationAppeal | null;
   onSubmitted: (appeal: ModerationAppeal) => void;
@@ -208,11 +250,12 @@ function AppealCard({
   return (
     <SettingsSectionCard
       title={t('reports.appealTitle')}
+      headingId={headingId}
       icon="balance"
       description={t('reports.appealDescription')}
     >
       <p className="m-0 mb-sm flex items-start gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {caseId ? t('reports.appealHelp') : t('reports.appealPickCase')}
       </p>
       {caseId ? (
@@ -229,7 +272,7 @@ function AppealCard({
       ) : null}
       {submittedAppeal ? (
         <div className="mt-sm flex items-center gap-xs">
-          <Icon name="check_circle" className="text-[16px] leading-none text-secondary" />
+          <Icon name="check_circle" className="text-[1rem] leading-none text-secondary" />
           <span className="text-label-sm text-on-surface-variant">
             {t('reports.appealSubmittedPrefix')}
           </span>

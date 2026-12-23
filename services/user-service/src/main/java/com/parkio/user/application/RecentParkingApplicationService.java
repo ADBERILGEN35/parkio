@@ -48,7 +48,7 @@ public class RecentParkingApplicationService {
         if (targetKind == null || targetKind != RecentParkingTargetKind.MUNICIPAL_FACILITY) {
             throw new UserException(UserErrorCode.UNSUPPORTED_RECENT_PARKING_TARGET);
         }
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         var existing = recents.findByUserProfileIdAndTarget(profileId, targetKind, targetId);
         if (existing.isPresent()) {
             RecentParking current = existing.get();
@@ -61,20 +61,20 @@ public class RecentParkingApplicationService {
         if (inserted) {
             return pruneAfter(stored, profileId);
         }
-        // A concurrent identical record inserted it first: this one counts as another use.
+        // During a release an older instance, without the list lock, may have inserted it: this is another use.
         stored.recordUse(clock.instant());
         return pruneAfter(recents.save(stored), profileId);
     }
 
     public void delete(UUID authUserId, UUID recentId) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         RecentParking existing = recents.findByIdAndUserProfileId(recentId, profileId)
                 .orElseThrow(() -> new UserException(UserErrorCode.RECENT_PARKING_NOT_FOUND));
         recents.deleteByIdAndUserProfileId(existing.id(), profileId);
     }
 
     public void clearAll(UUID authUserId) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         recents.deleteAllByUserProfileId(profileId);
     }
 

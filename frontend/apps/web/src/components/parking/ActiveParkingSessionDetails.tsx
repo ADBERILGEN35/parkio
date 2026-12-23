@@ -4,7 +4,7 @@ import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { claimUndoTime } from '@/data/parking/claimUndo';
-import { formatElapsedFromStartedAt } from '@/lib/parkingSessionElapsed';
+import { elapsedText } from '@/lib/parkingSessionElapsed';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 import { useActiveParkingSessionActions } from './useActiveParkingSessionActions';
 import { useNowTicker } from './useNowTicker';
@@ -44,7 +44,7 @@ export function ActiveParkingSessionDetails({
 }: ActiveParkingSessionDetailsProps) {
   const { t } = useTranslation('map');
   const now = useNowTicker(session.status === 'ACTIVE');
-  const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
+  const elapsed = elapsedText(session.startedAt, now, t);
   const sourceKey = sourceLabelKey(session.parkingSource);
   // Shown and asked by this device's clock; what a cancel does is the server's answer.
   const undoTime = claimUndoTime(session.claimUndoableUntil, now);
@@ -56,6 +56,9 @@ export function ActiveParkingSessionDetails({
   const keepStaleLeaveRef = useRef<HTMLButtonElement>(null);
   const keepCompleteRef = useRef<HTMLButtonElement>(null);
   const keepCancelRef = useRef<HTMLButtonElement>(null);
+  const alreadyLeftRef = useRef<HTMLButtonElement>(null);
+  const leaveRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   // While the confirmed leave completes, the leave panel stays (busy) instead of the first question.
   const showStaleConfirm =
@@ -93,9 +96,9 @@ export function ActiveParkingSessionDetails({
       <div className="flex items-start gap-md">
         <span
           aria-hidden
-          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-md"
+          className="relative flex h-14 w-14 shrink-0 items-center justify-center tight:hidden rounded-2xl bg-primary text-on-primary shadow-md"
         >
-          <Icon name="directions_car" className="text-[28px] leading-none" filled />
+          <Icon name="directions_car" className="text-[1.75rem] leading-none" filled />
         </span>
 
         <div className="min-w-0 flex-1">
@@ -143,14 +146,14 @@ export function ActiveParkingSessionDetails({
             >
               <Icon
                 name="warning"
-                className="mt-px shrink-0 text-[16px] leading-none text-tertiary"
+                className="mt-px shrink-0 text-[1rem] leading-none text-tertiary"
               />
               {t('parkingSession.stale.prompt')}
             </p>
             <div className="flex flex-wrap gap-sm">
               <Button
                 type="button"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmStillParked()}
                 disabled={staleConfirmBusy}
                 aria-busy={actions.phase === 'confirming-active'}
@@ -161,9 +164,10 @@ export function ActiveParkingSessionDetails({
                   : t('parkingSession.stale.stillParked')}
               </Button>
               <Button
+                ref={alreadyLeftRef}
                 type="button"
                 variant="secondary"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => actions.confirmAlreadyLeft()}
                 disabled={staleConfirmBusy}
                 data-testid="active-parking-already-left"
@@ -183,6 +187,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepStaleLeaveRef}
+            returnFocusRef={alreadyLeftRef}
           >
             <p id={staleLeaveBodyId} className="m-0 text-label-sm font-medium text-on-surface-variant">
               {t('parkingSession.stale.leaveBody')}
@@ -190,7 +195,7 @@ export function ActiveParkingSessionDetails({
             <div className="flex flex-wrap gap-sm">
               <Button
                 type="button"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmComplete()}
                 disabled={busy}
                 aria-busy={busy}
@@ -204,7 +209,7 @@ export function ActiveParkingSessionDetails({
                 ref={keepStaleLeaveRef}
                 type="button"
                 variant="ghost"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={actions.keepSession}
                 disabled={busy}
                 data-testid="active-parking-cancel-stale-leave"
@@ -222,7 +227,7 @@ export function ActiveParkingSessionDetails({
             aria-label={t('parkingSession.findMyCarAria')}
             data-testid="active-parking-find-my-car"
           >
-            <Icon name="near_me" className="text-[18px] leading-none" />
+            <Icon name="near_me" className="text-[1.125rem] leading-none" />
             {t('parkingSession.findMyCar')}
           </Button>
         )}
@@ -232,25 +237,25 @@ export function ActiveParkingSessionDetails({
             <Button
               type="button"
               variant="secondary"
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 tight:basis-full"
               onClick={actions.openInMaps}
               disabled={actions.mapsDisabled}
               aria-label={t('parkingSession.maps.a11y')}
               data-testid="active-parking-open-maps"
             >
-              <Icon name="map" className="text-[18px] leading-none" />
+              <Icon name="map" className="text-[1.125rem] leading-none" />
               {t('parkingSession.maps.cta')}
             </Button>
             <Button
               type="button"
               variant="secondary"
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 tight:basis-full"
               onClick={() => void actions.share()}
               disabled={actions.shareDisabled}
               aria-label={t('parkingSession.share.a11y')}
               data-testid="active-parking-share"
             >
-              <Icon name="share" className="text-[18px] leading-none" />
+              <Icon name="share" className="text-[1.125rem] leading-none" />
               {t('parkingSession.share.cta')}
             </Button>
           </div>
@@ -264,6 +269,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCompleteRef}
+            returnFocusRef={leaveRef}
           >
             <p id={completeBodyId} className="m-0 text-label-sm font-medium text-on-surface">
               {t('parkingSession.complete.confirmBody')}
@@ -271,7 +277,7 @@ export function ActiveParkingSessionDetails({
             <div className="flex flex-wrap gap-sm">
               <Button
                 type="button"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmComplete()}
                 disabled={busy}
                 aria-busy={busy}
@@ -283,7 +289,7 @@ export function ActiveParkingSessionDetails({
                 ref={keepCompleteRef}
                 type="button"
                 variant="ghost"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={actions.keepSession}
                 disabled={busy}
                 data-testid="active-parking-keep-session"
@@ -294,6 +300,7 @@ export function ActiveParkingSessionDetails({
           </InlineConfirmPanel>
         ) : showStaleConfirm || showStaleLeaveConfirm || showCancelConfirm ? null : (
           <Button
+            ref={leaveRef}
             type="button"
             variant="outline"
             className="w-full"
@@ -315,6 +322,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCancelRef}
+            returnFocusRef={cancelRef}
           >
             <p
               id={cancelBodyId}
@@ -322,7 +330,7 @@ export function ActiveParkingSessionDetails({
             >
               <Icon
                 name="warning"
-                className="mt-px shrink-0 text-[16px] leading-none text-tertiary"
+                className="mt-px shrink-0 text-[1rem] leading-none text-tertiary"
               />
               {t(
                 undoTime
@@ -336,7 +344,7 @@ export function ActiveParkingSessionDetails({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmCancel()}
                 disabled={busy}
                 aria-busy={busy}
@@ -348,7 +356,7 @@ export function ActiveParkingSessionDetails({
                 ref={keepCancelRef}
                 type="button"
                 variant="ghost"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 tight:basis-full"
                 onClick={actions.keepSession}
                 disabled={busy}
                 data-testid="active-parking-keep-session"
@@ -365,6 +373,7 @@ export function ActiveParkingSessionDetails({
               </p>
             ) : null}
             <Button
+              ref={cancelRef}
               type="button"
               variant="ghost"
               className="w-full text-on-surface-variant"
@@ -391,13 +400,13 @@ export function ActiveParkingBar({ session }: { session: ParkingSessionResponse 
     <Link
       to="/map"
       data-testid="active-parking-bar"
-      className="mx-md mt-md flex shrink-0 items-center gap-sm rounded-2xl bg-primary/10 px-md py-sm text-label-md text-on-surface no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="mx-md mt-md flex shrink-0 items-center gap-sm tight:flex-wrap rounded-2xl bg-primary/10 px-md py-sm text-label-md text-on-surface no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
-      <Icon name="directions_car" className="text-[20px] leading-none text-primary" filled />
+      <Icon name="directions_car" className="text-[1.25rem] leading-none text-primary" filled />
       <span className="min-w-0 flex-1 tabular-nums">
-        {t('parkingSession.elapsed', { duration: formatElapsedFromStartedAt(session.startedAt, now) })}
+        {t('parkingSession.elapsed', { duration: elapsedText(session.startedAt, now, t) })}
       </span>{' '}
-      <span className="shrink-0 font-semibold text-primary">{t('preview.showOnMap')}</span>
+      <span className="shrink-0 font-semibold text-primary tight:basis-full">{t('preview.showOnMap')}</span>
     </Link>
   );
 }

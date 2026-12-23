@@ -15,7 +15,7 @@ export function ModeratorNote({ note }: { note: string | null | undefined }) {
       aria-label={t('decision.moderatorNote.aria')}
     >
       <p className="m-0 flex items-center gap-xs text-label-sm font-semibold text-tertiary">
-        <Icon name="sticky_note_2" className="text-[16px] leading-none" aria-hidden />
+        <Icon name="sticky_note_2" className="text-[1rem] leading-none" aria-hidden />
         {t('decision.moderatorNote.title')}
       </p>
       <blockquote className="m-0 mt-sm border-l-2 border-tertiary/40 pl-md text-body-md text-on-surface">

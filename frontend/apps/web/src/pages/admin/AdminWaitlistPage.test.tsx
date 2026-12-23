@@ -1,5 +1,5 @@
 import { toParkioError } from '@parkio/api-client';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -75,6 +75,14 @@ describe('AdminWaitlistPage full name column', () => {
     expect(await screen.findByText('Name not provided')).toBeInTheDocument();
     expect(screen.getByText('Ayşe Yılmaz')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Full name' })).toBeInTheDocument();
+  });
+
+  it('lets the keyboard reach the table, which scrolls sideways on a phone', async () => {
+    await withLocale('en');
+    renderPage();
+    const box = await screen.findByRole('region', { name: 'Subscriptions' });
+    expect(box).toHaveAttribute('tabindex', '0');
+    expect(within(box).getByRole('table')).toBeInTheDocument();
   });
 
   it('shows TR missing-name label for null fullName', async () => {

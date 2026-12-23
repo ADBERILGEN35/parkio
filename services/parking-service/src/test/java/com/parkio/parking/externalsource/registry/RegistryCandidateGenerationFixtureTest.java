@@ -148,5 +148,10 @@ class RegistryCandidateGenerationFixtureTest {
         public int countStaleRunning(Instant olderThan) {
             return 0;
         }
+
+        @Override
+        public int endRunningStartedBefore(Instant startedBefore, String failureCategory, Instant completedAt) {
+            return 0;
+        }
     }
 }

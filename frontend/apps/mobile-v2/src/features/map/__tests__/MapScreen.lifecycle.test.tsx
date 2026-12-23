@@ -332,18 +332,11 @@ describe('MapScreen location quality and selection', () => {
     expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(HERE, { approximate: true });
   });
 
-  it('waits for the level policy before searching community spots', () => {
+  it('searches community spots without waiting for the level', () => {
     mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false });
     renderWithProviders(<MapScreen />);
 
-    expect(mockNearbySpots.mock.calls.every(([center]) => center === null)).toBe(true);
-  });
-
-  it('searches with the server defaults when the policy cannot be read', () => {
-    mockPolicy.mockReturnValue({ data: undefined, isPending: false, isError: true });
-    renderWithProviders(<MapScreen />);
-
-    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+    expect(mockNearbySpots.mock.calls.at(-1)?.slice(0, 3)).toEqual([HERE, 1000, 10]);
   });
 
   it('leaves Android Back to the screen on top while the map is not focused', async () => {
@@ -407,14 +400,6 @@ describe('MapScreen location quality and selection', () => {
 
     expect(mockMap.jumpTo).toHaveBeenCalledTimes(1);
     expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...moved, silent: true });
-  });
-
-  it('starts searching when the level policy waits for a connection', () => {
-    // Offline cold start: TanStack pauses the policy read; the nearby read then says "offline".
-    mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false, fetchStatus: 'paused' });
-    renderWithProviders(<MapScreen />);
-
-    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
   });
 
   it('closes a selection whose spot left the results and does not reopen it later', async () => {

@@ -11,6 +11,7 @@ const mockUnregisterForNotificationsAsync = jest.fn();
 const mockSetAutoServerRegistrationEnabledAsync = jest.fn();
 const mockGetExpoPushTokenAsync = jest.fn();
 const mockRegisterDeviceToken = jest.fn();
+const mockDeactivateDeviceToken = jest.fn();
 
 jest.mock('expo-notifications', () => ({
   unregisterForNotificationsAsync: (...args: unknown[]) => mockUnregisterForNotificationsAsync(...args),
@@ -24,7 +25,7 @@ jest.mock('expo-notifications', () => ({
 jest.mock('@/services/api', () => ({
   notificationsApi: {
     registerDeviceToken: (...args: unknown[]) => mockRegisterDeviceToken(...args),
-    deactivateDeviceToken: async () => undefined,
+    deactivateDeviceToken: (...args: unknown[]) => mockDeactivateDeviceToken(...args),
   },
 }));
 
@@ -103,6 +104,8 @@ describe('push token given up on the device (MAUTH-12)', () => {
     mockSetAutoServerRegistrationEnabledAsync.mockResolvedValue(undefined);
     mockGetExpoPushTokenAsync.mockReset();
     mockGetExpoPushTokenAsync.mockResolvedValue({ data: EXPO_TOKEN });
+    mockDeactivateDeviceToken.mockReset();
+    mockDeactivateDeviceToken.mockResolvedValue(undefined);
     mockRegisterDeviceToken.mockReset();
     mockRegisterDeviceToken.mockResolvedValue({ id: 'backend-token-1' });
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -267,5 +270,66 @@ describe('push token given up on the device (MAUTH-12)', () => {
 
     expect(done).toBe(true);
     expect(mockStoredFiles.get(RELEASE_KEY)).toBe('true');
+  });
+});
+
+/** MC-12: a sign-out whose request to the server fails leaves the token active there. */
+describe('sign-out when the server cannot be told', () => {
+  beforeEach(() => {
+    mockStoredFiles.clear();
+    mockUnregisterForNotificationsAsync.mockReset().mockResolvedValue(undefined);
+    mockSetAutoServerRegistrationEnabledAsync.mockReset().mockResolvedValue(undefined);
+    mockGetExpoPushTokenAsync.mockReset().mockResolvedValue({ data: EXPO_TOKEN });
+    mockRegisterDeviceToken.mockReset().mockResolvedValue({ id: 'backend-token-1' });
+    mockDeactivateDeviceToken.mockReset().mockResolvedValue(undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  async function signedIn() {
+    const app = freshProcess();
+    app.useAuthStore.getState().setSession(user('user-a'));
+    await app.push.registerForPushNotifications();
+    return app;
+  }
+
+  it('gives the token up on the phone once the session has ended', async () => {
+    const { push, useAuthStore } = await signedIn();
+    mockDeactivateDeviceToken.mockRejectedValue(new Error('offline'));
+    await push.unregisterPushToken();
+    await settle();
+    // Not before: a password change that is refused keeps the session and its pushes.
+    expect(mockUnregisterForNotificationsAsync).not.toHaveBeenCalled();
+    useAuthStore.getState().clearSession();
+    await settle();
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('does so too for a registration that never got through in this run', async () => {
+    mockGetExpoPushTokenAsync.mockRejectedValue(new Error('offline'));
+    const { push, useAuthStore } = await signedIn();
+    await push.unregisterPushToken();
+    useAuthStore.getState().clearSession();
+    await settle();
+    expect(mockUnregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the token when the server was told', async () => {
+    const { push, useAuthStore } = await signedIn();
+    await push.unregisterPushToken();
+    useAuthStore.getState().clearSession();
+    await settle();
+    expect(mockDeactivateDeviceToken).toHaveBeenCalledWith('backend-token-1');
+    expect(mockUnregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('forgets it when the session went on and registered again', async () => {
+    const { push, useAuthStore } = await signedIn();
+    mockDeactivateDeviceToken.mockRejectedValueOnce(new Error('offline'));
+    await push.unregisterPushToken();
+    await push.registerForPushNotifications();
+    await push.unregisterPushToken();
+    useAuthStore.getState().clearSession();
+    await settle();
+    expect(mockUnregisterForNotificationsAsync).not.toHaveBeenCalled();
   });
 });

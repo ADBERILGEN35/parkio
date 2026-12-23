@@ -14,6 +14,14 @@ public interface UserOwnerFence {
      */
     boolean admitWrite(UUID userId);
 
+    /**
+     * Makes the transactions that change one user's saved places, favourites or recents take turns: the
+     * others wait until the current transaction ends. Taken after {@link #admitWrite} and before the list is
+     * read or counted, so that the count still holds when the row is written. The wait is bounded like that
+     * of {@code admitWrite}, with the same {@code PROFILE_BUSY}.
+     */
+    void holdLists(UUID userId);
+
     /** Takes the exclusive side for the erasure's transaction. This wait is not bounded. */
     void holdForErasure(UUID userId);
 }

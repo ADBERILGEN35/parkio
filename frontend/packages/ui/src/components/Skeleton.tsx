@@ -126,7 +126,7 @@ export function SpotDetailSkeleton({ label }: SkeletonLabelProps = {}) {
         </div>
         <SkeletonBlock className="order-4 h-80 w-full lg:order-none" rounded="3xl" />
       </div>
-      <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
+      <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[25rem]">
         <CardFrame className="rounded-3xl shadow-deep">
           <div className="flex gap-xs">
             <SkeletonBlock className="h-6 w-20" rounded="full" />
@@ -270,7 +270,7 @@ export function MapSearchSkeleton({ label }: SkeletonLabelProps = {}) {
           <SkeletonBlock className="mt-sm h-8 w-36" rounded="full" />
         </div>
       </div>
-      <aside className="pointer-events-none absolute inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[1050] flex max-h-[44dvh] flex-col md:bottom-0 md:left-auto md:right-0 md:top-0 md:max-h-none md:w-[400px]">
+      <aside className="pointer-events-none absolute inset-x-0 bottom-[var(--parkio-mobile-nav-offset,4rem)] z-[1050] flex max-h-[44dvh] flex-col md:bottom-0 md:left-auto md:right-0 md:top-0 md:max-h-none md:w-[25rem]">
         <div className="pointer-events-auto flex h-full min-h-0 flex-col overflow-hidden rounded-t-3xl border border-outline-variant/20 bg-surface/80 p-md shadow-sheet-left backdrop-blur-xl md:rounded-none md:rounded-l-[2rem]">
           <div className="mx-auto mb-md h-1.5 w-12 shrink-0 rounded-full bg-outline-variant md:hidden" />
           <div className="flex flex-col gap-sm">

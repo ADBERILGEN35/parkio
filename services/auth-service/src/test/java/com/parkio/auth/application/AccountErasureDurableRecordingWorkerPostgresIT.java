@@ -578,6 +578,7 @@ class AccountErasureDurableRecordingWorkerPostgresIT {
                 NOW);
         user.verifyEmail(NOW);
         when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
         return user;
     }
 

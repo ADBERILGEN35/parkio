@@ -80,6 +80,13 @@ describe('destination converters', () => {
     expect(dest.source).toBe('SYSTEM');
   });
 
+  it('names a home or a work place without a label of its own in the words of the app', () => {
+    const names = { HOME: 'Ev', WORK: 'İş' };
+    expect(destinationFromSavedPlace({ ...home, label: 'Home', labelIsDefault: true }, names).label).toBe('Ev');
+    expect(destinationFromSavedPlace({ ...work, label: 'Work', labelIsDefault: true }, names).label).toBe('İş');
+    expect(destinationFromSavedPlace(home, names).label).toBe('Evim');
+  });
+
   it('maps favourite and recent destinations', () => {
     expect(destinationFromFavouriteDestination(fav).label).toBe('Alsancak');
     expect(destinationFromRecentDestination(recent).label).toBe('Konak');

@@ -6,7 +6,7 @@
  */
 
 import type { Destination } from './destination';
-import type { SavedPlaceKind } from './saved-place';
+import type { SavedPlaceKind, SavedPlaceNames } from './saved-place';
 
 export type DestinationSearchSource =
   | 'SAVED_PLACE'
@@ -25,6 +25,8 @@ export interface DestinationSearchItem {
   title: string;
   subtitle?: string | null;
   savedPlaceKind?: SavedPlaceKind | null;
+  /** True when a home or a work place has no label of its own: `title` is then the app's word for it. */
+  labelIsDefault?: boolean;
   /** True when the same destination is also favourited (display badge only). */
   alsoFavourite?: boolean;
   /** True when the same destination is also recent (display badge only). */
@@ -42,12 +44,15 @@ export interface ComposeDestinationSearchInput {
     id: string;
     kind: SavedPlaceKind;
     label: string;
+    labelIsDefault?: boolean;
     latitude: number;
     longitude: number;
     source: Destination['source'];
     placeIdentity?: Destination['placeIdentity'];
     subtitle?: string | null;
   }>;
+  /** What to call a home and a work place without a label of their own (default: "Home" and "Work"). */
+  savedPlaceNames?: SavedPlaceNames;
   favouriteDestinations?: Array<{
     id: string;
     label: string;

@@ -39,6 +39,10 @@ Idempotency: rows with `rejection_reason_code = LEGACY_POLICY_RESET` are skipped
 
 ## Dry-run
 
+Not mapped in Compose, on purpose, so an exported value or the env file starts nothing on a deployed host:
+`PARKIO_PARKING_LEGACY_POLICY_RESET_ENABLED`, `PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN`,
+`PARKIO_PARKING_LEGACY_POLICY_RESET_TARGET`, `PARKIO_PARKING_LEGACY_POLICY_RESET_BATCH_SIZE`.
+
 ```bash
 export PARKIO_PARKING_LEGACY_POLICY_RESET_ENABLED=true
 export PARKIO_PARKING_LEGACY_POLICY_RESET_DRY_RUN=true
@@ -46,7 +50,8 @@ export PARKIO_PARKING_LEGACY_POLICY_RESET_TARGET=2026-07-photo-policy-v3-recall
 ./scripts/parking/legacy-policy-reset.sh
 ```
 
-Boot parking-service with those env vars (or `docker compose run --rm parking-service`).
+Boot parking-service with those env vars. In a container pass each with `-e NAME=value`: an exported value does not
+reach it, and a run without them starts an ordinary parking-service.
 Look for log line `Legacy policy reset DRY_RUN` with:
 
 - eligible count

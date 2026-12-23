@@ -57,7 +57,8 @@ This service follows clean architecture. Source lives under
   **gateway** for per-request account-status enforcement (a JWT proves identity, not
   that the account is still active). It returns only the id + account `status`
   (`ACTIVE`/`SUSPENDED`/`BANNED`) — **no** profile data — and a missing profile yields
-  `404` (the gateway treats that as non-active, failing closed). These `/internal/**`
+  `404` (the gateway then refuses the request with `503 ACCOUNT_SETUP_PENDING`, a state
+  the apps retry: a new account has no profile for a moment). These `/internal/**`
   paths are **not** routed by the gateway (it forwards only `/api/v1/**`), so they are
   reachable only on the internal network and must never be exposed publicly
   (ai-context/07).
@@ -77,7 +78,8 @@ change; `UserOutboxRelay` publishes them (`docs/architecture/event-contracts.md`
   user (#721; `docs/operations/disaster-recovery-runbook.md`).
 - `PreferredLocaleChanged` → `parkio.user.profile`, keyed by the authUserId. It is written
   whenever `preferredLocale` changes (`PATCH /api/v1/users/me/preferences`), so the account
-  language outside this service can follow the app language. No consumer yet (auth-service planned).
+  language outside this service can follow the app language: auth-service consumes it for the
+  language of its e-mails.
 
 ## Moderation account status (suspend / restore)
 
@@ -119,12 +121,20 @@ relies on that foreign key. A fenced call waits behind an erasure for at most
 default `PT2S`, the gateway's status-check budget) and then fails with
 `PROFILE_BUSY`. The API returns that as 503, so the gateway's status check fails
 closed. A Kafka listener rethrows it, so the event is retried and then
-dead-lettered like any other failure, with its inbox claim rolled back. Only this
-wait is bounded; the erasure's own wait for the exclusive lock is not. Late
+dead-lettered like any other failure, with its inbox claim rolled back. The
+erasure's own wait for the exclusive lock is not bounded. Late
 registration/status events are inbox-consumed without recreating a profile or
 pending-status row. H2 tests do not prove this ordering; `UserErasureFencePostgresIT`
 uses real PostgreSQL transactions and deterministic barriers (PA30-S01 / #524,
 #597). Production erasure remains disabled pending separate recovery acceptance.
+
+New custom places and favourites also take turns per user: after the fence, the
+transaction takes a second advisory lock for that user's lists (`UserOwnerFence.holdLists`)
+before it counts the entries, so two requests at once cannot both take the last place
+under a limit (20 custom places, 50 favourite destinations, 100 favourite car parks).
+Every change of the recents takes the same turn: a full list drops its oldest entry for
+a new one, which would fail with 409 if another request removed that entry meanwhile.
+The wait has the bound of the fence and the same `PROFILE_BUSY`.
 
 From the repository root:
 

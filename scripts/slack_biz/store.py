@@ -651,9 +651,9 @@ class DeliveryStore:
             if resolution == "requeue":
                 # Explicit operator-approved replay; may duplicate Slack message
                 self._conn.execute(
-                    "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, "
+                    "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, created_at=?, "
                     "last_error=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=?",
-                    (STATUS_QUEUED, now, note, now, row["id"]),
+                    (STATUS_QUEUED, now, now, note, now, row["id"]),
                 )
                 self._conn.execute(
                     "UPDATE dedup SET status=? WHERE dedup_key=?",
@@ -665,6 +665,31 @@ class DeliveryStore:
                 self._conn.commit()
                 return "requeued"
             return "invalid_resolution"
+
+    def requeue_dead(self, event_id: str, *, operator: str) -> str:
+        """Operator replay of a dead row: a new attempt budget and waiting time, and its dead-letter copy goes.
+        It may post twice: only the last attempt decides that a row is dead, and an earlier one may have
+        reached Slack without an answer."""
+        now = time.time()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, dedup_key FROM delivery_queue WHERE event_id=? AND status=?",
+                (event_id, STATUS_DEAD),
+            ).fetchone()
+            if row is None:
+                return "not_found"
+            self._conn.execute(
+                "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, created_at=?, "
+                "last_error=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=?",
+                (STATUS_QUEUED, now, now, f"operator:{operator[:64]}:requeue_dead:{int(now)}", now, row["id"]),
+            )
+            self._conn.execute(
+                "UPDATE dedup SET status=? WHERE dedup_key=?", (STATUS_QUEUED, row["dedup_key"])
+            )
+            self._conn.execute("DELETE FROM dlt WHERE event_id=?", (event_id,))
+            self._bump_metric("slack_biz_operator_resolve_total", {"resolution": "requeue_dead"})
+            self._conn.commit()
+            return "requeued"
 
     # ------------------------------------------------------------ retention
     def bump_metric(self, name: str, labels: dict[str, str], value: float = 1.0) -> None:

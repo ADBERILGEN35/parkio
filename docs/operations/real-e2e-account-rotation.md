@@ -42,7 +42,8 @@ account's `auth_users.id`: `GET /api/v1/admin/users?email=<email>` (ADMIN bearer
    business being an ADMIN on a hosted stack), acceptable for `user@`: remove the seeded accounts with
    the existing scoped cleanup, on the host, with the seeded `PARKIO_REAL_*_EMAIL` variables exported:
    `PARKIO_ENV_FILE=docker/.env ./scripts/cleanup-real-e2e.sh --accounts --target hosted-beta`. It
-   deletes only the seeded auth users and their profiles, looked up by their test e-mails (there is no
+   deletes the seeded accounts, looked up by their test e-mails, with their profiles, their spots, the
+   database rows of their photos, their reports and their notifications (run it with `--dry-run` first; there is no
    admin delete endpoint, and the self-service `DELETE /api/v1/account` needs the account's own
    password). Otherwise rotate: generate a new password from the secret store
    (`openssl rand -base64 24`), export it as `PARKIO_REAL_USER_PASSWORD` (and the moderator/admin

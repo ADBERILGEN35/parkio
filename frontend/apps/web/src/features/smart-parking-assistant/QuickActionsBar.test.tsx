@@ -5,6 +5,8 @@ import type { Destination } from '@parkio/types';
 import type { ReactNode } from 'react';
 
 const mockHomeAvailability = vi.hoisted(() => ({ current: 'AVAILABLE' }));
+const mockHomeLabel = vi.hoisted(() => ({ current: { label: 'Evim' } as { label: string; labelIsDefault?: boolean } }));
+const mockWorkPlaces = vi.hoisted(() => ({ current: [] as object[] }));
 
 vi.mock('@/data/hooks/useQuickActionSources', () => ({
   useQuickActionSources: () => ({
@@ -13,13 +15,14 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
         {
           id: 'h1',
           kind: 'HOME',
-          label: 'Evim',
+          ...mockHomeLabel.current,
           latitude: 38.42,
           longitude: 27.13,
           source: 'SYSTEM',
           createdAt: '2026-01-01T00:00:00Z',
           updatedAt: '2026-01-01T00:00:00Z',
         },
+        ...mockWorkPlaces.current,
       ],
       savedPlacesStatus: 'success',
       favouriteDestinations: [],
@@ -33,7 +36,7 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
     },
     descriptors: [
       { kind: 'HOME', availability: mockHomeAvailability.current },
-      { kind: 'WORK', availability: 'UNCONFIGURED' },
+      { kind: 'WORK', availability: mockWorkPlaces.current.length > 0 ? 'AVAILABLE' : 'UNCONFIGURED' },
       { kind: 'FAVOURITE_DESTINATIONS', availability: 'EMPTY', count: 0 },
       { kind: 'FAVOURITE_PARKING', availability: 'EMPTY', count: 0 },
       { kind: 'RECENT_DESTINATIONS', availability: 'EMPTY', count: 0 },
@@ -64,7 +67,7 @@ vi.mock('./DestinationSearchPanel', () => ({
     onSelect,
   }: {
     purpose?: string;
-    onSelect: (item: { destination: Destination }) => void;
+    onSelect: (item: { destination: Destination; labelIsDefault?: boolean }) => void;
   }) => (
     <div data-testid="save-place-picker">
       <p>{purpose}</p>
@@ -84,6 +87,17 @@ vi.mock('./DestinationSearchPanel', () => ({
         }
       >
         pick place
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onSelect({
+            labelIsDefault: true,
+            destination: { label: 'Ev', latitude: 38.42, longitude: 27.13, source: 'SYSTEM' },
+          })
+        }
+      >
+        pick the home without a name
       </button>
     </div>
   ),
@@ -136,6 +150,34 @@ describe('QuickActionsBar', () => {
     expect(origin).toBe('HOME_QUICK_ACTION');
   });
 
+  it('names a home and a work place without a label of their own in the words of the page', () => {
+    mockHomeLabel.current = { label: 'Home', labelIsDefault: true };
+    mockWorkPlaces.current = [
+      { id: 'w1', kind: 'WORK', label: 'Work', labelIsDefault: true, latitude: 38.45, longitude: 27.15, source: 'SYSTEM' },
+    ];
+    try {
+      const onSelectDestination = vi.fn();
+      wrap(
+        <QuickActionsBar
+          enabled
+          authenticated
+          onSelectDestination={onSelectDestination}
+          onParkedCar={vi.fn()}
+          onSelectFavouriteParking={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByTestId('qa-home'));
+      fireEvent.click(screen.getByTestId('qa-work'));
+      expect(onSelectDestination.mock.calls.map(([destination]) => (destination as Destination).label)).toEqual([
+        'assistant.quickActions.home',
+        'assistant.quickActions.work',
+      ]);
+    } finally {
+      mockHomeLabel.current = { label: 'Evim' };
+      mockWorkPlaces.current = [];
+    }
+  });
+
   // #684: "İş ekle" used to open a plain search and save nothing.
   it('picks a place for unconfigured WORK and saves it as work', async () => {
     mockUpsertWork.mockResolvedValue({ id: 'w1', kind: 'WORK', label: 'Ofis' });
@@ -167,6 +209,26 @@ describe('QuickActionsBar', () => {
     expect(screen.queryByTestId('save-place-picker')).not.toBeInTheDocument();
     // Saving is not choosing a destination.
     expect(onSelectDestination).not.toHaveBeenCalled();
+  });
+
+  it('saves a home without a name of its own as work without one', async () => {
+    mockUpsertWork.mockClear();
+    mockUpsertWork.mockResolvedValue({ id: 'w1', kind: 'WORK', label: 'Work', labelIsDefault: true });
+    wrap(
+      <QuickActionsBar
+        enabled
+        authenticated
+        onSelectDestination={vi.fn()}
+        onParkedCar={vi.fn()}
+        onSelectFavouriteParking={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('qa-work'));
+    fireEvent.click(screen.getByRole('button', { name: 'pick the home without a name' }));
+
+    await waitFor(() =>
+      expect(mockUpsertWork).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: '', latitude: 38.42 })),
+    );
   });
 
   // #684 review: "Ev ekle" is the bug in the issue's title.

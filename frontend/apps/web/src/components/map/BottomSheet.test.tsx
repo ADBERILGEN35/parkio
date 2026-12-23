@@ -2,7 +2,8 @@ import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BottomSheet, COLLAPSED_PEEK, type BottomSheetProps, type SheetState } from './BottomSheet';
+import { BottomSheet, type BottomSheetProps, type SheetState } from './BottomSheet';
+import { COLLAPSED_PEEK } from './collapsedPeek';
 
 function Harness({ initial = 'collapsed' as SheetState }) {
   const [state, setState] = useState<SheetState>(initial);

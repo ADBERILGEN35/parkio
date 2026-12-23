@@ -194,7 +194,7 @@ async function searchNearby(page: Page) {
   if (mobile) {
     await page
       .getByRole('button', {
-        name: /Filters and search options|Filtreler ve arama seçenekleri/i,
+        name: /Search options|Arama seçenekleri/i,
       })
       .click();
   } else {

@@ -110,6 +110,18 @@ describe('LeaderboardScreen', () => {
     expect(await findByLabelText('Seviye ilerlemesi')).toBeTruthy();
   });
 
+  // RVP-13: one name for one driver, whoever looks.
+  it('names a driver by the handle of the server, and by the id where an older server sends none', async () => {
+    getLeaderboard.mockResolvedValue([
+      { ...entry({ userId: 'p-11c0', rank: 1, totalPoints: 90 }), handle: '9BC1F0' },
+      { ...entry({ userId: 'b', rank: 2, totalPoints: 40 }), handle: null },
+    ]);
+    const { findByLabelText, getByLabelText } = renderWithProviders(<LeaderboardScreen />);
+
+    expect(await findByLabelText('1. sıra, Sürücü 9BC1F0, Seviye 1, 90 puan')).toBeTruthy();
+    expect(getByLabelText('2. sıra, Sürücü B, Seviye 1, 40 puan')).toBeTruthy();
+  });
+
   it('reads the own row outside the board as not ranked', async () => {
     getLeaderboard.mockResolvedValue([
       entry({ userId: 'a', rank: 1, totalPoints: 90 }),

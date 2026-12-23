@@ -99,7 +99,7 @@ public class ModerationController {
     }
 
     @Operation(summary = "List current user's reports",
-            description = "Newest first. caseState says whether the case the report fed is still open: null when "
+            description = "The newest 100, newest first. caseState says whether the case the report fed is still open: null when "
                     + "the report fed no case, OPEN while the case waits or is in review, CLOSED once it is "
                     + "resolved, dismissed or expired. Nothing about the outcome is shown.")
     @SecurityRequirement(name = "bearerAuth")

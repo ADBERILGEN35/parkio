@@ -238,10 +238,11 @@ The number of slots is the smallest of:
   holds one connection and briefly needs a second).
 
 It is never below one and is logged at startup with these figures (`Upload slots: ...`).
-The hosted-beta container (768 MB, 65 % heap, pool of 8) gets one slot: its 500 MiB heap
-would carry two uploads, but 12 MiB are left outside the heap, less than one upload's
-worst case, and the service logs a warning about it at startup. With 1024 MB, or with a
-heap share of 44 to 55 % on 768 MB, it gets two. A 224 MB heap carries one. The figures
+The hosted-beta container (768 MB, 50 % heap, pool of 8) gets two: its 384 MiB heap carries
+two uploads and 128 MiB are left outside it. Any heap share of 44 to 55 % does. With 65 %,
+the share of the other services and of an own `JAVA_TOOL_OPTIONS` with that value, 12 MiB
+are left, less than one upload's worst case: one slot, and a warning in the startup log.
+A 224 MB heap carries one. The figures
 outside the heap were measured by hand and no test asserts them: 42 MiB for a
 progressive JPEG at the limit, and 241 MiB for the JVM of the local stack after uploads
 (224 MB heap, serial collector, first compiler tier only). A hosted instance runs G1 and
@@ -396,8 +397,11 @@ counts and logs and deletes nothing. Gauges:
 - `parkio.media.unattached.candidates`: all candidates of the last run. A run stops after
   `max-batches-per-run` batches per step; the log line then says the count is capped.
 
-**Owner step:** switch dry run off only when `usage_unknown` is 0 and the
-`dry_run_candidates` number was read. **Switching back:** with dry run on again, or
+**Owner step:** switch dry run off only when `usage_unknown` is 0, the
+`dry_run_candidates` number was read, and moderation-service has no open case left about a photo
+no spot uses: the job asks parking-service only, not moderation-service. The automatic check opens
+no such case any more; the ones from before are closed with the spot moderation runbook ("Cases of
+spots the automatic check refused", step 5). **Switching back:** with dry run on again, or
 `enabled=false`, rows already withdrawn stay withdrawn (not served, files kept), neither
 restored nor removed, until the job runs with dry run off again (or the owner's account is
 erased). A photo whose owner stored the same file again while it was withdrawn and that a spot

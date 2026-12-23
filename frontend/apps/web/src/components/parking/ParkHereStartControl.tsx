@@ -35,8 +35,9 @@ const MAX_ACCURACY_METERS = 100;
 export interface ParkHereStartControlProps {
   className?: string;
   /**
-   * One row: icon, title and button, with the lead line for screen readers only. The phone map
-   * uses it while a place's card stands below, so both fit under a toast at 360x740 (WEBX-07).
+   * One row: the icon and the button, which says what the title would (LK-35), with the lead line for
+   * screen readers only. The map uses it while a place's card stands below, so both fit under a toast
+   * at 360x740 (WEBX-07), and on a phone too low for the full card.
    */
   compact?: boolean;
 }
@@ -177,7 +178,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const button = (
     <Button
       type="button"
-      className={cn('aria-disabled:opacity-60', compact ? 'shrink-0' : 'mt-md w-full')}
+      className={cn('aria-disabled:opacity-60', compact ? 'min-w-0 flex-1' : 'mt-md w-full')}
       // Not `disabled`: a focused button that becomes disabled drops the focus, and the dialog could not
       // give it back. A press while it is busy does nothing (`inFlightRef`).
       aria-disabled={busy}
@@ -188,7 +189,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     >
       <Icon
         name={busy ? 'progress_activity' : 'local_parking'}
-        className={cn('text-[18px] leading-none', busy && 'animate-spin')}
+        className={cn('text-[1.125rem] leading-none', busy && 'animate-spin')}
       />
       {label}
     </Button>
@@ -209,20 +210,20 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     >
       {/* The button stays the region's second child in both forms, so a change of form keeps it, and
           its focus. */}
-      <div className={cn('flex gap-md', compact ? 'min-w-0 flex-1 items-center' : 'items-start')}>
+      <div className={cn('flex', compact ? 'shrink-0' : 'items-start gap-md')}>
         <span
           aria-hidden
           className={cn(
-            'relative flex shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-sm',
+            'relative flex shrink-0 items-center justify-center tight:hidden rounded-2xl bg-primary/10 text-primary shadow-sm',
             compact ? 'h-10 w-10' : 'h-14 w-14',
           )}
         >
-          <Icon name="directions_car" className={cn('leading-none', compact ? 'text-[20px]' : 'text-[28px]')} />
+          <Icon name="directions_car" className={cn('leading-none', compact ? 'text-[1.25rem]' : 'text-[1.75rem]')} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-body-md font-semibold text-on-surface">
-            {t('parkingSession.start.title')}
-          </p>
+          {compact ? null : (
+            <p className="m-0 text-body-md font-semibold text-on-surface">{t('parkingSession.start.title')}</p>
+          )}
           <p className={cn('m-0 mt-xs text-label-sm text-on-surface-variant', compact && 'sr-only')}>
             {t('parkingSession.start.lead')}
           </p>
