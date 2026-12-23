@@ -11,8 +11,10 @@ import type {
   RecentDestination,
   SavedPlace,
   SavedPlaceKind,
+  SavedPlaceNames,
   UpsertSavedPlaceRequest,
 } from '@parkio/types';
+import { savedPlaceTitle } from './saved-place-title';
 
 const DESTINATION_ORIGINS: readonly AssistantDestinationOrigin[] = [
   'SEARCH',
@@ -41,9 +43,10 @@ export function isAssistantDestinationOrigin(
   );
 }
 
-export function destinationFromSavedPlace(place: SavedPlace): Destination {
+/** `names`: what to call a home and a work place without a label of their own. */
+export function destinationFromSavedPlace(place: SavedPlace, names?: SavedPlaceNames): Destination {
   return {
-    label: place.label.trim() || defaultSavedLabel(place.kind),
+    label: savedPlaceTitle(place, names) || 'Saved',
     latitude: place.latitude,
     longitude: place.longitude,
     source: place.source,
@@ -74,12 +77,6 @@ export function destinationFromRecentDestination(recent: RecentDestination): Des
     placeIdentity: recent.placeIdentity ?? null,
     subtitle: recent.subtitle ?? null,
   };
-}
-
-function defaultSavedLabel(kind: SavedPlaceKind): string {
-  if (kind === 'HOME') return 'Home';
-  if (kind === 'WORK') return 'Work';
-  return 'Saved';
 }
 
 /**

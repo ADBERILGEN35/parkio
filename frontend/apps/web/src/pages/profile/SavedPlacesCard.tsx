@@ -1,7 +1,7 @@
 import type { SavedPlace } from '@parkio/types';
 import { Button } from '@parkio/ui';
 import { useQueries, useQuery, type UseMutationResult } from '@tanstack/react-query';
-import { resolveHomePlace, resolveWorkPlace } from '@parkio/validation';
+import { resolveHomePlace, resolveWorkPlace, savedPlaceTitle } from '@parkio/validation';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
@@ -118,10 +118,11 @@ export function SavedPlacesCard({
 
   const home = resolveHomePlace(saved.data);
   const work = resolveWorkPlace(saved.data);
+  const names = { HOME: t('savedPlaces.home'), WORK: t('savedPlaces.work') };
 
   const savedPlaceRow = (kind: 'HOME' | 'WORK', place: SavedPlace | null) => (
     <Row
-      title={t(kind === 'HOME' ? 'savedPlaces.home' : 'savedPlaces.work')}
+      title={names[kind]}
       subtitle={
         saved.isPending
           ? t('savedPlaces.loading')
@@ -129,8 +130,8 @@ export function SavedPlacesCard({
             ? t('savedPlaces.loadFailed')
             : place
               ? place.subtitle
-                ? `${place.label} · ${place.subtitle}`
-                : place.label
+                ? `${savedPlaceTitle(place, names)} · ${place.subtitle}`
+                : savedPlaceTitle(place, names)
               : t('savedPlaces.notSet')
       }
       actions={

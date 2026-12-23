@@ -6,7 +6,7 @@
  */
 
 import type { Destination } from './destination';
-import type { SavedPlaceKind } from './saved-place';
+import type { SavedPlaceKind, SavedPlaceNames } from './saved-place';
 
 export type DestinationSearchSource =
   | 'SAVED_PLACE'
@@ -42,12 +42,15 @@ export interface ComposeDestinationSearchInput {
     id: string;
     kind: SavedPlaceKind;
     label: string;
+    labelIsDefault?: boolean;
     latitude: number;
     longitude: number;
     source: Destination['source'];
     placeIdentity?: Destination['placeIdentity'];
     subtitle?: string | null;
   }>;
+  /** What to call a home and a work place without a label of their own (default: "Home" and "Work"). */
+  savedPlaceNames?: SavedPlaceNames;
   favouriteDestinations?: Array<{
     id: string;
     label: string;

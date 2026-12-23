@@ -5,6 +5,8 @@ import type { Destination } from '@parkio/types';
 import type { ReactNode } from 'react';
 
 const mockHomeAvailability = vi.hoisted(() => ({ current: 'AVAILABLE' }));
+const mockHomeLabel = vi.hoisted(() => ({ current: { label: 'Evim' } as { label: string; labelIsDefault?: boolean } }));
+const mockWorkPlaces = vi.hoisted(() => ({ current: [] as object[] }));
 
 vi.mock('@/data/hooks/useQuickActionSources', () => ({
   useQuickActionSources: () => ({
@@ -13,13 +15,14 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
         {
           id: 'h1',
           kind: 'HOME',
-          label: 'Evim',
+          ...mockHomeLabel.current,
           latitude: 38.42,
           longitude: 27.13,
           source: 'SYSTEM',
           createdAt: '2026-01-01T00:00:00Z',
           updatedAt: '2026-01-01T00:00:00Z',
         },
+        ...mockWorkPlaces.current,
       ],
       savedPlacesStatus: 'success',
       favouriteDestinations: [],
@@ -33,7 +36,7 @@ vi.mock('@/data/hooks/useQuickActionSources', () => ({
     },
     descriptors: [
       { kind: 'HOME', availability: mockHomeAvailability.current },
-      { kind: 'WORK', availability: 'UNCONFIGURED' },
+      { kind: 'WORK', availability: mockWorkPlaces.current.length > 0 ? 'AVAILABLE' : 'UNCONFIGURED' },
       { kind: 'FAVOURITE_DESTINATIONS', availability: 'EMPTY', count: 0 },
       { kind: 'FAVOURITE_PARKING', availability: 'EMPTY', count: 0 },
       { kind: 'RECENT_DESTINATIONS', availability: 'EMPTY', count: 0 },
@@ -134,6 +137,34 @@ describe('QuickActionsBar', () => {
     const [dest, origin] = onSelectDestination.mock.calls[0] as [Destination, string];
     expect(dest.label).toBe('Evim');
     expect(origin).toBe('HOME_QUICK_ACTION');
+  });
+
+  it('names a home and a work place without a label of their own in the words of the page', () => {
+    mockHomeLabel.current = { label: 'Home', labelIsDefault: true };
+    mockWorkPlaces.current = [
+      { id: 'w1', kind: 'WORK', label: 'Work', labelIsDefault: true, latitude: 38.45, longitude: 27.15, source: 'SYSTEM' },
+    ];
+    try {
+      const onSelectDestination = vi.fn();
+      wrap(
+        <QuickActionsBar
+          enabled
+          authenticated
+          onSelectDestination={onSelectDestination}
+          onParkedCar={vi.fn()}
+          onSelectFavouriteParking={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByTestId('qa-home'));
+      fireEvent.click(screen.getByTestId('qa-work'));
+      expect(onSelectDestination.mock.calls.map(([destination]) => (destination as Destination).label)).toEqual([
+        'assistant.quickActions.home',
+        'assistant.quickActions.work',
+      ]);
+    } finally {
+      mockHomeLabel.current = { label: 'Evim' };
+      mockWorkPlaces.current = [];
+    }
   });
 
   // #684: "İş ekle" used to open a plain search and save nothing.

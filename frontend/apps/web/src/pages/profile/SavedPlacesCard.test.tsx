@@ -371,6 +371,38 @@ describe('SavedPlacesCard', () => {
     }
   });
 
+  it('shows its own word for a place whose label is only the default of the server', async () => {
+    useSavedPlacesServer();
+    const place = { latitude: 38.42, longitude: 27.13, source: 'GEOCODING', createdAt: STAMP, updatedAt: STAMP };
+    server.use(
+      http.get(`${API_BASE}/places/saved`, () =>
+        HttpResponse.json({
+          items: [
+            { ...place, id: HOME_ID, kind: 'HOME', label: 'Home', labelIsDefault: true },
+            {
+              ...place,
+              id: '50000000-0000-4000-8000-000000000005',
+              kind: 'WORK',
+              label: 'Work',
+              labelIsDefault: true,
+              subtitle: 'Konak, İzmir',
+            },
+          ],
+        }),
+      ),
+    );
+    await withLocale('tr');
+    try {
+      renderWithProviders(<SavedPlacesCard />);
+      expect(await screen.findByText('İş · Konak, İzmir')).toBeInTheDocument();
+      // The name of the row and the name of the place.
+      expect(screen.getAllByText('Ev')).toHaveLength(2);
+      expect(screen.queryByText(/Home|Work/)).not.toBeInTheDocument();
+    } finally {
+      await withLocale('en');
+    }
+  });
+
   // #684 review: failure paths.
   it('says the favourites limit is reached instead of asking to try again', async () => {
     useSavedPlacesServer();

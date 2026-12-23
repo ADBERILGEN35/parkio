@@ -103,6 +103,7 @@ export function DestinationSearchPanel({
       composeDestinationSearch({
         query,
         savedPlaces: sources.saved.data ?? [],
+        savedPlaceNames: { HOME: t('assistant.kinds.home'), WORK: t('assistant.kinds.work') },
         favouriteDestinations: sources.favourites.data ?? [],
         recentDestinations: sources.recents.data ?? [],
         geocodingResults,
@@ -114,6 +115,7 @@ export function DestinationSearchPanel({
       sources.favourites.data,
       sources.recents.data,
       sources.saved.data,
+      t,
     ],
   );
 
