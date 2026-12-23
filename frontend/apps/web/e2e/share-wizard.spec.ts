@@ -205,6 +205,27 @@ test('a wrong coordinate opens its panel and takes the focus; a refused permissi
   await expectNoSidewaysScroll(page);
 });
 
+for (const locale of ['tr', 'en']) {
+  test(`step 1 fits a phone in ${locale}: the photo's buttons in one row`, async ({ page }) => {
+    await installBackend(page);
+    await page.addInitScript((chosen) => localStorage.setItem('parkio.locale', chosen), locale);
+    await openWizard(page);
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('spot'));
+    const chip = page.getByText(/Yüklemeye hazır|Ready to upload/);
+    await expect(chip).toBeVisible();
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [above, replace, remove] = await Promise.all(
+        [chip, page.getByRole('button', { name: /(Değiştir|Replace)$/ }), page.getByRole('button', { name: /(Kaldır|Remove)$/ })].map(
+          (part) => part.boundingBox(),
+        ),
+      );
+      expect(remove!.y, `${width} px`).toBe(replace!.y);
+      expect(above!.y + above!.height, `${width} px`).toBeLessThanOrEqual(replace!.y);
+    }
+  });
+}
+
 test('"All vehicles" and the sizes exclude each other, and a long description shows by how much', async ({ page }) => {
   await installBackend(page);
   await openWizard(page);

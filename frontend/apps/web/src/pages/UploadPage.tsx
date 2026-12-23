@@ -895,7 +895,7 @@ export function UploadPage() {
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
                       {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
-                    <div className="mt-sm flex flex-wrap items-center gap-sm">
+                    <div className="mt-sm empty:hidden">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
@@ -909,15 +909,18 @@ export function UploadPage() {
                           {t('upload.readyToUpload')}
                         </SoftBadge>
                       ) : null}
+                    </div>
+                    <div className="mt-sm flex flex-wrap gap-sm">
                       <Button
                         type="button"
                         variant="ghost"
+                        className="px-sm"
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <Icon name="autorenew" className="text-[16px] leading-none" />
                         {t('upload.replace')}
                       </Button>
-                      <Button type="button" variant="ghost" onClick={clearFile}>
+                      <Button type="button" variant="ghost" className="px-sm" onClick={clearFile}>
                         <Icon name="delete" className="text-[16px] leading-none" />
                         {t('upload.remove')}
                       </Button>
