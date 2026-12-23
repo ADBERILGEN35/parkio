@@ -413,6 +413,8 @@ export function PublicExploreScreen() {
           framedRevisionRef.current = null;
           // Dragged away before the reload: the new document opens there and is not framed.
           keepCameraRef.current = movedAway;
+          // A first fix must then not move the search away from what the map shows.
+          if (movedAway) setGpsAdopted(true);
           setMapRevision((revision) => revision + 1);
         }}
         onMunicipalTap={onMunicipalTap}

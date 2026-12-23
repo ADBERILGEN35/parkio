@@ -265,6 +265,18 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
   });
 
+  it('keeps the search where it was when the first position arrives after such a reload', () => {
+    mockLocation = location({ position: null, fixedAt: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 13, byGesture: true }));
+    act(() => mockMapProps.onReady?.());
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    // The camera stays at the dragged place, so the way to search there must stay as well.
+    expect(screen.getByLabelText('Bu bölgede ara')).toBeOnTheScreen();
+  });
+
   it('keeps the searched area when the first position of the phone arrives late', () => {
     mockLocation = location({ position: null, fixedAt: null });
     const view = renderWithProviders(<PublicExploreScreen />);
