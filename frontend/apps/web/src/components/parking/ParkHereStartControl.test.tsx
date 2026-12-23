@@ -16,6 +16,9 @@ import {
   withLocale,
 } from '@/test/utils';
 import { ParkHereStartControl } from './ParkHereStartControl';
+// The control loads this file with the first question. Loaded with the tests, it is there when the first
+// of them waits a second for the dialog; reading it took longer than that on a busy machine.
+import './parkingOnDemand';
 
 type PickerProps = MapPickerProps & { failedMessage?: string };
 

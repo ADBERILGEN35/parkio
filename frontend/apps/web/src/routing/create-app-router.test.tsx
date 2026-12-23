@@ -21,14 +21,9 @@ import { RouteFallback } from '@/components/RouteFallback';
 import { AppShell } from '@/components/shell/AppShell';
 import { AccountPreparingPage } from '@/pages/AccountPreparingPage';
 import { AccountSuspendedPage } from '@/pages/AccountSuspendedPage';
-import { CheckEmailPage } from '@/pages/CheckEmailPage';
-import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { PrivacyPage, TermsPage } from '@/pages/LegalPage';
-import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { RegisterPage } from '@/pages/RegisterPage';
-import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
-import { VerifyEmailPage } from '@/pages/VerifyEmailPage';
+import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import {
   compileAppRoutes,
   createAppRouter,
@@ -51,6 +46,17 @@ import {
 import { RoutePolicyBoundary } from './RoutePolicyBoundary';
 import { RuntimeRouteRoot } from './RuntimeRouteRoot';
 
+// These read the address and the session, which these tests do not provide.
+vi.mock('@/pages/auth/AuthPageRestoring', () => ({ AuthPageRestoring: () => null }));
+vi.mock('@/auth/usePublicAuthState', () => ({ usePublicAuthState: () => 'signed-out' }));
+vi.mock('@/pages/authPages', () => ({
+  LoginPage: () => <span data-testid="lazy-route-marker">login-page</span>,
+  RegisterPage: () => <span data-testid="lazy-route-marker">register-page</span>,
+  ForgotPasswordPage: () => <span data-testid="lazy-route-marker">forgot-password-page</span>,
+  ResetPasswordPage: () => <span data-testid="lazy-route-marker">reset-password-page</span>,
+  CheckEmailPage: () => <span data-testid="lazy-route-marker">check-email-page</span>,
+  VerifyEmailPage: () => <span data-testid="lazy-route-marker">verify-email-page</span>,
+}));
 vi.mock('@/pages/MapPage', () => ({
   MapPage: () => <span data-testid="lazy-route-marker">map-page</span>,
 }));
@@ -213,12 +219,6 @@ const EXPECTED_EAGER_COMPONENTS: Partial<
   Record<RouteComponentKey, ReactElement['type']>
 > = {
   [ROUTE_COMPONENT_KEYS.ROUTE_ACCESSIBILITY]: RuntimeRouteRoot,
-  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: LoginPage,
-  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: RegisterPage,
-  [ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE]: ForgotPasswordPage,
-  [ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE]: ResetPasswordPage,
-  [ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE]: CheckEmailPage,
-  [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE]: VerifyEmailPage,
   [ROUTE_COMPONENT_KEYS.TERMS_PAGE]: TermsPage,
   [ROUTE_COMPONENT_KEYS.PRIVACY_PAGE]: PrivacyPage,
   [ROUTE_COMPONENT_KEYS.PROTECTED_BOUNDARY]: RoutePolicyBoundary,
@@ -229,6 +229,12 @@ const EXPECTED_EAGER_COMPONENTS: Partial<
 };
 
 const EXPECTED_LAZY_MARKERS: Partial<Record<RouteComponentKey, string>> = {
+  [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]: 'login-page',
+  [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]: 'register-page',
+  [ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE]: 'forgot-password-page',
+  [ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE]: 'reset-password-page',
+  [ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE]: 'check-email-page',
+  [ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE]: 'verify-email-page',
   [ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE]: 'public-explore-page',
   [ROUTE_COMPONENT_KEYS.MAP_PAGE]: 'map-page',
   [ROUTE_COMPONENT_KEYS.SPOT_DETAIL_PAGE]: 'spot-detail-page',
@@ -540,7 +546,7 @@ describe('canonical route compiler', () => {
     }
   });
 
-  it('uses the shared lazy fallback with only the profile-specific exception', () => {
+  it('uses the shared lazy fallback, except for the profile and the sign-in pages', () => {
     const routes = compileAppRoutes();
 
     for (const entry of ROUTE_MANIFEST.filter(
@@ -552,7 +558,7 @@ describe('canonical route compiler', () => {
         continue;
       }
       expect(fallback.type).toBe(
-        entry.fallback === 'profile' ? 'div' : RouteFallback,
+        { profile: 'div', auth: AuthPageRestoring, shared: RouteFallback, none: null }[entry.fallback],
       );
     }
 
@@ -610,6 +616,13 @@ describe('element registry integrity', () => {
   it('deterministically rejects swapped eager and lazy registrations', async () => {
     const eagerSwap = {
       ...ROUTE_ELEMENT_REGISTRY,
+      [ROUTE_COMPONENT_KEYS.TERMS_PAGE]:
+        ROUTE_ELEMENT_REGISTRY[ROUTE_COMPONENT_KEYS.PRIVACY_PAGE],
+      [ROUTE_COMPONENT_KEYS.PRIVACY_PAGE]:
+        ROUTE_ELEMENT_REGISTRY[ROUTE_COMPONENT_KEYS.TERMS_PAGE],
+    };
+    const authSwap = {
+      ...ROUTE_ELEMENT_REGISTRY,
       [ROUTE_COMPONENT_KEYS.LOGIN_PAGE]:
         ROUTE_ELEMENT_REGISTRY[ROUTE_COMPONENT_KEYS.REGISTER_PAGE],
       [ROUTE_COMPONENT_KEYS.REGISTER_PAGE]:
@@ -624,7 +637,10 @@ describe('element registry integrity', () => {
     };
 
     await expect(assertRegistryMappings(eagerSwap)).rejects.toThrow(
-      "Incorrect eager registration for 'login-page'.",
+      "Incorrect eager registration for 'terms-page'.",
+    );
+    await expect(assertRegistryMappings(authSwap)).rejects.toThrow(
+      "Incorrect lazy registration for 'login-page'.",
     );
     await expect(assertRegistryMappings(lazySwap)).rejects.toThrow(
       "Incorrect lazy registration for 'map-page'.",

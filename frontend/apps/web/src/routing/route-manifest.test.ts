@@ -751,7 +751,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "a710ec83",
+        "fingerprint": "cd4ad307",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",
