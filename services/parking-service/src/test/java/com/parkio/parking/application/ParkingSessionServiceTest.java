@@ -19,6 +19,7 @@ import com.parkio.parking.domain.event.ParkingSessionCancelledEvent;
 import com.parkio.parking.domain.event.ParkingSessionCompletedEvent;
 import com.parkio.parking.domain.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.parking.domain.event.ParkingSessionStartedEvent;
+import com.parkio.parking.domain.exception.ClaimLimitReachedException;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.config.ParkingProperties;
@@ -48,6 +49,7 @@ class ParkingSessionServiceTest {
                             session -> session.getId().toString(), Comparator.reverseOrder());
 
     private FakeParkingSessionRepository repository;
+    private FakeParkingSpotClaimRepository claims;
     private FakeOutboxEventAppender outbox;
     private ParkingSessionService service;
     private ParkingProperties properties;
@@ -55,10 +57,17 @@ class ParkingSessionServiceTest {
     @BeforeEach
     void setUp() {
         repository = new FakeParkingSessionRepository();
+        claims = new FakeParkingSpotClaimRepository();
         outbox = new FakeOutboxEventAppender();
         properties = new ParkingProperties();
-        service = new ParkingSessionService(
+        service = service();
+    }
+
+    /** The service under test, reading {@link #properties} as a start would. */
+    private ParkingSessionService service() {
+        return new ParkingSessionService(
                 repository,
+                claims,
                 outbox,
                 new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
@@ -113,6 +122,68 @@ class ParkingSessionServiceTest {
         assertThat(outbox.events).singleElement()
                 .isInstanceOfSatisfying(ParkingSessionStartedEvent.class,
                         event -> assertThat(event.startedAt()).isEqualTo(claimedAt));
+    }
+
+    @Test
+    void theClaimLimitsAreSettingsAndTheLongerWaitIsAnswered() {
+        properties.getClaim().setMaxPerHour(2);
+        properties.getClaim().setMaxPerDay(3);
+        service = service();
+        UUID userId = UUID.randomUUID();
+        claimAndLeave(userId, NOW.minus(Duration.ofHours(24)).minus(Duration.ofMinutes(10)));
+        claimAndLeave(userId, NOW.minus(Duration.ofHours(23)));
+        claimAndLeave(userId, NOW.minus(Duration.ofMinutes(50)));
+        outbox.events.clear();
+        // The first claim is exactly a day older than this one and no longer counts.
+        claimAndLeave(userId, NOW.minus(Duration.ofMinutes(10)));
+
+        assertThatThrownBy(() -> claim(userId, NOW))
+                .isInstanceOfSatisfying(ClaimLimitReachedException.class, refusal -> {
+                    assertThat(refusal.errorCode()).isEqualTo(ParkingErrorCode.CLAIM_LIMIT_REACHED);
+                    // Ten minutes for the hour, an hour for the day.
+                    assertThat(refusal.retryAfter()).isEqualTo(Duration.ofHours(1));
+                    assertThat(refusal).hasMessageContaining("2 spots in 60 minutes and 3 in 24 hours");
+                });
+
+        assertThat(claims.byRecordId.values()).filteredOn(claim -> claim.claimedAt().equals(NOW)).isEmpty();
+        assertThat(outbox.events).hasSize(2);
+        claim(UUID.randomUUID(), NOW);
+    }
+
+    @Test
+    void aClaimLimitBelowOneStopsTheStart() {
+        properties.getClaim().setMaxPerHour(0);
+        assertThatThrownBy(this::service).isInstanceOf(IllegalArgumentException.class);
+        properties.getClaim().setMaxPerHour(1);
+        properties.getClaim().setMaxPerDay(0);
+        assertThatThrownBy(this::service).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aClaimTakenBackByAnImageWithoutTheClaimsTableIsKnownFromItsRecord() {
+        UUID userId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ParkingSession record = ParkingSession.startCommunityClaim(
+                userId, spotId, 41.0, 29.0, NOW.plus(Duration.ofMinutes(5)), NOW);
+        record.cancel(NOW);
+        record.markClaimUndone(NOW);
+        repository.save(record);
+
+        assertThatThrownBy(() -> service.startCommunityClaimSession(
+                userId, spotId, 41.0, 29.0, NOW.plus(Duration.ofMinutes(5)), NOW))
+                .isInstanceOf(ParkingException.class)
+                .extracting(exception -> ((ParkingException) exception).errorCode())
+                .isEqualTo(ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    private ParkingSession claim(UUID userId, Instant at) {
+        return service.startCommunityClaimSession(
+                userId, UUID.randomUUID(), 41.0, 29.0, at.plus(Duration.ofMinutes(5)), at);
+    }
+
+    private void claimAndLeave(UUID userId, Instant at) {
+        service.completeSession(userId, claim(userId, at).getId());
     }
 
     @Test

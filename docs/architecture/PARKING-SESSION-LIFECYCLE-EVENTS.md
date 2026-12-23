@@ -16,7 +16,7 @@ event contract registry.
 |---|---|---|
 | `ParkingSessionStarted` | `ParkingSession` | Successful create of an ACTIVE session row (MANUAL start or COMMUNITY claim start) |
 | `ParkingSessionCompleted` | `ParkingSession` | Successful ACTIVE → COMPLETED |
-| `ParkingSessionCancelled` | `ParkingSession` | Successful ACTIVE → CANCELLED |
+| `ParkingSessionCancelled` | `ParkingSession` | Successful ACTIVE → CANCELLED: a cancel, or a complete inside the undo window of the record's claim |
 | `ParkingSessionReminderRequested` | `ParkingSession` | Stale-session scheduler requests FIRST/SECOND confirmation reminder (notification-service) |
 
 Wire `eventType` strings are PascalCase (repository convention), matching `ParkingSpotClaimed`.

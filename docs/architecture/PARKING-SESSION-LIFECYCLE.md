@@ -65,6 +65,10 @@ idempotent.
 There is **no** `EXPIRED` session status. Forgotten ACTIVE sessions become
 COMPLETED via AUTO_TIMEOUT.
 
+A COMMUNITY session whose user completes it before `claimUndoableUntil` (5 minutes
+after the claim, never past the spot's expiry) is CANCELLED, not COMPLETED: leaving
+that early gives the spot back exactly as a cancel does.
+
 Reminder stages are persisted (`reminder_stage` 0..2). Confirm-active resets
 the stage and sets `lastConfirmedAt = now`, restarting the 24h / 48h / 72h
 windows from the confirmation anchor.
@@ -88,9 +92,15 @@ sequenceDiagram
 
   C->>G: POST /sessions/{id}/complete (Idempotency-Key)
   G->>P: authenticated
-  P->>DB: ACTIVE → COMPLETED MANUAL/MANUAL
-  P->>O: ParkingSessionCompleted (same TX)
-  P-->>C: 200 completed
+  alt before claimUndoableUntil of a claim
+    P->>DB: ACTIVE → CANCELLED; spot FILLED → listed again
+    P->>O: ParkingSessionCancelled + ParkingSpotClaimUndone (same TX)
+    P-->>C: 200 cancelled, claimUndoResult
+  else
+    P->>DB: ACTIVE → COMPLETED MANUAL/MANUAL
+    P->>O: ParkingSessionCompleted (same TX)
+    P-->>C: 200 completed
+  end
 ```
 
 ### Scheduler reminder + auto-complete

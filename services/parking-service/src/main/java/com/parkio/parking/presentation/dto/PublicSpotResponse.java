@@ -18,7 +18,7 @@ import java.util.UUID;
  * <p>Also additive: {@code communityWarning} ({@code MAYBE_TAKEN} or {@code REPORTED_RISKY}) on a listed
  * spot with one negative report, else null; and, only for the driver who claimed the spot, in the claim
  * answer and in their spot detail while their parking record holds the spot, {@code parkingSessionId}
- * (that record) and {@code claimUndoableUntil} (until when cancelling that record re-opens the spot; null
+ * (that record) and {@code claimUndoableUntil} (until when ending that record re-opens the spot; null
  * when it cannot).
  *
  * <p>{@code viewerOwnsSpot}, additive: whether the signed-in user the answer is for owns the spot, so a

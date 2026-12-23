@@ -56,6 +56,8 @@ public class CommunityClaimMetrics {
                 case ACTIVE_PARKING_SESSION_EXISTS -> Outcome.ACTIVE_SESSION_CONFLICT;
                 case SPOT_EXPIRED -> Outcome.EXPIRED;
                 case SPOT_NOT_CLAIMABLE -> Outcome.NOT_CLAIMABLE;
+                case SPOT_ALREADY_GIVEN_BACK -> Outcome.ALREADY_GIVEN_BACK;
+                case CLAIM_LIMIT_REACHED -> Outcome.LIMIT_REACHED;
                 case OWNER_CANNOT_CLAIM -> Outcome.OWNER_FORBIDDEN;
                 case SPOT_NOT_FOUND -> Outcome.NOT_FOUND;
                 default -> Outcome.DOMAIN_FAILURE;
@@ -85,6 +87,8 @@ public class CommunityClaimMetrics {
         INTEGRITY_CONFLICT("integrity_conflict"),
         EXPIRED("expired"),
         NOT_CLAIMABLE("not_claimable"),
+        ALREADY_GIVEN_BACK("already_given_back"),
+        LIMIT_REACHED("limit_reached"),
         OWNER_FORBIDDEN("owner_forbidden"),
         NOT_FOUND("not_found"),
         IDEMPOTENCY_CONFLICT("idempotency_conflict"),

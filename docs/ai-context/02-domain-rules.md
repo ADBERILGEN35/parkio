@@ -128,6 +128,12 @@ an unknown id; a spot that was public and has ended keeps `SPOT_NOT_CLAIMABLE`,
 `SPOT_EXPIRED` or `SPOT_NOT_VERIFIABLE`. The driver who claimed a spot can still
 open it, as taken, with their parking record.
 
+Leaving within 5 minutes of a claim gives the spot back, whether the driver cancels
+the parking record or completes it: the spot is listed again and the rewards of the
+claim are reversed. The same driver cannot claim that spot again. An account claims
+at most 6 spots in any 60 minutes and 20 in any 24 hours, counted whatever became of
+them (`parkio.parking.claim.*`, owner decision 2026-12-24).
+
 Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
 owner pays the documented penalty when a **human moderator rejects, through a case, a spot
 that was published** (visible to other users at some point), whatever opened the case (a

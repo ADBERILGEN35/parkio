@@ -284,6 +284,8 @@ public class ParkingController {
                                     value = CommunityClaimOpenApiExamples.SPOT_EXPIRED),
                             @ExampleObject(name = "spotNotClaimable",
                                     value = CommunityClaimOpenApiExamples.SPOT_NOT_CLAIMABLE),
+                            @ExampleObject(name = "spotAlreadyGivenBack",
+                                    value = CommunityClaimOpenApiExamples.SPOT_ALREADY_GIVEN_BACK),
                             @ExampleObject(name = "activeSessionExists",
                                     value = CommunityClaimOpenApiExamples.ACTIVE_SESSION_EXISTS),
                             @ExampleObject(name = "idempotencyConflict",
@@ -293,12 +295,21 @@ public class ParkingController {
                             @ExampleObject(name = "genericConflict",
                                     value = CommunityClaimOpenApiExamples.GENERIC_CONFLICT)
                     })),
-            @ApiResponse(responseCode = "429", description = "Gateway rate limit exceeded",
-                    headers = @Header(name = "Cache-Control",
-                            schema = @Schema(type = "string", example = "no-store")),
-                    content = @Content(schema = @Schema(implementation = ApiError.class),
-                            examples = @ExampleObject(name = "rateLimited",
-                                    value = CommunityClaimOpenApiExamples.RATE_LIMITED))),
+            @ApiResponse(responseCode = "429",
+                    description = "The account's claim limit is reached, or the gateway's rate limit is exceeded",
+                    headers = {
+                            @Header(name = "Cache-Control",
+                                    schema = @Schema(type = "string", example = "no-store")),
+                            @Header(name = "Retry-After",
+                                    description = "Whole seconds until the next claim can succeed",
+                                    schema = @Schema(type = "integer", example = "1260"))
+                    },
+                    content = @Content(schema = @Schema(implementation = ApiError.class), examples = {
+                            @ExampleObject(name = "claimLimitReached",
+                                    value = CommunityClaimOpenApiExamples.CLAIM_LIMIT_REACHED),
+                            @ExampleObject(name = "rateLimited",
+                                    value = CommunityClaimOpenApiExamples.RATE_LIMITED)
+                    })),
             @ApiResponse(responseCode = "500", description = "Unexpected server failure",
                     headers = @Header(name = "Cache-Control",
                             schema = @Schema(type = "string", example = "no-store")),

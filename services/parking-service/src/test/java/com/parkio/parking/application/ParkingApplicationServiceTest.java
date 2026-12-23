@@ -42,6 +42,8 @@ import com.parkio.parking.domain.LegalStatus;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSession;
+import com.parkio.parking.domain.ParkingSessionCompletionReason;
+import com.parkio.parking.domain.ParkingSessionStatus;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotSearchLog;
 import com.parkio.parking.domain.ParkingSpotStatus;
@@ -164,20 +166,21 @@ class ParkingApplicationServiceTest {
     }
 
     /**
-     * Mirrors ParkingSessionService for claim records: one active record per user, one undo per user and
-     * spot, cancel at the clock's instant.
+     * Mirrors ParkingSessionService for claim records: a spot the user gave back is refused, a record ends
+     * at the clock's instant, and leaving one inside its undo window cancels it.
      */
     private void stubClaimRecords() {
         when(parkingSessions.startCommunityClaimSession(any(), any(), anyDouble(), anyDouble(), any(), any()))
                 .thenAnswer(invocation -> {
                     UUID user = invocation.getArgument(0);
                     UUID spotId = invocation.getArgument(1);
-                    Instant until = invocation.getArgument(4);
-                    boolean undoneBefore = claimRecords.values().stream().anyMatch(s -> s.getUserId().equals(user)
-                            && spotId.equals(s.getCommunitySpotId()) && s.getClaimUndoneAt() != null);
+                    if (claimRecords.values().stream().anyMatch(s -> s.getUserId().equals(user)
+                            && spotId.equals(s.getCommunitySpotId()) && s.getClaimUndoneAt() != null)) {
+                        throw new ParkingException(ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+                    }
                     ParkingSession session = ParkingSession.startCommunityClaim(user, spotId,
                             invocation.getArgument(2), invocation.getArgument(3),
-                            undoneBefore ? null : until, invocation.getArgument(5));
+                            invocation.getArgument(4), invocation.getArgument(5));
                     claimRecords.put(session.getId(), session);
                     return session;
                 });
@@ -189,14 +192,23 @@ class ParkingApplicationServiceTest {
                     .reduce((first, second) -> second);
         });
         when(parkingSessions.cancelSession(any(), any())).thenAnswer(invocation -> {
-            ParkingSession session = claimRecords.get(invocation.<UUID>getArgument(1));
-            if (session == null || !session.getUserId().equals(invocation.getArgument(0))) {
-                throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_FOUND);
-            }
-            if (!session.isActive()) {
-                throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_ACTIVE);
-            }
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
             session.cancel(clock.instant());
+            return session;
+        });
+        when(parkingSessions.completeSession(any(), any())).thenAnswer(invocation -> {
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
+            session.complete(clock.instant(), ParkingSessionCompletionReason.MANUAL);
+            return session;
+        });
+        when(parkingSessions.completeOrCancelUndoableClaim(any(), any())).thenAnswer(invocation -> {
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
+            Instant now = clock.instant();
+            if (session.isClaimUndoableAt(now)) {
+                session.cancel(now);
+            } else {
+                session.complete(now, ParkingSessionCompletionReason.MANUAL);
+            }
             return session;
         });
         when(parkingSessions.recordClaimUndone(any(), any())).thenAnswer(invocation -> {
@@ -204,6 +216,17 @@ class ParkingApplicationServiceTest {
             session.markClaimUndone(invocation.getArgument(1));
             return session;
         });
+    }
+
+    private ParkingSession claimRecord(UUID user, UUID sessionId) {
+        ParkingSession session = claimRecords.get(sessionId);
+        if (session == null || !session.getUserId().equals(user)) {
+            throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_FOUND);
+        }
+        if (!session.isActive()) {
+            throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_ACTIVE);
+        }
+        return session;
     }
 
     private static ExposureShadowOrchestrator disabledExposureShadow() {
@@ -2463,27 +2486,70 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void anotherDriverMayClaimAfterAnUndoAndTheSameDriverGetsNoSecondUndo() {
+    void afterAnUndoOthersMayClaimTheSpotAndTheSameDriverMayNot() {
         UUID claimer = UUID.randomUUID();
         ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
         SpotView first = service.claimSpotWithRecord(spot.id(), claimer);
         service.cancelParkingSession(claimer, first.parkingSessionId());
 
-        SpotView again = service.claimSpotWithRecord(spot.id(), claimer);
-        assertThat(again.claimUndoableUntil()).isNull();
-        service.cancelParkingSession(claimer, again.parkingSessionId());
-        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+        for (int driver = 0; driver < 2; driver++) {
+            UUID other = UUID.randomUUID();
+            SpotView claim = service.claimSpotWithRecord(spot.id(), other);
+            assertThat(claim.claimUndoableUntil()).isNotNull();
+            service.cancelParkingSession(other, claim.parkingSessionId());
+        }
 
-        ParkingSpot other = createPublishedSpot(UUID.randomUUID());
-        SpotView firstOther = service.claimSpotWithRecord(other.id(), claimer);
-        service.cancelParkingSession(claimer, firstOther.parkingSessionId());
-        UUID secondClaimer = UUID.randomUUID();
-        SpotView secondClaim = service.claimSpotWithRecord(other.id(), secondClaimer);
-        assertThat(secondClaim.claimUndoableUntil()).isNotNull();
-        service.cancelParkingSession(secondClaimer, secondClaim.parkingSessionId());
-
-        assertThat(spots.byId.get(other.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotClaimUndoneEvent).hasSize(3);
+        assertErrorCode(() -> service.claimSpotWithRecord(spot.id(), claimer),
+                ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+    }
+
+    @Test
+    void leavingInsideTheWindowGivesTheSpotBackAsACancelDoes() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        clock.set(claim.claimUndoableUntil().minusMillis(1));
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.CANCELLED);
+        assertThat(ended.getClaimUndoneAt()).isEqualTo(ended.getEndedAt());
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotClaimUndoneEvent).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotClaimUndoneEvent.class,
+                        event -> assertThat(event.claimedAt()).isEqualTo(NOW));
+        assertThat(outcomeTriggers.withdrawn).hasSize(1);
+    }
+
+    @Test
+    void leavingAtTheEndOfTheWindowCompletesTheRecordAndTheSpotStaysTaken() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        clock.set(claim.claimUndoableUntil());
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.COMPLETED);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+        assertThat(outbox.events).noneMatch(e -> e instanceof ParkingSpotClaimUndoneEvent);
+    }
+
+    /** The record of a claim made before the switch still names its window. */
+    @Test
+    void withTheUndoSwitchedOffLeavingInsideAStoredWindowCompletesTheRecord() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        rules = new SpotRuleSettings(false, Duration.ZERO, true, true);
+        buildService();
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.COMPLETED);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
     }
 
     @Test

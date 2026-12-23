@@ -575,12 +575,12 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 ## ParkingSpotClaimUndoneEvent
 
-- **Producer:** `parking-service`, once, when the claimer cancels the parking record of a claim
-  strictly before its undo window ends (`parkio.parking.claim.undo-window`, default `PT5M`, never
-  past the spot's expiry; `PT0S` turns it off) and the spot is listed again with its original
-  expiry. Not emitted when the cancel keeps the spot taken: its lifetime ended, a moderator's
-  rejection or the owner's suspension was recorded on it after the claim, or this user already
-  took back a claim on this spot once.
+- **Producer:** `parking-service`, once, when the claimer ends the parking record of a claim, by
+  cancel or by complete, strictly before its undo window ends
+  (`parkio.parking.claim.undo-window`, default `PT5M`, never past the spot's expiry; `PT0S` turns it
+  off) and the spot is listed again with its original expiry. Not emitted when the spot stays
+  taken: its lifetime ended, or a moderator's rejection or the owner's suspension was recorded on
+  it after the claim.
 - **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (takes back the rewards of
   the claim it names); `moderation-service` (removes the end recorded for the claim);
   `notification-service` (one notice to the spot's owner, none to the claimer: see
@@ -599,10 +599,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | When the claim was taken back. |
 
 - **Version:** 1. **Compatibility:** append-only.
-- **"Once" lasts as long as the parking record:** the earlier undo is remembered in that record. A driver
-  who deletes the cancelled record and claims the same spot again can take that claim back too, so a
-  consumer can see this event more than once for one spot and claimer, each with its own `claimedAt`
-  (owner decision D-H3, changed 2026-12-23).
+- **Once per spot and claimer:** a driver who gave a spot back cannot claim it again, also after deleting
+  the parking record (owner decision 2026-12-24). Events from before that rule can name the same spot
+  and claimer more than once, each with its own `claimedAt`.
 
 ## ParkingSessionStartedEvent
 

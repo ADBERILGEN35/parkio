@@ -9,6 +9,10 @@ public enum ParkingErrorCode {
     ALREADY_VERIFIED,
     SPOT_NOT_VERIFIABLE,
     SPOT_NOT_CLAIMABLE,
+    /** The caller claimed this spot before and gave it back: they may not claim it again. */
+    SPOT_ALREADY_GIVEN_BACK,
+    /** The caller claimed as many spots as an account may in an hour or a day. */
+    CLAIM_LIMIT_REACHED,
     SPOT_EXPIRED,
     PARKING_SESSION_NOT_FOUND,
     PARKING_SESSION_NOT_ACTIVE,

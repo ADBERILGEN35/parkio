@@ -71,6 +71,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
         processor = new ParkingSessionStaleRowProcessor(repository, outbox, policy);
         service = new ParkingSessionService(
                 repository,
+                new FakeParkingSpotClaimRepository(),
                 outbox,
                 new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
@@ -150,7 +151,8 @@ class ParkingSessionStaleLifecycleHardeningTest {
         when(rows.tryAutoComplete(second.getId(), NOW)).thenReturn(true, false);
         when(rows.trySendReminder(first.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenThrow(failure);
         when(rows.trySendReminder(second.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenReturn(true, false);
-        return new ParkingSessionService(sessions, outbox, mock(ParkingOwnerFence.class),
+        return new ParkingSessionService(sessions, new FakeParkingSpotClaimRepository(), outbox,
+                mock(ParkingOwnerFence.class),
                 Clock.fixed(NOW, ZoneOffset.UTC), ParkingSessionStalePolicy.defaults(), properties, metrics, rows);
     }
 

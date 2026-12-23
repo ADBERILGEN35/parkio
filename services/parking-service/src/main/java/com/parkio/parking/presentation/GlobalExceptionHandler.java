@@ -1,16 +1,19 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.domain.exception.ClaimLimitReachedException;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.idempotency.IdempotencyException;
 import com.parkio.platform.api.ApiError;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -51,7 +54,18 @@ public class GlobalExceptionHandler {
         ParkingErrorCode code = ex.errorCode();
         HttpStatus status = statusFor(code);
         ApiError body = ApiError.of(code.name(), ex.getMessage(), clock.instant());
+        if (ex instanceof ClaimLimitReachedException limited) {
+            return ResponseEntity.status(status)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wholeSecondsUp(limited.retryAfter())))
+                    .body(body);
+        }
         return ResponseEntity.status(status).body(body);
+    }
+
+    /** {@code Retry-After} in whole seconds, rounded up and at least one. */
+    private static long wholeSecondsUp(Duration wait) {
+        long seconds = wait.getSeconds() + (wait.getNano() > 0 ? 1 : 0);
+        return Math.max(1, seconds);
     }
 
     @ExceptionHandler(IdempotencyException.class)
@@ -207,9 +221,10 @@ public class GlobalExceptionHandler {
             case RANKING_EVALUATION_EXPIRED -> HttpStatus.GONE;
             case ILLEGAL_SPOT_REJECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
             case OWNER_CANNOT_VERIFY, OWNER_CANNOT_CLAIM, FORBIDDEN -> HttpStatus.FORBIDDEN;
-            case ALREADY_VERIFIED, SPOT_NOT_VERIFIABLE, SPOT_NOT_CLAIMABLE, SPOT_EXPIRED,
+            case ALREADY_VERIFIED, SPOT_NOT_VERIFIABLE, SPOT_NOT_CLAIMABLE, SPOT_ALREADY_GIVEN_BACK, SPOT_EXPIRED,
                     PARKING_SESSION_NOT_ACTIVE, PARKING_SESSION_NOT_TERMINAL,
                     ACTIVE_PARKING_SESSION_EXISTS, MEDIA_ALREADY_USED -> HttpStatus.CONFLICT;
+            case CLAIM_LIMIT_REACHED -> HttpStatus.TOO_MANY_REQUESTS;
             case MISSING_USER_ID -> HttpStatus.UNAUTHORIZED;
             case MEDIA_ACCESS_UNAVAILABLE, RECOMMENDATION_INVENTORIES_UNAVAILABLE ->
                     HttpStatus.SERVICE_UNAVAILABLE;

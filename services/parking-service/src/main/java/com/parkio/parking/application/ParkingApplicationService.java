@@ -521,7 +521,7 @@ public class ParkingApplicationService {
 
     /**
      * A non-owner claims a listed spot, marking it filled and starting the claimer's COMMUNITY parking
-     * record. The answer links that record and says until when cancelling it re-opens the spot: the
+     * record. The answer links that record and says until when ending it re-opens the spot: the
      * undo window from now, never past the spot's own expiry.
      */
     public SpotView claimSpotWithRecord(UUID spotId, UUID claimerUserId) {
@@ -578,14 +578,29 @@ public class ParkingApplicationService {
      * recorded on it meanwhile keeps it taken.
      */
     public ParkingSession cancelParkingSession(UUID userId, UUID sessionId) {
-        ParkingSession cancelled = parkingSessions.cancelSession(userId, sessionId);
-        if (!rules.claimUndoEnabled() || !cancelled.cancelledInsideClaimUndoWindow()) {
-            return cancelled;
+        return takeClaimBackIfUndoable(parkingSessions.cancelSession(userId, sessionId));
+    }
+
+    /**
+     * Ends the caller's parking record ("I left"). Inside the undo window of a claim that is giving the spot
+     * back: the record is cancelled and everything happens as in {@link #cancelParkingSession}, otherwise a
+     * driver could take a spot, end the record at once and keep the reward and the spot off the map.
+     */
+    public ParkingSession completeParkingSession(UUID userId, UUID sessionId) {
+        if (!rules.claimUndoEnabled()) {
+            return parkingSessions.completeSession(userId, sessionId);
         }
-        Instant now = cancelled.getEndedAt();
-        return reopenClaimedSpot(cancelled, now)
-                ? parkingSessions.recordClaimUndone(cancelled, now)
-                : cancelled;
+        return takeClaimBackIfUndoable(parkingSessions.completeOrCancelUndoableClaim(userId, sessionId));
+    }
+
+    private ParkingSession takeClaimBackIfUndoable(ParkingSession ended) {
+        if (!rules.claimUndoEnabled() || !ended.cancelledInsideClaimUndoWindow()) {
+            return ended;
+        }
+        Instant now = ended.getEndedAt();
+        return reopenClaimedSpot(ended, now)
+                ? parkingSessions.recordClaimUndone(ended, now)
+                : ended;
     }
 
     private boolean reopenClaimedSpot(ParkingSession cancelled, Instant now) {

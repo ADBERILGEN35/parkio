@@ -38,6 +38,15 @@ now atomically creates an ACTIVE `COMMUNITY` parking session for the authenticat
 spot transition to `FILLED`, parking session, status history, unchanged `ParkingSpotClaimed`
 outbox event, and idempotency record commit or roll back together in one local transaction.
 
+Leaving within the undo window (`claimUndoableUntil`, 5 minutes) gives the spot back, whether the
+driver cancels the record or completes it: the record is `CANCELLED`, the spot is listed again and
+`ParkingSpotClaimUndone` reverses both rewards. The same driver cannot claim that spot again
+(`409 SPOT_ALREADY_GIVEN_BACK`). An account claims at most 6 spots in any 60 minutes and 20 in any
+24 hours, whatever became of them; one more is refused with `429 CLAIM_LIMIT_REACHED` and
+`Retry-After`. `parking_spot_claims` holds one row per claim for that, because people may delete
+their parking records; a row goes two days after the claim (`RetentionCleanupJob`) and with the
+account.
+
 The repository has no general-purpose rollout toggle suitable for this invariant-changing flow.
 Production deployment must therefore be coordinated so every client allowed to invoke community
 claim can restore an active session before this backend behavior is exposed. Rollback must also
@@ -119,6 +128,9 @@ Configuration:
 | `parkio.parking.session.notification-enabled` | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED` | `true` |
 | `parkio.parking.session.retention-enabled` | `PARKIO_PARKING_SESSION_RETENTION_ENABLED` | `false` |
 | `parkio.parking.session.retention-after` | `PARKIO_PARKING_SESSION_RETENTION_AFTER` | `P365D` |
+| `parkio.parking.claim.undo-window` | `PARKIO_PARKING_CLAIM_UNDO_WINDOW` | `PT5M` |
+| `parkio.parking.claim.max-per-hour` | `PARKIO_PARKING_CLAIM_MAX_PER_HOUR` | `6` |
+| `parkio.parking.claim.max-per-day` | `PARKIO_PARKING_CLAIM_MAX_PER_DAY` | `20` |
 | `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` |
 | `parkio.parking.retention.ended-spots-dry-run` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN` | `true` |
 | `parkio.parking.retention.ended-spots` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS` | `P365D` |

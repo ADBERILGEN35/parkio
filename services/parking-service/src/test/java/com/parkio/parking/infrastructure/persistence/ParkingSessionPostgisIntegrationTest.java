@@ -1551,7 +1551,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.class,
                 claimerId);
         assertThat(communitySessionId).isNotNull();
-        transitionApi(claimerId, communitySessionId, "complete").andExpect(status().isOk());
+        // Past the undo window: ending the record earlier would give the spot back.
+        jdbc.update("UPDATE parking_sessions SET claim_undo_until = started_at WHERE id = ?", communitySessionId);
+        transitionApi(claimerId, communitySessionId, "complete")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         UUID completedId = UUID.randomUUID();
         UUID cancelledId = UUID.randomUUID();

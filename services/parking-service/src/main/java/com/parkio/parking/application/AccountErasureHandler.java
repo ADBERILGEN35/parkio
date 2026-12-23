@@ -111,6 +111,7 @@ public class AccountErasureHandler {
         ownerFence.holdForErasure(authUserId);
         tombstones.save(new ErasedUserTombstoneEntity(authUserId, clock.instant()));
         jdbc.update("DELETE FROM parking_sessions WHERE user_id = ?", authUserId);
+        jdbc.update("DELETE FROM parking_spot_claims WHERE user_id = ?", authUserId);
         jdbc.update("DELETE FROM parking_spot_search_logs WHERE searcher_user_id = ?", authUserId);
         jdbc.update("DELETE FROM parking_spot_view_logs WHERE viewer_user_id = ?", authUserId);
         jdbc.update("DELETE FROM parking_spot_verifications WHERE verifier_user_id = ?", authUserId);

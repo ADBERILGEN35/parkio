@@ -423,10 +423,12 @@ YAML_PINNED = {
         "PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
-        # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the
-        # owner's open spots, a rejection after the spot ended is confirmed.
+        # Community spot rules: one report hides a spot (off), claim undo window, claims per hour and
+        # day, a suspension ends the owner's open spots, a rejection after the spot ended is confirmed.
         "PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES",
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
+        "PARKIO_PARKING_CLAIM_MAX_PER_HOUR",
+        "PARKIO_PARKING_CLAIM_MAX_PER_DAY",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
         # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
