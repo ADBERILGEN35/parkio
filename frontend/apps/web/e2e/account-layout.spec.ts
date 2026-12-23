@@ -1,0 +1,81 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+
+/** The API of a signed-in driver, of a suspended one, or (`null`) of a visitor. */
+async function mockApi(page: Page, status: 'ACTIVE' | 'SUSPENDED' | null, locale: 'tr' | 'en') {
+  const me = { id: USER_ID, email: 'tester@parkio.dev', status, roles: ['USER'] };
+  await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
+  await page.route((url) => url.hostname !== 'localhost', (route) => route.abort());
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api\/v1/, '');
+    const json = (data: unknown, httpStatus = 200) =>
+      route.fulfill({ status: httpStatus, contentType: 'application/json', body: JSON.stringify(data) });
+    if (path === '/auth/refresh-token' && status) {
+      return json({
+        accessToken: 'access-user',
+        tokenType: 'Bearer',
+        accessTokenExpiresAt: '2999-01-01T00:00:00Z',
+        refreshTokenExpiresAt: '2999-01-01T00:00:00Z',
+        user: me,
+      });
+    }
+    if (path === '/auth/refresh-token') return json({ code: 'INVALID_TOKEN', message: 'No session' }, 401);
+    if (path === '/auth/me') return json(me);
+    if (path === '/users/me') {
+      return json({
+        id: USER_ID,
+        authUserId: USER_ID,
+        email: me.email,
+        displayName: 'Tester',
+        phoneNumber: null,
+        city: null,
+        status: 'ACTIVE',
+        createdAt: '2026-01-01T09:00:00Z',
+      });
+    }
+    if (path === '/users/me/preferences') {
+      return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: locale });
+    }
+    if (path === '/users/me/stats') {
+      return json({ trustScore: 72, trustBand: 'HIGH_TRUST', totalPoints: 10, currentLevel: 1 });
+    }
+    if (path === '/users/me/smart-return') {
+      return json({
+        enabled: true,
+        homeLatitude: 37.7383,
+        homeLongitude: 37.0233,
+        homeLabel: 'Onikişubat, Kahramanmaraş',
+        defaultReturnTime: '18:30:00',
+        reminderLeadMinutes: 15,
+        lastPromptDate: null,
+        todayStatus: 'UNKNOWN',
+        todayExpectedReturnAt: null,
+        todayReturnCheckCompletedAt: null,
+        todayNotificationSentAt: null,
+        todayDate: null,
+      });
+    }
+    if (path === '/notifications/me') return json([]);
+    if (path === '/notifications/me/unread-count') return json({ count: 0 });
+    return json({ code: 'NOT_MOCKED', message: path }, 404);
+  });
+}
+
+test.describe('Texts and forms of the account pages on narrow screens', () => {
+  test('Smart Return keeps its form inside the card with a long home label', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await mockApi(page, 'ACTIVE', 'tr');
+    await page.goto('/profile?section=smart-return');
+    await page.getByRole('button', { name: /ayarları/i }).click();
+    const form = page.locator('fieldset');
+    await expect(form).toContainText('Onikişubat, Kahramanmaraş');
+
+    const { width, room } = await form.evaluate((el) => ({
+      width: el.getBoundingClientRect().width,
+      room: el.parentElement!.clientWidth,
+    }));
+    expect(width).toBeLessThanOrEqual(room);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+});
