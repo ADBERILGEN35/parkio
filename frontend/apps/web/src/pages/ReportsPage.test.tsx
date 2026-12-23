@@ -374,24 +374,106 @@ describe('ReportsPage', () => {
     renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: [address] });
 
     const appeal = await screen.findByRole('button', { name: 'Appeal this decision' });
+    await screen.findByText('Fake photo');
     if (address === '/reports') {
       expect(scrolled).toEqual([]);
       await user.click(appeal);
     }
     const card = screen.getByRole('region', { name: 'Appeal a moderation decision' });
     await waitFor(() => expect(card).toHaveFocus());
-    expect(scrolled).toEqual([card]);
+    // Twice when the reports came after the decision.
+    expect(new Set(scrolled)).toEqual(new Set([card]));
 
     // Pressed again after scrolling back up.
+    scrolled.length = 0;
     await user.click(appeal);
     expect(card).toHaveFocus();
-    expect(scrolled).toEqual([card, card]);
+    expect(scrolled).toEqual([card]);
 
     await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
     await user.click(screen.getByRole('button', { name: 'Send without a note' }));
     expect(await screen.findByText(/Appeal submitted/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit appeal' })).not.toBeInTheDocument();
     expect(card).toHaveFocus();
+  });
+
+  /** Records what is scrolled to, and holds the answer to `path` back until it is let go. */
+  function holdRead(path: string, answer: object[]) {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(`${API_BASE}${path}`, async () => {
+        await held;
+        return HttpResponse.json(answer);
+      }),
+    );
+    return { scrolled, release };
+  }
+
+  it.each([
+    ['another control', 'link'],
+    ['where the opening of the page has put it', 'heading'],
+  ] as const)('opens the appeal of a notification late while the focus is on %s', async (_where, role) => {
+    useReportsHandlers([report]);
+    const { scrolled, release } = holdRead('/moderation/cases/me', [appealableDecision]);
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
+    });
+    await screen.findByText('Fake photo');
+    const link = screen.getAllByRole('link')[0]!;
+    if (role === 'link') link.focus();
+    else act(() => focusPageContent());
+    release();
+
+    expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
+    const card = screen.getByRole('region', { name: 'Appeal a moderation decision' });
+    expect(role === 'link' ? link : card).toHaveFocus();
+    expect(scrolled).toEqual(role === 'link' ? [] : [card]);
+  });
+
+  it.each([
+    ['comes back to the appeal', true],
+    ['stays where the user has gone', false],
+  ])('%s when the reports above it arrive last', async (_what, stays) => {
+    useReportsHandlers([], [appealableDecision]);
+    const { scrolled, release } = holdRead('/moderation/reports/me', [report]);
+    renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
+    });
+    const card = screen.getByRole('region', { name: 'Appeal a moderation decision' });
+    await waitFor(() => expect(card).toHaveFocus());
+    expect(scrolled).toEqual([card]);
+
+    if (!stays) screen.getByRole('button', { name: 'Appeal this decision' }).focus();
+    release();
+    await screen.findByText('Fake photo');
+    expect(scrolled).toEqual(stays ? [card, card] : [card]);
+  });
+
+  it('follows the address to the decision of the next notification, once', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision, spotDecision]);
+    const { router } = renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
+    });
+    expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
+
+    await act(() => router.navigate(`/reports?caseId=${SPOT_DECISION_CASE_ID}`));
+    expect(await screen.findByLabelText('Case id')).toHaveValue(SPOT_DECISION_CASE_ID);
+
+    // The address stays; what the user picks counts from here on.
+    await user.click(screen.getAllByRole('button', { name: 'Appeal this decision' })[0]!);
+    expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
   });
 
   it('opens no form for the decision of a notification that cannot be appealed', async () => {

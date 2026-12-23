@@ -8,7 +8,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { focusTarget } from '@/components/routeFocus';
+import { focusTarget, isFocusLost } from '@/components/routeFocus';
 import { reportsKeys } from '@/data/keys';
 import { useCasesAboutMeQuery, useMyReportsQuery } from '@/data/hooks/useReportsQueries';
 import { AppealForm } from '@/features/appeals/AppealForm';
@@ -22,12 +22,21 @@ export function ReportsPage() {
   const cases = useCasesAboutMeQuery();
   // `null` until a case is picked: by the user, or by a notification's `?caseId=` once it is known
   // that the decision can be appealed. From then on the form stays, whatever a later read says: it
-  // holds the typed note, and the reason when the appeal is refused.
-  const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
+  // holds the typed note, and the reason when the appeal is refused. An address picks once.
+  const [picked, setPicked] = useState<{
+    caseId: string | null;
+    address: string | null;
+    byUser: boolean;
+  } | null>(null);
   const requestedCaseId = searchParams.get('caseId');
-  if (!picked && cases.data?.some((item) => item.id === requestedCaseId && item.appealable)) {
-    setPicked({ caseId: requestedCaseId });
+  if (
+    picked?.address !== requestedCaseId &&
+    cases.data?.some((item) => item.id === requestedCaseId && item.appealable)
+  ) {
+    setPicked({ caseId: requestedCaseId, address: requestedCaseId, byUser: false });
   }
+  const pick = (caseId: string | null) =>
+    setPicked({ caseId, address: requestedCaseId, byUser: true });
   const selectedCaseId = picked?.caseId ?? null;
   const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
   const appealRef = useRef<HTMLDivElement>(null);
@@ -38,9 +47,19 @@ export function ReportsPage() {
   useEffect(() => {
     const appeal = appealRef.current;
     if (!picked || !appeal) return;
+    // Opened by the address, late perhaps: only while the focus is where the page's opening left it.
+    if (!picked.byUser && !isFocusLost() && !document.activeElement?.matches('.parkio-route-focus')) return;
     appeal.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     focusTarget(appeal);
   }, [picked]);
+
+  // The reports stand above it on a phone: arriving later, they push it out of sight again.
+  const reportsPending = useMyReportsQuery().isPending;
+  useEffect(() => {
+    const appeal = appealRef.current;
+    if (reportsPending || !appeal || document.activeElement !== appeal) return;
+    appeal.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [reportsPending]);
 
   return (
     <PageShell title={t('reports.title')}>
@@ -50,7 +69,7 @@ export function ReportsPage() {
             query={cases}
             selectedCaseId={selectedCaseId}
             onAppeal={(caseId) => {
-              setPicked({ caseId });
+              pick(caseId);
               setSubmittedAppeal(null);
             }}
           />
@@ -69,7 +88,7 @@ export function ReportsPage() {
             caseId={selectedCaseId}
             submittedAppeal={submittedAppeal}
             onSubmitted={(appeal) => {
-              setPicked({ caseId: null });
+              pick(null);
               setSubmittedAppeal(appeal);
             }}
           />
