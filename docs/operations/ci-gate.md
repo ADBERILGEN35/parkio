@@ -87,7 +87,7 @@ or job that no longer exists fails the gate as stale, unless it has a `transitio
   the invite-production dispatch-only jobs, the scheduled staging restore, and CodeQL while
   `CODEQL_ENABLED` is off.
 - `evidence`: a log pattern whose numbers are summed, and a minimum. Today:
-  - Image build dependency cache tests: unittest's `Ran N tests`, at least 31 (#638, #653). The
+  - Image build dependency cache tests: unittest's `Ran N tests`, at least 36 (#638, #653, #1120). The
     suite requires its minimum to be its own test count, so a change that adds a test raises the
     minimum in the same pull request. Dropping one takes two ([above](#the-base-branch-decides)).
   - Backend unit tests: `Unit test evidence: N tests`, printed by `scripts/ci/junit_summary.py`
