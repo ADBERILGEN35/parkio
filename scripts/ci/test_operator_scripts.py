@@ -58,7 +58,8 @@ class OperatorScriptsTest(unittest.TestCase):
         env_file = self.folder / "env"
         env_file.write_text("A=1\nPARKIO_ALERT_SLACK_WEBHOOK_URL=\nB=2\n", encoding="utf-8", newline="\n")
         source = self.folder / "in"
-        source.write_text(WEBHOOK + "\n", encoding="utf-8", newline="\n")
+        # A pasted address can arrive wrapped over two lines.
+        source.write_text(WEBHOOK.replace("/B000", "/\nB000") + "\n", encoding="utf-8", newline="\n")
 
         run, log = self.run_script(root / "scripts/install-civo-alert-slack-webhook.sh", source.as_posix(),
                                    PARKIO_ENV_FILE=env_file.as_posix())
@@ -142,7 +143,7 @@ class OperatorScriptsTest(unittest.TestCase):
     # --- the clean-up of the test accounts ---------------------------------------------------------------------
 
     def test_the_cleanup_deletes_every_row_that_refers_to_a_spot_or_a_profile_first(self):
-        script = (ROOT / "scripts/cleanup-real-e2e.sh").read_text(encoding="utf-8")
+        script = re.sub(r"--[ \t][^\n]*", "", (ROOT / "scripts/cleanup-real-e2e.sh").read_text(encoding="utf-8"))
         for service, parent in (("parking", "parking_spots"), ("parking", "outcome_history"), ("user", "user_profiles"),
                                 ("media", "media_files"), ("auth", "auth_users")):
             children = self.children(service, parent)

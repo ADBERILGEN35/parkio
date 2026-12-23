@@ -35,7 +35,7 @@ fi
 python3 - "$ENVF" "$SRC" "$CHANNEL" <<'PY'
 import re, sys
 from pathlib import Path
-envf, url, channel = Path(sys.argv[1]), Path(sys.argv[2]).read_text().strip(), sys.argv[3]
+envf, url, channel = Path(sys.argv[1]), "".join(Path(sys.argv[2]).read_text().split()), sys.argv[3]
 text = envf.read_text()
 updates = {
     "PARKIO_ALERT_SLACK_WEBHOOK_URL": url,
