@@ -42,6 +42,7 @@
   "mapSelection": {
     "community": "Seçilen topluluk park yeri: {{address}}",
     "municipal": "Seçilen belediye tesisi: {{name}}",
+    "carPark": "Seçilen otopark: {{name}}",
     "parkedCar": "Seçilen park edilmiş araç konumu"
   },
   "layers": {

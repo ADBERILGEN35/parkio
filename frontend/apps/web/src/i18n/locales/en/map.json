@@ -42,6 +42,7 @@
   "mapSelection": {
     "community": "Selected community spot: {{address}}",
     "municipal": "Selected municipal facility: {{name}}",
+    "carPark": "Selected car park: {{name}}",
     "parkedCar": "Selected parked car location"
   },
   "layers": {
