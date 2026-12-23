@@ -165,17 +165,15 @@ updates:
       # TypeScript 7: the installed typescript-eslint cannot load it (#277).
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Vite 8: Vitest 3 and @vitejs/plugin-react 4 do not accept it, @vitejs/plugin-react 6 does not
-      # work with Vite 6 (#275), and the web build stops in our own `vite-plugins/mapWorker.ts`. They
-      # move together.
+      # Vite 8: @vitejs/plugin-react 4 does not accept it, @vitejs/plugin-react 6 does not work with
+      # Vite 6 (#275), and the web build stops in our own `vite-plugins/mapWorker.ts`. They move
+      # together.
       - dependency-name: "vite"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitejs/plugin-react"
         update-types: ["version-update:semver-major"]
       # Vitest 5 fails the type check of the web tests (#884), and jest-dom 8 needs Vitest 5 (#885).
-      # Vitest 3 has GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8 (moderate) and brings tinypool 1
-      # (GHSA-85c8-ppgw-ccpr and GHSA-5gmw-xhrv-c9v3, critical). Vitest 4.1.12 has none of them and
-      # accepts Vite 6; it has not been tried.
+      # Vitest 4.1.12 has none of the known vulnerabilities of Vitest 3 and accepts Vite 6.
       # msw 3 fails the type check and the web tests.
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]

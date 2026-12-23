@@ -11,6 +11,11 @@ export default defineConfig({
     },
   },
   test: {
+    // Every test starts with the real functions (restoreMocks) and without the calls of an earlier test
+    // (clearMocks), or "was called" could pass wrongly: `vi.restoreAllMocks()` in a test file leaves the
+    // calls of a plain `vi.fn()`.
+    restoreMocks: true,
+    clearMocks: true,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
