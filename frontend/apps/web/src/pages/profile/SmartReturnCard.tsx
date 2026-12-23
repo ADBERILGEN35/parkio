@@ -33,6 +33,7 @@ import {
   createSmartReturnSettingsSchema,
   createSmartReturnTodaySchema,
 } from '@/lib/validation/smart-return-schemas';
+import { focusWhenReady } from './focusWhenReady';
 
 /** Benefits surfaced on the empty state so opting in reads as a feature, not a form. */
 const BENEFITS = [
@@ -704,7 +705,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
     setConfirming(false);
     // The button is disabled while the request runs, so the dialog's focus return missed it.
     const refocus = () =>
-      requestAnimationFrame(() => document.getElementById(DELETE_HOME_BUTTON_ID)?.focus());
+      focusWhenReady(() => document.getElementById(DELETE_HOME_BUTTON_ID), { onlyIfLost: true });
     // mutateAsync settles even when this control has unmounted (the settings view closes on success), and
     // when another account has signed in, which this is not to be told to.
     mutation.mutateAsync({ enabled: false, clearHome: true }).then(
