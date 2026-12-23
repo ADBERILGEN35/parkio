@@ -217,20 +217,21 @@ public class AccountErasureApplicationService {
         }
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountDeletionStatusView requestDeletion(UUID principalUserId, String password) {
         return requestDeletion(principalUserId, password, null);
     }
 
     /**
      * Starts the erasure of the principal's account once its password is confirmed, or returns the status of the
-     * erasure already requested.
+     * erasure already requested. The password is checked before the transaction, so that no connection waits for
+     * Redis or the hash.
      *
      * @param clientKey the gateway-resolved client of the request ({@code LoginClientKeys}); the password check is
      *     throttled for this (account, client) pair on the login throttle's budget (#563). Null or blank when
      *     unknown: the account's shared unknown-client pair is used.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountDeletionStatusView requestDeletion(UUID principalUserId, String password, String clientKey) {
         if (!enabled) {
             throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_DISABLED);
@@ -238,10 +239,23 @@ public class AccountErasureApplicationService {
         if (durableRecordingEnabled && durableStore == null) {
             throw new AuthException(AuthErrorCode.DURABLE_RECORDING_UNAVAILABLE);
         }
-        AuthUser user = users.findById(principalUserId)
+        AuthUser proven = users.findById(principalUserId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+        verifyPassword(proven, password, clientKey, clock.instant());
+        return requiresNew == null
+                ? startDeletion(proven)
+                : requiresNew.execute(status -> startDeletion(proven));
+    }
+
+    private AccountDeletionStatusView startDeletion(AuthUser proven) {
+        UUID principalUserId = proven.id();
         Instant now = erasureTime();
-        verifyPassword(user, password, clientKey, now);
+        AuthUser user = users.findByIdForUpdate(principalUserId)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+        // The password proven before the lock must still be the account's: a change or reset committed since wins.
+        if (!user.passwordHash().equals(proven.passwordHash())) {
+            throw new AuthException(AuthErrorCode.CONFLICT);
+        }
         var existing = requests.findFirstByAuthUserIdOrderByRequestedAtDesc(principalUserId);
         if (existing.isPresent()) {
             String status = existing.get().getStatus();

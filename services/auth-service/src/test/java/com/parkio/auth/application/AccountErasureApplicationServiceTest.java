@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -111,6 +112,7 @@ class AccountErasureApplicationServiceTest {
                 Set.of(new Role(UUID.randomUUID(), RoleName.USER)),
                 NOW);
         user.verifyEmail(NOW);
+        lenient().when(users.findByIdForUpdate(user.id())).thenReturn(Optional.of(user));
     }
 
     @Test
