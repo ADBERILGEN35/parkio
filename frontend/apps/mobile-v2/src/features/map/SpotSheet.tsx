@@ -147,6 +147,7 @@ function OpenSpotSheet({
 
         <SpotActions
           spotId={spot.id}
+          position={{ latitude: spot.latitude, longitude: spot.longitude }}
           variant="peek"
           viewerOwnsSpot={spot.viewerOwnsSpot}
           communityWarning={spot.communityWarning}
