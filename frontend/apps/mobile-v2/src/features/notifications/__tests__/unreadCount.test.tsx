@@ -17,6 +17,7 @@ import { useAppIconUnreadBadge } from '../unreadNotifications';
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => false }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/api', () => ({

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
@@ -12,7 +12,11 @@ import { ListRow } from '@/components/ui/ListRow';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { TrustRing, trustBandOf } from '@/components/ui/TrustRing';
 import { appConfig } from '@/config/env';
-import { myProfileQueryOptions, myStatsQueryOptions } from '@/data/query-options/me';
+import {
+  accountDeletionStatusQueryOptions,
+  myProfileQueryOptions,
+  myStatsQueryOptions,
+} from '@/data/query-options/me';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
@@ -42,6 +46,17 @@ export default function ProfileScreen() {
 
   const profile = useQuery(myProfileQueryOptions());
   const stats = useQuery(myStatsQueryOptions());
+  const deletionOffered = useQuery(accountDeletionStatusQueryOptions());
+  // The tab stays mounted, so a visit asks again only here; the first one asks by itself.
+  const askWhetherDeletionIsOffered = deletionOffered.refetch;
+  const deletionKnown = deletionOffered.data !== undefined;
+  const visited = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (visited.current && !deletionKnown) void askWhetherDeletionIsOffered({ cancelRefetch: false });
+      visited.current = true;
+    }, [askWhetherDeletionIsOffered, deletionKnown]),
+  );
   const unread = useUnreadNotificationCount();
 
   const roles = user?.roles ?? [];
@@ -145,6 +160,15 @@ export default function ProfileScreen() {
             <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={t('smartReturn.beta')} onPress={() => router.push('/(main)/smart-return')} />
           )}
           <ListRow icon="lock-outline" label={t('profile.menu.changePassword')} onPress={() => router.push('/(main)/profile/change-password')} />
+          {/* Only while the server offers deletion; no word about it otherwise. */}
+          {deletionKnown && (
+            <ListRow
+              icon="account-remove-outline"
+              label={t('accountDeletion.entry')}
+              onPress={() => router.push('/(main)/profile/delete-account')}
+              danger
+            />
+          )}
         </Card>
 
         {/* App */}
