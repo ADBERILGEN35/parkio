@@ -86,7 +86,7 @@ export default function ShareCameraScreen() {
       return;
     }
     if (result.status === 'error') {
-      toast.show(t('common.error.generic'), 'error');
+      toast.show(t(result.needsRestart ? 'share.gallery.needsRestart' : 'common.error.generic'), 'error');
       return;
     }
     setCaptured({

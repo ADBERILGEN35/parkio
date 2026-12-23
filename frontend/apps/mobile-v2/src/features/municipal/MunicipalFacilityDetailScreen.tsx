@@ -104,7 +104,9 @@ export function MunicipalFacilityDetailScreen() {
 
   const backToMap = useCallback(() => {
     trackProductEvent('returned_to_map');
-    router.replace('/(main)/(tabs)/map');
+    // Replacing would put a second map on the one this page was opened from.
+    if (router.canGoBack()) router.back();
+    else router.replace('/(main)/(tabs)/map');
   }, [router]);
 
   // The screen clock, anchored on when the detail arrived, ages a cached live answer (#669).
@@ -218,7 +220,7 @@ export function MunicipalFacilityDetailScreen() {
           title={t('map.municipal.detail.notFound')}
           body={t('map.municipal.detail.notFoundBody')}
           ctaLabel={t('common.back')}
-          onCtaPress={() => router.back()}
+          onCtaPress={backToMap}
         />
       ) : showError ? (
         <EmptyState

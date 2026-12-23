@@ -1,15 +1,19 @@
 import { act } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockParams: { source?: string } = {};
 const mockPrepareImage = jest.fn();
 const mockDeleteDraftPhoto = jest.fn();
+const mockToast = jest.fn();
+const mockStep: { pickAgain?: () => void } = {};
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: mockToast }) }));
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
   getPendingResultAsync: jest.fn(),
@@ -41,7 +45,12 @@ jest.mock('@/features/share/useDraftUpload', () => ({
   useDraftUpload: () => ({ cancel: jest.fn(), retry: jest.fn() }),
 }));
 
-jest.mock('@/features/share/steps/PhotoStep', () => ({ PhotoStep: () => null }));
+jest.mock('@/features/share/steps/PhotoStep', () => ({
+  PhotoStep: ({ onPickGallery }: { onPickGallery: () => void }) => {
+    mockStep.pickAgain = onPickGallery;
+    return null;
+  },
+}));
 jest.mock('@/features/share/steps/LocationStep', () => ({ LocationStep: () => null }));
 jest.mock('@/features/share/steps/DetailsStep', () => ({ DetailsStep: () => null }));
 jest.mock('@/features/share/steps/ReviewStep', () => ({ ReviewStep: () => null }));
@@ -103,6 +112,28 @@ describe('share wizard after Android ended the app under the gallery', () => {
     await open('gallery');
     expect(launch).toHaveBeenCalledTimes(1);
     expect(photo()).toBeUndefined();
+  });
+
+  it.each([
+    ['only a restart helps', 'Attempting to launch an unregistered ActivityResultLauncher', 'share.gallery.needsRestart'],
+    ['another try may help', 'boom', 'common.error.generic'],
+  ] as const)('says what to do when the gallery fails and %s', async (_what, message, key) => {
+    pending.mockResolvedValue(null);
+    launch.mockRejectedValue(new Error(message));
+    await open('gallery');
+    expect(mockToast.mock.calls).toEqual([[tr[key], 'error']]);
+  });
+
+  it('keeps the photo when the button was tapped while the gallery was opening', async () => {
+    let answer: (value: typeof LOST) => void = () => {};
+    pending.mockResolvedValue(null);
+    launch
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue({ canceled: true, assets: null });
+    await open('gallery');
+    await act(async () => mockStep.pickAgain?.());
+    await act(async () => answer(LOST));
+    expect(photo()).toBe('file://lost.jpg#copy');
   });
 
   it('does not put an old pick in the way of the camera, nor keep it for later', async () => {

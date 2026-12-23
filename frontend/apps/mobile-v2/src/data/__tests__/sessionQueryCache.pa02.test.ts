@@ -34,7 +34,7 @@ describe('PA-02 session query cache isolation (mobile-v2)', () => {
     client.setQueryData(publicExploreKeys.facilities({ lat: 41, lng: 29, radiusMeters: 800, limit: 40 }), [
       { id: 'public-fac' },
     ]);
-    client.setQueryData(publicGeocodingKeys.places('izmir'), [{ id: 'geo-public' }]);
+    client.setQueryData(publicGeocodingKeys.places('izmir', null), [{ id: 'geo-public' }]);
   }
 
   it('MOBILE-A/E: clears every SESSION_PRIVATE root including nearby/spot/media', async () => {
@@ -65,7 +65,7 @@ describe('PA-02 session query cache isolation (mobile-v2)', () => {
         publicExploreKeys.facilities({ lat: 41, lng: 29, radiusMeters: 800, limit: 40 }),
       ),
     ).toEqual([{ id: 'public-fac' }]);
-    expect(client.getQueryData(publicGeocodingKeys.places('izmir'))).toEqual([{ id: 'geo-public' }]);
+    expect(client.getQueryData(publicGeocodingKeys.places('izmir', null))).toEqual([{ id: 'geo-public' }]);
   });
 
   it('MOBILE-C: late in-flight private query does not repopulate after logout clear', async () => {

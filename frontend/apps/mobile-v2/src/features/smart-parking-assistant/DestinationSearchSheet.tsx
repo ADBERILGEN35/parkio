@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
+import type { LatLng } from '@parkio/geo';
 import type {
   DestinationSearchItem,
   DestinationSearchSource,
@@ -27,7 +28,11 @@ import {
   recentDestinationsQueryOptions,
   savedPlacesQueryOptions,
 } from '@/data/query-options/places';
-import { discoveryFailureCopyKey, discoveryFailureKind } from '@/features/map/discoveryQueryState';
+import {
+  discoveryFailureCopyKey,
+  discoveryFailureKind,
+  discoveryLoadState,
+} from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -41,6 +46,8 @@ export type DestinationSearchSheetProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** What the pick is for, e.g. saving home (#684); replaces the search title. */
   title?: string;
   /** A pick is being saved: the rows wait for it (MMAP-20). */
@@ -90,6 +97,7 @@ export function DestinationSearchSheet({
   open,
   onClose,
   onSelect,
+  near,
   title,
   busy = false,
 }: DestinationSearchSheetProps) {
@@ -102,7 +110,13 @@ export function DestinationSearchSheet({
       onRequestClose={onClose}
     >
       {open ? (
-        <DestinationSearchBody onClose={onClose} onSelect={onSelect} title={title} busy={busy} />
+        <DestinationSearchBody
+          onClose={onClose}
+          onSelect={onSelect}
+          near={near}
+          title={title}
+          busy={busy}
+        />
       ) : null}
     </Modal>
   );
@@ -111,11 +125,13 @@ export function DestinationSearchSheet({
 function DestinationSearchBody({
   onClose,
   onSelect,
+  near,
   title,
   busy,
 }: {
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  near?: LatLng | null;
   title?: string;
   busy: boolean;
 }) {
@@ -127,7 +143,7 @@ function DestinationSearchBody({
   const saved = useQuery({ ...savedPlacesQueryOptions(), enabled: true });
   const favourites = useQuery({ ...favouriteDestinationsQueryOptions(), enabled: true });
   const recents = useQuery({ ...recentDestinationsQueryOptions(), enabled: true });
-  const places = usePlaceSearch(query);
+  const places = usePlaceSearch(query, near);
 
   const geocodingResults = useMemo(
     () =>
@@ -155,10 +171,17 @@ function DestinationSearchBody({
     [favourites.data, geocodingResults, query, recents.data, saved.data],
   );
 
-  const showGeocodeLoading = query.trim().length >= GEOCODE_MIN && places.isFetching;
+  const loadState = discoveryLoadState(places);
+  const showGeocodeLoading =
+    query.trim().length >= GEOCODE_MIN && (places.isFetching || loadState === 'loading');
   // A place search that failed is not "nothing found" (MMAP-20, E2E-M1-10): say so, offer a retry.
+  // So is one that waits for a connection.
+  const waitsForNetwork = loadState === 'offline';
   const geocodeFailed =
-    query.trim().length >= GEOCODE_MIN && !showGeocodeLoading && places.isError && !places.data;
+    query.trim().length >= GEOCODE_MIN &&
+    !showGeocodeLoading &&
+    !places.data &&
+    (places.isError || waitsForNetwork);
   const emptyActive =
     query.trim().length >= GEOCODE_MIN &&
     !showGeocodeLoading &&
@@ -222,7 +245,11 @@ function DestinationSearchBody({
       {geocodeFailed ? (
         <View style={styles.failure} accessibilityLiveRegion="polite">
           <AppText variant="bodyMd" color={colors.onSurface}>
-            {t(discoveryFailureCopyKey(discoveryFailureKind(places.error), 'map.search.error'))}
+            {t(discoveryFailureCopyKey(
+                waitsForNetwork ? 'offline' : discoveryFailureKind(places.error),
+                'map.search.error',
+              ),
+            )}
           </AppText>
           <Button
             label={t('map.state.retry')}

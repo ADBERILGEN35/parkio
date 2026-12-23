@@ -18,7 +18,7 @@ describe('Wave 2 search mode separation', () => {
 
   it('authenticated place search hook remains 300ms debounce', () => {
     const source = read('src/features/map/hooks.ts');
-    expect(source).toMatch(/setTimeout\(\(\) => setDebounced\(query\), 300\)/);
+    expect(source).toContain('useDebouncedPlaceQuery(query, near, 300)');
     expect(source).toContain('placeSearchQueryOptions');
   });
 

@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { analyticsState } from './release-analytics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -29,6 +30,10 @@ const PUBLIC_KEYS = [
   'EXPO_PUBLIC_MUNICIPAL_DISCOVERY_ENABLED',
   'EXPO_PUBLIC_SMART_PARKING_ASSISTANT_ENABLED',
   'EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED',
+  // Read by src/services/productAnalytics.ts (X-5).
+  'EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED',
+  'EXPO_PUBLIC_POSTHOG_KEY',
+  'EXPO_PUBLIC_POSTHOG_HOST',
 ];
 
 function loadEasProfile(profileName) {
@@ -124,6 +129,13 @@ if (validate.status !== 0) {
   process.exit(validate.status ?? 1);
 }
 
+const analytics = analyticsState(process.env);
+if (analytics.problem) {
+  console.error(`[run-android-release] ${analytics.problem}`);
+  process.exit(1);
+}
+Object.assign(process.env, analytics.handOn);
+
 writeGitignoredEnvFile();
 if (/assembleRelease|bundleRelease|createBundleRelease/i.test(gradleTask)) {
   invalidateStaleJsBundle();
@@ -147,4 +159,8 @@ const gradle = spawnSync(gradlew, [gradleTask, ...extraGradleArgs], {
   shell: isWin,
 });
 
+if (gradle.status === 0) {
+  // Last line of the log: whoever hands the build on sees what is baked into it.
+  console.log(`[run-android-release] product analytics in this build: ${analytics.text}`);
+}
 process.exit(gradle.status ?? 1);

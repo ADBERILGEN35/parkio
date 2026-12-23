@@ -1,7 +1,8 @@
 import { BackHandler } from 'react-native';
 import { act, fireEvent } from '@testing-library/react-native';
-import { ServerError } from '@parkio/api-client';
+import { NetworkError, ServerError } from '@parkio/api-client';
 import type { GeocodeResult } from '@parkio/types';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockPublicSearch = jest.fn();
@@ -55,6 +56,29 @@ describe('PublicMapSearchOverlay', () => {
     expect(getByLabelText('Nereye gideceksiniz?').props.value).toBe('Alsancak');
     fireEvent.press(getByLabelText('Hedefi temizle'));
     expect(onClearDestination).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows that it searches from the first moment, before the request goes out', () => {
+    mockPublicSearch.mockReturnValue(search({ fetchStatus: 'idle' }));
+    const { input, getByTestId, queryByText } = renderOverlay();
+    fireEvent(input, 'focus');
+    fireEvent.changeText(input, 'Alsancak');
+    expect(getByTestId('public-search-loading')).toBeTruthy();
+    expect(queryByText(tr['publicExplore.search.noResults'])).toBeNull();
+  });
+
+  // M-D7
+  it.each([
+    ['holds the search back', { fetchStatus: 'paused' }],
+    ['could not send it', { isError: true, error: new NetworkError(), fetchStatus: 'idle' }],
+  ])('says that the phone is offline when it %s, not that nothing was found', (_how, state) => {
+    mockPublicSearch.mockReturnValue(search(state));
+    const { input, getByText, queryByText } = renderOverlay();
+    fireEvent(input, 'focus');
+    fireEvent.changeText(input, 'Alsancak');
+    expect(getByText(tr['map.state.offline'])).toBeTruthy();
+    expect(queryByText(tr['publicExplore.search.noResults'])).toBeNull();
+    expect(getByText(tr['map.state.retry'])).toBeTruthy();
   });
 
   it('closes the open panel with Android Back instead of leaving the screen', () => {

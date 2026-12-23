@@ -927,6 +927,7 @@ export default function MapScreen() {
           onPickPlace={pickPlace}
           selectedPlace={pickedPlace}
           onClearPlace={clearPickedPlace}
+          near={viewCenter}
           closeOnBack={focused}
           onPanelSpaceChange={setSearchPanelSpace}
         />
@@ -1129,6 +1130,7 @@ export default function MapScreen() {
           open={assistant.searchOpen}
           onClose={() => assistant.closeSearch()}
           onSelect={(item) => assistant.confirmDestination(item)}
+          near={viewCenter}
         />
       ) : null}
 

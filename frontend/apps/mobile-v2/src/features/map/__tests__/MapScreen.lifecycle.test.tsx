@@ -418,6 +418,15 @@ describe('MapScreen location quality and selection', () => {
     });
   });
 
+  it('tells the place search where the map stands', () => {
+    renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onReady as () => void)());
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ lat: 41.01, lng: 28.97, zoom: 14, byGesture: true }),
+    );
+    expect(mockOverlayProps.current.near).toEqual({ lat: 41.01, lng: 28.97 });
+  });
+
   it('puts the last view back when a booted map that the user moved restarts', () => {
     renderWithProviders(<MapScreen />);
     act(() => (mockMapProps.current.onReady as () => void)());

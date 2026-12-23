@@ -13,6 +13,7 @@ import {
 } from '@/data/query-options/parking';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { RECENT_SEARCHES_KEY } from './recentSearchesStorage';
+import { useDebouncedPlaceQuery } from '@/features/places/useDebouncedPlaceQuery';
 import { placeSearchStaleTime } from '@/features/places/placeSearchStaleTime';
 
 export type LocationError = 'denied' | 'unavailable';
@@ -303,17 +304,10 @@ export function useNearbyMunicipalFacilities(
 }
 
 /** Debounced forward-geocoding typeahead (≥3 chars per backend contract). */
-export function usePlaceSearch(query: string) {
-  const [debounced, setDebounced] = useState(query);
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(query), 300);
-    return () => clearTimeout(id);
-  }, [query]);
-
-  const trimmed = debounced.trim();
+export function usePlaceSearch(query: string, near?: LatLng | null) {
+  const search = useDebouncedPlaceQuery(query, near, 300);
   return useQuery({
-    ...placeSearchQueryOptions(trimmed),
-    enabled: trimmed.length >= 3,
+    ...placeSearchQueryOptions(search.text, search.near),
     retry: false,
     staleTime: placeSearchStaleTime,
   });

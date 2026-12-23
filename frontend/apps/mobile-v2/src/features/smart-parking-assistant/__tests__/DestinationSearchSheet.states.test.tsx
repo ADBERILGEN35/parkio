@@ -17,6 +17,8 @@ jest.mock('@tanstack/react-query', () => {
 
 import { DestinationSearchSheet } from '../DestinationSearchSheet';
 
+const AREA = { lat: 38.42, lng: 27.14 };
+
 function search(overrides: Record<string, unknown>) {
   return {
     data: undefined,
@@ -29,7 +31,7 @@ function search(overrides: Record<string, unknown>) {
 }
 
 function renderSheet() {
-  renderWithProviders(<DestinationSearchSheet open onClose={jest.fn()} onSelect={jest.fn()} />);
+  renderWithProviders(<DestinationSearchSheet open near={AREA} onClose={jest.fn()} onSelect={jest.fn()} />);
   fireEvent.changeText(screen.getByTestId('assistant-destination-search'), 'alsancak');
 }
 
@@ -49,10 +51,25 @@ describe('DestinationSearchSheet search states', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it('says the device is offline when the server cannot be reached', () => {
-    mockPlaceSearch.mockReturnValue(search({ isError: true, error: new NetworkError() }));
+  it('asks for places near the map it was opened over', () => {
+    mockPlaceSearch.mockReturnValue(search({ data: [] }));
+    renderSheet();
+    expect(mockPlaceSearch).toHaveBeenLastCalledWith('alsancak', AREA);
+  });
+
+  it.each([
+    ['the server cannot be reached', { isError: true, error: new NetworkError() }],
+    ['the search waits for a connection', { fetchStatus: 'paused' }],
+  ])('says the device is offline when %s', (_what, state) => {
+    mockPlaceSearch.mockReturnValue(search(state));
     renderSheet();
     expect(screen.getByText(tr['map.state.offline'])).toBeTruthy();
+    expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
+  });
+
+  it('does not say so in the moment before the request goes out', () => {
+    mockPlaceSearch.mockReturnValue(search({ fetchStatus: 'idle' }));
+    renderSheet();
     expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
   });
 
