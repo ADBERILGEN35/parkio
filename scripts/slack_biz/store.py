@@ -651,9 +651,9 @@ class DeliveryStore:
             if resolution == "requeue":
                 # Explicit operator-approved replay; may duplicate Slack message
                 self._conn.execute(
-                    "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, "
+                    "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, created_at=?, "
                     "last_error=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=?",
-                    (STATUS_QUEUED, now, note, now, row["id"]),
+                    (STATUS_QUEUED, now, now, note, now, row["id"]),
                 )
                 self._conn.execute(
                     "UPDATE dedup SET status=? WHERE dedup_key=?",

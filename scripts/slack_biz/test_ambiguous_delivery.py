@@ -622,8 +622,15 @@ class DeadRowTests(RelayCase):
         event = self._dead_row()
         self.store._conn.execute("UPDATE delivery_queue SET created_at=created_at-86400")
         self.store.requeue_dead(event, operator="test")
-        oldest = self.store._conn.execute("SELECT MIN(created_at) FROM delivery_queue").fetchone()[0]
-        self.assertGreater(oldest, time.time() - 60)
+        self.assertGreater(self._oldest(), time.time() - 60)
+
+        self.store._conn.execute(
+            "UPDATE delivery_queue SET created_at=created_at-86400, status=?", (STATUS_DELIVERY_UNKNOWN,))
+        self.store.resolve_unknown(event, resolution="requeue", operator="test")
+        self.assertGreater(self._oldest(), time.time() - 60)
+
+    def _oldest(self) -> float:
+        return self.store._conn.execute("SELECT MIN(created_at) FROM delivery_queue").fetchone()[0]
 
 
 if __name__ == "__main__":
