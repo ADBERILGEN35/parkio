@@ -235,7 +235,9 @@ function DailyCard() {
         >
           {newestDayFirst(query.data).map((row) => (
             <tr key={`${row.date}-${row.metricType}`} className="border-t border-outline-variant/30">
-              <Td>{formatUtcDay(row.date)}</Td>
+              <Td>
+                <span className="whitespace-nowrap">{formatUtcDay(row.date)}</span>
+              </Td>
               <Td>
                 <MetricLabel type={row.metricType} />
               </Td>
@@ -266,7 +268,9 @@ function DailyCard() {
         >
           {newestDayFirst(refunds.data).map((row) => (
             <tr key={row.date} className="border-t border-outline-variant/30">
-              <Td>{formatUtcDay(row.date)}</Td>
+              <Td>
+                <span className="whitespace-nowrap">{formatUtcDay(row.date)}</span>
+              </Td>
               <Td>{formatNumber(row.penaltyRefunds)}</Td>
               <Td>{formatNumber(row.penaltyRefundPoints)}</Td>
               <Td>{formatNumber(row.rewardReversals)}</Td>

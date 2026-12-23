@@ -246,4 +246,19 @@ test.describe('Staff pages on phones and tablets', () => {
     await time.evaluate((el) => (el.style.width = 'min-content'));
     expect(await brokenWords(time)).toEqual([]);
   });
+
+  for (const width of [360, 768]) {
+    test(`a day of the daily table stands in one line at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin/analytics', width, 'tr');
+      const day = page.getByRole('cell', { name: /2026/ }).first();
+      await expect(day).toBeVisible();
+      const lines = await day.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      });
+      expect(lines).toBe(1);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
 });
