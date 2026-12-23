@@ -20,7 +20,7 @@ export function DecisionMetadata({ items }: { items: DecisionMetadataItem[] }) {
         <div key={item.label}>
           <dt className="m-0 text-label-sm text-on-surface-variant">{item.label}</dt>
           <dd
-            className={`m-0 mt-xs break-all text-body-md text-on-surface ${item.mono ? 'font-mono text-label-sm' : ''}`}
+            className={`m-0 mt-xs break-words text-body-md text-on-surface ${item.mono ? 'font-mono text-label-sm' : ''}`}
           >
             {item.value}
           </dd>

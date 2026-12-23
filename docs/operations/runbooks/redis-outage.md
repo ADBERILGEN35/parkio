@@ -1,10 +1,10 @@
-#  redis outage.Groups[1].Value + redis outage.Groups[2].Value.ToUpper() edis redis outage.Groups[1].Value + redis outage.Groups[2].Value.ToUpper() utage
+# Redis outage
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-2 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `RedisDown`, `RedisWritesRefused` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Treat as required for gateway
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

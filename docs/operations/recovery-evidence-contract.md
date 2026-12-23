@@ -450,7 +450,7 @@ MinIO bucket.
 `ErasureCheckpointProducer` publishes signed checkpoints (stage 2) to the
 object-lock store. The bean exists only with
 `parkio.privacy.account-erasure.durable-store.checkpoint.enabled=true`
-(`PARKIO_ERASURE_CHECKPOINT_ENABLED`, default `false`), which also requires the
+(`PARKIO_ERASURE_CHECKPOINT_ENABLED`, default `false`, not mapped in Compose for production), which also requires the
 object-lock store, and nothing in the service calls it. The cadence is an
 operator decision, so there is no schedule. The Python guard
 `checkpoint_producer_is_disabled` checks the default and the absence of callers.

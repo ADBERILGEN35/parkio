@@ -121,7 +121,7 @@ public class GamificationApplicationService {
         this.clock = clock;
     }
 
-    // --- Event handlers (invoked directly for now; a Kafka consumer will call them) ---
+    // --- Event handlers (called by the Kafka consumers) ---
 
     /** Owner reward for submitting a spot that is already publicly ACTIVE (legacy path). */
     public void handleParkingSpotCreated(ParkingSpotCreatedEvent event) {

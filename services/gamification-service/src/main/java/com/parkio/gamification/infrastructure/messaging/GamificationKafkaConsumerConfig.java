@@ -1,5 +1,6 @@
 package com.parkio.gamification.infrastructure.messaging;
 
+import com.parkio.platform.messaging.ConsumerErrorHandling;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;

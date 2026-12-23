@@ -63,7 +63,7 @@ Why not higher:
 | DNS resolution fails | affected clients fail within configured connect/request timeout; no infinite wait | DNS restored and clients reconnect | Compose DNS is single runtime dependency |
 | Network latency spikes | explicit HTTP/Kafka/Redis/JDBC/MinIO timeouts bound request waits; geocoding bulkhead/rate-limit avoids thread pile-up | latency metrics normalize; no queue growth | no full latency-injection test in local WSL |
 | Kafka becomes slow | producer `delivery.timeout.ms`, `request.timeout.ms`, `max.block.ms`, and outbox relay send timeout bound publisher waits | outbox backlog stops growing and drains | high latency can still create backlog and DLTs |
-| One consumer is blocked | DefaultErrorHandler retries briefly, then DLT; manual ack prevents acknowledging failed processing | DLT depth visible; partition continues after poison message is routed | long-running business logic can still hold a listener thread until Kafka max poll interval |
+| One consumer is blocked | DefaultErrorHandler retries briefly (about five minutes while the database is away), then DLT; manual ack prevents acknowledging failed processing | DLT depth visible; partition continues after poison message is routed | long-running business logic can still hold a listener thread until Kafka max poll interval |
 | One relay crashes | Outbox rows remain unpublished; next relay run/container restart resumes from DB | relay metrics/backlog return to normal | no separate leader election; currently one container per service |
 | Container restarts | Docker restart policy restarts apps; readiness gates dependents; graceful shutdown drains within 30s phase budget | container healthy and logs show clean startup | in-flight HTTP requests can fail during restart |
 | Disk becomes full | Docker log rotation limits app container logs; node-exporter disk alerts fire | disk alert resolved; containers write normally | Postgres/Kafka/MinIO data volumes still require host capacity management |
@@ -79,7 +79,7 @@ Why not higher:
 | parking media-service client | short connect/read timeouts; no retry; caller receives fast failure |
 | Resend email | no retry in request thread; bounded connect/read timeout; failures are logged/metriced and surfaced |
 | Kafka producer | idempotent producer, `acks=all`, bounded request/delivery/max-block timeouts; outbox relay retries by polling persisted rows |
-| Kafka consumer | manual ack; fixed backoff 500 ms with 2 retries, then DLT |
+| Kafka consumer | manual ack; 2 retries 500 ms apart, or about five minutes of retries while the database is away, then DLT ([details](../architecture/kafka-transport.md#consumer-error-handling)) |
 | Redis | bounded command timeout; no app-level retry loop |
 | JDBC/Hikari | bounded connection/validation timeout; no app-level retry loop |
 | MinIO/S3 | bounded connect/read/write/call timeout; no app-level retry loop |

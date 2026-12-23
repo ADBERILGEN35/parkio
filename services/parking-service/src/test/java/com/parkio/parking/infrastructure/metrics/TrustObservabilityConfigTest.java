@@ -64,7 +64,8 @@ class TrustObservabilityConfigTest {
                 "parkio:trust_shadow:failure_rate5m",
                 "parkio_parking_trust_update_success_total",
                 "parkio_parking_trust_evidence_produced_total",
-                "parkio_parking_trust_evaluation_duration_seconds_bucket");
+                "parkio_parking_trust_evaluation_duration_seconds_count",
+                "parkio_parking_trust_evaluation_duration_seconds_sum");
         ObjectMapper objectMapper = new ObjectMapper();
         JsonNode dashboard = objectMapper.readTree(
                 Files.readString(resolve("docker/grafana/provisioning/dashboards/parkio-trust-shadow.json"), StandardCharsets.UTF_8));

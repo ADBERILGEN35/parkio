@@ -67,8 +67,8 @@ public class ValidationResultRetentionJob {
     }
 
     /**
-     * Called by {@link RetentionCleanupJob} on its schedule (the service's scheduled jobs share one
-     * thread with the outbox relay; each batch here is one short statement group).
+     * Called by {@link RetentionCleanupJob} on its schedule, on the clean-up thread; each batch is one
+     * short statement group.
      */
     public void runIfEnabled() {
         if (!enabled) {

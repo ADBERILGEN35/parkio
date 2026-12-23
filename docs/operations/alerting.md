@@ -78,11 +78,13 @@ If neither is set, Alertmanager uses receiver `"null"`. Alerts still evaluate; *
 
 ## Silence / acknowledgement
 
-- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket.
+- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. The Kafka dead-letter alerts have no `service`: use `alertname` and `topic` ([steps](dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on)). Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket.
 - There is no PagerDuty ack workflow yet. Treating Slack as the ack channel is an operational convention, not a product feature.
 - **Do not** disable Prometheus rule evaluation to "quiet" an incident.
 
-## Synthetic acceptance {#synthetic-acceptance}
+<a id="synthetic-acceptance"></a>
+
+## Synthetic acceptance
 
 Alert: `ParkioAlertingAcceptanceTest`.
 
@@ -118,7 +120,9 @@ For the first alert, Prometheus scrapes Alertmanager's own metrics (job `alertma
 
 On Azure hosted-beta, Alertmanager is disabled. There, `PrometheusNotificationsFailing` fires five minutes after any alert becomes active, and then keeps itself active. That is accurate: alerts have nowhere to go on that path.
 
-## Heartbeat / dead-man's switch {#heartbeat}
+<a id="heartbeat"></a>
+
+## Heartbeat / dead-man's switch
 
 The delivery-failure alerts travel the path they watch, so they cannot report a host, Prometheus or Alertmanager that is simply gone. The heartbeat closes that gap from outside the hosted-beta failure domain (U06, CL-F04).
 

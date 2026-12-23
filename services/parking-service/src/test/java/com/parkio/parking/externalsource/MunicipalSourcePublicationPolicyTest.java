@@ -53,6 +53,18 @@ class MunicipalSourcePublicationPolicyTest {
     }
 
     @Test
+    void theKeysForTheListsFollowThePublicationSwitches() {
+        assertThat(policy.publishableSourceKeys())
+                .contains(MunicipalSourceIdentity.IZUM, MunicipalSourceIdentity.OSM)
+                .doesNotContain(IzelmanSourceKeys.OPEN);
+        municipal.getOsm().setPublicationEnabled(false);
+        izelman.setFacilityPublicationEnabled(true);
+        assertThat(policy.publishableSourceKeys())
+                .contains(MunicipalSourceIdentity.IZUM, IzelmanSourceKeys.OPEN)
+                .doesNotContain(MunicipalSourceIdentity.OSM);
+    }
+
+    @Test
     void osmUnaffectedByIzelmanPublicationFlag() {
         izelman.setFacilityPublicationEnabled(false);
         municipal.getOsm().setPublicationEnabled(true);

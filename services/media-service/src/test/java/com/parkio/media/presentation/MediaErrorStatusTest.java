@@ -7,6 +7,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -37,7 +38,7 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 /**
  * Statuses of failures that are not about the uploaded photo: a storage outage is retryable (503
  * with {@code Retry-After}), and a request the service cannot read, route or accept answers 400,
- * 404 or 405. None of them is a 500.
+ * 404, 405 or 415. None of them is a 500.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -120,6 +121,15 @@ class MediaErrorStatusTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void aBodyThatIsNotJsonAnswers415() throws Exception {
+        mockMvc.perform(authed(patch("/api/v1/media/" + UUID.randomUUID() + "/claimed-region"), UUID.randomUUID())
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("the left half"))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 

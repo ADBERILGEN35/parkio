@@ -243,6 +243,23 @@ async function checkPublicStaticSurface() {
     }
   }
 
+  // An address there without a file is a 404. A password manager asks for this one, which no site has, to
+  // learn whether this server's status codes can be trusted (W3C, "Detecting the reliability of HTTP
+  // status codes").
+  const unknownPath = '/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200';
+  const unknown = await fetch(`${baseUrl}${unknownPath}`);
+  console.log(`smoke-image: well-known ${unknownPath} = HTTP ${unknown.status}`);
+  if (unknown.status !== 404) failures.push(`${unknownPath} must be 404, got HTTP ${unknown.status}`);
+
+  // The path alone: the container does not see the visitor's https, so a full address would be wrong.
+  const profileRedirect = await fetch(`${baseUrl}/.well-known/change-password`, { redirect: 'manual' });
+  const profileRedirectTarget = profileRedirect.headers.get('location') ?? '(none)';
+  if (profileRedirect.status !== 302 || profileRedirectTarget !== '/profile') {
+    failures.push(
+      `/.well-known/change-password must be a 302 to /profile, got HTTP ${profileRedirect.status} ${profileRedirectTarget}`,
+    );
+  }
+
   for (const [path, location] of [
     ['/privacy', 'https://parkio.dev/privacy/'],
     ['/terms', 'https://parkio.dev/terms/'],
@@ -370,6 +387,10 @@ async function checkMount() {
     }
 
     const loginMount = await waitForRootMount(page);
+    // The page shows a loading state first and the form a moment later.
+    if (loginMount.mounted) {
+      await page.locator('input').first().waitFor({ state: 'visible', timeout: rootMountTimeoutMs }).catch(() => {});
+    }
     const rootChildren = loginMount.rootChildren;
     const textLength = (await page.locator('body').innerText()).trim().length;
     const inputCount = await page.locator('input').count();

@@ -61,7 +61,8 @@ class FraudObservabilityConfigTest {
                 "parkio:fraud_shadow:failure_rate5m",
                 "parkio:fraud_shadow:replay_mismatch_rate5m",
                 "parkio_parking_fraud_evaluation_success_total",
-                "parkio_parking_fraud_evaluation_duration_seconds_bucket");
+                "parkio_parking_fraud_evaluation_duration_seconds_count",
+                "parkio_parking_fraud_evaluation_duration_seconds_sum");
         ObjectMapper objectMapper = new ObjectMapper();
         JsonNode dashboard = objectMapper.readTree(
                 Files.readString(resolve("docker/grafana/provisioning/dashboards/parkio-fraud-shadow.json"), StandardCharsets.UTF_8));
