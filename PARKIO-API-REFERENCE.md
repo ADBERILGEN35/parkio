@@ -106,7 +106,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
-| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
+| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); ends the session of the token, also when a refresh has already replaced it; `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
 | Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; leaves the browser's refresh cookie for `logout` to drop) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
 | Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |
@@ -114,6 +114,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Reset password | `POST /auth/reset-password` 🍪 | `{token, newPassword}` → void |
 | Change password | `POST /auth/change-password` 🍪 | `{currentPassword, newPassword}` → void |
 | Current identity | `GET /auth/me` | → `User` |
+| Delete account | `DELETE /account` | `{password}` → `202 {erasureRequestId, status}`; ends every session (leaves the browser's refresh cookie for `logout` to drop); a wrong password is `400 CURRENT_PASSWORD_INCORRECT`; `403 ACCOUNT_ERASURE_DISABLED` while the server switch is off (the default) |
+| Deletion status | `GET /account/deletion-status` | → `{erasureRequestId, status}`, `status` is `NONE` when nothing was requested; `403 ACCOUNT_ERASURE_DISABLED` while the switch is off |
 
 ### Parking
 | Call | Endpoint | Notes |
@@ -321,9 +323,10 @@ export class ParkioClient {
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
 
-    // A 401 INVALID_CREDENTIALS is a failed password check (change-password, account deletion) behind an
-    // accepted token: a refresh cannot help, and a resend would count the same password twice on the login
-    // throttle. Only the gateway's token 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh.
+    // A 401 INVALID_CREDENTIALS is a wrong password (appeal-session), not an ended token: a refresh cannot
+    // help, and a resend would count the same password twice on the login throttle. Only the gateway's token
+    // 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh. A wrong password on change-password or
+    // account deletion is 400 CURRENT_PASSWORD_INCORRECT and never gets here.
     if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.some(p => path.startsWith(p))
         && (await res.clone().json().catch(() => null))?.code !== 'INVALID_CREDENTIALS') {
       await this.refresh();                              // single-flight
