@@ -184,7 +184,7 @@ export function ParkingHistoryCard() {
       if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteAllSuccess'));
       setSectionPhase('idle');
       requestAnimationFrame(() => {
-        emptyFocusRef.current?.focus();
+        if (isFocusLost()) emptyFocusRef.current?.focus();
       });
     } catch {
       if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));

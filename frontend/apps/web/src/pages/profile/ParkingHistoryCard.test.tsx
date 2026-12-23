@@ -1,5 +1,5 @@
 import type { ParkingSessionResponse } from '@parkio/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
@@ -440,16 +440,23 @@ describe('ParkingHistoryCard', () => {
     expect(screen.getByTestId('parking-history-delete-all')).toHaveFocus();
   });
 
-  it('leaves the keyboard where the user has moved it before delete-all fails', async () => {
-    let fail!: () => void;
-    const failed = new Promise<void>((resolve) => {
-      fail = resolve;
+  it.each([
+    ['works', 204],
+    ['fails', 500],
+  ])('leaves the keyboard where the user has moved it before delete-all %s', async (_how, status) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
     });
+    let wiped = false;
     server.use(
-      http.get(historyUrl(), () => HttpResponse.json({ items: [completed], nextCursor: null })),
+      http.get(historyUrl(), () => HttpResponse.json({ items: wiped ? [] : [completed], nextCursor: null })),
       http.delete(`${API_BASE}/parking/sessions/history`, async () => {
-        await failed;
-        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'nope'), { status: 500 });
+        await answered;
+        wiped = status === 204;
+        return wiped
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'nope'), { status });
       }),
     );
     renderHistory();
@@ -459,9 +466,12 @@ describe('ParkingHistoryCard', () => {
     const elsewhere = document.body.appendChild(document.createElement('button'));
     onTestFinished(() => elsewhere.remove());
     elsewhere.focus();
-    fail();
+    answer();
 
-    expect(await screen.findByTestId('parking-history-delete-all')).toBeInTheDocument();
+    expect(
+      await screen.findByTestId(status === 204 ? 'parking-history-empty-focus' : 'parking-history-delete-all'),
+    ).toBeInTheDocument();
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
     expect(elsewhere).toHaveFocus();
   });
 
