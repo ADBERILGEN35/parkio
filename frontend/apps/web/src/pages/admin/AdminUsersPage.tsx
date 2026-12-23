@@ -93,8 +93,8 @@ export function AdminUsersPage() {
     <PageShell title={t('users.title')}>
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('users.subtitle')}</p>
       <Card title={t('users.filters')}>
-        <div className="flex flex-col gap-sm md:flex-row md:items-end">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
+          <div className="min-w-0 flex-1 md:basis-64">
             <Input
               label={t('users.searchLabel')}
               value={draft}

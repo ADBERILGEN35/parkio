@@ -159,6 +159,19 @@ const cutNumbers = (page: Page) =>
     .filter({ hasText: /^[\d.,%]+$/ })
     .evaluateAll((values) => values.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
 
+/** How much wider the shown text of a field is than the room for it. */
+const hintOverflow = (field: Locator) =>
+  field.evaluate((el: HTMLInputElement | HTMLSelectElement) => {
+    const style = getComputedStyle(el);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const text = el instanceof HTMLSelectElement ? el.selectedOptions[0]!.text : el.placeholder;
+    // The arrow of a select takes about 20 px of its box.
+    const arrow = el instanceof HTMLSelectElement ? 20 : 0;
+    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
+    return Math.ceil(context.measureText(text).width - room);
+  });
+
 test.describe('Staff pages on phones and tablets', () => {
   test('the address of an account wraps in the title', async ({ page }) => {
     await openStaffPage(page, `/admin/users/${DRIVER_ID}`, 360, 'tr');
@@ -203,4 +216,11 @@ test.describe('Staff pages on phones and tablets', () => {
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  test('the search for users has room for its hint on a tablet', async ({ page }) => {
+    await openStaffPage(page, '/admin/users', 768, 'tr');
+    const search = page.locator('main input').first();
+    await expect(search).toBeVisible();
+    expect(await hintOverflow(search)).toBeLessThanOrEqual(0);
+  });
 });
