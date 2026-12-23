@@ -280,6 +280,38 @@ describe('MapScreen while the map tab is not on screen', () => {
     expect(location.recheck).toHaveBeenCalled();
   });
 
+  // MM-6: a phone in its holder while the driver drives.
+  it('reads the position again while the map stays open, not behind another tab', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    const recheck = jest.fn();
+    mockLocation.mockReturnValue(location({ recheck, fixedAt: OBSERVED_MS }));
+    renderWithProviders(<MapScreen />);
+    const cleanups = focusScreen();
+    recheck.mockClear();
+
+    await act(async () => jest.advanceTimersByTime(60_000));
+    expect(recheck).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(60_000));
+    expect(recheck).toHaveBeenCalled();
+
+    blurScreen(cleanups);
+    recheck.mockClear();
+    await act(async () => jest.advanceTimersByTime(5 * 60_000));
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it('draws no exact dot for an old position and measures from the centre of the search', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    mockLocation.mockReturnValue(location({ fixedAt: OBSERVED_MS }));
+    renderWithProviders(<MapScreen />);
+    await waitFor(() =>
+      expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(HERE, { approximate: false }),
+    );
+
+    await act(async () => jest.advanceTimersByTime(11 * 60_000));
+    expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(null, { approximate: false });
+  });
+
   it('keeps aging municipal occupancy shown from an earlier answer while a new one is paused', async () => {
     jest.useFakeTimers({ now: OBSERVED_MS + 60_000 });
     mockNearbyMunicipal.mockReturnValue(settled([liveFacility], { dataUpdatedAt: OBSERVED_MS + 60_000 }));

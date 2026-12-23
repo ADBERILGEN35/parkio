@@ -32,6 +32,7 @@ import {
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
+import { LOCATION_FIX_CURRENT_MS, LOCATION_REREAD_AFTER_MS } from '@/features/map/locationFreshness';
 import { COMMUNITY_SEARCH_RADIUS_METERS, COMMUNITY_SEARCH_RESULT_LIMIT } from '@/features/map/searchLimits';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import {
@@ -199,6 +200,16 @@ export default function MapScreen() {
   );
   // Screen clock (#669): a cached live answer is re-aged between refetches, and when they fail.
   const nowMs = useNowTick(30_000);
+  const fixedAt = location.fixedAt ?? null;
+  // A phone in its holder: read again on this clock while the map is on screen, no watcher.
+  useEffect(() => {
+    if (focused && fixedAt !== null && nowMs - fixedAt > LOCATION_REREAD_AFTER_MS) {
+      recheckLocationRef.current?.();
+    }
+  }, [focused, fixedAt, nowMs]);
+  // Past this age the position no longer says where the driver is: no dot, and no distance from it.
+  const currentPosition =
+    fixedAt === null || nowMs - fixedAt <= LOCATION_FIX_CURRENT_MS ? location.position : null;
   const [searchCenter, setSearchCenter] = useState<LatLng | null>(null);
   const [viewCenter, setViewCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   // Zoom of the view the user settled on; null until the first move.
@@ -412,8 +423,8 @@ export default function MapScreen() {
 
   const approximateLocation = Boolean(location.approximate);
   useEffect(() => {
-    mapRef.current?.setUserLocation(location.position, { approximate: approximateLocation });
-  }, [location.position, approximateLocation, mapRevision]);
+    mapRef.current?.setUserLocation(currentPosition, { approximate: approximateLocation });
+  }, [currentPosition, approximateLocation, mapRevision]);
 
   useEffect(() => {
     if (!focused) return;
@@ -753,7 +764,7 @@ export default function MapScreen() {
     if (municipalRefreshFailed) void municipalNearby.refetch();
   };
 
-  const distanceFrom = location.position ?? effectiveSearchCenter;
+  const distanceFrom = currentPosition ?? effectiveSearchCenter;
   const selectedDistance =
     selectedSpot && distanceFrom
       ? haversineMeters(distanceFrom, { lat: selectedSpot.latitude, lng: selectedSpot.longitude })
