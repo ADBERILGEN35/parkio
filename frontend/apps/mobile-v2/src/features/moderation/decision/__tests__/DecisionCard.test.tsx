@@ -2,6 +2,7 @@ import type { SpotRejection } from '@parkio/types';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 const AI: SpotRejection = {
@@ -43,7 +44,10 @@ function signInAs(roles: string[]) {
 }
 
 describe('DecisionCard', () => {
-  afterEach(() => act(() => useAuthStore.getState().clearSession()));
+  afterEach(async () => {
+    act(() => useAuthStore.getState().clearSession());
+    await writeJson('locale', 'tr');
+  });
 
   it('hides when rejection is absent', () => {
     renderWithProviders(<DecisionCard rejection={null} />);
@@ -80,6 +84,19 @@ describe('DecisionCard', () => {
 
     expect(screen.getByText('Moderatör kararı')).toBeTruthy();
     expect(screen.getByTestId('moderator-note')).toHaveTextContent(/User uploaded a screenshot/);
+  });
+
+  it('shows no note in English when the moderator wrote none', async () => {
+    await writeJson('locale', 'en');
+    renderWithProviders(
+      <DecisionCard
+        rejection={{ ...MODERATOR, message: 'Kayıt bir moderatör tarafından reddedildi.', moderatorNote: null }}
+        status="REJECTED"
+      />,
+    );
+
+    expect(await screen.findByText('The submission was rejected by a moderator.')).toBeTruthy();
+    expect(screen.queryByTestId('moderator-note')).toBeNull();
   });
 
   it('renders migration as non-AI system policy close', () => {
