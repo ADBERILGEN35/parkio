@@ -404,7 +404,7 @@ sum by (category, error_type) (increase(parkio_ai_vision_provider_errors_total{s
 ```
 
 - `http_4xx`: the provider rejects every request. [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too and names the fix.
-- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed.
+- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed. If it stays open with `timeout` for claude while the provider is up and the image is older than #1059, restart ai-validation-service: one dropped connection can make every later call fail until then.
 - Only `unavailable`: the open breaker rejects the calls; the cause is in the categories that counted before it opened.
 
 For claude, each failed photo logs one WARN line with the HTTP status, error type, error code and request id, never the key. Gemini logs only the fail-closed line.
