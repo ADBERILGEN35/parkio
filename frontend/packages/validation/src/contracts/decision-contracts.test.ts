@@ -24,6 +24,7 @@ import {
   parkingSessionResponseSchema,
   publicSpotListResponseSchema,
   publicSpotResponseSchema,
+  spotResponseSchema,
   spotReviewQueueItemResponseSchema,
 } from './parking';
 import { parseResponseContract } from './unknown-enum';
@@ -197,6 +198,15 @@ describe('community warning on a public spot', () => {
       expect(publicSpotResponseSchema.parse({ ...spot, communityWarning })).toEqual({ ...spot, communityWarning });
     }
     expect(publicSpotResponseSchema.parse(spot)).toEqual(spot);
+  });
+
+  it("keeps the warning in the owner's view, and reads that view from a server without it", () => {
+    const own = { ...spot, ownerUserId: otherId, confidenceScore: 1, verificationCount: 0, filledReportCount: 1 };
+    expect(spotResponseSchema.parse({ ...own, communityWarning: 'MAYBE_TAKEN' })).toEqual({
+      ...own,
+      communityWarning: 'MAYBE_TAKEN',
+    });
+    expect(spotResponseSchema.parse(own)).toEqual(own);
   });
 
   it('keeps a spot whose warning this build does not know; the helper reads it as no warning', () => {

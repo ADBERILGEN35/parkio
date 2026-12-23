@@ -181,7 +181,7 @@ gain `_total`).
 | `parking_sessions_confirmation_total` | counter | Owner confirm-active heartbeats. |
 | `parking_sessions_reminder_sent_total{stage}` | counter | Reminder outbox publishes; `stage=FIRST\|SECOND` only. |
 | `parking_sessions_scheduler_processed_total` | counter | Candidate rows examined by the stale scheduler. |
-| `parking_sessions_scheduler_failed_total` | counter | Scheduler tick failures. |
+| `parking_sessions_scheduler_failed_total` | counter | Scheduler ticks that failed, or in which at least one session failed (one count per tick). |
 | `parking_sessions_scheduler_duration_seconds_*` | timer | Wall time of a full stale-session scheduler tick. |
 | `parking_sessions_retention_deleted_total` | counter | Terminal rows deleted by retention (when enabled). |
 

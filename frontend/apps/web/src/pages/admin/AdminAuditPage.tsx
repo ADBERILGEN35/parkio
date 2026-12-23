@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
-import { formatInstant } from '@/lib/format';
+import { formatInstantWithSeconds } from '@/lib/format';
 import { AuditEventDetails } from './AuditEventDetails';
 import { RefreshFailed } from './RefreshFailed';
 import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel, isReadRefused } from './adminPageHelpers';
@@ -177,7 +177,7 @@ export function AdminAuditPage() {
                       </SoftBadge>
                     </div>
                     <div className="mt-xs text-on-surface-variant">
-                      {formatInstant(event.occurredAt)} · {t('audit.actorLabel')}{' '}
+                      {formatInstantWithSeconds(event.occurredAt)} · {t('audit.actorLabel')}{' '}
                       <AccountLink id={event.actorUserId} email={event.actorEmail} />{' '}
                       ({roleList(t, event.actorRoles)})
                     </div>
