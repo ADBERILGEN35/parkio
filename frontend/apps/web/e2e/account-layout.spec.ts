@@ -115,10 +115,12 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
       const link = page.locator('a[href="/forgot-password"]');
       await expect(link).toBeVisible();
       expect(await link.evaluate(linesOf)).toBe(1);
-      // The page cuts off what is too wide, so the width of the document says nothing here.
-      const past = await link.evaluate(
-        (el) => el.getBoundingClientRect().right - el.closest('form')!.getBoundingClientRect().right,
-      );
+      // The page cuts off what is too wide and the form grows with its row, so neither width says anything here.
+      const past = await link.evaluate((el) => {
+        const section = el.closest('section')!;
+        const end = section.parentElement!.getBoundingClientRect().right;
+        return el.getBoundingClientRect().right - (end - parseFloat(getComputedStyle(section).paddingRight));
+      });
       expect(past).toBeLessThanOrEqual(0.5);
     });
   }
