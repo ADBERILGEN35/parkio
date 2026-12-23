@@ -86,6 +86,22 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
 
+  for (const [locale, width] of [
+    ['tr', 360],
+    ['en', 360],
+    ['en', 768],
+  ] as const) {
+    test(`the link for a forgotten password stays in one line (${locale}, ${width} px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockApi(page, null, locale);
+      await page.goto('/login');
+      const link = page.locator('a[href="/forgot-password"]');
+      await expect(link).toBeVisible();
+      expect(await link.evaluate(linesOf)).toBe(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
+
   test('the address on the suspended page is not broken in the middle', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await mockApi(page, 'SUSPENDED', 'tr');
