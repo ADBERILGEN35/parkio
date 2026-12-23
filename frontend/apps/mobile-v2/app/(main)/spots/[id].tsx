@@ -30,6 +30,12 @@ import {
 import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
+import {
+  EndedSpotReport,
+  SpotReportSheets,
+  useSpotReport,
+  type SpotReport,
+} from '@/features/spots/SpotReport';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
@@ -50,16 +56,27 @@ import { serverTimeAt } from '@/services/serverClock';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Full-screen spot detail (pen `Z7mqs4`, brief §12.4) with status variants. */
+/** The report is held here: its form stays when the spot ends while a note is being written. */
 export default function SpotDetailScreen() {
+  const params = useLocalSearchParams<{ id: string }>();
+  const spotId = typeof params.id === 'string' ? params.id : '';
+  const report = useSpotReport(spotId);
+  return (
+    <>
+      <SpotDetail spotId={spotId} report={report} />
+      <SpotReportSheets report={report} />
+    </>
+  );
+}
+
+/** Full-screen spot detail (pen `Z7mqs4`, brief §12.4) with status variants. */
+function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
   // A spot link that opened the app has no screen to go back to; Back then opens the map (#723).
   const backToMap = () => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'));
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id: string }>();
-  const spotId = typeof params.id === 'string' ? params.id : '';
   const now = serverTimeAt(useNowTick(1000));
   const { colors } = theme;
   // An older server hides a claimed spot from its claimer (the next GET is a 404), so the
@@ -154,6 +171,7 @@ export default function SpotDetailScreen() {
             ctaLabel={t('common.back')}
             onCtaPress={backToMap}
           />
+          {gone && spotQuery.data && ownership === 'notOwn' ? <EndedSpotReport report={report} /> : null}
         </SafeAreaView>
       );
     }
@@ -494,6 +512,7 @@ export default function SpotDetailScreen() {
               position={{ latitude: spot.latitude, longitude: spot.longitude }}
               viewerOwnsSpot={spot.viewerOwnsSpot}
               communityWarning={spot.communityWarning}
+              report={report}
               onClaimed={(claimed) => {
                 if (claimed?.parkingSessionId) {
                   queryClient.setQueryData(parkingKeys.spot(spotId), claimed);
@@ -505,6 +524,13 @@ export default function SpotDetailScreen() {
           </Glass>
         </View>
       )}
+      {dimmed && ownership === 'notOwn' && claimerRecordId === null ? (
+        <View style={[styles.actionBarWrap, { paddingBottom: insets.bottom + 10 }]}>
+          <Glass radius={radiusTokens.sheet} contentStyle={styles.actionBarInner}>
+            <EndedSpotReport report={report} />
+          </Glass>
+        </View>
+      ) : null}
     </View>
   );
 }

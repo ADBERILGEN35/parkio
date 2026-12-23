@@ -3,27 +3,25 @@ import { StyleSheet, View } from 'react-native';
 import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
 import type {
-  ModerationReason,
   ParkingSessionResponse,
   PublicSpot,
   VerificationResult,
 } from '@parkio/types';
-import { MODERATION_REASONS, VERIFICATION_RESULTS, isCommunityWarning } from '@parkio/types';
+import { VERIFICATION_RESULTS, isCommunityWarning } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { OptionSheet } from '@/components/ui/OptionSheet';
-import { Sheet } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { TextArea } from '@/components/ui/TextArea';
-import { parkingKeys, reportsKeys } from '@/data/keys';
+import { parkingKeys } from '@/data/keys';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { moderationApi, parkingApi } from '@/services/api';
+import { parkingApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { SpotReportSheets, useSpotReport, type SpotReport } from './SpotReport';
 
 export interface SpotActionsProps {
   spotId: string;
@@ -42,6 +40,8 @@ export interface SpotActionsProps {
   viewerOwnsSpot?: boolean | null;
   /** The spot's community warning: the verify sheet says what one more report does. */
   communityWarning?: string | null;
+  /** The report of the screen around it, which stays when the actions go. */
+  report?: SpotReport;
 }
 
 const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconButton>['icon']> = {
@@ -69,8 +69,6 @@ const SAME_POSITION_DEGREES = 1e-6;
 const ONLINE_WAIT_MS = 30_000;
 /** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
 const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
-/** The moderation service refuses a longer report description. */
-const REPORT_NOTE_MAX_LENGTH = 1000;
 
 /** No answer, or a gateway that gave up on the service: the claim may still have been made. */
 function isLostAnswer(error: unknown): boolean {
@@ -109,6 +107,7 @@ export function SpotActions({
   position,
   viewerOwnsSpot,
   communityWarning,
+  report: heldReport,
 }: SpotActionsProps) {
   const t = useT();
   const theme = useTheme();
@@ -118,9 +117,8 @@ export function SpotActions({
   const isOwnSpot = ownership === 'own';
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState<ModerationReason | null>(null);
-  const [reportNote, setReportNote] = useState('');
+  const ownReport = useSpotReport(spotId);
+  const report = heldReport ?? ownReport;
   // Mutation state changes only after a render; a second tap in the same frame must not send again.
   const verifyInFlight = useRef(false);
 
@@ -216,43 +214,6 @@ export function SpotActions({
     }
   }
 
-  const reportMutation = useMutation({
-    mutationFn: (input: { reason: ModerationReason; description?: string }) =>
-      moderationApi.createReport({
-        targetType: 'PARKING_SPOT',
-        targetId: spotId,
-        reason: input.reason,
-        ...(input.description ? { description: input.description } : {}),
-      }),
-    onSuccess: () => {
-      toast.show(t('spot.report.success'), 'success');
-      void queryClient.invalidateQueries({ queryKey: reportsKeys.all });
-      closeReport();
-      onActionDone?.();
-    },
-    onError: (error) => {
-      // A spot that is gone, or a report the server will not take from this user, gets the same
-      // answer on every try: say why and close instead of keeping a submit that cannot succeed.
-      if (!isParkioApiError(error) || (error.status !== 403 && error.status !== 404)) return;
-      // The catalogue's 403 sentence is about permissions in general; say it about this report.
-      toast.show(
-        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message,
-        'error',
-      );
-      closeReport();
-      if (error.status === 404) {
-        void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
-      }
-    },
-  });
-
-  const closeReport = () => {
-    setReportOpen(false);
-    setReportReason(null);
-    setReportNote('');
-    reportMutation.reset();
-  };
-
   const selectVerification = (result: VerificationResult) => {
     if (verifyInFlight.current) return;
     verifyInFlight.current = true;
@@ -301,7 +262,7 @@ export function SpotActions({
             icon="flag-outline"
             variant="destructiveGhost"
             accessibilityLabel={t('spot.report')}
-            onPress={() => setReportOpen(true)}
+            onPress={report.start}
           />
         </View>
       )}
@@ -341,49 +302,7 @@ export function SpotActions({
         loading={claimMutation.isPending}
       />
 
-      {/* Report: reason list, then optional note. */}
-      <OptionSheet
-        visible={reportOpen && reportReason === null}
-        onClose={closeReport}
-        title={t('spot.report.title')}
-        options={MODERATION_REASONS.map((reason) => ({
-          value: reason,
-          label: t(`report.${reason}`),
-          tone:
-            reason === 'ILLEGAL_OR_RISKY' || reason === 'ABUSE_REPORT'
-              ? ('danger' as const)
-              : ('default' as const),
-        }))}
-        onSelect={(reason) => setReportReason(reason)}
-      />
-      <Sheet
-        visible={reportOpen && reportReason !== null}
-        onClose={closeReport}
-        title={reportReason ? t(`report.${reportReason}`) : t('spot.report.title')}
-      >
-        <TextArea
-          label={t('spot.report.descriptionLabel')}
-          placeholder={t('spot.report.descriptionPlaceholder')}
-          value={reportNote}
-          onChangeText={setReportNote}
-          maxLength={REPORT_NOTE_MAX_LENGTH}
-          minHeight={88}
-        />
-        {reportMutation.isError ? (
-          <AppText variant="bodySm" color={theme.colors.error} accessibilityLiveRegion="polite">
-            {describeApiError(reportMutation.error, t).message}
-          </AppText>
-        ) : null}
-        <Button
-          label={t('spot.report.submit')}
-          variant="destructive"
-          loading={reportMutation.isPending}
-          onPress={() =>
-            reportReason &&
-            reportMutation.mutate({ reason: reportReason, description: reportNote.trim() || undefined })
-          }
-        />
-      </Sheet>
+      {heldReport ? null : <SpotReportSheets report={report} />}
     </>
   );
 }
