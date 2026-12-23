@@ -26,8 +26,21 @@ export function useGoToMyLocation(
     [],
   );
 
+  const startNotice = useCallback(() => {
+    clearTimeout(timerRef.current);
+    setFailed(false);
+    timerRef.current = setTimeout(() => setFailed(true), LOCATE_NOTICE_MS);
+  }, []);
+
+  // The search only begins with the permission: its dialog may have been open for a while.
+  const searchingRef = useRef(false);
+  useEffect(() => {
+    if (device.status === 'granted' && searchingRef.current) startNotice();
+  }, [device.status, startNotice]);
+
   const clear = useCallback(() => {
     attemptRef.current += 1;
+    searchingRef.current = false;
     clearTimeout(timerRef.current);
     setFailed(false);
   }, []);
@@ -39,12 +52,14 @@ export function useGoToMyLocation(
   const locate = async ({ pressed }: { pressed: boolean }): Promise<LatLng | null> => {
     clear();
     const attempt = attemptRef.current;
-    timerRef.current = setTimeout(() => setFailed(true), LOCATE_NOTICE_MS);
+    startNotice();
+    searchingRef.current = true;
     // Only a denial that was already final: on iOS the first refusal in the system dialog makes it
     // final at once, and the settings would then follow that dialog straight away.
     const blocked = device.status !== 'granted' && !device.getCanAskAgain();
     const position = await (device.status === 'granted' ? device.refresh() : device.request());
     if (attempt !== attemptRef.current) return null;
+    searchingRef.current = false;
     clearTimeout(timerRef.current);
     setFailed(position === null);
     if (pressed && !position && blocked && !device.getCanAskAgain()) promptLocationSettings(t);

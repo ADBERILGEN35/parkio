@@ -93,8 +93,9 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
     if (seekingRef.current) return;
     seekingRef.current = true;
     void (async () => {
-      const position = await locate({ pressed: false });
-      seekingRef.current = false;
+      const position = await locate({ pressed: false }).finally(() => {
+        seekingRef.current = false;
+      });
       // The user may have dragged the map or picked an address while the fix was on its way.
       if (seededRef.current || useShareDraftStore.getState().location) {
         return;

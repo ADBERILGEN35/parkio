@@ -91,6 +91,19 @@ describe('LocationStep without a position', () => {
     expect(screen.queryByText(tr['share.gps.unavailable'])).toBeNull();
   });
 
+  it('counts the wait from the permission on, not from its dialog', async () => {
+    jest.useFakeTimers();
+    mockDevice.status = 'unknown';
+    mockRead.mockReturnValue(new Promise(() => undefined));
+    const view = renderWithProviders(<LocationStep />);
+    await act(async () => jest.advanceTimersByTime(12_000));
+    mockDevice.status = 'granted';
+    view.rerender(<LocationStep />);
+    expect(screen.getByText(tr['share.gps.searching'])).toBeOnTheScreen();
+    await act(async () => jest.advanceTimersByTime(12_000));
+    expect(screen.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+  });
+
   it('names the missing permission', async () => {
     mockDevice.status = 'denied';
     renderWithProviders(<LocationStep />);
