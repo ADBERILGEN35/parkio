@@ -211,6 +211,32 @@ class DiscoveryDuplicatePresentationPolicyTest {
         assertThat(applied.suppressed()).isEqualTo(1);
     }
 
+    @Test
+    void twoOsmPinsOfOneIzumCarParkAreSuppressedFromEverySide() {
+        var x = candidate(
+                UUID.fromString("00000000-0000-0000-0000-000000000091"),
+                DiscoveryDuplicatePresentationPolicy.Family.IZUM,
+                "Konak Otoparki", "IZELMAN", "Konak", 38.42000, 27.14000, 100,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.LIVE, "x");
+        var a = candidate(
+                UUID.fromString("00000000-0000-0000-0000-000000000092"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Konak Otoparki", "IZELMAN", "Konak", 38.42005, 27.14005, 100,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "a");
+        var b = candidate(
+                UUID.fromString("00000000-0000-0000-0000-000000000093"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Konak Otoparki", "IZELMAN", "Konak", 38.42010, 27.14010, 100,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "b");
+
+        for (var order : List.of(List.of(x, a, b), List.of(a, x, b), List.of(a, b, x))) {
+            var applied = policy.apply(order, 10);
+            assertThat(applied.kept()).containsExactly("x");
+            assertThat(applied.suppressed()).isEqualTo(2);
+            assertThat(applied.strongDuplicates()).isEqualTo(2);
+        }
+    }
+
     private static DiscoveryDuplicatePresentationPolicy.Candidate candidate(
             UUID id,
             DiscoveryDuplicatePresentationPolicy.Family family,

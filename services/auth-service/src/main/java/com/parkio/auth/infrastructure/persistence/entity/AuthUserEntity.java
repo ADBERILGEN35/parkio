@@ -16,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 import com.parkio.auth.domain.AuthUserStatus;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * JPA mapping for the {@code auth_users} table. A persistence detail: the
@@ -75,6 +76,8 @@ public class AuthUserEntity {
     @Column(name = "suspension_case_id")
     private UUID suspensionCaseId;
 
+    /** Read for a whole page of accounts at once: the admin list shows up to 100. */
+    @BatchSize(size = 100)
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "auth_user_roles",

@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.messaging;
 
+import com.parkio.platform.messaging.ConsumerErrorHandling;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -24,10 +25,10 @@ import org.springframework.util.backoff.BackOff;
  * raw JSON string (deserialized by the listener), so a {@code StringDeserializer} is
  * used here. Manual ack: the offset is committed only after a successful transaction.
  *
- * <p>Error handling (kafka-transport.md): a failure is retried with a growing pause for about two
- * minutes, long enough for a database restart or a full connection pool to pass, so a live status
- * change is not parked in {@code parkio.dlt.auth} after a second; a record that cannot be read goes
- * there at once. Retries keep the partition's order, which status events depend on.
+ * <p>Error handling (kafka-transport.md): an unreachable database is retried for about five minutes, as in
+ * every service ({@link ConsumerErrorHandling}), any other failure with a growing pause for about two
+ * minutes, so a live status change is not parked in {@code parkio.dlt.auth} after a second; a record that
+ * cannot be read goes there at once. Retries keep the partition's order, which status events depend on.
  */
 @Configuration
 public class AuthKafkaConsumerConfig {
@@ -78,7 +79,7 @@ public class AuthKafkaConsumerConfig {
         // (partition -1 lets the broker choose). Never blocks the partition forever.
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate, (record, ex) -> new TopicPartition(DLT_AUTH, -1));
-        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, retryBackOff());
+        DefaultErrorHandler errorHandler = ConsumerErrorHandling.errorHandler(recoverer, retryBackOff());
         errorHandler.addNotRetryableExceptions(com.fasterxml.jackson.core.JsonProcessingException.class);
         factory.setCommonErrorHandler(errorHandler);
         return factory;

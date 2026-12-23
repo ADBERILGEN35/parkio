@@ -15,6 +15,7 @@ import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.kayseri.KayseriMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.konya.KonyaMunicipalParkingAdapter;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -84,6 +85,9 @@ public class MunicipalSourceMetrics {
     private void registerSourceGauges(
             String sourceKey, MunicipalSourceOperatingMode defaultMode, SourceGaugeState state) {
         String mode = resolveModeLabel(sourceKey, defaultMode);
+        // At 0 from the start: Prometheus sees no increase in a series that begins at 1, so the first
+        // recovery after a start would raise no message.
+        recoveries(sourceKey);
         Gauge.builder("parkio.municipal.source.consecutive_failures", state.consecutiveFailures, AtomicInteger::get)
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
@@ -193,6 +197,12 @@ public class MunicipalSourceMetrics {
         }
     }
 
+    private Counter recoveries(String sourceKey) {
+        return registry.counter("parkio.municipal.source.recoveries",
+                "source_key", sourceKey,
+                "source_mode", resolveModeLabel(sourceKey, MunicipalSourceOperatingMode.SCHEDULED));
+    }
+
     private String resolveModeLabel(String sourceKey, MunicipalSourceOperatingMode fallback) {
         try {
             return com.parkio.parking.application.MunicipalSourceOperatingModePolicy
@@ -293,11 +303,7 @@ public class MunicipalSourceMetrics {
                     || result.status() == MunicipalSyncRunStatus.PARTIAL_SUCCESS)
                     && prior > 0
                     && current == 0) {
-                registry.counter("parkio.municipal.source.recoveries",
-                                "source_key", sourceKey,
-                                "source_mode", resolveModeLabel(
-                                        sourceKey, MunicipalSourceOperatingMode.SCHEDULED))
-                        .increment();
+                recoveries(sourceKey).increment();
             }
             state.previousConsecutiveFailures.set(current);
         }

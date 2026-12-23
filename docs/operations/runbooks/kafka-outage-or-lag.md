@@ -1,10 +1,10 @@
-#  kafka outage or lag.Groups[1].Value + kafka outage or lag.Groups[2].Value.ToUpper() afka kafka outage or lag.Groups[1].Value + kafka outage or lag.Groups[2].Value.ToUpper() utage kafka outage or lag.Groups[1].Value + kafka outage or lag.Groups[2].Value.ToUpper() r kafka outage or lag.Groups[1].Value + kafka outage or lag.Groups[2].Value.ToUpper() ag
+# Kafka outage or lag
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-2 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `KafkaBrokerUnavailable`, `KafkaConsumerLagHigh`, `KafkaConsumerLagSustained`, `OutboxOldestUnpublishedTooOld` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Do not acknowledge poison messages manually
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

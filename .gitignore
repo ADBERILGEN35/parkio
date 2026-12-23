@@ -128,6 +128,9 @@ docker/.alerting-acceptance-receipts/
 # WP-06.2 generated operational evidence (never commit live drill output)
 build/operational-evidence/
 artifacts/wp-06-2/
+# Output of local runs at the root (Playwright, scripts)
+/test-results/
+/tmp/
 
 # Local mobile build artifacts
 artifacts/*.apk

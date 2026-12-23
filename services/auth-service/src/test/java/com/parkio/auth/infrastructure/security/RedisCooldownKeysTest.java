@@ -70,8 +70,10 @@ class RedisCooldownKeysTest {
 
         new RedisPasswordResetLimiter(redis, keys, Duration.ofMinutes(5)).release(EMAIL);
         new RedisVerificationResendLimiter(redis, keys, Duration.ofMinutes(5)).release(EMAIL);
+        new RedisRegistrationMailLimiter(redis, keys, Duration.ofHours(1)).release(EMAIL);
 
         verify(redis).delete("auth:password-reset:v2:" + keys.kid() + ":" + keys.digest(EMAIL));
         verify(redis).delete("auth:email-verification:resend:v2:" + keys.kid() + ":" + keys.digest(EMAIL));
+        verify(redis).delete("auth:registration-mail:v1:" + keys.kid() + ":" + keys.digest(EMAIL));
     }
 }

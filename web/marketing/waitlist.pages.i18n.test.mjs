@@ -179,3 +179,13 @@ test('every page loads the shared assets with one cache-buster, so a changed ass
   }
   assert.equal(tags.size, 1, `pages use different cache-busters: ${[...tags].join(', ')}`);
 });
+
+test('the English legal pages have an English title, description and header', () => {
+  for (const page of ['privacy/index.html', 'terms/index.html']) {
+    const html = readFileSync(resolve(root, page), 'utf8');
+    assert.match(html, /<html lang="en">/, page);
+    const top = html.slice(0, html.indexOf('</header>'));
+    assert.ok(top.includes('<title>'), page);
+    assert.doesNotMatch(top, /lang="tr"|[çğıöşüÇĞİÖŞÜ]/, `${page} starts with Turkish text`);
+  }
+});

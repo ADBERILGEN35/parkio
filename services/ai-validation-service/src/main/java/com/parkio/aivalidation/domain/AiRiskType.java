@@ -1,8 +1,9 @@
 package com.parkio.aivalidation.domain;
 
 /**
- * Advisory risk signals the validator may detect. These flag risk for a human/moderation
- * review; they never auto-reject (ai-context/02).
+ * Risk signals the validator may detect. They flag risk for a person's review, except
+ * {@link #NOT_A_PARKING_SPOT}: parking-service refuses a spot that still waits when it is reported
+ * (owner decision D-B4).
  */
 public enum AiRiskType {
     NO_PARKING_SIGN,

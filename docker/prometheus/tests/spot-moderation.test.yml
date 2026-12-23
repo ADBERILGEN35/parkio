@@ -122,3 +122,21 @@ tests:
       - eval_time: 170m
         alertname: ParkioSpotReviewExpired
         exp_alerts: []
+
+  - name: a spot whose life ran out before its approval pages once, an old count does not
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_expired_before_approved_count_total{service="parking-service"}'
+        values: "3x20 4x120"
+    promql_expr_test:
+      - expr: ALERTS{alertname="ParkioSpotExpiredBeforeApproval"}
+        eval_time: 19m
+        exp_samples: []
+      - expr: ALERTS{alertname="ParkioSpotExpiredBeforeApproval",alertstate="firing"}
+        eval_time: 25m
+        exp_samples:
+          - labels: 'ALERTS{alertname="ParkioSpotExpiredBeforeApproval",alertstate="firing",service="parking-service",severity="critical"}'
+            value: 1
+      - expr: ALERTS{alertname="ParkioSpotExpiredBeforeApproval"}
+        eval_time: 100m
+        exp_samples: []
