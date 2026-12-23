@@ -113,9 +113,9 @@ max by (consumergroup, topic) (
 
 | Alert | Meaning |
 |---|---|
-| `ParkingSessionSchedulerFailures` | Any scheduler failure in 30m (warning) |
+| `ParkingSessionSchedulerFailures` | Any failed scheduler tick in 30m (warning), or one in which a session failed: `Stale parking-session candidate failed` in the log names it, the others went on. A session its owner changed at the same moment is skipped and not counted |
 | `ParkingSessionAutoCompleteSpike` | >500 auto-completes in 1h (warning) |
-| `ParkingSessionSchedulerFailuresSustained` | >3 scheduler failures in 6h (critical). Formerly misnamed `ParkingSessionReminderPublicationIdleWhileActive` — it tracks **repeated scheduler failures**, not idle reminder publication. |
+| `ParkingSessionSchedulerFailuresSustained` | >3 such ticks in 6h (critical); one session that fails in every tick is enough. Formerly misnamed `ParkingSessionReminderPublicationIdleWhileActive` — it tracks **repeated scheduler failures**, not idle reminder publication. |
 
 ## Quick health checks
 
@@ -166,7 +166,7 @@ $COMPOSE exec parking-service printenv | grep -E 'PARKIO_PARKING_SESSION_'
    is up, ordering passed).
 3. Validate indexes (see SQL docs). Bad/missing indexes make ticks slow, not
    usually silent.
-4. If tick exceptions: fix root cause (DB, OOM, optimistic lock storms), then
+4. If tick exceptions: fix root cause (DB, OOM), then
    restart `parking-service` once.
 5. Feature-flag rollback: set `PARKIO_PARKING_SESSION_STALE_ENABLED=false` and
    recreate parking-service to stop the job while investigating.

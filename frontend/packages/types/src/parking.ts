@@ -136,7 +136,7 @@ export interface PublicSpot {
   viewerOwnsSpot?: boolean | null;
 }
 
-/** Mirrors parking-service's community warning on a public spot answer. */
+/** Mirrors parking-service's community warning on a spot answer, public or in the owner's view. */
 export const COMMUNITY_WARNINGS = ['MAYBE_TAKEN', 'REPORTED_RISKY'] as const;
 
 export type CommunityWarning = (typeof COMMUNITY_WARNINGS)[number];

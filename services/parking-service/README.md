@@ -54,7 +54,7 @@ Every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status` and
 
 | Event | When | Key payload fields |
 |-------|------|--------------------|
-| `ParkingSpotCreatedEvent` | A spot is created | `parkingSpotId`, `ownerUserId`, `mediaId`, `latitude`, `longitude`, `status` (`ACTIVE`) |
+| `ParkingSpotCreatedEvent` | A spot is created | `parkingSpotId`, `ownerUserId`, `mediaId`, `latitude`, `longitude`, `status` (`PENDING_VALIDATION`) |
 | `ParkingSpotVerifiedEvent` | A user confirms availability or reports an unconfirmed illegal/risky signal | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result` (`AVAILABLE` or `ILLEGAL_OR_RISKY`), `verificationCount`, `status` (`VERIFIED` or `SUSPICIOUS`) |
 | `ParkingSpotMarkedFilledEvent` | Filled-reports cross the threshold | `parkingSpotId`, `ownerUserId`, `status` (`FILLED`) |
 | `ParkingSpotClaimedEvent` | A user **successfully claimed/parked in** the spot | `parkingSpotId`, `ownerUserId`, `actorUserId` (claimer), `status` (`FILLED`) |
@@ -252,6 +252,10 @@ moderation-service asks `GET /internal/parking/spots/{spotId}/submitter-check` (
 decision, or a decision on a spot case that does not carry the owner's id. It answers
 `{ "spotId", "submittedByUser": true|false }`, never the owner id, and `404 SPOT_NOT_FOUND` for
 an unknown spot. Like every `/internal/**` path, the gateway does not route it.
+
+notification-service asks `GET /internal/parking/spots/nearby?lat&lng&radius&limit` for Smart Return's
+check around a saved home. It lists what the public search lists, but takes no user id and writes no
+`parking_spot_search_logs` row: the person searched nothing.
 
 ## Spot photo access (parking-mediated signed URLs)
 
