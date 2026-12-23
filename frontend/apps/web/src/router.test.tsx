@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppRuntimeProvider } from '@/app/AppRuntimeProvider';
 import i18n from '@/i18n';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -22,6 +22,9 @@ vi.mock('@/pages/MapPage', () => ({
 vi.mock('@/pages/PublicExplorePage', () => ({
   PublicExplorePage: () => <div>Public explore page stub</div>,
 }));
+
+// A page load asks for a file; here the first one would also wait until it is compiled.
+beforeAll(() => import('@/pages/authPages'));
 
 function renderAt(path: string, roles?: AuthRoleName[]) {
   const runtime = createTestAppRuntimeWithAppRouter(undefined, [path]);

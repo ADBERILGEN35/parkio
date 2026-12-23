@@ -1,5 +1,6 @@
 package com.parkio.parking.externalsource.registry;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.port.LinkCandidatePairDiscoveryPort.DiscoveredPair;
@@ -8,6 +9,11 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.osm.ConflationPolicy;
 import com.parkio.parking.externalsource.osm.OsmNameNormalizer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
 
 public final class LinkCandidateEvidenceFactory {
     private final ObjectMapper objectMapper;
@@ -39,13 +45,35 @@ public final class LinkCandidateEvidenceFactory {
         boolean operatorContradiction = nonBlank(a.operator()) && nonBlank(b.operator()) && operator < 0.25;
         boolean addressConflict = nonBlank(a.address()) && nonBlank(b.address()) && address < 0.35;
 
+        boolean capacityDiverges = LinkCandidatePolicy.capacityDiverges(a.capacity(), b.capacity());
+
         return new LinkCandidateEvidence(
-                a.sourceKey(), a.externalId(), a.rawRecordHash(),
-                b.sourceKey(), b.externalId(), b.rawRecordHash(),
+                a.sourceKey(), a.externalId(), matchedVersion(a, districtA, capacityDiverges),
+                b.sourceKey(), b.externalId(), matchedVersion(b, districtB, capacityDiverges),
                 distance, name, operator,
                 type(a.type()), type(b.type()), access(a.access()), access(b.access()),
                 a.capacity(), b.capacity(), addressMatch, districtMatch,
                 operatorContradiction, addressConflict, false, false);
+    }
+
+    /**
+     * The version of a record as the matcher sees it: a decision about a pair holds until one of these values
+     * changes. The raw record hash is no such version, because it covers everything a feed sends: İZUM's changes
+     * with every change of the free and occupied counts. İZUM's capacity is the sum of those counts and missing
+     * without one of them, so the capacity counts only as what the matcher makes of it.
+     */
+    private String matchedVersion(SourceRecord record, String district, boolean capacityDiverges) {
+        List<String> read = Arrays.asList(
+                record.name(), record.operator(), record.address(), district,
+                type(record.type()).name(), access(record.access()).name(),
+                Double.toString(record.latitude()), Double.toString(record.longitude()),
+                Boolean.toString(capacityDiverges));
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(objectMapper.writeValueAsBytes(read)));
+        } catch (JsonProcessingException | NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("Cannot build the version of a source record", ex);
+        }
     }
 
     private String district(String json) {

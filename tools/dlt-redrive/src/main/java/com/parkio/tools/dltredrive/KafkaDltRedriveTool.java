@@ -101,6 +101,7 @@ public final class KafkaDltRedriveTool {
             for (ConsumerRecord<byte[], byte[]> record : records) {
                 log("DRY_RUN", recordLog(options, record));
             }
+            log("SUMMARY", summaryLog(records));
             return;
         }
 
@@ -119,6 +120,7 @@ public final class KafkaDltRedriveTool {
                 log("REDRIVEN", recordLog(options, record));
             }
             producer.flush();
+            log("SUMMARY", summaryLog(records));
         }
     }
 
@@ -143,7 +145,7 @@ public final class KafkaDltRedriveTool {
         headers.add(header("parkio-redrive-reason", options.reason()));
         Long timestamp = source.timestamp() < 0 ? null : source.timestamp();
         return new ProducerRecord<>(
-                options.targetTopic(), null, timestamp, source.key(), source.value(), headers);
+                options.targetTopic(), null, timestamp, source.key(), requireRedrivableValue(source), headers);
     }
 
     static Headers copyHeaders(Headers source) {
@@ -168,18 +170,30 @@ public final class KafkaDltRedriveTool {
     }
 
     /**
-     * Fail-closed batch preflight: attempt limits and original-topic headers must all pass
+     * Fail-closed batch preflight: attempt limits, original-topic headers and values must all pass
      * before any producer send. A single bad record refuses the entire selection.
      */
-    static void requireBatchReadyToRedrive(List<? extends ConsumerRecord<?, ?>> records, Options options) {
-        for (ConsumerRecord<?, ?> record : records) {
+    static void requireBatchReadyToRedrive(List<ConsumerRecord<byte[], byte[]>> records, Options options) {
+        for (ConsumerRecord<byte[], byte[]> record : records) {
             if (redriveAttempts(record.headers()) + 1 > options.maxRedriveAttempts()) {
                 throw new IllegalStateException("record " + record.topic() + "-" + record.partition() + "@"
                         + record.offset() + " exceeds max redrive attempts " + options.maxRedriveAttempts()
                         + "; nothing was redriven");
             }
             requireOriginalTopicMatchesTarget(record, options.targetTopic());
+            requireRedrivableValue(record);
         }
+    }
+
+    /** The event envelope in this letter; every listener reads its value as one, so nothing else can be redriven. */
+    private static byte[] requireRedrivableValue(ConsumerRecord<byte[], byte[]> record) {
+        DeadLetterValue value = DeadLetterValue.of(record.value());
+        if (!value.redrivable()) {
+            throw new IllegalStateException("record " + record.topic() + "-" + record.partition() + "@"
+                    + record.offset() + " cannot be redriven: " + value.problem()
+                    + ", so no consumer can read it; nothing was redriven");
+        }
+        return value.value();
     }
 
     /**
@@ -301,8 +315,8 @@ public final class KafkaDltRedriveTool {
         return props;
     }
 
-    private static Map<String, Object> recordLog(Options options, ConsumerRecord<byte[], byte[]> record) {
-        Map<String, Object> fields = new HashMap<>();
+    static Map<String, Object> recordLog(Options options, ConsumerRecord<byte[], byte[]> record) {
+        Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("sourceTopic", record.topic());
         fields.put("sourcePartition", record.partition());
         fields.put("sourceOffset", record.offset());
@@ -312,6 +326,18 @@ public final class KafkaDltRedriveTool {
         fields.put("traceparent", headerValue(record.headers(), "traceparent"));
         fields.put("correlationId", headerValue(record.headers(), "traceId"));
         fields.put("valueBytes", record.value() == null ? 0 : record.value().length);
+        DeadLetterValue value = DeadLetterValue.of(record.value());
+        fields.put("unwrapped", value.unwrapped());
+        fields.put("redrivable", value.redrivable());
+        return fields;
+    }
+
+    private static Map<String, Object> summaryLog(List<ConsumerRecord<byte[], byte[]>> records) {
+        List<DeadLetterValue> values = records.stream().map(record -> DeadLetterValue.of(record.value())).toList();
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("records", values.size());
+        fields.put("unwrapped", values.stream().filter(value -> value.redrivable() && value.unwrapped() > 0).count());
+        fields.put("notRedrivable", values.stream().filter(value -> !value.redrivable()).count());
         return fields;
     }
 
@@ -501,7 +527,12 @@ public final class KafkaDltRedriveTool {
                       unknown options and out-of-range offsets are refused before any write;
                       only records present when the run starts are read; if any selected record
                       is over --max-redrive-attempts, or its kafka_dlt-original-topic is missing,
-                      blank, conflicting, or not equal to --target-topic, nothing is redriven.
+                      blank, conflicting, or not equal to --target-topic, or its value is not a
+                      JSON object, nothing is redriven.
+
+                    A value stored as a JSON string, once or several times (service images from before
+                    EventValueSerializer), is unwrapped: each line shows how many layers, SUMMARY how
+                    many records.
                     """);
         }
 

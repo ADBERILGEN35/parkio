@@ -1,6 +1,6 @@
 # Parkio mobile-v2 — architecture notes
 
-New Expo app implementing the **Pencil design system** (`untitled.pen`, brief in
+New Expo app implementing the **Pencil design system** (`docs/design/parkio-app-design.pen`, brief in
 `PARKIO-DESIGN-BRIEF.md` §12) against the existing gateway API. Lives side by side
 with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
 `@parkio/validation`, `@parkio/geo`.

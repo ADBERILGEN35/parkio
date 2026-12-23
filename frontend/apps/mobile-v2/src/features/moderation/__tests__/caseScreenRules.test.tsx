@@ -234,3 +234,41 @@ describe('a spot that has ended', () => {
     expect(en['mod.spotEndReason.CLAIMED']).toBe('it was taken');
   });
 });
+
+/** MC-10: approving can publish the spot, so nobody approves what they could not see. */
+describe('approving a spot that is not loaded', () => {
+  const apiError = (status: number, code: string) =>
+    new ParkioApiError(status, { code, message: code, traceId: 'trace-1', timestamp: '2026-12-23T00:00:00Z' });
+  const approve = () => screen.getByLabelText('Sorun yok — kapat');
+
+  it('is refused after a failed request, which can be tried again', async () => {
+    getSpot.mockRejectedValueOnce(apiError(500, 'INTERNAL_ERROR'));
+    renderCase();
+    const retry = await screen.findByRole('button', { name: tr['common.retry'] });
+    expect(screen.queryByText(tr['spot.notFound'])).toBeNull();
+    expect(screen.getByText(tr['spot.loadError'])).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Karar'));
+    expect(approve()).toBeDisabled();
+    fireEvent.press(approve());
+    expect(screen.queryByLabelText('Tamam')).toBeNull();
+
+    fireEvent.press(retry);
+    expect(await screen.findByText('Kordon Boyu 12')).toBeTruthy();
+    expect(approve()).toBeEnabled();
+  });
+
+  it('is refused while the request runs', async () => {
+    getSpot.mockReturnValue(new Promise(() => undefined));
+    renderCase();
+    fireEvent.press(await screen.findByLabelText('Karar'));
+    expect(approve()).toBeDisabled();
+  });
+
+  it('stays possible for a spot that is gone: nothing is published', async () => {
+    getSpot.mockRejectedValue(apiError(404, 'SPOT_NOT_FOUND'));
+    renderCase();
+    expect(await screen.findByText(tr['spot.notFound'])).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Karar'));
+    expect(approve()).toBeEnabled();
+  });
+});

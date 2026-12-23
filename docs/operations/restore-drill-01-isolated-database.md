@@ -47,7 +47,7 @@ docker exec parkio-postgres-parking sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGR
 docker exec parkio-postgres-parking sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "show server_version"'
 
 # Which secret variable NAMES are set (never values)
-sudo grep -oE '^(BACKUP_ENCRYPT_PASSPHRASE|BACKUP_AZURE_[A-Z_]+|BACKUP_PRODUCTION_MODE|BACKUP_OFFSITE_KIND)=' \
+sudo grep -oE '^(BACKUP_ENCRYPT_PASSPHRASE|BACKUP_GCS_DEST|BACKUP_PRODUCTION_MODE|BACKUP_OFFSITE_KIND)=' \
   /opt/parkio/docker/.env.azure-hosted-beta
 
 # Operational state present (names, sizes, unit states only; see readiness §6)
@@ -55,9 +55,9 @@ sudo ls -la /var/lib/parkio/slack-biz /var/lib/parkio-nr-log-continuous/budget 2
 systemctl list-units --no-pager 'parkio-slack-biz-*' 'parkio-nr-log-*' | head -20
 ```
 
-From the Azure portal or CLI, as the backup-account owner: container listing of the three
-newest stamp prefixes (names, sizes, last-modified only), lifecycle rule, versioning,
-and any immutability policy. **Answer G1 in writing: where is the backup passphrase
+From the Google Cloud console or `gcloud storage`, as the owner of the backup bucket: listing of the
+three newest stamp prefixes (names, sizes, creation times only), lifecycle rule, soft delete and
+retention policy. **Answer G1 in writing: where is the backup passphrase
 escrowed off-host, and who holds it?** If there is no escrow, stop. Fixing custody comes
 before any drill.
 
@@ -75,7 +75,7 @@ before any drill.
 |---|---|
 | Erasure evidence | The cutoff decision and the stamps (or supplement) that reach it, as above |
 | Written authorization | Operator approval to copy **one** real encrypted stamp to a disposable host, decrypt it there, and destroy it afterwards. It names the stamp, the date window, the executor and the data-protection basis for processing personal data in a restore test |
-| Offsite read access | A **new** container SAS with `rl` (read and list) only. Expiry ≤ 4 h, IP-restricted to the drill host. Do **not** reuse the production `rcwl` token, which can write |
+| Offsite read access | A **new** service account with only `roles/storage.objectViewer` on the backup bucket, attached to the drill VM. No key file. The role is taken away right after §3. Do **not** attach the production VM's account, which can also create objects |
 | Passphrase | Retrieved from escrow by its custodian and typed at a hidden prompt on the drill host. Never in a file, env file, shell history, chat, ticket or CI |
 | Drill host | Disposable Linux VM **outside** the production host and outside the shared local Docker daemon. See §2 |
 | Not required | Production SSH write, prod DB credentials, Slack/Resend/NR/Gemini/Expo keys, GitHub secrets |
@@ -83,13 +83,13 @@ before any drill.
 ## 2. Isolated destination
 
 - **Host:** a fresh Ubuntu 24.04 VM in a separate project or resource group from production,
-  with Docker Engine, Azure CLI (`az`, used by `backup-offsite-pull.sh`) and `python3`, `openssl`, `gzip`, `sha256sum`. Hostname `parkio-rd-<date>`.
+  with Docker Engine, the Google Cloud CLI (`gcloud`, used by `backup-offsite-pull.sh`) and `python3`, `openssl`, `gzip`, `sha256sum`. Hostname `parkio-rd-<date>`.
   Do not use `parkio-civo-prod`, `vm-parkio-*`, a developer laptop or GitHub-hosted runners.
 - **Size (initial, adjust after §3 reports `dumpBytesTotal`):** 2 vCPU, 4 GiB RAM, and a disk of
   at least 20 GiB, or 15× the compressed dump total, whichever is larger. The data disk must be encrypted at rest.
   Postgres needs about 1 GiB of RAM for this drill.
-- **Network:** inbound SSH from the operator IP only. Outbound allowed **only** to the backup
-  storage account's blob endpoint during §3, then **all egress denied** before §4.
+- **Network:** inbound SSH from the operator IP only. Outbound allowed **only** to
+  `storage.googleapis.com` (and GitHub for the clone) during §3, then **all egress denied** before §4.
 - **Engine:** one `postgis/postgis` container matching the live parking image from §0
   (target **server**). It serves all ten databases, since a PostGIS image is a superset of
   `postgres:16`. Restore SQL is applied by an **identified client image**
@@ -98,29 +98,28 @@ before any drill.
   in-container `psql` rejected `\\restrict` from a newer `pg_dump`. It runs on an
   `--internal` Docker network with no published ports. If §0 shows the live major version
   is not 16 or PostGIS is not 3.x, stop and re-plan.
-- **Cost:** one small VM for about 4 h, plus blob egress for one stamp's size. Expected to be
+- **Cost:** one small VM for about 4 h, plus bucket egress for one stamp's size. Expected to be
   a few US dollars at list prices; confirm on the provider's pricing page before approval.
   Nothing is provisioned by this PR.
 
 
-## 3. Acquire and verify (egress to the blob endpoint only)
+## 3. Acquire and verify (egress to the bucket only)
 
 ```bash
 export PARKIO_DRILL_ID=rd-$(date -u +%Y%m%d)-01
 git clone --depth 1 --branch api https://github.com/ADBERILGEN35/parkio.git ~/parkio && cd ~/parkio
 umask 077; mkdir -p ~/rd/stamps ~/rd/evidence
 DATA_STAMP=<stamp to restore>   LEDGER_STAMP=<newest stamp, if newer than DATA_STAMP>
-read -rs -p 'read-only SAS: ' BACKUP_AZURE_SAS_TOKEN; echo
+gcloud auth list   # only the drill's read-only service account
 for s in "$DATA_STAMP" ${LEDGER_STAMP:+"$LEDGER_STAMP"}; do
-  BACKUP_OFFSITE_KIND=azure BACKUP_AZURE_STORAGE_ACCOUNT=<account> BACKUP_AZURE_CONTAINER=<container> \
-    BACKUP_AZURE_SAS_TOKEN="$BACKUP_AZURE_SAS_TOKEN" \
+  BACKUP_OFFSITE_KIND=gcs BACKUP_GCS_DEST=<gs://bucket/prefix from the production env file> \
     ./scripts/backup-offsite-pull.sh --stamp "$s" --dest ~/rd/stamps/"$s"
 done
-unset BACKUP_AZURE_SAS_TOKEN
 ```
 
 The newer stamp is needed **only for its erasure ledger**; its dumps are never restored. Now
-**apply the egress-deny rule** at the cloud firewall.
+**take the bucket role from the drill's service account** and **apply the egress-deny rule** at the cloud
+firewall. The rule does not cover the VM's metadata server, so the role has to go as well.
 
 ## 4. Isolated target
 
@@ -204,13 +203,13 @@ operator assertion only; it does not certify coverage or unlock a BLOCKED cutoff
 ## 7. Cleanup (task-owned only)
 
 ```bash
-unset BACKUP_ENCRYPT_PASSPHRASE BACKUP_AZURE_SAS_TOKEN
+unset BACKUP_ENCRYPT_PASSPHRASE
 docker rm -f rd-postgres && docker network rm rd-net && docker volume prune -f   # disposable drill host only
 rm -rf ~/rd/stamps ~/rd/work
 ```
 
-Then delete the VM **and its disks**, and let the read-only SAS expire or revoke it. Nothing on the
-production host or in the storage account is touched.
+Then delete the VM **and its disks**, and the drill's service account. Nothing on the
+production host or in the bucket is touched.
 
 ## 8. Evidence to keep (secret-free)
 
@@ -224,7 +223,7 @@ never identifiers:
 - `client-tooling.txt`, `outbox-pending.txt`, `timings.txt`
 
 Review it, then commit it under `agent-tools/parkio-restore-drill-01/<UTC>/`. **Never** commit
-or upload stamps, `~/rd/work` (merged ledger, counts, restore errors), SAS tokens or the passphrase.
+or upload stamps, `~/rd/work` (merged ledger, counts, restore errors), or the passphrase.
 
 ## Next drills (not prepared here)
 

@@ -1,5 +1,5 @@
 import { fireEvent } from '@testing-library/react-native';
-import { ParkioApiError } from '@parkio/api-client';
+import { NetworkError, ParkioApiError } from '@parkio/api-client';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
@@ -52,5 +52,25 @@ describe('VerifyEmailScreen with a spent link', () => {
 
     fireEvent.press(getByText(tr['onboarding.welcome.signIn']));
     expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+    // The same token cannot do better.
+    expect(queryByText(tr['common.retry'])).toBeNull();
+  });
+
+  // MC-14: the link itself is still good.
+  it.each([
+    ['no connection', new NetworkError('offline'), 'common.error.network'],
+    [
+      'a server that is not ready',
+      new ParkioApiError(503, { code: 'SERVICE_UNAVAILABLE', message: 'x', traceId: 't', timestamp: '2026-12-23T00:00:00Z' }),
+      'apiError.SERVICE_UNAVAILABLE',
+    ],
+  ] as const)('sends the same link again after %s', async (_case, error, message) => {
+    mockVerifyEmail.mockRejectedValueOnce(error).mockResolvedValueOnce({});
+    const view = renderWithProviders(<VerifyEmailScreen />);
+    expect(await view.findByRole('alert')).toHaveTextContent(new RegExp(tr[message]));
+
+    fireEvent.press(view.getByRole('button', { name: tr['common.retry'] }));
+    expect(await view.findByText(tr['auth.verify.successTitle'])).toBeTruthy();
+    expect(mockVerifyEmail.mock.calls).toEqual([[{ token: 'spent-token' }], [{ token: 'spent-token' }]]);
   });
 });

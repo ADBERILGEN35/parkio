@@ -19,7 +19,7 @@ export function AssistantEntryControl({ onOpen, compact = false }: AssistantEntr
         onClick={onOpen}
         className="flex h-11 min-w-0 flex-1 items-center gap-xs rounded-full bg-surface-container px-md text-left text-label-md text-on-surface-variant transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <Icon name="assistant_navigation" className="shrink-0 text-[18px] leading-none text-primary" />
+        <Icon name="assistant_navigation" className="shrink-0 text-[1.125rem] leading-none text-primary" />
         <span className="truncate">{t('assistant.entryPrompt')}</span>
       </button>
     );
@@ -34,7 +34,7 @@ export function AssistantEntryControl({ onOpen, compact = false }: AssistantEntr
       className="mt-md flex w-full items-center gap-sm rounded-2xl border border-outline-variant/40 bg-surface-container-lowest px-md py-md text-left transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Icon name="assistant_navigation" className="text-[22px] leading-none" />
+        <Icon name="assistant_navigation" className="text-[1.375rem] leading-none" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-title-sm text-on-surface">{t('assistant.entryPrompt')}</span>
@@ -42,7 +42,7 @@ export function AssistantEntryControl({ onOpen, compact = false }: AssistantEntr
           {t('assistant.entryHint')}
         </span>
       </span>
-      <Icon name="chevron_right" className="shrink-0 text-[20px] text-on-surface-variant" />
+      <Icon name="chevron_right" className="shrink-0 text-[1.25rem] text-on-surface-variant" />
     </button>
   );
 }

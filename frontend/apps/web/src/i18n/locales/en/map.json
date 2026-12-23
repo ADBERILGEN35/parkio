@@ -8,12 +8,14 @@
   "savedHome": "your saved home area",
   "defaultCenter": "the Izmir city centre",
   "smartReturnReady": "Showing parking near your saved home.",
+  "smartReturnFailed": "Your saved home could not be loaded.",
   "smartReturnSetup": "Set up Smart Return in Profile to search near your saved home.",
   "smartReturnOpen": "Open Smart Return settings",
   "dismissSmartReturn": "Dismiss Smart Return notice",
   "useMyLocation": "Use my location",
   "locating": "Locating...",
   "advanced": "Advanced coordinates",
+  "searchOptions": "Search options",
   "latitude": "Latitude",
   "longitude": "Longitude",
   "radius": "Radius (m, default 1000)",
@@ -30,8 +32,7 @@
   "searchThisArea": "Search this area",
   "searchPlaceholder": "Search Parkio",
   "placeSearchLabel": "Search location",
-  "placeSearchPlaceholder": "Search street, neighborhood, or place...",
-  "filtersAria": "Filters and search options",
+  "placeSearchPlaceholder": "Street or place",
   "locateAria": "Use my location",
   "zoomIn": "Zoom in",
   "zoomOut": "Zoom out",
@@ -41,6 +42,7 @@
   "mapSelection": {
     "community": "Selected community spot: {{address}}",
     "municipal": "Selected municipal facility: {{name}}",
+    "carPark": "Selected car park: {{name}}",
     "parkedCar": "Selected parked car location"
   },
   "layers": {
@@ -60,6 +62,7 @@
   "geoPendingDefaultCenter": "Your location is taking a while, so parking around the Izmir city centre is shown for now. You can search elsewhere.",
   "selectedSpotGone": "The spot you selected is no longer listed. It may have expired or been taken.",
   "geoDenied": "Location permission was not granted. You can search manually.",
+  "geoApproximate": "Your location is only approximate. Search for a place for more accurate results.",
   "geoFailed": "We could not determine your location. You can search manually.",
   "mapUnavailableTitle": "The map couldn't load.",
   "mapUnavailableBody": "Search results stay available in the list.",
@@ -154,7 +157,8 @@
     "mapTitle": "Map",
     "markerTitle": "Map marker",
     "toggleAttribution": "Show or hide the map credits",
-    "mapFeedback": "Improve this map"
+    "mapFeedback": "Improve this map",
+    "twoFingers": "Use two fingers to move the map"
   },
   "municipal": {
     "inventoryLabel": "Municipal parking",
@@ -162,11 +166,11 @@
     "sectionSubtitle": "Official inventory — separate from community spots",
     "sectionAria": "Municipal parking facilities",
     "unnamedFacility": "Municipal parking facility",
-    "markerAria": "Municipal parking facility: {{name}}, {{occupancy}}",
+    "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
     "previewAria": "Selected municipal facility: {{name}}",
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",
-    "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}. Community spots may still appear below.",
+    "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}.",
     "radiusLabel": "Search radius",
     "radiusSelectAria": "Municipal facility search radius",
     "radiusActive": "Searching within {{radius}}",
@@ -247,7 +251,6 @@
       "openInMapsA11y": "Open in maps: opens the facility's location in an external maps app, in a new tab",
       "openInMapsExternal": "Opens in a new tab",
       "locationUnavailable": "Location isn't available for this facility.",
-      "mapUnavailable": "Map couldn't be loaded. Facility details remain available.",
       "mapAria": "Map of municipal parking facility: {{name}}"
     },
     "freshness": {
@@ -264,6 +267,12 @@
     "activeAria": "Active parking session, parked for {{duration}}",
     "elapsed": "Parked for {{duration}}",
     "elapsedAria": "Elapsed parking time {{duration}}",
+    "duration": {
+      "underMinute": "under 1 min",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} hr",
+      "hoursMinutes": "{{hours}} hr {{minutes}} min"
+    },
     "findMyCar": "Find my car",
     "findMyCarAria": "Find my car: center the map on your parked car",
     "recenterAria": "Recenter map on parked car",

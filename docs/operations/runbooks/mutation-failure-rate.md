@@ -1,10 +1,10 @@
-#  mutation failure rate.Groups[1].Value + mutation failure rate.Groups[2].Value.ToUpper() utation mutation failure rate.Groups[1].Value + mutation failure rate.Groups[2].Value.ToUpper() ailure mutation failure rate.Groups[1].Value + mutation failure rate.Groups[2].Value.ToUpper() ate
+# Mutation failure rate
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-2 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `ParkingAvailabilityBaselining`, `Gateway5xxElevated`, `GatewayHigh5xxRate` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Check idempotency conflicts
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

@@ -40,10 +40,10 @@ export function AuthSplitLayout({
         className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-secondary/5 blur-3xl"
       />
 
-      <div className="relative grid w-full max-w-[1100px] overflow-hidden rounded-2xl bg-surface-container-lowest shadow-deep md:min-h-[640px] md:grid-cols-2">
+      <div className="relative grid w-full max-w-[68.75rem] overflow-hidden rounded-2xl bg-surface-container-lowest shadow-deep md:min-h-[40rem] md:grid-cols-2">
         <AuthHero />
 
-        <section className="flex items-center justify-center p-lg sm:p-xl">
+        <section className="flex min-w-0 items-center justify-center p-lg tight:p-md sm:p-xl">
           <div className="w-full max-w-md">
             {signedIn ? null : <LanguageSwitch />}
             <header className="mb-lg">
@@ -74,7 +74,7 @@ function LanguageSwitch() {
   const locale = useLocaleStore((s) => s.locale);
   const setLocale = useLocaleStore((s) => s.setLocale);
   return (
-    <div role="group" aria-label={t('auth:layout.language')} className="mb-md flex justify-end gap-xs">
+    <div role="group" aria-label={t('auth:layout.language')} className="mb-md flex flex-wrap justify-end gap-xs">
       {LANGUAGES.map((language) => (
         <button
           key={language.locale}
@@ -103,7 +103,7 @@ function AuthHero() {
   const { t } = useTranslation(['auth', 'common']);
 
   return (
-    <aside className="relative h-44 overflow-hidden bg-gradient-to-br from-primary to-secondary md:h-auto">
+    <aside className="relative h-44 overflow-hidden tight:h-24 bg-gradient-to-br from-primary to-secondary md:h-auto">
       <AuthHeroIllustration className="absolute inset-0 h-full w-full text-on-primary" />
 
       <div
@@ -112,7 +112,8 @@ function AuthHero() {
       />
 
       <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-xs text-inverse-on-surface md:left-lg md:top-lg md:translate-x-0 md:translate-y-0">
-        <BrandMark size={32} className="drop-shadow-sm" />
+        {/* The mark is as blue as the panel behind it. */}
+        <BrandMark size={44} className="rounded-full bg-white p-sm" />
         <span className="text-headline-md font-bold">{t('common:brand', { defaultValue: 'Parkio' })}</span>
       </div>
 

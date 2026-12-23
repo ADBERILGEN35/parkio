@@ -25,7 +25,6 @@ jest.mock('@/services/api', () => ({
 }));
 
 jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }));
-jest.mock('@/features/auth/pendingProfile', () => ({ stashPendingProfile: jest.fn(async () => undefined) }));
 jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
 
 import RegisterScreen from '../../../../app/(auth)/register';

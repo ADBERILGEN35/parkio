@@ -109,6 +109,17 @@ x-datasource-depends: &datasource-depends
   kafka:
     condition: service_healthy
 
+# Cleanup of sent outbox rows and of the inbox, which recognises an event that arrives twice
+# (docs/architecture/kafka-transport.md). Defaults equal application.yml. One value in the env file applies to all
+# nine services; the gateway has no such tables.
+x-retention-env: &retention-env
+  PARKIO_OUTBOX_RETENTION_ENABLED: ${PARKIO_OUTBOX_RETENTION_ENABLED:-true}
+  PARKIO_INBOX_RETENTION_ENABLED: ${PARKIO_INBOX_RETENTION_ENABLED:-true}
+  PARKIO_OUTBOX_RETENTION: ${PARKIO_OUTBOX_RETENTION:-P7D}
+  PARKIO_INBOX_RETENTION: ${PARKIO_INBOX_RETENTION:-P30D}
+  PARKIO_RETENTION_FIXED_DELAY_MS: ${PARKIO_RETENTION_FIXED_DELAY_MS:-3600000}
+  PARKIO_RETENTION_BATCH_SIZE: ${PARKIO_RETENTION_BATCH_SIZE:-1000}
+
 services:
   # Edge — owns the narrow public waitlist table; uses Redis for rate limiting.
   gateway-service:
@@ -146,6 +157,11 @@ services:
       PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED:-false}
       PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT:-local}
       PARKIO_WAITLIST_OPS_NOTIFICATIONS_CONTRACT_VERSION: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_CONTRACT_VERSION:-1}
+      PARKIO_WAITLIST_OPS_NOTIFICATIONS_POLL_INTERVAL: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_POLL_INTERVAL:-PT30S}
+      PARKIO_WAITLIST_OPS_NOTIFICATIONS_BATCH_SIZE: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_BATCH_SIZE:-20}
+      PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_EXPORT_ATTEMPTS: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_EXPORT_ATTEMPTS:-5}
+      PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_INBOX_BACKLOG: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_INBOX_BACKLOG:-5000}
+      PARKIO_WAITLIST_OPS_NOTIFICATIONS_MIN_FREE_BYTES: ${PARKIO_WAITLIST_OPS_NOTIFICATIONS_MIN_FREE_BYTES:-536870912}
       PARKIO_WAITLIST_FULL_NAME_REQUIRED: ${PARKIO_WAITLIST_FULL_NAME_REQUIRED:-false}
       # CL-F18: a submission must carry consent=true and a registered consentTextVersion (default).
       # false only for the deploy window in which an older marketing bundle is still live.
@@ -177,11 +193,13 @@ services:
       # nothing else. It must not also be in PARKIO_CORS_ALLOWED_ORIGINS, which auth-service's refresh
       # cookie guard reads. Empty by default (as in application.yml).
       PARKIO_CORS_PUBLIC_ORIGINS: ${PARKIO_CORS_PUBLIC_ORIGINS:-}
-      # Largest request body per kind of route, and the media route's response timeout (it also covers
-      # sending a photo on a slow uplink). An empty value stops the gateway, so each carries its default.
+      # Largest request body per kind of route, and the response timeouts of the media route (it also
+      # covers sending a photo on a slow uplink) and of a moderator's photo check (up to 56 s by
+      # ai-validation-service's default limits). An empty value stops the gateway, so each carries its default.
       PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:-64KB}
       PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:-15MB}
       PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:-120s}
+      PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT:-90s}
       # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
       PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
@@ -216,7 +234,7 @@ services:
       PARKIO_SESSION_EPOCH_TIMEOUT: ${PARKIO_SESSION_EPOCH_TIMEOUT:-PT2S}
       PARKIO_USER_STATUS_CACHE_TTL: ${PARKIO_USER_STATUS_CACHE_TTL:-PT30S}
       PARKIO_USER_STATUS_TIMEOUT: ${PARKIO_USER_STATUS_TIMEOUT:-PT2S}
-      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-10}
+      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-60}
       PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW:-PT1H}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:-3}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:-PT1H}
@@ -244,10 +262,12 @@ services:
       dockerfile: services/auth-service/Dockerfile
     ports: ["8081:8081"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-auth:5432/${POSTGRES_AUTH_DB:-parkio_auth}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER:-parkio_auth}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -300,6 +320,13 @@ services:
       PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN:-true}
       PARKIO_AUTH_REGISTRATION_INVITE_RETENTION: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION:-P30D}
       PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE:-1000}
+      # PRIV-001: clears the typed reason, correlation ids and personal details of audit rows about an account 90
+      # days after its deletion was requested; dry run by default. Same defaults as application.yml. An image
+      # without the job ignores these variables.
+      PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED:-true}
+      PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN:-true}
+      PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION:-P90D}
+      PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE:-1000}
       # D-P22: PASSWORD_UNCHANGED answers per reset link (the last one uses the link up).
       PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS: ${PARKIO_PASSWORD_RESET_MAX_UNCHANGED_ANSWERS:-3}
       # Local/dev only: logging sender prints verification/reset tokens when true.
@@ -327,11 +354,13 @@ services:
       dockerfile: services/user-service/Dockerfile
     ports: ["8082:8082"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/${POSTGRES_USER_DB:-parkio_user}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
+      # The zone of the Smart Return day; the same variable as notification-service's scheduler.
+      PARKIO_SMART_RETURN_SCHEDULER_ZONE: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:-Europe/Istanbul}
       # Saved places, favourites and recents behind the web assistant (/api/v1/places/**). Off by
       # default, as in application.yml; while off, user-service answers 404 *_DISABLED and
       # parking-service ranks without the favourite weight.
@@ -363,7 +392,7 @@ services:
       dockerfile: services/parking-service/Dockerfile
     ports: ["8083:8083"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-parking:5432/${POSTGRES_PARKING_DB:-parkio_parking}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_PARKING_USER:-parkio_parking}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PARKING_PASSWORD}
@@ -387,12 +416,58 @@ services:
       # D-C2 trust shadow policy, default equal to application.yml. trust-policy-v2 only once no rollback
       # to an image before it is planned (wp-05-trust-engine-shadow.md). An older image ignores the key.
       PARKIO_TRUST_SHADOW_POLICY_VERSION: ${PARKIO_TRUST_SHADOW_POLICY_VERSION:-trust-policy-v1}
+      # Defaults of the next two groups equal application.yml; an operator sets another value in the env file.
+      # The windows of the spot review and how long a published spot stays (spot-moderation-lifecycle-runbook.md).
+      PARKIO_SPOT_ACTIVE_DURATION: ${PARKIO_SPOT_ACTIVE_DURATION:-10m}
+      PARKIO_MODERATION_VALIDATION_TIMEOUT: ${PARKIO_MODERATION_VALIDATION_TIMEOUT:-2m}
+      PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF: ${PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF:-1m}
+      PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS: ${PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS:-3}
+      PARKIO_MODERATION_REVIEW_TIMEOUT: ${PARKIO_MODERATION_REVIEW_TIMEOUT:-15m}
+      PARKIO_MODERATION_MAX_PUBLISHABLE_AGE: ${PARKIO_MODERATION_MAX_PUBLISHABLE_AGE:-30m}
+      PARKIO_MODERATION_TIMEOUT_ENABLED: ${PARKIO_MODERATION_TIMEOUT_ENABLED:-true}
+      PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS: ${PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS:-60000}
+      PARKIO_MODERATION_TIMEOUT_BATCH_SIZE: ${PARKIO_MODERATION_TIMEOUT_BATCH_SIZE:-100}
+      PARKIO_PARKING_EXPIRY_ENABLED: ${PARKIO_PARKING_EXPIRY_ENABLED:-true}
+      PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS: ${PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS:-60000}
+      PARKIO_PARKING_EXPIRY_BATCH_SIZE: ${PARKIO_PARKING_EXPIRY_BATCH_SIZE:-100}
+      # The switches of kill-switch-catalogue.md. The shadow jobs and the decision authority decide nothing while off.
+      PARKIO_MODERATION_CONSUMER_ENABLED: ${PARKIO_MODERATION_CONSUMER_ENABLED:-true}
+      PARKIO_AI_VALIDATION_CONSUMER_ENABLED: ${PARKIO_AI_VALIDATION_CONSUMER_ENABLED:-true}
+      PARKIO_OUTCOME_VALIDATION_ENABLED: ${PARKIO_OUTCOME_VALIDATION_ENABLED:-true}
+      PARKIO_TRUST_SHADOW_ENABLED: ${PARKIO_TRUST_SHADOW_ENABLED:-true}
+      PARKIO_REWARD_SHADOW_ENABLED: ${PARKIO_REWARD_SHADOW_ENABLED:-false}
+      PARKIO_FRAUD_SHADOW_ENABLED: ${PARKIO_FRAUD_SHADOW_ENABLED:-false}
+      PARKIO_CALIBRATION_ENABLED: ${PARKIO_CALIBRATION_ENABLED:-false}
+      PARKIO_PARKING_DECISION_SHADOW_ENABLED: ${PARKIO_PARKING_DECISION_SHADOW_ENABLED:-false}
+      PARKIO_PARKING_DECISION_AUTHORITY_ENABLED: ${PARKIO_PARKING_DECISION_AUTHORITY_ENABLED:-false}
+      PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE: ${PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE:-0}
+      PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED: ${PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED:-false}
+      PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT: ${PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT:-10}
+      PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS: ${PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS:-25}
+      # How long a repeated request with the same Idempotency-Key gets the first answer.
+      PARKIO_IDEMPOTENCY_TTL: ${PARKIO_IDEMPOTENCY_TTL:-24h}
+      # Forgotten parking sessions: reminders, auto-complete and the deletion of old history (off); defaults
+      # equal to application.yml. The switches of parking-session-stale-runbook.md.
+      PARKIO_PARKING_SESSION_STALE_ENABLED: ${PARKIO_PARKING_SESSION_STALE_ENABLED:-true}
+      PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS: ${PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS:-3600000}
+      PARKIO_PARKING_SESSION_CONFIRM_AFTER: ${PARKIO_PARKING_SESSION_CONFIRM_AFTER:-PT24H}
+      PARKIO_PARKING_SESSION_REMINDER_2_AFTER: ${PARKIO_PARKING_SESSION_REMINDER_2_AFTER:-PT48H}
+      PARKIO_PARKING_SESSION_AUTO_COMPLETE_AFTER: ${PARKIO_PARKING_SESSION_AUTO_COMPLETE_AFTER:-PT72H}
+      PARKIO_PARKING_SESSION_SCHEDULER_RATE: ${PARKIO_PARKING_SESSION_SCHEDULER_RATE:-PT1H}
+      PARKIO_PARKING_SESSION_SCHEDULER_BATCH_SIZE: ${PARKIO_PARKING_SESSION_SCHEDULER_BATCH_SIZE:-100}
+      PARKIO_PARKING_SESSION_REMINDERS_ENABLED: ${PARKIO_PARKING_SESSION_REMINDERS_ENABLED:-true}
+      PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED: ${PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED:-true}
+      PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED: ${PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED:-true}
+      PARKIO_PARKING_SESSION_RETENTION_ENABLED: ${PARKIO_PARKING_SESSION_RETENTION_ENABLED:-false}
+      PARKIO_PARKING_SESSION_RETENTION_AFTER: ${PARKIO_PARKING_SESSION_RETENTION_AFTER:-P365D}
       # CL-F17 / PRIV-002 location-log retention. Fail-closed default (off); enabling is a release step.
       PARKIO_LOCATION_LOG_RETENTION_ENABLED: ${PARKIO_LOCATION_LOG_RETENTION_ENABLED:-false}
       PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES: ${PARKIO_LOCATION_LOG_RETENTION_MAX_BATCHES:-20}
       PARKIO_LOCATION_LOG_RETENTION: ${PARKIO_LOCATION_LOG_RETENTION:-P30D}
       # Outbox and inbox purge batches per run, and the record clean-ups, each in dry run until switched;
       # defaults equal to application.yml. An older image does not read these keys.
+      # Larger than the 1000 of the other services: the search and view logs are cleaned with it too.
+      PARKIO_RETENTION_BATCH_SIZE: ${PARKIO_RETENTION_BATCH_SIZE:-5000}
       PARKIO_RETENTION_MAX_BATCHES: ${PARKIO_RETENTION_MAX_BATCHES:-20}
       PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED: ${PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED:-true}
       PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN: ${PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN:-true}
@@ -447,15 +522,17 @@ services:
       dockerfile: services/media-service/Dockerfile
     ports: ["8084:8084"]
     # Read-only root (B8): Tomcat writes each multipart upload (up to 15 MB per request) to /tmp
-    # before the service reads it. A tmpfs would count those bodies against mem_limit next to a
-    # 65% heap, so /tmp is an anonymous disk-backed volume here instead.
+    # before the service reads it. A tmpfs would count those bodies against mem_limit next to the
+    # heap, so /tmp is an anonymous disk-backed volume here instead.
     tmpfs: []
     volumes: ["/tmp"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-media:5432/${POSTGRES_MEDIA_DB:-parkio_media}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MEDIA_USER:-parkio_media}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MEDIA_PASSWORD}
+      # How long a repeated request with the same Idempotency-Key gets the first answer.
+      PARKIO_IDEMPOTENCY_TTL: ${PARKIO_IDEMPOTENCY_TTL:-24h}
       # S3-compatible object storage (MinIO) — media bytes live here only.
       # NOTE: the property names MUST match media-service application.yml
       # (parkio.media.storage.* / parkio.media.bucket), i.e. the PARKIO_MEDIA_* env keys.
@@ -484,7 +561,7 @@ services:
       # Shorter side a spot photo must at least have (0 = off); same default as application.yml.
       PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE: ${PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE:-480}
       # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
-      # lowers the slots to what its heap and pool carry: 1 with the hosted-beta 768m container.
+      # lowers the slots to what its memory and pool carry: 2 with the hosted-beta container (768m, heap 50%).
       PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
       PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
@@ -500,6 +577,8 @@ services:
       PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS:-3600000}
       # parking-service answers which photos a spot uses (owner's delete and the clean-up).
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
@@ -521,7 +600,8 @@ services:
       dockerfile: services/gamification-service/Dockerfile
     ports: ["8085:8085"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-gamification:5432/${POSTGRES_GAMIFICATION_DB:-parkio_gamification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_GAMIFICATION_USER:-parkio_gamification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_GAMIFICATION_PASSWORD}
@@ -541,15 +621,18 @@ services:
       dockerfile: services/notification-service/Dockerfile
     ports: ["8086:8086"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-notification:5432/${POSTGRES_NOTIFICATION_DB:-parkio_notification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_NOTIFICATION_USER:-parkio_notification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       PARKIO_SMART_RETURN_SCHEDULER_ENABLED: ${PARKIO_SMART_RETURN_SCHEDULER_ENABLED:-false}
       PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED: ${PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED:-false}
       # The Smart Return morning prompt's schedule and bounds (#732). The defaults match application.yml,
       # which also refuses values out of bounds; validate-compose-integration.sh checks they still match.
+      PARKIO_SMART_RETURN_SCHEDULER_ZONE: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:-Europe/Istanbul}
       PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE: ${PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE:-100}
       PARKIO_SMART_RETURN_MORNING_PROMPT_CRON: "${PARKIO_SMART_RETURN_MORNING_PROMPT_CRON:-0 */5 8-10 * * *}"
       PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:-10}
@@ -595,10 +678,12 @@ services:
       dockerfile: services/moderation-service/Dockerfile
     ports: ["8087:8087"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Asked before moderation-service records a review-queue decision, or a decision on a spot
       # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
       # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
@@ -647,10 +732,12 @@ services:
       dockerfile: services/ai-validation-service/Dockerfile
     ports: ["8088:8088"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ai-validation:5432/${POSTGRES_AIVALIDATION_DB:-parkio_aivalidation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Real vision classification. Default stays `heuristic` (fail-closed placeholder);
       # set PARKIO_AI_VISION_PROVIDER=gemini or claude plus that provider's API key to
       # analyse actual image bytes (claude sends the photo rendition to Anthropic, US).
@@ -686,7 +773,8 @@ services:
       dockerfile: services/analytics-service/Dockerfile
     ports: ["8089:8089"]
     environment:
-      <<: *app-env-common
+      <<: [*app-env-common, *retention-env]
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-analytics:5432/${POSTGRES_ANALYTICS_DB:-parkio_analytics}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_ANALYTICS_USER:-parkio_analytics}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_ANALYTICS_PASSWORD}

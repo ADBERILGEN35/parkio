@@ -12,6 +12,9 @@ export interface TextAreaProps extends Omit<TextInputProps, 'style'> {
   minHeight?: number;
 }
 
+/** Eight lines; a longer text scrolls inside, so what stands under the field stays on the screen. */
+const MAX_HEIGHT = 8 * 21;
+
 /** Multiline input with the live "n / max" counter from the pen kit. */
 export function TextArea({
   label,
@@ -63,6 +66,7 @@ export function TextArea({
           placeholderTextColor={colors.outline}
           style={{
             minHeight,
+            maxHeight: Math.max(minHeight, MAX_HEIGHT),
             fontSize: 15,
             lineHeight: 21,
             color: colors.onSurface,

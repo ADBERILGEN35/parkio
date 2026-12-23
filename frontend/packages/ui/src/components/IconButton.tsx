@@ -37,7 +37,7 @@ export function IconButton({ icon, variant = 'ghost', filled, className, ...prop
       )}
       {...props}
     >
-      <Icon name={icon} filled={filled} className="text-[20px] leading-none" />
+      <Icon name={icon} filled={filled} className="text-[1.25rem] leading-none" />
     </button>
   );
 }

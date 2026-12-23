@@ -130,6 +130,19 @@ public class LinkCandidateGenerationRunAdapter implements LinkCandidateGeneratio
                 """).param("olderThan", Timestamp.from(olderThan)).query(Integer.class).single();
     }
 
+    @Override
+    @Transactional
+    public int endRunningStartedBefore(Instant startedBefore, String failureCategory, Instant completedAt) {
+        return jdbc.sql("""
+                UPDATE municipal_link_candidate_generation_runs SET
+                  status='FAILED',failure_category=:failureCategory,completed_at=:completed,
+                  duration_ms=GREATEST(0,round(EXTRACT(EPOCH FROM (:completed-started_at))*1000))
+                WHERE status='RUNNING' AND started_at<:startedBefore
+                """)
+                .param("failureCategory", failureCategory).param("completed", Timestamp.from(completedAt))
+                .param("startedBefore", Timestamp.from(startedBefore)).update();
+    }
+
     private RunRecord map(ResultSet rs, int row) throws SQLException {
         Aggregates aggregates = new Aggregates(
                 rs.getInt("left_records_considered"), rs.getInt("pairs_considered"),

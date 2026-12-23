@@ -10,8 +10,9 @@ export type PasswordInputProps = Omit<InputProps, 'type'>;
  * the field's label as visually hidden text ("Show (Password)"), so the two controls of a form are told
  * apart in a list of buttons. Its text is its own: the field's label still names only the field.
  *
- * The control is placed over `Input`'s field: below the label line (11 px at line-height 1.25, then
- * the 4 px gap) and centred in the 37 px field; without a label, at the top of the field.
+ * The control is placed over `Input`'s field: below the label line and centred in the field, at 22 px
+ * with a label and 4.5 px without one. The text sizes count in rem and the paddings in px, so it stays
+ * there at every text size.
  */
 export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(function PasswordInput(
   { id, className, label, ...props },
@@ -54,7 +55,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
           'absolute right-xs flex h-7 min-w-11 items-center justify-center rounded-full px-sm',
           'text-label-md text-primary transition-colors hover:bg-surface-container',
           'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-          label ? 'top-[22px]' : 'top-[4.5px]',
+          label ? 'top-[calc(0.625rem+12px)]' : 'top-[calc(8px-0.21875rem)]',
         )}
       >
         {visible ? t('actions.hide') : t('actions.show')}

@@ -45,13 +45,10 @@ const VARIANT_ICON: Record<RejectionPresentationVariant, IconName> = {
 export function DecisionCard({
   rejection,
   status,
-  confidenceScore,
   technical,
 }: {
   rejection: SpotRejection | null | undefined;
   status?: string | null;
-  /** Supporting AI confidence only — never replaces the decision. Hidden when absent. */
-  confidenceScore?: number | null;
   /** Optional additive technical evidence already available to the client. */
   technical?: DecisionTechnicalEvidence | null;
 }) {
@@ -115,11 +112,6 @@ export function DecisionCard({
     technical,
   });
 
-  const showConfidence =
-    presentation.variant === 'AI_POLICY' &&
-    typeof confidenceScore === 'number' &&
-    Number.isFinite(confidenceScore);
-
   const iconColor =
     presentation.tone === 'danger'
       ? colors.error
@@ -165,24 +157,6 @@ export function DecisionCard({
         </AppText>
 
         <ModeratorNote note={presentation.moderatorNote} />
-
-        {showConfidence ? (
-          <View
-            style={[styles.confidence, { backgroundColor: colors.surfaceContainer1 }]}
-            testID="decision-confidence"
-            accessibilityLabel={t('decision.confidence.aria')}
-          >
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('decision.confidence.title')}
-            </AppText>
-            <AppText variant="titleMd" tabular>
-              {t('common.percent', { value: confidencePercent(confidenceScore) })}
-            </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('decision.confidence.supporting')}
-            </AppText>
-          </View>
-        ) : null}
 
         <DecisionMetadata items={metadataItems} />
 
@@ -286,10 +260,4 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, gap: spacing.xs, minWidth: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   title: { flexShrink: 1 },
-  confidence: {
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 8,
-  },
 });

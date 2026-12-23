@@ -81,7 +81,8 @@ public class ParkingInfrastructureConfig {
                 adapters, sources, runs, ingestWriter, setReconciliation, clock,
                 new com.parkio.parking.application.StableRejectedRecords(
                         properties.getSync().getStableRejectedRuns(),
-                        properties.getSync().getStableRejectedMaxShare()));
+                        properties.getSync().getStableRejectedMaxShare()),
+                com.parkio.parking.application.KnownFeedAbsences.parse(properties.getIzum().getKnownAbsences()));
     }
 
     @Bean

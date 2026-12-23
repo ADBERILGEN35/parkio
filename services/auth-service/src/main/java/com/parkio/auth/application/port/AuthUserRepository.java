@@ -64,6 +64,9 @@ public interface AuthUserRepository {
 
     long countByRole(RoleName roleName);
 
+    /** The holders of the role, leaving out accounts that are erased or being erased. */
+    long countUndeletedByRole(RoleName roleName);
+
     long countByRoleAndStatus(RoleName roleName, AuthUserStatus status);
 
     /**

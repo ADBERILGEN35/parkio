@@ -121,7 +121,9 @@ export function canonicalLabelForSourceLabel(sourceLabel: string | null | undefi
  * Unique canonical data-source labels for a facility, deterministic order: IZUM → ISPARK → OSM → other.
  * Never exposes source keys, registry field names, or distributor strings.
  */
-export function municipalDataSourceLabels(facility: MunicipalFacility): string[] {
+export function municipalDataSourceLabels(
+  facility: Pick<MunicipalFacility, 'contributingSourceKeys' | 'sourceLabel'>,
+): string[] {
   const keys = facility.contributingSourceKeys?.filter((k) => k != null && k.trim() !== '') ?? [];
   const orderedKeys = [...keys].sort((a, b) => {
     const orderA = SOURCE_KEY_SORT_ORDER[a] ?? 99;

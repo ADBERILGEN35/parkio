@@ -17,7 +17,7 @@ Database-per-service is preserved. Auth never queries parking/media DBs; admin U
 
 ### Suspend / reactivate sync
 
-Admin status changes apply in auth-service, then emit `UserSuspended` (with a fresh case id, which moderation-service records as a decided case the user can appeal) / `UserRestored` (with the all-zero case id: it lifts whatever suspension is in place) on `parkio.moderation.action` so user-service and notification-service stay consistent. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event is written and the audit log gets only the attempt's `FAILURE` row (see "Audit log"). The client then gets `409 CONFLICT`; only the refresh endpoint answers its own lost race as `401 INVALID_REFRESH_TOKEN`.
+Admin status changes apply in auth-service, then emit `UserSuspended` (with a fresh case id, which moderation-service records as a decided case the user can appeal) / `UserRestored` (with the all-zero case id: it lifts whatever suspension is in place) on `parkio.moderation.action` so user-service and notification-service stay consistent. A reactivated account whose e-mail address was never verified goes back to `PENDING_VERIFICATION` in auth-service, not to `ACTIVE`. Auth inbox-claims the event id so Kafka redelivery is a no-op. If the account's last status change is stamped later than auth-service's clock (a moderation event from a service whose clock runs ahead), the action is refused with `409 CONFLICT` and emits nothing. If the account changes while the action runs, for example erasure starts, the save fails its `@Version` check and the transaction rolls back, so no event is written and the audit log gets only the attempt's `FAILURE` row (see "Audit log"). The client then gets `409 CONFLICT`; only the refresh endpoint answers its own lost race as `401 INVALID_REFRESH_TOKEN`.
 
 ### Accounts being deleted or deleted
 
@@ -51,7 +51,7 @@ One verification mail per address per cooldown. Within it the resend answers `42
 - ADMIN cannot modify SUPER_ADMIN accounts
 - ADMIN cannot grant ADMIN/SUPER_ADMIN
 - Cannot remove or demote the final SUPER_ADMIN, nor the last one who can still sign in (suspended holders do not count)
-- Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`)
+- Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`); that one cannot delete their own account either
 - Cannot remove the `USER` role (`400 INVALID_ADMIN_ACTION`): an account without it is refused by the whole app; suspending is what takes access away
 - A moderation decision keeps the same rules for a SUPER_ADMIN account: auth-service applies its `UserSuspended` / `UserRestored` only when the deciding moderator is an active SUPER_ADMIN, and never suspends the last SUPER_ADMIN who can sign in. A refused one is logged and is a `FAILURE` row in the audit log. The other services do not know the account's role and still apply the event (user-service shows it suspended, gamification hides it, parking-service ends its open spots; after a refused restore, such as an appeal an ADMIN accepted, they treat it as active again while it still cannot sign in), so **suspend and restore SUPER_ADMIN accounts from the admin panel**, not from a moderation case. moderation-service refuses suspending one's own account on a case, also to a SUPER_ADMIN (`403 OWN_CASE_DECISION`). A moderation event never changes a `BANNED` account
 - Cannot suspend, reactivate, resend verification to or grant a role to an account being deleted or deleted
@@ -61,25 +61,29 @@ One verification mail per address per cooldown. Within it the resend answers `42
 
 `GET /api/v1/admin/audit-events` (and the last 10 rows on a user's page) lists `admin_audit_events` rows. Nobody can edit or delete them; only an account deletion takes something out (below):
 
-- **Every action, refused ones too.** A done action's row is written in the action's own transaction. When the action is refused or fails, a `FAILURE` row is written after its rollback, with the answer's error code. Only callers with an admin role are recorded; a request refused before it reaches the action (no reason, no role, the rate limit) is not.
+- **Every action, refused ones too.** A done action's row is written in the action's own transaction; only that of "resend verification" follows once the mail is out and its link is stored, so if the row cannot be written, the log has a `FAILURE` row or none although the link works. When the action is refused or fails, a `FAILURE` row is written after its rollback, with the answer's error code. Only callers with an admin role are recorded; a request refused before it reaches the action (no reason, no role, the rate limit) is not.
 - **Account decisions made on moderation cases.** A suspension or restore from moderation-service is recorded when auth-service applies or refuses it, under the moderator who decided, with `origin: "MODERATION"`, the case id and the case's reason code. A decision it ignores leaves only a log line: one that is older than the account's current state, one about another case, or one about a banned, deleted or being-deleted account.
-- **Account deletion.** The rows stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made.
-- **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database.
+- **Account deletion.** A deletion that an operator started on the host ([account-deletion-by-email.md](account-deletion-by-email.md)) has a row `ADMIN_USER_DELETION_REQUESTED` with the nil id and `HOST_COMMAND` as its actor; one that the account's owner started has none. The rows about a deleted account stay, with who did what and when. When the deletion completes, the case id and the case's reason are taken out of the moderation decisions about that account and of those it made. 90 days after the deletion was requested, the typed reason, the correlation id and the ids in `details` are taken out of the rows about that account too, once the owner has switched that on ("Clearing audit rows about deleted accounts" below).
+- **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database, until the clean-up of a deleted account's rows takes it out.
 - **`actorEmail` / `targetEmail`** are the accounts' current addresses, read when the page is served and never stored with the row. They are null for an account that is deleted, being deleted or unknown.
 
 ## First SUPER_ADMIN bootstrap (Azure / VPS)
 
 Never ship default passwords. Promote an **existing ACTIVE + verified** account:
 
-```bash
-# On the VPS (Docker network can reach auth-service:8081)
-export PARKIO_ADMIN_BOOTSTRAP_ENABLED=true
-export PARKIO_ADMIN_BOOTSTRAP_TOKEN='<long-random-secret>'
-# recreate auth-service so env is loaded, then:
-./scripts/bootstrap-super-admin.sh admin@example.com
-```
+1. On the host, set `PARKIO_ADMIN_BOOTSTRAP_ENABLED=true` and `PARKIO_ADMIN_BOOTSTRAP_TOKEN` (a new value of `openssl rand -hex 32`) in `docker/.env.azure-hosted-beta`.
+2. In the deployment directory:
+   ```bash
+   ./scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate auth-service
+   # when it is healthy: both secrets from the env file, printed nowhere
+   secret() { sed -n "s/^$1=//p" docker/.env.azure-hosted-beta | tail -1 | tr -d "\"'\r"; }
+   PARKIO_GATEWAY_INTERNAL_SECRET="$(secret PARKIO_GATEWAY_INTERNAL_SECRET)" \
+   PARKIO_ADMIN_BOOTSTRAP_TOKEN="$(secret PARKIO_ADMIN_BOOTSTRAP_TOKEN)" \
+     ./scripts/bootstrap-super-admin.sh admin@example.com
+   ```
+3. Set `PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`, empty the token, and recreate auth-service again.
 
-The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`. Disable bootstrap after success (`PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`).
+The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`, from inside the auth-service container: production publishes no service port. The endpoint answers `409 CONFLICT` while another account holds the role, a suspended one too; deleted accounts do not count.
 
 ## Web routes
 
@@ -102,7 +106,7 @@ A service that consumes `UserSuspended` but was deployed after an account was su
 
 It is a one-shot command in the auth-service image, selected by the `suspension-reemission` profile: its own small context (database, outbox and inbox only) with no web server, no Kafka listener, no scheduler and no outbox relay, so it does not join a consumer group or serve anything next to the running service. It runs once, logs one line of counts and exits: `0` done, `1` a batch failed, `2` refused or could not start, `3` stopped at the batch cap (run it again). It is a dry run unless told otherwise.
 
-What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case and moderator id the admin API uses, `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. It only writes them to auth-service's outbox; the running auth-service publishes them. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
+What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case id and no moderator id (the original decision is not looked up; a suspension in the panel sends a fresh case id and the administrator's id), `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. It only writes them to auth-service's outbox; the running auth-service publishes them. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
 
 1. **Dry run.** On the host, in the deployment directory, with the production file set:
    ```bash
@@ -112,10 +116,21 @@ What it sends: one `UserSuspended` per suspended account on `parkio.moderation.a
      auth-service 2>&1 | tee -ia suspension-reemission.log; echo "exit=${PIPESTATUS[0]}"
    ```
    The line `UserSuspended re-emission DRY_RUN batches=… scanned=… emitted=… alreadyEmitted=… complete=… failed=…` holds counts only, no account ids. `scanned` should equal `SELECT count(*) FROM auth_users WHERE status = 'SUSPENDED'`.
-2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). Exit `1` or `3`: run it again; what was sent is skipped (`alreadyEmitted`).
+2. **Execute.** The same with `PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=false`. Each batch (`PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE`, default 200) commits on its own; a run stops after `PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES` (default 50). The three variables are not mapped in Compose: they belong to this one-off run only, so give another value with `-e` as above. Exit `1` or `3`: run it again; what was sent is skipped (`alreadyEmitted`).
 3. **Check.** `SELECT count(*) FROM outbox_events WHERE event_type = 'UserSuspended' AND published = false` drops to 0 as the running auth-service publishes. In gamification, the suspended accounts leave the leaderboards.
 
 Within 30 days (auth-service's inbox retention) a second run is a no-op; after that it sends the same event ids again, which consumers skip only while their own inbox still holds them, so do not schedule it.
+
+### Clearing audit rows about deleted accounts (owner's step)
+
+What is cleared, what stays and why: [priv-001-account-data-erasure.md](../architecture/priv-001-account-data-erasure.md), "Audit rows of deleted accounts". auth-service runs the job every hour and right after it starts. It ships in dry run: it counts and changes nothing. It does not depend on any other clean-up job, so the order of the switches does not matter.
+
+1. **Read the count.** The log line `retention dry run job=erased-account-audit-retention candidates=…`, or the gauge `parkio_auth_erased_account_audit_retention_dry_run_candidates`. It is the number of rows that would lose their personal parts; 0 means there is nothing to do yet.
+2. **Look for a reason to wait.** While a complaint, objection or claim about a deleted account is open, leave dry run on, or set a longer period (`PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION`, in days, such as `P180D`; `P1Y`, `180` without a unit or anything under 30 days stops the service from starting). The period counts for all accounts; one account cannot be held back on its own.
+3. **Switch it on.** Set `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN=false` and recreate auth-service. **Cleared text cannot be restored**, only read from a backup while one exists: 14 days for local copies, up to about 42 days for offsite ones.
+4. **Check.** `retention job=erased-account-audit-retention cleared=…` shows the rows of each run, at most `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` (1000) an hour, and 0 once all are done. The gauge is 0 outside dry run.
+
+To stop it, set the switch back to `true`. An older auth-service image ignores these settings and reads cleared rows without trouble: they look like rows without a reason.
 
 ## Environment variables
 
@@ -124,6 +139,10 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 | `PARKIO_ADMIN_BOOTSTRAP_ENABLED` | `false` | Allow one-time SUPER_ADMIN bootstrap |
 | `PARKIO_ADMIN_BOOTSTRAP_TOKEN` | empty | Shared secret for bootstrap header |
 | `PARKIO_RL_ADMIN_REPLENISH` / `BURST` | 20 / 40 | Gateway rate limit for `/api/v1/admin/**` |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` | `true` | The clean-up of audit rows about deleted accounts runs at all |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN` | `true` | It only counts |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` | `P90D` | Period since the deletion was requested and since the row was written; at least 30 days, or the service does not start |
+| `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` | `1000` | Rows per hourly run |
 
 ## Deployment (Azure hosted-beta)
 
@@ -143,7 +162,7 @@ Within 30 days (auth-service's inbox retention) a second run is a no-op; after t
 - No historical fake charts — dashboard uses live counts only.
 - The dashboard's verified and unverified counts leave out accounts that are erased or being erased (erasure clears email verification, #809); the total and the status breakdown still include them. The verification rate is verified / (verified + unverified), so it leaves them out too.
 - Parking/media/notification deep lists require new ADMIN list APIs (not added); use moderation case linkage and Grafana for ops.
-- Grafana stays SSH-tunneled (not public).
+- Grafana stays SSH-tunneled (not public), and its container can be missing in production ([first steps](./alert-response-runbook.md#first-steps-any-alert)).
 - Gamification point editing is intentionally out of scope (ledger via moderation sanctions only).
 
 ## Security notes

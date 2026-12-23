@@ -76,13 +76,13 @@ function MapUnavailable({ height, message, reloadNote, error, onRetry }: Unavail
       style={{ minHeight: Math.min(height, 200) }}
     >
       <p className="m-0 flex items-start gap-xs text-body-sm text-on-surface-variant">
-        <Icon name="map" className="text-[18px] leading-none" />
+        <Icon name="map" className="text-[1.125rem] leading-none" />
         {gone && reloadNote ? `${message} ${reloadNote}` : message}
       </p>
       {/* The reload is a second control after the retry: a press meant for the retry never lands on it. */}
       <div className="flex flex-wrap gap-sm">
         <Button type="button" variant="secondary" onClick={onRetry}>
-          <Icon name="refresh" className="text-[16px] leading-none" />
+          <Icon name="refresh" className="text-[1rem] leading-none" />
           {t('actions.retry')}
         </Button>
         {gone ? (

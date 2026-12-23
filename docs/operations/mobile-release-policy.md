@@ -58,7 +58,8 @@ Decided 2026-12-10 (owner decisions D-G1 to D-G3); details in
 2. **Artefact.** The store artefact is the AAB (`:app:bundleRelease`). Release builds
    package `armeabi-v7a` and `arm64-v8a` only. R8 and resource shrinking are
    prepared and off; they are switched on after a signed-in smoke run of a shrunk build
-   (scope in `NATIVE-BUILD.md`).
+   (scope in `NATIVE-BUILD.md`). That run passed on 2026-12-22 except for push, which
+   needs the push setup first.
 3. **Verified app links.** Prepared, off until the owner supplies the app signing
    certificate fingerprint and the Apple team id: then the web image is built with
    them and the mobile build gets `-Pparkio.appLinkHost=<web host>`.

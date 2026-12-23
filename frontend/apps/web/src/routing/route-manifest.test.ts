@@ -65,6 +65,7 @@ describe('canonical route inventory', () => {
       '/terms',
       '/privacy',
       '/explore',
+      '/deletion-requested',
       '/',
       '/preparing',
       '/map',
@@ -73,6 +74,7 @@ describe('canonical route inventory', () => {
       '/my-spots',
       '/upload',
       '/profile',
+      '/delete-account',
       '/reports',
       '/notifications',
       '/gamification',
@@ -295,6 +297,8 @@ describe('canonical route inventory', () => {
       ['/my-spots', 'titles.mySpots'],
       ['/upload', 'titles.upload'],
       ['/profile', 'titles.profile'],
+      ['/delete-account', 'titles.account'],
+      ['/deletion-requested', 'titles.account'],
       ['/reports', 'titles.reports'],
       ['/notifications', 'titles.notifications'],
       ['/gamification', 'titles.gamification'],
@@ -332,6 +336,8 @@ describe('canonical route inventory', () => {
       ROUTE_IDS.CHECK_EMAIL,
       ROUTE_IDS.VERIFY_EMAIL,
       ROUTE_IDS.PUBLIC_EXPLORE,
+      // The account is being deleted: nothing entered in a form can still be saved.
+      ROUTE_IDS.DELETION_REQUESTED,
       ROUTE_IDS.PREPARING,
     ]);
     for (const path of [
@@ -342,6 +348,7 @@ describe('canonical route inventory', () => {
       '/check-email',
       '/verify-email',
       '/explore',
+      '/deletion-requested',
       '/preparing',
     ]) {
       expect(isNavigationInterruptionBypassPath(path)).toBe(true);
@@ -580,6 +587,7 @@ describe('derived route classifications', () => {
       ROUTE_IDS.TERMS,
       ROUTE_IDS.PRIVACY,
       ROUTE_IDS.PUBLIC_EXPLORE,
+      ROUTE_IDS.DELETION_REQUESTED,
       ROUTE_IDS.NOT_FOUND,
     ]);
 
@@ -593,6 +601,7 @@ describe('derived route classifications', () => {
       '/terms',
       '/privacy',
       '/explore',
+      '/deletion-requested',
       '/unknown',
     ]) {
       expect(classifyRoutePath(path)).toBe('public');
@@ -697,6 +706,7 @@ describe('derived route classifications', () => {
       ROUTE_IDS.MY_SPOTS,
       ROUTE_IDS.UPLOAD,
       ROUTE_IDS.PROFILE,
+      ROUTE_IDS.DELETE_ACCOUNT,
       ROUTE_IDS.REPORTS,
       ROUTE_IDS.NOTIFICATIONS,
       ROUTE_IDS.GAMIFICATION,
@@ -741,7 +751,7 @@ describe('manifest snapshot', () => {
 
     expect(projection).toMatchInlineSnapshot(`
       {
-        "fingerprint": "f71353a7",
+        "fingerprint": "cd4ad307",
         "graph": [
           "routing.root|root|pathless",
           "auth.login|routing.root|/login",
@@ -753,6 +763,7 @@ describe('manifest snapshot', () => {
           "legal.terms|routing.root|/terms",
           "legal.privacy|routing.root|/privacy",
           "public.explore|routing.root|/explore",
+          "account.deletion-requested|routing.root|/deletion-requested",
           "routing.protected|routing.root|pathless",
           "app.entry|routing.protected|/",
           "account.preparing|routing.protected|/preparing",
@@ -764,6 +775,7 @@ describe('manifest snapshot', () => {
           "app.my-spots|shell.application|/my-spots",
           "app.upload|shell.application|/upload",
           "app.profile|shell.application|/profile",
+          "app.delete-account|shell.application|/delete-account",
           "app.reports|shell.application|/reports",
           "app.notifications|shell.application|/notifications",
           "app.gamification|shell.application|/gamification",
@@ -784,7 +796,7 @@ describe('manifest snapshot', () => {
           "admin.system|shell.admin|system",
           "routing.not-found|routing.root|*",
         ],
-        "total": 40,
+        "total": 42,
       }
     `);
   });

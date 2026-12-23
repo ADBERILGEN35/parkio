@@ -4,13 +4,17 @@ Provider-neutral hosted-beta reachability policy and 2026-08-13 diagnosis.
 This is an **ops/network** record. It does not change ranking, parsing, or
 provider adapters.
 
+**The Azure host of this record is gone.** Production has run on Google Cloud since November 2026, and the old
+address may belong to somebody else now, so it is left out below. Nobody has repeated the diagnosis from
+the present host.
+
 ## Decision (2026-08-13)
 
 **BLOCKED — REMOTE SOURCE REQUIRES MUNICIPAL ALLOWLIST** for Kayseri.
 
 Azure hosted-beta networking is healthy. Official Kayseri GeoJSON is reachable
 from a Turkish residential client and returns HTTP 200. The same destination
-does not accept TCP/443 from Azure France Central (`20.199.17.76`, AS8075).
+does not accept TCP/443 from Azure France Central (AS8075).
 Konya remains a **separate** Cloudflare 403 challenge and stays deferred.
 
 Kayseri and Konya schedulers must stay **OFF** until the official publisher
@@ -45,14 +49,14 @@ Do **not**:
   see [the runbook](municipal-parking-source-runbook.md))
 - hardcode unofficial mirrors
 
-## Hosted-beta topology (unchanged)
+## Hosted-beta topology (2026-08-13, no longer exists)
 
 | Item | Value |
 |------|-------|
 | Subscription | Azure subscription 1 `2b3abb5c-8a52-4c03-91c7-f53fd440a7e9` |
 | Resource group | `rg-parkio-hosted-beta` (RG location `westeurope`) |
 | VM | `vm-parkio-hosted-beta` `Standard_D4as_v7` **francecentral** zone 1 |
-| Public IP | `vm-parkio-hosted-beta-ip` **Static Standard IPv4** `20.199.17.76` |
+| Public IP | `vm-parkio-hosted-beta-ip` **Static Standard IPv4** (released) |
 | NIC | `vm-parkio-hosted-beta116_z1` private `10.0.0.4` |
 | VNet / subnet | `vm-parkio-hosted-beta-vnet` `10.0.0.0/16` / `default` `10.0.0.0/24` |
 | NSG | `vm-parkio-hosted-beta-nsg` |
@@ -74,8 +78,8 @@ justified for this single-VM topology.
 | Vantage | Observed IPv4 | IPv6 |
 |---------|---------------|------|
 | Developer workstation | personal address, not recorded (TR residential) | present |
-| Hosted-beta host | `20.199.17.76` | none (IPv4-only NIC/PIP) |
-| `parking-service` container | `20.199.17.76` | none |
+| Hosted-beta host | the VM's public address (released) | none (IPv4-only NIC/PIP) |
+| `parking-service` container | the same address (released) | none |
 
 Host and container share the same SNAT identity.
 
@@ -120,7 +124,8 @@ Suggested content for a human operator to send:
 - Dataset: https://acikveri.kayseri.bel.tr/veri-seti/kayseri-otoparklar/35
 - Resource: `https://acikveri.kayseri.bel.tr/uploads/data/2024/10/7/otoparklar-456371.geojson`
 - Read-only HTTPS GET, approximately once per day (static inventory).
-- Hosted-beta egress IPv4: **`20.199.17.76/32`** (Azure France Central, AS8075).
+- Egress IPv4: the **present** static address of the production VM, read on the day of the request in the
+  Google Cloud console. Never copy an address from an old document.
 - Request: IP allowlist and/or official API access guidance.
 - Parkio is not affiliated with or endorsed by Kayseri Metropolitan Municipality.
 

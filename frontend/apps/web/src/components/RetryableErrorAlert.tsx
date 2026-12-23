@@ -167,7 +167,7 @@ export function RetryableErrorAlert({ error, mapper, fallback, onRetry, retrying
         aria-busy={busy}
         onClick={retry}
       >
-        <Icon name="refresh" className="text-[16px] leading-none" />
+        <Icon name="refresh" className="text-[1rem] leading-none" />
         {t('actions.retry')}
       </Button>
       <p role="status" className="m-0 text-label-sm text-on-surface-variant empty:sr-only">

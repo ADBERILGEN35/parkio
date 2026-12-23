@@ -46,6 +46,45 @@ describe('focusRouteTarget follows the page while it loads', () => {
     expect(document.body).toHaveFocus();
   });
 
+  // A keyboard user presses a button soon after the page has opened, and the press takes it away.
+  it('stops as soon as focus moves to a control, before the page changes', async () => {
+    const heading = showPage('Your notifications');
+    const button = document.body.appendChild(document.createElement('button'));
+    focusRouteTarget();
+    expect(heading).toHaveFocus();
+
+    button.focus();
+    await mutate(() => button.remove());
+    expect(document.body).toHaveFocus();
+  });
+
+  it('goes on through more than one loading state', async () => {
+    showPage('Loading…');
+    focusRouteTarget();
+    await mutate(() => showPage('Still loading…'));
+    let heading!: HTMLElement;
+    await mutate(() => (heading = showPage('Your profile')));
+    expect(heading).toHaveFocus();
+  });
+
+  // Back from another window, the browser reports the focus once more where it already was.
+  it.each(['the heading it has focused', 'the link that started the navigation'])(
+    'goes on when the window comes back with the focus on %s',
+    async (where) => {
+      const link = document.body.appendChild(document.createElement('a'));
+      link.href = '/map';
+      const start = where.startsWith('the heading') ? showPage('Loading…') : link;
+      start.focus();
+      focusRouteTarget();
+      expect(start).toHaveFocus();
+
+      fireEvent.focusIn(start);
+      let heading!: HTMLElement;
+      await mutate(() => (heading = showPage('Your profile')));
+      expect(heading).toHaveFocus();
+    },
+  );
+
   // #771: since #761 a pointer press is the only event that ends following. A click on a part of the
   // page that takes no focus must not have focus pulled back to the page when the chunk arrives.
   it('stops on a pointer press, which leaves focus where it was', async () => {

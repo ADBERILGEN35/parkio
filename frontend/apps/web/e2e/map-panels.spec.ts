@@ -33,7 +33,31 @@ const spots = Array.from({ length: 6 }, (_, index) => {
   };
 });
 
-async function openMap(page: Page, size: { width: number; height: number }) {
+/** A record that has run for two hours, so its card asks whether the car is still there. */
+const runningRecord = () => ({
+  id: '0b8f6c3a-0000-4000-a000-000000000001',
+  status: 'ACTIVE',
+  parkingSource: 'MANUAL',
+  startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+  endedAt: null,
+  // North of the spots, clear of their markers.
+  latitude: CENTER.lat + 0.002,
+  longitude: CENTER.lng,
+  estimatedFee: null,
+  lastConfirmedAt: null,
+  completionType: null,
+});
+
+const ONE_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function openMap(
+  page: Page,
+  size: { width: number; height: number },
+  { parked = false, place = '', tiles = false }: { parked?: boolean; place?: string; tiles?: boolean } = {},
+) {
   await page.setViewportSize(size);
   await page.addInitScript(() => {
     localStorage.setItem('parkio.locale', 'en');
@@ -44,7 +68,10 @@ async function openMap(page: Page, size: { width: number; height: number }) {
     }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
-    route.abort(),
+    // Without its tiles the page says so, in a notice below the search row.
+    tiles && /\.png$/.test(new URL(route.request().url()).pathname)
+      ? route.fulfill({ contentType: 'image/png', body: ONE_PIXEL })
+      : route.abort(),
   );
   const json = (data: unknown) => ({
     status: 200,
@@ -52,11 +79,13 @@ async function openMap(page: Page, size: { width: number; height: number }) {
     body: JSON.stringify(data),
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
-  await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/parking/sessions/active', (route) =>
+    route.fulfill(parked ? json(runningRecord()) : { status: 204 }),
+  );
   await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
   await mockSignedInSession(page);
-  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}${place && `&place=${place}`}`);
   await expect(page.getByRole('link', { name: '1 Harbour Road', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(marker(page, 1)).toBeVisible();
 }
@@ -122,6 +151,129 @@ test.describe('/map panels', () => {
     });
   }
 
+  for (const { width, height } of [SIZES[0], SIZES[3]]) {
+    test(`keep the answers of the place search above the line below the field at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { place: 'Harbour' });
+      await page.route('**/api/v1/geocoding/search**', (route) =>
+        route.fulfill({
+          json: {
+            degraded: false,
+            results: [1, 2].map((number) => ({
+              id: `place-${number}`,
+              displayName: `Pier ${number}, Istanbul`,
+              lat: CENTER.lat,
+              lng: CENTER.lng,
+              primary: `Pier ${number}`,
+              secondary: 'Istanbul',
+            })),
+          },
+        }),
+      );
+      await expect(page.getByText('Near Harbour')).toBeVisible();
+      await page.getByRole('combobox', { name: 'Search location' }).fill('Pier');
+
+      // In its upper part, where the line below the field lay over it.
+      await page.getByRole('option', { name: /Pier 1/ }).click({ trial: true, timeout: 5_000, position: { x: 60, y: 14 } });
+    });
+  }
+
+  for (const { width, height } of [
+    { width: 1366, height: 657 },
+    { width: 1280, height: 593 },
+  ]) {
+    test(`keep every button of the cards clear of the search panel at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { parked: true });
+      await expect(page.getByTestId('active-parking-session-card')).toBeVisible();
+      await marker(page, 1).click();
+      await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeVisible();
+      const cards = page
+        .getByTestId('active-parking-session-card')
+        .or(page.getByRole('group', { name: /1 Harbour Road/ }));
+
+      // The answers of its question, the way to the car, and the spot's own.
+      const buttons = await cards.getByRole('button').or(cards.getByRole('link')).all();
+      expect(buttons.length).toBeGreaterThan(5);
+      for (const button of buttons) await button.click({ trial: true, timeout: 5_000 });
+    });
+  }
+
+  for (const { width, height } of [
+    { width: 1024, height: 768 },
+    { width: 1366, height: 657 },
+    { width: 1920, height: 953 },
+  ]) {
+    test(`keep the retry of missing map tiles within reach at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height });
+      const notice = page.getByTestId('map-tile-degraded-notice');
+      await expect(notice).toBeVisible({ timeout: 15_000 });
+
+      await notice.getByRole('button').click({ trial: true, timeout: 5_000 });
+    });
+  }
+
+  test('have one locate button over an open map, whatever room the rail has', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    const handle = page.getByRole('button', { name: /^Search results, / });
+    const locate = page.getByRole('button', { name: 'Use my location' });
+    const rail = page.getByTestId('map-floating-controls');
+    const one = async (state: string, onRail: number) => {
+      await expect(rail, state).toHaveCount(onRail);
+      await expect(locate, state).toHaveCount(1);
+      await locate.click({ trial: true, timeout: 5_000 });
+    };
+    await one('half open', 1);
+    await handle.press('End');
+    await one('collapsed', 1);
+    // What the browser's bars leave of a small phone: no room for the rail.
+    await page.setViewportSize({ width: 320, height: 480 });
+    await one('a low phone, collapsed', 0);
+    // A place's card takes the room; closing it brings the button back.
+    await marker(page, 1).press('Enter');
+    const card = page.getByRole('group', { name: /^Selected spot: / });
+    await expect(card).toBeVisible();
+    await expect(locate).toHaveCount(0);
+    await card.getByRole('button', { name: /close/i }).press('Enter');
+    await one('a low phone, card closed', 0);
+    // Under the whole sheet there is no map to move.
+    await handle.press('Home');
+    await expect(rail).toHaveCount(0);
+    await expect(locate).toHaveCount(0);
+  });
+
+  test('leave the shadow of the cards room beside their round corners', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
+    const card = page.getByTestId('park-here-start');
+    for (const { width, height } of [SIZES[0], SIZES[3], SIZES[4]]) {
+      await page.setViewportSize({ width, height });
+      await expect(card).toBeVisible();
+      // From the card to what cuts it off: the nearest ancestor that scrolls.
+      const room = () =>
+        card.evaluate((element) => {
+          let scroller = element.parentElement!;
+          while (getComputedStyle(scroller).overflowY !== 'auto') scroller = scroller.parentElement!;
+          const [inner, outer] = [element.getBoundingClientRect(), scroller.getBoundingClientRect()];
+          return Math.min(
+            inner.top - outer.top,
+            inner.left - outer.left,
+            outer.right - inner.right,
+            outer.bottom - inner.bottom,
+          );
+        });
+      // Polled: the card slides in.
+      await expect.poll(room, `${width}x${height}`).toBeGreaterThanOrEqual(8);
+      if (width >= 1024) continue;
+      // The room moves nothing: the sheet, the card and the map's controls stay 8 px apart.
+      const gaps = async () => {
+        const boxes = [page.getByTestId('map-floating-controls'), card, page.getByRole('region', { name: 'Search results', exact: true })];
+        const [rail, cards, sheet] = await Promise.all(boxes.map((part) => part.boundingBox()));
+        if (!rail || !cards || !sheet) return 'no boxes';
+        return [cards.y - (rail.y + rail.height), sheet.y - (cards.y + cards.height)].map(Math.round);
+      };
+      await expect.poll(gaps, `${width}x${height}`).toEqual([8, 8]);
+    }
+  });
+
   for (const { width, height } of [SIZES[0], SIZES[1]]) {
     test(`do not move the page while it loads at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });
@@ -137,7 +289,7 @@ test.describe('/map panels', () => {
   for (const { width, height } of [SIZES[1], { width: 320, height: 480 }]) {
     test(`keep every search option within reach at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });
-      await page.getByRole('button', { name: 'Filters and search options' }).click();
+      await page.getByRole('button', { name: 'Search options' }).click();
 
       const submit = page.getByRole('button', { name: 'Search nearby' });
       // To the middle, as far as the panel goes: "if needed" stops at the panel's edge in whole pixels,
@@ -161,7 +313,7 @@ test.describe('/map panels', () => {
         await page.keyboard.press('Enter');
         await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeFocused();
       } else {
-        await page.getByRole('button', { name: 'Filters and search options' }).focus();
+        await page.getByRole('button', { name: 'Search options' }).focus();
         await page.keyboard.press('Enter');
         await expect(page.getByRole('button', { name: 'Search nearby' })).toBeVisible();
       }
@@ -230,6 +382,42 @@ test.describe('/map panels', () => {
     await page.mouse.up();
   });
 
+  test('bring the chosen place out from under a sheet that covers it below a resting finger', async ({ page }) => {
+    await openMap(page, { width: 360, height: 740 });
+    await marker(page, 1).click();
+    await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeVisible();
+    await restOf(page, FIRST_MARKER);
+    const placeY = async () => (await page.locator(FIRST_MARKER).boundingBox())!.y;
+    const start = await placeY();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 60, y }] });
+
+    // A flick beside the marker, and a second touch that stops the map while it still glides.
+    await touch('touchStart', start);
+    for (const by of [30, 60, 90, 120, 150]) await touch('touchMove', start + by);
+    await touch('touchEnd');
+    await touch('touchStart', start + 60);
+    const stopped = await placeY();
+    expect(stopped).toBeGreaterThan(start + 100);
+
+    await page.getByRole('button', { name: /Search results, collapsed/ }).evaluate((element) => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible();
+    await expect.poll(() => coveredBy(page, FIRST_MARKER)).not.toBe('');
+    // Nothing moves the map under the finger: that would cut off a drag which the finger may begin.
+    await page.waitForTimeout(400);
+    expect(Math.abs((await placeY()) - stopped)).toBeLessThan(2);
+
+    // A phone gives no click after a touch this long; the browser of the test does.
+    await page.evaluate(() =>
+      window.addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true, once: true }),
+    );
+    await touch('touchEnd');
+    await expect.poll(() => coveredBy(page, FIRST_MARKER)).toBe('');
+  });
+
   test('take the keyboard through search and results to a marker, its card and back', async ({ page }) => {
     await openMap(page, { width: 360, height: 740 });
     await page.getByRole('combobox', { name: 'Search location' }).focus();
@@ -261,5 +449,33 @@ test.describe('/map panels', () => {
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
     await expect(marker(page, 6)).toBeFocused();
+  });
+
+  test('leave the parked car room for its buttons on a phone held sideways with text at 200 %', async ({ page }) => {
+    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await openMap(page, { width: 640, height: 360 }, { parked: true, tiles: true });
+    const handle = page.getByRole('button', { name: /Search results, half/ });
+    await handle.press('ArrowDown');
+    await expect(page.getByRole('button', { name: /Search results, collapsed/ })).toBeVisible();
+    await restOf(page, 'section[aria-label="Search results"][data-state]');
+
+    // Each one scrolls into the room between the search row and the sheet, and shows enough to be found.
+    for (const button of ['active-parking-find-my-car', 'active-parking-cancel', 'active-parking-leave']) {
+      const target = page.getByTestId(button);
+      await target.click({ trial: true, timeout: 5_000 });
+      await expect(target).toBeInViewport({ ratio: 0.6 });
+    }
+    await page.getByTestId('active-parking-leave').click();
+    await page.getByTestId('active-parking-confirm-leave').click({ trial: true, timeout: 5_000 });
+
+    // The closed sheet still shows its line and the sources of the map above the tab bar.
+    const bar = (await page.getByRole('navigation').locator('visible=true').last().boundingBox())!;
+    for (const line of ['map-sheet-summary', 'map-attribution']) {
+      const box = (await page.getByTestId(line).boundingBox())!;
+      expect(box.height, line).toBeGreaterThan(20);
+      expect(box.y + box.height, line).toBeLessThanOrEqual(bar.y + 0.5);
+    }
   });
 });

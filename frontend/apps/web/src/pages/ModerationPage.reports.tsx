@@ -1,5 +1,5 @@
 import { isParkioApiError } from '@parkio/api-client';
-import { hasAdminRole, type ModerationReport } from '@parkio/types';
+import { MODERATION_TARGET_TYPES, hasAdminRole, type ModerationReport } from '@parkio/types';
 import { Button, Card, Icon, LoadingState } from '@parkio/ui';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import i18n from 'i18next';
@@ -155,12 +155,35 @@ function focusRow(list: RefObject<HTMLUListElement | null>, index: number) {
   list.current?.querySelectorAll<HTMLLIElement>(':scope > li')[index]?.focus();
 }
 
+/** What a report is about, with the way there. */
+function ReportTarget({ type, id }: { type: string; id: string }) {
+  const { t } = useTranslation('moderation');
+  const known = MODERATION_TARGET_TYPES.find((value) => value === type);
+  return (
+    <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
+      {known ? t(`targetType.${known}`) : i18n.t('common:unknownEnum')}:{' '}
+      {known === 'PARKING_SPOT' ? (
+        <Link to={`/spots/${id}`} className="break-all font-mono text-primary hover:underline">
+          {id}
+        </Link>
+      ) : known === 'USER' ? (
+        <AccountRef userId={id} />
+      ) : (
+        <span className="break-all font-mono">{id}</span>
+      )}
+    </p>
+  );
+}
+
 function ReportList({
   reports,
   listRef,
+  showTarget = false,
 }: {
   reports: StaffReport[];
   listRef?: RefObject<HTMLUListElement | null>;
+  /** Names what each report is about, where no case does. */
+  showTarget?: boolean;
 }) {
   const { t } = useTranslation('moderation');
   return (
@@ -181,6 +204,11 @@ function ReportList({
               </span>
             ) : null}
           </p>
+          {/* Also for a withheld report: moderation-service (#908) keeps back the reporter and the
+              text, not the target, and without it nobody could follow the report up. */}
+          {showTarget && report.targetType && report.targetId ? (
+            <ReportTarget type={report.targetType} id={report.targetId} />
+          ) : null}
           <p className="m-0 mt-xs whitespace-pre-wrap break-words text-body-md text-on-surface">
             {report.description ?? (
               <span className="text-on-surface-variant">
@@ -345,7 +373,7 @@ export function ReportsWithoutCaseCard() {
       ) : query.data.length === 0 ? (
         <p className="m-0 text-label-sm text-on-surface-variant">{t('reports.withoutCaseEmpty')}</p>
       ) : (
-        <ReportList reports={query.data} listRef={listRef} />
+        <ReportList reports={query.data} listRef={listRef} showTarget />
       )}
       {query.data !== undefined && (page > 0 || query.data.length >= STAFF_REPORTS_PAGE_SIZE) ? (
         // aria-disabled while loading, not disabled: a focused button that becomes disabled
@@ -362,7 +390,7 @@ export function ReportsWithoutCaseCard() {
               setPage((current) => Math.max(0, current - 1));
             }}
           >
-            <Icon name="chevron_left" className="text-[16px] leading-none" />
+            <Icon name="chevron_left" className="text-[1rem] leading-none" />
             {t('reports.newer')}
           </Button>
           <Button
@@ -377,7 +405,7 @@ export function ReportsWithoutCaseCard() {
             }}
           >
             {t('reports.older')}
-            <Icon name="chevron_right" className="text-[16px] leading-none" />
+            <Icon name="chevron_right" className="text-[1rem] leading-none" />
           </Button>
         </div>
       ) : null}

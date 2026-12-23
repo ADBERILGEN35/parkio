@@ -11,19 +11,16 @@ import {
 export function SpotRejectionPanel({
   rejection,
   status,
-  confidenceScore,
   technical,
 }: {
   rejection: SpotRejection | null | undefined;
   status?: string | null;
-  confidenceScore?: number | null;
   technical?: DecisionTechnicalEvidence | null;
 }) {
   return (
     <ModerationDecisionCard
       rejection={rejection}
       status={status}
-      confidenceScore={confidenceScore}
       technical={technical}
     />
   );

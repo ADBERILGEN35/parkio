@@ -113,9 +113,7 @@ public final class LinkCandidatePolicy {
         if (evidence.districtConflict()) {
             conflicts.add("district_conflict");
         }
-        if (!compatibleCapacity(evidence.capacityA(), evidence.capacityB())
-                && evidence.capacityA() != null
-                && evidence.capacityB() != null) {
+        if (capacityDiverges(evidence.capacityA(), evidence.capacityB())) {
             conflicts.add("capacity_divergence");
         }
         return conflicts;
@@ -127,6 +125,10 @@ public final class LinkCandidatePolicy {
 
     private static boolean compatibleType(MunicipalFacilityType a, MunicipalFacilityType b) {
         return !known(a) || !known(b) || a == b;
+    }
+
+    static boolean capacityDiverges(Integer a, Integer b) {
+        return !compatibleCapacity(a, b);
     }
 
     private static boolean compatibleCapacity(Integer a, Integer b) {

@@ -1,0 +1,77 @@
+# promtool unit tests for the gateway latency alerts and the probes of the public addresses
+# (docker/prometheus/alerts.yml).
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a slow gateway fires, probes and scrapes do not hide it
+    interval: 1m
+    input_series:
+      # 40 requests a minute, a tenth of them slower than 2 s.
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="1.0"}'
+        values: "0+36x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="2.0"}'
+        values: "0+36x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="5.0"}'
+        values: "0+40x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="+Inf"}'
+        values: "0+40x40"
+      - series: 'http_server_requests_seconds_count{service="gateway-service",uri="UNKNOWN"}'
+        values: "0+40x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="/actuator/prometheus",le="1.0"}'
+        values: "0+400x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="/actuator/prometheus",le="+Inf"}'
+        values: "0+400x40"
+      - series: 'http_server_requests_seconds_count{service="gateway-service",uri="/actuator/prometheus"}'
+        values: "0+400x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"GatewayHighLatencyP95|GatewayLatencyP95High",alertstate="firing"}
+        eval_time: 25m
+        exp_samples:
+          - labels: 'ALERTS{alertname="GatewayHighLatencyP95",alertstate="firing",severity="critical"}'
+            value: 1
+          - labels: 'ALERTS{alertname="GatewayLatencyP95High",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: a few slow photo checks among little traffic stay quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="1.0"}'
+        values: "0+7x40"
+      - series: 'http_server_requests_seconds_bucket{service="gateway-service",uri="UNKNOWN",le="+Inf"}'
+        values: "0+8x40"
+      - series: 'http_server_requests_seconds_count{service="gateway-service",uri="UNKNOWN"}'
+        values: "0+8x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"GatewayHighLatencyP95|GatewayLatencyP95High"}
+        eval_time: 25m
+        exp_samples: []
+
+  - name: a public address that does not answer, and a certificate that runs out
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-public",component="public-web",instance="https://web.example/"}'
+        values: "1x10 0x20"
+      - series: 'probe_success{job="blackbox-public",component="public-api",instance="https://api.example/"}'
+        values: "1x30"
+      # 13 days, and 60 days, after the start of the test.
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-public",component="public-web",instance="https://web.example/"}'
+        values: "1123200x90"
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-public",component="public-api",instance="https://api.example/"}'
+        values: "5184000x90"
+    promql_expr_test:
+      - expr: ALERTS{alertname="PublicAddressDown",alertstate="firing"}
+        eval_time: 14m
+        exp_samples: []
+      - expr: ALERTS{alertname="PublicAddressDown",alertstate="firing"}
+        eval_time: 17m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PublicAddressDown",alertstate="firing",component="public-web",instance="https://web.example/",job="blackbox-public",severity="critical"}'
+            value: 1
+      - expr: ALERTS{alertname="PublicCertificateExpiresSoon",alertstate="firing"}
+        eval_time: 70m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PublicCertificateExpiresSoon",alertstate="firing",component="public-web",instance="https://web.example/",job="blackbox-public",severity="warning"}'
+            value: 1
