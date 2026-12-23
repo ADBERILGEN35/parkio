@@ -124,6 +124,26 @@ describe('useLocation keeps the position and the permission current', () => {
     await waitFor(() => expect(result.current.position).toEqual({ lat: 38.447, lng: 27.14 }));
   });
 
+  // With location switched off, Android would open "turn on location" at every repeated read.
+  it('lets only a read the user asked for open the system dialog', async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    mocked.getCurrentPositionAsync.mockResolvedValue(fix(38.42, 27.14));
+    const { result } = renderHook(() => useLocation({ refreshOnResume: true }));
+    await waitFor(() => expect(result.current.position).not.toBeNull());
+    const mayAsk = () => mocked.getCurrentPositionAsync.mock.calls.at(-1)?.[0]?.mayShowUserSettingsDialog;
+
+    jest.setSystemTime(1_000_000 + 60_000);
+    await act(async () => result.current.recheck?.());
+    expect(mocked.getCurrentPositionAsync).toHaveBeenCalledTimes(2);
+    expect(mayAsk()).toBe(false);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(mayAsk()).toBe(true);
+  });
+
   it('keeps the position for GPS jitter on a background re-read, with the new accuracy', async () => {
     jest.useFakeTimers({ now: 1_000_000 });
     mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);

@@ -125,6 +125,8 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     const read = readCountRef.current;
     const fix = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
+      // Repeated by the clock: with location switched off, the dialog would come back every time.
+      mayShowUserSettingsDialog: !quiet,
     });
     const apply = (location: Location.LocationObject) => applyFix(location, quiet, read);
     let timer: ReturnType<typeof setTimeout> | undefined;
