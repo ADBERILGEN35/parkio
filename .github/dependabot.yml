@@ -165,28 +165,21 @@ updates:
       # TypeScript 7: the installed typescript-eslint cannot load it (#277).
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Vite 8: Vitest 3 and @vitejs/plugin-react 4 do not accept it, @vitejs/plugin-react 6 does not
-      # work with Vite 6 (#275), and the web build stops in our own `vite-plugins/mapWorker.ts`. They
-      # move together.
+      # Vite 8: @vitejs/plugin-react 4 does not accept it, @vitejs/plugin-react 6 does not work with
+      # Vite 6 (#275), and the web build stops in our own `vite-plugins/mapWorker.ts`. They move
+      # together.
       - dependency-name: "vite"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitejs/plugin-react"
         update-types: ["version-update:semver-major"]
       # Vitest 5 fails the type check of the web tests (#884), and jest-dom 8 needs Vitest 5 (#885).
-      # Vitest 3 has GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8 (moderate) and brings tinypool 1
-      # (GHSA-85c8-ppgw-ccpr and GHSA-5gmw-xhrv-c9v3, critical). Vitest 4.1.12 has none of them and
-      # accepts Vite 6; it has not been tried.
+      # Vitest 4.1.12 has none of the known vulnerabilities of Vitest 3 and accepts Vite 6.
       # msw 3 fails the type check and the web tests.
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@testing-library/jest-dom"
         update-types: ["version-update:semver-major"]
       - dependency-name: "msw"
-        update-types: ["version-update:semver-major"]
-      # jsdom 31: 122 web unit tests fail (#1068). jsdom 26 brings parse5 7, which has
-      # GHSA-wp8c-jm64-5g84 (high), fixed in 8.1.1. jsdom 27.0.1 and later accept that version; 27 to 30
-      # have not been tried.
-      - dependency-name: "jsdom"
         update-types: ["version-update:semver-major"]
       # zod 4 (#1067) and @hookform/resolvers 7 each fail the type check. The schemas and the forms
       # move together. GitHub lists GHSA-mrhx-c7xc-m3w5 (high, fixed in 4.6.6) for zod 3, but its CVE
@@ -196,9 +189,11 @@ updates:
       - dependency-name: "@hookform/resolvers"
         update-types: ["version-update:semver-major"]
       # i18next 27 fails the type check in 35 web files, with react-i18next 18 as well as without.
-      # i18next 24 is shipped and has GHSA-6jcc-5g8w-32mx (moderate), fixed in 26.3.4.
+      # 26.3.4 is shipped: the first version without GHSA-6jcc-5g8w-32mx. Later 26 releases are larger,
+      # and 26.7.2 puts the signed-out Explore page of the release build over its byte budget
+      # (`bundle-budget.json`). Raise the bound when that page has 2.5 kB of room, or for a new advisory.
       - dependency-name: "i18next"
-        update-types: ["version-update:semver-major"]
+        versions: [">= 26.4"]
       - dependency-name: "react-i18next"
         update-types: ["version-update:semver-major"]
       # Tailwind 4 has its own PostCSS plugin and another configuration; the web build stops.
@@ -221,7 +216,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@testing-library/react-native"
         update-types: ["version-update:semver-major"]
-      # The Node types follow the Node version in `.node-version`, 22 (#1065).
+      # The Node types follow the Node version in `.node-version`, 24.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
@@ -262,7 +257,7 @@ updates:
       # The rule needs the `21-jdk`/`21-jre` tags that the Dockerfiles carry next to the digest.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-      # The web image is built with Node 22, as `.node-version` says. Its support ends on 2027-04-30.
+      # The web image is built with Node 24, as `.node-version` says. Its support ends on 2028-04-30.
       # The Node 26 image has no corepack, so the build stops (#860).
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
