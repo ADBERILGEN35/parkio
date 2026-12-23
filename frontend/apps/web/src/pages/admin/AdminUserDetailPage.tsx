@@ -136,6 +136,8 @@ export function AdminUserDetailPage() {
     );
   }
   if (detail.data === undefined || isReadRefused(detail.error)) {
+    // The dialog goes with the account: it must not come back, empty, once a retry works.
+    if (pending !== null) setPending(null);
     return (
       <PageShell title={t('users.detail.title')}>
         <div className="flex flex-col items-start gap-md">

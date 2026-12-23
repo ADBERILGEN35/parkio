@@ -635,6 +635,23 @@ describe('AdminUserDetailPage after a refresh that fails', () => {
     expect(screen.queryByText('driver@example.test')).not.toBeInTheDocument();
   });
 
+  it('does not open the dialog again, without its reason, once the account can be read again', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const user = userEvent.setup();
+    const { queryClient } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    getUser.mockRejectedValue(refuse(404, 'USER_NOT_FOUND'));
+    await act(() => queryClient.refetchQueries());
+    await screen.findByRole('link', { name: 'Back to the users list' });
+
+    getUser.mockResolvedValue(detail);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('does not say the account is shown as it is now when that read failed', async () => {
     getUser.mockReset().mockResolvedValue(detail);
     suspendUser.mockReset().mockImplementation(async () => {
