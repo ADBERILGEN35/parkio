@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { NetworkError } from '@parkio/api-client';
 import type { AppNotification, CaseAboutMe } from '@parkio/types';
 import ReportsScreen from '../../../../app/(main)/reports';
 import NotificationsScreen from '../../../../app/(main)/notifications';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { moderationApi, notificationsApi } from '@/services/api';
@@ -142,6 +144,26 @@ describe('#667 decisions about the user and their appeals', () => {
     await waitFor(() =>
       expect(createAppeal).toHaveBeenCalledWith({ caseId: DECISION_CASE_ID, note: 'Fotoğraf o gün çekildi.' }),
     );
+  });
+
+  // MC-08: closed meanwhile, a failure would be said nowhere and the appeal would look sent.
+  it('stays open while the appeal is being sent, so that a failure is said', async () => {
+    getCasesAboutMe.mockResolvedValue([appealable]);
+    let fail: (reason: Error) => void = () => undefined;
+    createAppeal.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    renderScreen(<ReportsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(await screen.findByLabelText('İtiraz et'));
+    fireEvent.press(screen.getByLabelText('İtirazı gönder'));
+    await waitFor(() => expect(createAppeal).toHaveBeenCalledTimes(1));
+    fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await act(async () => fail(new NetworkError('offline')));
+
+    expect(screen.getByTestId('appeal-case-id')).toBeTruthy();
+    expect(screen.getByText(tr['common.error.network'])).toBeTruthy();
+    fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).toBeNull());
   });
 
   it('shows the error of the decisions list with a retry, not an empty state', async () => {
