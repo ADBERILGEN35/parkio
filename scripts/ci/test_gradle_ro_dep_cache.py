@@ -119,6 +119,30 @@ class StageTest(unittest.TestCase):
         self.assertTrue(dest.is_dir())
         self.assertEqual(list(dest.iterdir()), [])
 
+    def test_stages_the_complete_distribution_this_repository_builds_with(self):
+        repository, home = self.work / "repository", self.work / "home"
+        (repository / "gradle" / "wrapper").mkdir(parents=True)
+        (repository / "gradle" / "wrapper" / "gradle-wrapper.properties").write_text(
+            "distributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.9-bin.zip\n")
+        for name, address, complete in (("gradle-8.14.9-bin", "abc", True), ("gradle-8.14.9-bin", "partial", False),
+                                        ("gradle-8.14.3-bin", "old", True)):
+            directory = home / "wrapper" / "dists" / name / address
+            (directory / "gradle" / "lib").mkdir(parents=True)
+            (directory / "gradle" / "lib" / "gradle.jar").write_bytes(b"jar")
+            (directory / f"{name}.zip.lck").write_text("")
+            if complete:
+                (directory / f"{name}.zip.ok").write_text("")
+        unpacked = cache.distributions(home, repository)
+        dest = self.work / "ro"
+        for _ in range(2):  # the second staging replaces the first
+            cache.stage(self.source, dest, repository, unpacked)
+            staged = sorted(path.relative_to(dest).as_posix() for path in (dest / "wrapper").rglob("*") if path.is_file())
+            self.assertEqual(staged, ["wrapper/dists/gradle-8.14.9-bin/abc/gradle-8.14.9-bin.zip.ok",
+                                      "wrapper/dists/gradle-8.14.9-bin/abc/gradle/lib/gradle.jar"])
+        with self.assertRaisesRegex(ValueError, "the Gradle cache"):
+            cache.stage(self.source, home / "wrapper", repository, unpacked)
+        self.assertEqual(cache.distributions(self.work / "absent"), [])  # reads this repository's own properties
+
     def test_a_previous_context_is_replaced(self):
         dest = self.work / "ro"
         (dest / "modules-2" / "stale").mkdir(parents=True)
@@ -360,8 +384,7 @@ class DockerfileTest(unittest.TestCase):
     """Every service image takes its dependencies from the read-only cache, and from nothing else."""
 
     RUN = ("RUN --mount=type=bind,from=gradle-ro-dep-cache,target=/gradle-ro-dep-cache \\\n"
-           "    if [ -d /gradle-ro-dep-cache/modules-2 ]; then export GRADLE_RO_DEP_CACHE=/gradle-ro-dep-cache; fi \\\n"
-           " && ./gradlew :services:{service}:bootJar --no-daemon\n")
+           "    bash gradle/image-build.sh :services:{service}:bootJar --no-daemon\n")
 
     def test_the_gradle_step_mounts_the_empty_stage_read_only(self):
         for service in SERVICES:
@@ -386,6 +409,71 @@ class DockerfileTest(unittest.TestCase):
         stages = {service: build_stage(service) for service in SERVICES}
         self.assertEqual(len(SERVICES), 10)
         self.assertEqual(len(set(stages.values())), 1, stages)
+
+
+class ImageBuildScriptTest(unittest.TestCase):
+    """gradle/image-build.sh with a stand-in for gradlew that prints one prepared answer per attempt."""
+
+    def build(self, *answers, staged=False):
+        """(exit code, the pauses between the attempts, the output) of a build whose attempts answer `answers`."""
+        work = Path(tempfile.mkdtemp(prefix="image-build-test-"))
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(work)], check=False))
+        (work / "bin").mkdir()
+        (work / "context").mkdir()
+        for index, answer in enumerate(answers):
+            (work / f"answer{index}").write_text(answer + "\n")
+        if staged:
+            (work / "context" / "modules-2").mkdir()
+            distribution = work / "context" / "wrapper" / "dists" / "gradle-1-bin" / "abc"
+            distribution.mkdir(parents=True)
+            (distribution / "gradle-1-bin.zip.ok").write_text("")
+        for name, text in (
+                ("gradlew", 'n=$(cat attempts 2>/dev/null || echo 0); echo $((n + 1)) > attempts\n'
+                            'echo "arguments: $* cache: ${GRADLE_RO_DEP_CACHE:-none}"\n'
+                            'touch "$GRADLE_USER_HOME"/wrapper/dists/gradle-1-bin/abc/gradle-1-bin.zip.lck 2>/dev/null && echo own copy\n'
+                            'cat "answer$n" >&2; grep -q "BUILD SUCCESSFUL" "answer$n"\n'),
+                ("bin/sleep", 'echo "$1" >> pauses\n')):
+            (work / name).write_text("#!/usr/bin/env bash\n" + text)
+            (work / name).chmod(0o755)
+        env = {**os.environ, "PATH": f"{work / 'bin'}{os.pathsep}{os.environ['PATH']}",
+               "GRADLE_USER_HOME": str(work / "home"), "GRADLE_RO_DEP_CONTEXT": str(work / "context")}
+        env.pop("GRADLE_RO_DEP_CACHE", None)
+        done = subprocess.run(["bash", str(ROOT / "gradle" / "image-build.sh"), ":services:x:bootJar", "--no-daemon"],
+                              cwd=work, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        pauses = (work / "pauses").read_text().split() if (work / "pauses").exists() else []
+        self.assertEqual(int((work / "attempts").read_text()), len(pauses) + 1)
+        return done.returncode, pauses, done.stdout
+
+    def test_a_build_runs_once_with_its_arguments_and_downloads_without_a_context(self):
+        code, pauses, output = self.build("BUILD SUCCESSFUL")
+        self.assertEqual((code, pauses), (0, []))
+        self.assertIn("arguments: :services:x:bootJar --no-daemon cache: none", output)
+        self.assertNotIn("own copy", output)
+
+    def test_a_context_gives_the_dependencies_and_a_distribution_the_wrapper_can_lock(self):
+        code, _, output = self.build("BUILD SUCCESSFUL", staged=True)
+        self.assertEqual(code, 0)
+        self.assertRegex(output, r"cache: \S+/context\n")
+        self.assertIn("own copy", output)
+
+    def test_a_failed_download_is_tried_again_and_the_third_failure_is_final(self):
+        for message in (
+                # The two failures of 2026-12-22, as the jobs logged them.
+                "Downloading from https://services.gradle.org/distributions/gradle-8.14.9-bin.zip failed: timeout (60000ms)",
+                "> Could not GET 'https://repo.maven.apache.org/x.pom'. Received status code 429 from server: Too Many Requests",
+                "Received status code 503 from server", "Server returned HTTP response code: 502 for URL: https://x",
+                "> Read timed out", "Connection reset", "java.net.UnknownHostException: services.gradle.org"):
+            with self.subTest(message):
+                self.assertEqual(self.build(message, "BUILD SUCCESSFUL")[:2], (0, ["60"]))
+        self.assertEqual(self.build(*["Read timed out"] * 3)[:2], (1, ["60", "120"]))
+
+    def test_any_other_failure_ends_the_build_at_once(self):
+        for message in ("error: cannot find symbol", "Could not find org.example:lib:1.0.",
+                        "Received status code 403 from server: Forbidden", "Received status code 404 from server",
+                        "Server returned HTTP response code: 403 for URL: https://x"):
+            with self.subTest(message):
+                self.assertEqual(self.build(message)[:2], (1, []))
+        self.assertEqual(self.build("Read timed out", "error: cannot find symbol")[:2], (1, ["60"]))
 
 
 class WorkflowWiringTest(unittest.TestCase):
