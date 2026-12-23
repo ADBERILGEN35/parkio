@@ -11,6 +11,7 @@ import {
   useCompleteParkingSessionMutation,
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
+import { forgetClaimIntent } from '@/data/mutation-options/parking';
 import {
   readEndedParkingSession,
   refetchActiveParkingSession,
@@ -282,6 +283,7 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'stale');
           if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
+            if (session.spotId) forgetClaimIntent(session.spotId);
             refreshClaimedSpot(queryClient, session.spotId);
             showInfo(t('parkingSession.terminal.alreadyEnded'));
             setPhase('idle');
@@ -296,6 +298,7 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'ambiguous');
           if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
+            if (session.spotId) forgetClaimIntent(session.spotId);
             refreshClaimedSpot(queryClient, session.spotId);
             // Only a claim has more to tell than that the record ended.
             const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { parkingKeys } from '@/data/keys';
+import { createClaimSpotMutationOptions } from '@/data/mutation-options/parking';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
@@ -654,6 +655,38 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
     await user.click(screen.getByTestId('active-parking-confirm-cancel'));
 
     await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.'));
+  });
+
+  it.each([
+    ['its answer was lost', () => HttpResponse.error(), 'showSuccess'],
+    [
+      'it had ended elsewhere',
+      () => HttpResponse.json(apiErrorBody('PARKING_SESSION_NOT_ACTIVE', 'gone'), { status: 409 }),
+      'showInfo',
+    ],
+  ] as const)('claims the spot anew after a cancel when %s (RVW-3)', async (_, cancelAnswer, message) => {
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'));
+        return HttpResponse.error();
+      }),
+      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, cancelAnswer),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
+    );
+    const { mutationFn } = createClaimSpotMutationOptions(runtime.sdk, runtime.queryClient, SPOT_ID);
+    await expect(mutationFn()).rejects.toThrow();
+    renderCard(claim);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+    await waitFor(() => expect(toast[message]).toHaveBeenCalled());
+    await expect(mutationFn()).rejects.toThrow();
+
+    expect(keys[0]).toBeTruthy();
+    expect(keys.at(-1)).not.toBe(keys[0]);
   });
 });
 
