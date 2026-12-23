@@ -292,8 +292,8 @@ Added safeguards (these never delete pending work):
 - **Gateway exporter:** at `max-inbox-backlog` unconsumed files, or below `min-free-bytes`, it exports nothing. Rows stay `PENDING` **without consuming an attempt** (so they never become `FAILED` because of pressure). It increments `export_deferred_inbox_backlog` or `export_deferred_low_disk` and logs once per state change. Unit tests prove the rows stay `PENDING` with 0 attempts over repeated polls, then export after pressure is relieved.
 - **Confirmation availability:** the request path only inserts one small outbox row, inside the confirmation's own transaction and behind a savepoint. The bounds above keep the inbox and relay state from growing without limit. The only unbounded-by-count store is `PENDING` rows in the gateway DB, at ~250 B each: 1 M backlogged confirmations would be ~250 MB. If the disk is really full, PostgreSQL fails confirmations with or without this feature; `HostDiskSpace*` alerts fire long before that.
 
-Proposed alert rules (not applied; shared file, see follow-up WSN-F5):
-`parkio_waitlist_ops_outbox_pending > 100 for 30m`,
+Alert rules: `WaitlistOpsOutboxPending`, `WaitlistOpsOutboxStale` and `WaitlistOpsInboxBacklog` in
+`docker/prometheus/alerts.yml`. Still only proposed (follow-up WSN-F5):
 `increase(parkio_waitlist_ops_notifications_total{outcome=~"export_deferred_.*|export_failed|record_failed"}[1h]) > 0`.
 
 ## Civo relay deployment

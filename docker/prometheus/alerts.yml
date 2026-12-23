@@ -71,7 +71,7 @@ groups:
 
       - alert: DatabaseConnectionPoolExhausted
         # Threads are blocked waiting for a HikariCP connection for 5m -> pool exhausted
-        # (slow queries, leak, or undersized pool). Gateway has no datasource (no series).
+        # (slow queries, leak, or undersized pool). Covers every service with a database, the gateway too.
         expr: hikaricp_connections_pending > 0
         for: 5m
         labels:
@@ -308,7 +308,7 @@ groups:
           severity: critical
         annotations:
           summary: "Production-mode offsite backup failed"
-          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check Azure/S3 credentials and backup-offsite logs."
+          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check the offsite destination, the access to it (production: the VM's service account on the bucket) and the backup log."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/backup-runbook.md#failed-backups"
 
       - alert: BackupOffsiteStale

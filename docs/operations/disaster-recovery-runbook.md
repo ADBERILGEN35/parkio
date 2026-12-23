@@ -160,14 +160,17 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, not one made from a
    production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked-by-default)).
-2. Install Docker, clone the repo at a known good tag, restore `docker/.env` from the secrets
+2. Install Docker, clone the repo at a known good tag, restore `docker/.env.azure-hosted-beta` from the secrets
    store. The host needs read access to the registry of the digest-pinned images (GHCR): log in
    with the recovery credential from the secrets store and run
    `scripts/registry-recovery-images.sh pull`, which pulls and verifies every pinned private
    digest (see [registry-pull-recovery.md](registry-pull-recovery.md)). Every app service is
    pinned by digest (U13), so none is built on the new host.
-3. Copy the backup set from offsite (`BACKUP_MC_DEST`) to `BACKUP_DIR` and verify it
-   (`sha256sum -c <stamp>/SHA256SUMS`, `test -f <stamp>/COMPLETE`).
+3. Copy the backup set from the bucket. The new VM needs the `gcloud` CLI and an attached service
+   account that may read the bucket (`roles/storage.objectViewer`; the nightly upload also needs
+   `roles/storage.objectCreator`), see [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs).
+   This pulls one stamp into a new directory and verifies `SHA256SUMS` and `COMPLETE`:
+   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/backup-offsite-pull.sh --stamp <stamp> --dest /var/backups/parkio/<stamp>`.
 4. Run the stamp preflight only:
    `restore-hosted-beta.sh --manifest <stamp>/backup-manifest.json --dry-run`.
 5. **Stop.** Restoring the data into production is BLOCKED (see Scenarios); follow the incident
@@ -185,7 +188,7 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 - In-flight Kafka messages not yet in outbox
 - Ephemeral Redis state
 - Grafana/Prometheus historical data (rebuilt from scratch)
-- Secrets in `docker/.env` (store separately)
+- Secrets in `docker/.env.azure-hosted-beta` (store separately)
 - SPA static assets in the `web` image (rebuild from git at known SHA)
 - Container images: pulled again from GHCR with the recovery credential
   ([registry-pull-recovery.md](registry-pull-recovery.md)); every app service is pinned by digest
@@ -196,7 +199,7 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 ```bash
 cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/deploy-<sha>-<time>.json
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/deploy-<sha>-<time>.json
 ```
 
 Since U13 the production list pins every app service, so this refuses (exit 3, "image plan builds
@@ -269,8 +272,8 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
   users are left out. `preview` runs each batch and rolls it back:
 
   ```bash
-  PARKIO_ENV_FILE=docker/.env scripts/notifications-switch-resync.sh preview --all-users
-  PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
+  PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/notifications-switch-resync.sh preview --all-users
+  PARKIO_ENV_FILE=docker/.env.azure-hosted-beta PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
     --all-users --reason "<incident or ticket>" --yes
   ```
 
@@ -301,7 +304,7 @@ Only the stamp preflight runs:
 
 ```bash
 cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/restore-hosted-beta.sh \
   --manifest /var/backups/parkio/<stamp>/backup-manifest.json --dry-run
 ```
 
@@ -392,9 +395,9 @@ Do not improvise the steps that are not supported. Two traps:
 
 ## Contacts / secrets (owner)
 
-- `docker/.env` on the VPS (not in git)
+- `docker/.env.azure-hosted-beta` on the VPS (not in git)
 - Slack/webhook URLs for alerts
 - `BACKUP_ENCRYPT_PASSPHRASE` if encryption enabled
-- Offsite `mc` credentials for `BACKUP_MC_DEST`
+- Access to the backup bucket in Google Cloud: no stored credential, the VM's attached service account has it
 - Registry read-only recovery credential `parkio-ghcr-readonly` (user, token, expiry; custody:
   repository owner; see [registry-pull-recovery.md](registry-pull-recovery.md))

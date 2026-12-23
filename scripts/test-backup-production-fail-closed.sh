@@ -330,6 +330,16 @@ else
   bad "gcs listing and pull must refuse an unsafe stamp before calling gcloud ($(wc -l < "${GCLOUD_LOG}") calls)"
 fi
 
+# --- A host rebuilt from the production example uploads to the bucket (the Azure account is gone). ---
+example_value() { sed -n "s/^$1=//p" "${ROOT}/docker/.env.azure-hosted-beta.example" | tr -d '"\r'; }
+if [ "$(example_value BACKUP_OFFSITE_KIND)" = gcs ] && [ -z "$(example_value BACKUP_AZURE_STORAGE_ACCOUNT)" ] \
+  && [ "$(gcs_preflight BACKUP_OFFSITE_KIND="$(example_value BACKUP_OFFSITE_KIND)" \
+    BACKUP_GCS_DEST="$(example_value BACKUP_GCS_DEST)")" = 0 ]; then
+  ok "the production example selects gcs with a destination that the preflight accepts"
+else
+  bad "docker/.env.azure-hosted-beta.example must select gcs with a valid BACKUP_GCS_DEST"
+fi
+
 # --- The manifest records the bucket's own rule (objects are deleted 35 days after upload). ---
 # A jq stub that prints its arguments: the test needs the recorded number, not the JSON.
 mkdir -p "${WORK}/jq-args"

@@ -192,7 +192,8 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
     `34ac678` (CI-TRUST-SHADOW-01 trust-shadow concurrency fix; pre-existing,
     outside PP-01 DB diff). Hosted-beta was **not** migrated. Public production remains **NO-GO**.
   - **PROD-READINESS-02 backup blockers (PROD-BACKUP-OFFSITE-01):**
-    - **B. OFFSITE — PARTIALLY CLOSED.** Encrypted stamp uploads to Azure Blob (`rg-parkio-backups`,
+    - **B. OFFSITE — PARTIALLY CLOSED** (state of that package; the copies go to Google Cloud Storage today,
+      see [backup-runbook.md](../operations/backup-runbook.md#google-cloud-storage-offsite-gcs)). Encrypted stamp uploads to Azure Blob (`rg-parkio-backups`,
       westeurope, separate from francecentral VM). CI protocol uses ephemeral MinIO (same GHA VM —
       not a failure-domain proof). Real Azure acceptance is `workflow_dispatch` `azure_offsite`.
       Hosted-beta cron is **not** yet running `BACKUP_PRODUCTION_MODE=1` on the VM (no production

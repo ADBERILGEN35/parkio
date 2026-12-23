@@ -2,7 +2,8 @@
 
 Hosted-beta reachability for additional municipal open-data hosts:
 [municipal-open-data-egress.md](municipal-open-data-egress.md).
-Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`.
+Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`. That record is from the old
+Azure host; repeat the probe from the present one before asking a municipality for access.
 
 ## Hosted-beta Compose env bindings (DATA-WP-02C)
 
