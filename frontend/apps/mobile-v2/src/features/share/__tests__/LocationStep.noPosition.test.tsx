@@ -8,7 +8,13 @@ import { LocationStep } from '../steps/LocationStep';
 const mockDevice = { status: 'granted', canAsk: true };
 const mockRead = jest.fn(async (): Promise<{ lat: number; lng: number } | null> => null);
 
-jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+let mockDrag: (lat: number, lng: number) => void = () => undefined;
+jest.mock('@/features/map/MapSurface', () => ({
+  MapSurface: ({ onMoveEnd }: { onMoveEnd: (event: object) => void }) => {
+    mockDrag = (lat, lng) => onMoveEnd({ lat, lng, zoom: 16, byGesture: true });
+    return null;
+  },
+}));
 jest.mock('@/features/map/hooks', () => ({
   useLocation: () => ({
     status: mockDevice.status,
@@ -52,6 +58,35 @@ describe('LocationStep without a position', () => {
     await act(async () => jest.advanceTimersByTime(15_000));
     expect(screen.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
     await act(async () => answer({ lat: 38.4, lng: 27.1 }));
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
+    expect(screen.queryByText(tr['share.gps.unavailable'])).toBeNull();
+  });
+
+  // The text asks to choose by hand, so what was chosen by hand must stay.
+  it.each(['the pin was moved by hand', 'the step was left'])('drops a late fix when %s', async (what) => {
+    renderWithProviders(<LocationStep />);
+    await act(async () => undefined);
+    let answer: (fix: { lat: number; lng: number }) => void = () => undefined;
+    mockRead.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    act(() => mockDrag(38.5, 27.2));
+    fireEvent.press(screen.getByText(tr['share.location.useMyLocation']));
+    if (what === 'the step was left') screen.unmount();
+    else act(() => mockDrag(38.6, 27.3));
+    const chosen = useShareDraftStore.getState().location;
+    await act(async () => answer({ lat: 38.4, lng: 27.1 }));
+    expect(chosen).not.toBeNull();
+    expect(useShareDraftStore.getState().location).toEqual(chosen);
+  });
+
+  it('does not look twice when the permission given for the first search changes the status', async () => {
+    mockDevice.status = 'unknown';
+    let answer: (fix: { lat: number; lng: number }) => void = () => undefined;
+    mockRead.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const view = renderWithProviders(<LocationStep />);
+    mockDevice.status = 'granted';
+    view.rerender(<LocationStep />);
+    await act(async () => answer({ lat: 38.4, lng: 27.1 }));
+    expect(mockRead).toHaveBeenCalledTimes(1);
     expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
     expect(screen.queryByText(tr['share.gps.unavailable'])).toBeNull();
   });

@@ -68,6 +68,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const seededRef = useRef(false);
   // The step asks for the permission by itself once; a denial changes the status and must not ask again.
   const askedRef = useRef(false);
+  const seekingRef = useRef(false);
   // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
   // by hand. A draft saved before the source was stored falls back to that flag.
   const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
@@ -88,8 +89,12 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       if (askedRef.current) return;
       askedRef.current = true;
     }
+    // The permission just given changes the status while its position is still on the way.
+    if (seekingRef.current) return;
+    seekingRef.current = true;
     void (async () => {
       const position = await locate({ pressed: false });
+      seekingRef.current = false;
       // The user may have dragged the map or picked an address while the fix was on its way.
       if (seededRef.current || useShareDraftStore.getState().location) {
         return;

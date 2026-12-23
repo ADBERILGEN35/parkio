@@ -18,7 +18,13 @@ export function useGoToMyLocation(
   const [failed, setFailed] = useState(false);
   const attemptRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      attemptRef.current += 1;
+      clearTimeout(timerRef.current);
+    },
+    [],
+  );
 
   const clear = useCallback(() => {
     attemptRef.current += 1;
@@ -26,7 +32,10 @@ export function useGoToMyLocation(
     setFailed(false);
   }, []);
 
-  /** `pressed`: not when the screen looks for the position by itself. */
+  /**
+   * Null also when the picker closed or a place was chosen by hand meanwhile: a late position must
+   * not replace that place. `pressed`: not when the screen looks for the position by itself.
+   */
   const locate = async ({ pressed }: { pressed: boolean }): Promise<LatLng | null> => {
     clear();
     const attempt = attemptRef.current;
@@ -35,7 +44,7 @@ export function useGoToMyLocation(
     // final at once, and the settings would then follow that dialog straight away.
     const blocked = device.status !== 'granted' && !device.getCanAskAgain();
     const position = await (device.status === 'granted' ? device.refresh() : device.request());
-    if (attempt !== attemptRef.current) return position;
+    if (attempt !== attemptRef.current) return null;
     clearTimeout(timerRef.current);
     setFailed(position === null);
     if (pressed && !position && blocked && !device.getCanAskAgain()) promptLocationSettings(t);
