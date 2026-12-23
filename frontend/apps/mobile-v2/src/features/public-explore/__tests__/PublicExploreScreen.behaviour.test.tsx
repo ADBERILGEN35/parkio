@@ -2,6 +2,7 @@ import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockUseQuery = jest.fn();
@@ -286,6 +287,17 @@ describe('PublicExploreScreen map behaviour', () => {
     mockLocation = location();
     view.rerender(<PublicExploreScreen />);
     expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
+  });
+
+  // M-D7: TanStack holds a request back without a network; that is neither an answer nor an error.
+  it('says that the phone is offline instead of "none in this area"', () => {
+    mockUseQuery.mockReturnValue(
+      answer([], { data: undefined, isSuccess: false, isPending: true, fetchStatus: 'paused' }),
+    );
+    renderWithProviders(<PublicExploreScreen />);
+    expect(screen.getByText(tr['map.state.offline'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['publicExplore.summary.empty'])).toBeNull();
+    expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
   });
 
   it('waits for the answer of the new place before deciding it is empty', () => {

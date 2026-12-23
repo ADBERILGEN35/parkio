@@ -22,6 +22,11 @@ import {
 } from '@/data/query-options/publicExplore';
 import { AuthGate } from '@/features/auth/AuthGate';
 import type { AuthGateIntent } from '@/features/auth/authGateIntents';
+import {
+  discoveryFailureKind,
+  discoveryLoadState,
+  type DiscoveryFailureKind,
+} from '@/features/map/discoveryQueryState';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
@@ -157,6 +162,14 @@ export function PublicExploreScreen() {
     () => ({ nowMs, receivedAtMs }),
     [nowMs, receivedAtMs],
   );
+
+  // A read that waits for a connection is neither loading nor an empty area.
+  const exploreState = discoveryLoadState(exploreQuery);
+  const exploreFailure: DiscoveryFailureKind | null = exploreQuery.isError
+    ? discoveryFailureKind(exploreQuery.error)
+    : exploreState === 'offline'
+      ? 'offline'
+      : null;
 
   const envelope = exploreQuery.data;
   const municipalHiddenCount = envelope?.municipalHiddenCount ?? 0;
@@ -464,7 +477,7 @@ export function PublicExploreScreen() {
         <PublicExploreSummary
           visible={showDiscoveryChrome}
           loading={exploreQuery.isFetching}
-          error={exploreQuery.isError}
+          error={exploreFailure}
           visibleCount={markers.length}
           origin={summaryOrigin}
           communitySpotCountInScope={communitySpotCountInScope}

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
@@ -87,9 +88,13 @@ export function PublicMapSearchOverlay({
   const waitingForMinLength = trimmedLive.length > 0 && trimmedLive.length < 3;
   const searching = trimmedLive.length >= 3;
   const rateLimited = searching && isPublicSearchRateLimited(places.error);
-  const transportError = searching && places.isError && !rateLimited;
+  const loadState = discoveryLoadState(places);
+  const offline = searching && loadState === 'offline';
+  const transportError = offline || (searching && places.isError && !rateLimited);
+  const nothingFound = searching && loadState === 'ready' && !places.isFetching;
   // Repeated provider hits are one row (VM-N3).
   const results = searching ? placeRows(places.data ?? []) : [];
+  const empty = nothingFound && results.length === 0;
 
   const inputValue =
     focused || query.length > 0
@@ -169,11 +174,11 @@ export function PublicMapSearchOverlay({
               style={styles.panelHeading}
               accessibilityLiveRegion="assertive"
             >
-              {t('publicExplore.search.error')}
+              {t(offline ? 'map.state.offline' : 'publicExplore.search.error')}
             </AppText>
           ) : null}
 
-          {searching && !places.isFetching && !places.isError && results.length === 0 ? (
+          {empty ? (
             <AppText
               variant="bodySm"
               color={colors.onSurfaceVariant}
@@ -184,7 +189,7 @@ export function PublicMapSearchOverlay({
             </AppText>
           ) : null}
           {/* An empty answer can also be a provider outage the server could not report. */}
-          {transportError || (searching && !places.isFetching && !places.isError && results.length === 0) ? (
+          {transportError || empty ? (
             <Button
               label={t('map.state.retry')}
               size="sm"

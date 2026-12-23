@@ -9,7 +9,7 @@ describe('PublicExploreSummary contextual copy', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error={false}
+        error={null}
         visibleCount={5}
         origin="user-location"
       />,
@@ -24,7 +24,7 @@ describe('PublicExploreSummary contextual copy', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error={false}
+        error={null}
         visibleCount={5}
         origin="area"
       />,
@@ -39,7 +39,7 @@ describe('PublicExploreSummary contextual copy', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error={false}
+        error={null}
         visibleCount={3}
         origin="area"
         communitySpotCountInScope={12}
@@ -54,7 +54,7 @@ describe('PublicExploreSummary contextual copy', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error={false}
+        error={null}
         visibleCount={3}
         origin="area"
         communitySpotCountInScope={null}
@@ -71,7 +71,7 @@ describe('PublicExploreSummary contextual copy', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error={false}
+        error={null}
         visibleCount={5}
         origin="user-location"
         municipalHiddenCount={3}
@@ -92,7 +92,7 @@ describe('PublicExploreSummary retry', () => {
       <PublicExploreSummary
         visible
         loading={false}
-        error
+        error="error"
         visibleCount={0}
         origin="area"
         onRetry={onRetry}
