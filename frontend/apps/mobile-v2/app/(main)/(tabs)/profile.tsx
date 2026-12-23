@@ -117,7 +117,7 @@ export default function ProfileScreen() {
                 </AppText>
               </>
             ) : (
-              <View style={styles.statTileContent}>
+              <View accessible style={styles.statTileContent}>
                 <AppText variant="headlineMd">—</AppText>
                 <AppText variant="labelSm" color={colors.onSurfaceVariant}>
                   {t('profile.stats.trust')}

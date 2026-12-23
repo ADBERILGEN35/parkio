@@ -277,19 +277,19 @@ export default function ModerationCaseScreen() {
                     ) : null}
                   </>
                 ) : spotQuery.isError && !spotGone ? (
-                <View style={styles.photoError}>
-                  <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
-                    {t('spot.loadError')}
-                  </AppText>
-                  <Button
-                    label={t('common.retry')}
-                    variant="tonal"
-                    size="sm"
-                    loading={spotQuery.isFetching}
-                    onPress={() => void spotQuery.refetch()}
-                  />
-                </View>
-              ) : spotQuery.isError ? (
+                  <View style={styles.photoError}>
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
+                      {t('spot.loadError')}
+                    </AppText>
+                    <Button
+                      label={t('common.retry')}
+                      variant="tonal"
+                      size="sm"
+                      loading={spotQuery.isFetching}
+                      onPress={() => void spotQuery.refetch()}
+                    />
+                  </View>
+                ) : spotQuery.isError ? (
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {t('spot.notFound')}
                   </AppText>

@@ -16,7 +16,6 @@ import { usePlaceSearch, useRecentSearches } from './hooks';
 import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
-  /** Radius/level chip content, e.g. "1200 m · Sv 3". */
   /** How far around the search centre the map asks. */
   radiusChip: string | null;
   showSearchArea: boolean;
