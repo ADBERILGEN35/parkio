@@ -17,7 +17,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Per-candidate stale-session mutations in independent transactions so optimistic-lock
  * conflicts cannot poison an entire page batch or roll back sibling outbox rows.
+ * A conflict leaves here as {@code OptimisticLockingFailureException}, after its transaction has rolled
+ * back: caught inside, it would leave the transaction marked rollback-only and its commit would fail.
+ * {@link ParkingSessionService} skips such a candidate and goes on with the page.
  */
 @Component
 public class ParkingSessionStaleRowProcessor {
@@ -44,9 +46,7 @@ public class ParkingSessionStaleRowProcessor {
         this.stalePolicy = Objects.requireNonNull(stalePolicy, "stalePolicy");
     }
 
-    @Transactional(
-            propagation = Propagation.REQUIRES_NEW,
-            noRollbackFor = OptimisticLockingFailureException.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean tryAutoComplete(UUID sessionId, Instant now) {
         Objects.requireNonNull(sessionId, "sessionId");
         Objects.requireNonNull(now, "now");
@@ -76,15 +76,10 @@ public class ParkingSessionStaleRowProcessor {
                 return false;
             }
             throw exception;
-        } catch (OptimisticLockingFailureException exception) {
-            log.debug("Skipping auto-complete due to concurrent update sessionId={}", sessionId);
-            return false;
         }
     }
 
-    @Transactional(
-            propagation = Propagation.REQUIRES_NEW,
-            noRollbackFor = OptimisticLockingFailureException.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean trySendReminder(UUID sessionId, ParkingSessionReminderStage stage, Instant now) {
         Objects.requireNonNull(sessionId, "sessionId");
         Objects.requireNonNull(stage, "stage");
@@ -116,9 +111,6 @@ public class ParkingSessionStaleRowProcessor {
                 return false;
             }
             throw exception;
-        } catch (OptimisticLockingFailureException exception) {
-            log.debug("Skipping reminder due to concurrent update sessionId={}", sessionId);
-            return false;
         }
     }
 

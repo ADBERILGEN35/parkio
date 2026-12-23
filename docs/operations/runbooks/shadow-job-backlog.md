@@ -1,10 +1,10 @@
-#  shadow job backlog.Groups[1].Value + shadow job backlog.Groups[2].Value.ToUpper() hadow shadow job backlog.Groups[1].Value + shadow job backlog.Groups[2].Value.ToUpper() ob shadow job backlog.Groups[1].Value + shadow job backlog.Groups[2].Value.ToUpper() acklog
+# Shadow job backlog
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-3 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `ParkioTrustOutcomesSetAside`, `ParkioRewardOutcomesSetAside`, `ParkioFraudOutcomesSetAside`, `ParkioOutcomeTriggerDeadLettered` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Disable scheduler via kill switch
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

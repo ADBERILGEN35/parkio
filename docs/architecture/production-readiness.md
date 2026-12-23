@@ -231,7 +231,8 @@ This is the single biggest data-durability gap for events.
   are the pragmatic, cost-aware picks for an early product.
 - **Durability settings (production):**
   - **`replication.factor = 3`** — set `PARKIO_KAFKA_REPLICATION_FACTOR=3` (already externalized; topic
-    provisioning will honor it).
+    provisioning will honor it). It is not mapped in Compose, whose single broker needs 1: map it together
+    with the move to a cluster.
   - **`min.insync.replicas = 2`** (broker/topic level) so a single broker loss doesn't stall producers
     while still tolerating one failure. Producers already use `acks=all` + idempotence — together this
     gives no-data-loss-on-single-broker-failure semantics.

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,7 +57,7 @@ class PublicExploreQueryServiceTest {
         assertThat(result.municipalHiddenCount()).isEqualTo(7L);
         assertThat(result.communitySpotCountInScope()).isNull();
         verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS);
-        verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt());
+        verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet());
     }
 
     @Test

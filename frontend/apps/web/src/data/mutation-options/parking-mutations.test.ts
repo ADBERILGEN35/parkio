@@ -1,4 +1,4 @@
-import { ConflictError, NetworkError } from '@parkio/api-client';
+import { ConflictError, NetworkError, TimeoutError } from '@parkio/api-client';
 import type { CreateSpotRequest, ParkingSessionResponse, PublicSpot, Spot } from '@parkio/types';
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
@@ -13,6 +13,7 @@ import {
   createReportSpotMutationOptions,
   createVerifySpotMutationOptions,
 } from './parking';
+import { createCancelParkingSessionMutationOptions } from './parkingSession';
 
 vi.mock('@/lib/gamificationCache', () => ({
   invalidateGamificationQueries: vi.fn(async () => undefined),
@@ -125,6 +126,29 @@ describe('parking mutation options', () => {
     const keys = claimSpot.mock.calls.map((call) => call[1]);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('claims again after an undo with a new key, although the first answer was lost (RVW-3)', async () => {
+    const sdk = createSdk();
+    const claimSpot = vi.mocked(sdk.parkingApi.claimSpot);
+    claimSpot.mockRejectedValueOnce(new TimeoutError());
+    const client = createTestQueryClient();
+    const claim = createClaimSpotMutationOptions(sdk, client, spotId);
+    const undo = createCancelParkingSessionMutationOptions(sdk, client);
+    const undone = { ...communityActiveSession, status: 'CANCELLED' as const };
+
+    await expect(claim.mutationFn()).rejects.toBeInstanceOf(TimeoutError);
+    // The end of another record leaves the open question of this spot alone.
+    await undo.onSuccess({ ...undone, spotId: 'another-spot' });
+    await expect(claim.mutationFn()).resolves.toBeDefined();
+    claimSpot.mockRejectedValueOnce(new TimeoutError());
+    await expect(claim.mutationFn()).rejects.toBeInstanceOf(TimeoutError);
+    await undo.onSuccess({ ...undone, spotId });
+    await claim.mutationFn();
+
+    const keys = claimSpot.mock.calls.map((call) => call[1]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[3]).not.toBe(keys[2]);
   });
 
   it('claim keeps its key while the first request with it is still running', async () => {

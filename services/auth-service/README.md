@@ -379,8 +379,8 @@ after a refusal mails a new link.
 introduce an `email_outbox` table (same pattern as notification-service push attempts):
 persist the template + recipient hash + idempotency key, drain with a scheduled worker,
 bounded backoff, and DLQ after `max-attempts`. Do not add unbounded retries or signed
-delivery webhooks without a separate decision. Until then, monitor `email_failed_total`
-and alert on sustained failures.
+delivery webhooks without a separate decision. Until then `email_failed_total` is the only
+sign; the alert `EmailDeliveryFailing` reads it.
 
 ## Refresh-token transport and CSRF boundary
 
