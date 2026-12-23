@@ -344,7 +344,7 @@ export function SavedPlacesCard({
           {feedback.message}
         </p>
       ) : null}
-      <p role="status" className="m-0 mt-sm text-label-sm text-on-surface-variant empty:hidden">
+      <p role="status" className="m-0 mt-sm text-label-sm text-on-surface-variant empty:sr-only">
         {feedback?.tone === 'success' ? feedback.message : ''}
       </p>
     </SettingsSectionCard>
