@@ -1,12 +1,45 @@
 # Runtime Sizing & Production Runtime Hardening (P1.5)
 
-This document is the source of truth for **how the Parkio Docker Compose deployment is
-sized and made operationally safe** on a single VPS. It covers resource ceilings, JVM
+This document describes **how the Parkio Docker Compose deployment is
+sized and made operationally safe** on a single VPS. The running production host uses smaller limits for
+some services: [Production profile](#production-profile). The other sections describe the general
+hosted-beta overlay. It covers resource ceilings, JVM
 memory, the container health model, graceful shutdown, log/disk growth, and the known
 runtime limitations of the single-host beta topology.
 
 It does **not** change architecture, services, APIs, schemas, Kafka contracts, or auth.
 It governs the *runtime* only. Kubernetes is explicitly out of scope.
+
+---
+
+## Production profile
+
+The memory limits of the running host, from `docker/compose.production.files` and the Alertmanager
+overlay. `scripts/ci/test_operator_documents.py` compares this table with those files.
+
+| Service | Limit | Note |
+| --- | --- | --- |
+| auth-service, parking-service | 768 MB | JVM heap 65 % of the limit |
+| media-service | 768 MB | JVM heap 50 % of the limit (section 3) |
+| gateway-service, user-service, gamification-service, notification-service, moderation-service, ai-validation-service, analytics-service | 640 MB | JVM heap 65 % of the limit |
+| postgres-parking | 384 MB | PostGIS |
+| postgres-auth, postgres-analytics | 320 MB | |
+| postgres-gateway, postgres-user, postgres-media, postgres-gamification, postgres-notification, postgres-moderation, postgres-ai-validation | 256 MB | ten databases in all |
+| clamav | 3072 MB | the largest one: the signatures are loaded twice while they are renewed |
+| kafka | 1024 MB | heap 640 MB |
+| prometheus | 576 MB | keeps 7 days |
+| minio | 512 MB | |
+| redis | 384 MB | |
+| grafana | 224 MB | in the file set, but not running on the host |
+| kafka-exporter, alertmanager | 128 MB | |
+| caddy | 96 MB | |
+| node-exporter, blackbox-exporter, web | 64 MB | |
+
+Loki, Tempo and Promtail are off. The limits add up to 15,936 MB, about 97 % of a 16 GB host
+(16,384 MB), so the 85 % rule below is **not** kept there. That was accepted for the beta
+([AZURE-GO-NO-GO.md](../azure/AZURE-GO-NO-GO.md), decision 5): the limits are ceilings, and the services
+use far less in normal operation. Read `HostHighMemoryUsage` with that in mind, and give a new
+machine 24 GB if the budget allows it.
 
 ---
 
@@ -39,7 +72,7 @@ simultaneously hit its ceiling, the kernel never has to OOM-kill an innocent nei
 
 ### Application services (JVM)
 
-JVM heap = `MaxRAMPercentage=65 %` of `mem_limit`; the remaining ~35 % is the native
+JVM heap = `MaxRAMPercentage=65 %` of `mem_limit` (media-service 50 %, see section 3); the remaining ~35 % is the native
 footprint (metaspace ≤ 192 MB, thread stacks, code cache, direct/NIO buffers, GC).
 
 | Service | Memory | CPU | JVM Heap (≈65%) | Reason |
@@ -48,7 +81,7 @@ footprint (metaspace ≤ 192 MB, thread stacks, code cache, direct/NIO buffers, 
 | auth-service | 768 MB | 1.5 | ~500 MB | Busiest security path: BCrypt, RSA signing, JWKS, refresh rotation, Redis throttles. |
 | user-service | 640 MB | 1.0 | ~416 MB | JPA profile reads + the gateway account-status lookups. |
 | parking-service | 768 MB | 1.5 | ~500 MB | PostGIS spatial search, geocoding (Resilience4j), Redis cache — heaviest read path. |
-| media-service | 768 MB | 1.5 | ~500 MB | Multipart upload buffering, MinIO SDK, ClamAV streaming. |
+| media-service | 768 MB | 1.5 | 384 MB (50 %) | Multipart upload buffering, MinIO SDK, ClamAV streaming. |
 | gamification-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer + Redis. |
 | notification-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer + outbox relay. |
 | moderation-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer/producer. |
@@ -104,7 +137,8 @@ for OS + filesystem cache), minimum **16 GB** with observability moved off-box.
 
 ## 3. JVM memory model
 
-Set once in `docker-compose.apps.yml` via `JAVA_TOOL_OPTIONS` (override per-env if needed):
+Set in `docker-compose.apps.yml` via `JAVA_TOOL_OPTIONS`; `docker-compose.hosted-beta.yml` gives media-service
+50 % and the same other flags. `JAVA_TOOL_OPTIONS` in the env file replaces both, for every service:
 
 ```
 -XX:MaxRAMPercentage=65.0      # heap ≤ 65% of the container mem_limit
@@ -128,11 +162,12 @@ Set once in `docker-compose.apps.yml` via `JAVA_TOOL_OPTIONS` (override per-env 
   measured), and the service reserves 256 MiB for it. At startup it
   sizes its upload slots to the smallest of the configured number, what half the heap
   carries (84 MiB an upload) and what the container limit less the largest heap and that
-  reserve carries (44 MiB an upload), never below one, and logs the figures. At 768 MB
-  with a 65 % heap (500 MiB) 12 MiB are left: one upload at a time, and a startup
-  warning, because a progressive JPEG near the limit can still take the container over
-  its memory limit. 1024 MB, or a `-XX:MaxRAMPercentage` from 44 to 55 for this service
-  on 768 MB, leaves room for two uploads at once. The decision is exported as the gauges
+  reserve carries (44 MiB an upload), never below one, and logs the figures. The
+  hosted container has 768 MB and a 50 % heap (384 MiB): 128 MiB are left, room for two
+  uploads at once. Any share from 44 to 55 % does. An own `JAVA_TOOL_OPTIONS` in the env
+  file with 65 % (500 MiB) leaves 12 MiB: one upload at a time, and a startup warning,
+  because a progressive JPEG near the limit can still take the container over its memory
+  limit. Then keep the share within that range, or give the service 1024 MB. The decision is exported as the gauges
   `parkio_media_upload_slots`, `parkio_media_upload_slots_configured`,
   `parkio_media_upload_offheap_headroom_bytes` (absent when the limit could not be read) and
   `parkio_media_upload_offheap_required_bytes`. See `services/media-service/README.md`,
@@ -282,7 +317,7 @@ docker compose ps
 # Confirm a service became healthy (readiness):
 docker inspect --format '{{.State.Health.Status}}' parkio-auth-service  # via container name/id
 
-# Verify a JVM honoured its container limit (heap should be ~65% of mem_limit):
+# Verify a JVM honoured its container limit (heap should be ~65% of mem_limit (media-service 50%)):
 docker exec <ctr> java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
 
 # Graceful stop (sends SIGTERM, waits stop_grace_period):

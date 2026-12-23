@@ -1,7 +1,7 @@
 import { Icon, cn } from '@parkio/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, matchPath, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { ROUTE_IDS, type RouteId } from '@/routing/route-manifest';
@@ -31,12 +31,18 @@ export function DesktopNav() {
   const primaryNav = getPrimaryNav(t);
   const secondaryNav = getSecondaryNav(t);
   const staffNav = getStaffNavItems(roles, t);
+  const { pathname } = useLocation();
+  // The staff link that stands for the page: "/admin/moderation" lies under "/admin" too.
+  const currentStaffPath = staffNav
+    .map((item) => item.to)
+    .filter((to) => matchPath({ path: to, end: false }, pathname))
+    .sort((left, right) => right.length - left.length)[0];
   const mapItem = requiredNavigationItem(primaryNav, ROUTE_IDS.MAP);
   const uploadItem = requiredNavigationItem(primaryNav, ROUTE_IDS.UPLOAD);
   const profileItem = requiredNavigationItem(primaryNav, ROUTE_IDS.PROFILE);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 hidden h-16 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl md:block">
+    <header className="fixed inset-x-0 top-0 z-50 hidden h-[var(--parkio-desktop-nav-height)] border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl md:block">
       <div className="mx-auto flex h-full max-w-7xl items-center gap-sm px-md">
         <Link
           to={mapItem.to}
@@ -65,7 +71,7 @@ export function DesktopNav() {
             </DesktopNavLink>
           ))}
           {staffNav.map((item) => (
-            <DesktopNavLink key={item.to} to={item.to}>
+            <DesktopNavLink key={item.to} to={item.to} current={item.to === currentStaffPath}>
               {item.label}
             </DesktopNavLink>
           ))}
@@ -74,9 +80,9 @@ export function DesktopNav() {
         <div className="ml-auto flex shrink-0 items-center gap-sm">
           <Link
             to={uploadItem.to}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95 lg:min-h-0"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95 lg:min-h-0"
           >
-            <Icon name={uploadItem.icon} className="text-[16px] leading-none" />
+            <Icon name={uploadItem.icon} className="text-[1rem] leading-none" />
             <span className="sr-only lg:not-sr-only">{t('shareSpot')}</span>
           </Link>
           <DesktopNavLink to={profileItem.to}>
@@ -88,14 +94,16 @@ export function DesktopNav() {
   );
 }
 
-function DesktopNavLink({ to, children }: { to: string; children: ReactNode }) {
+/** `current={false}`: another link of the menu stands for the page, although it lies under `to`. */
+function DesktopNavLink({ to, current = true, children }: { to: string; current?: boolean; children: ReactNode }) {
   return (
     <NavLink
       to={to}
+      aria-current={current ? 'page' : 'false'}
       className={({ isActive }) =>
         cn(
           'inline-flex items-center whitespace-nowrap px-sm py-sm text-label-md no-underline transition-colors duration-std',
-          isActive
+          isActive && current
             ? 'border-b-2 border-primary font-bold text-primary'
             : 'border-b-2 border-transparent text-on-surface-variant hover:text-on-surface',
         )

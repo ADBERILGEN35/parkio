@@ -25,7 +25,6 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 export interface MapAreaStatusSheetProps {
   visible: boolean;
   radiusLabel: string | null;
-  level: number | null;
   lastRefreshedAt: Date | null;
   onShare: () => void;
   /** Android Back collapses the expanded sheet; false while the map is not on screen. */
@@ -59,7 +58,6 @@ export function areaStatusKey(center: { lat: number; lng: number } | null): stri
 export function MapAreaStatusSheet({
   visible,
   radiusLabel,
-  level,
   lastRefreshedAt,
   onShare,
   closeOnBack = true,
@@ -173,13 +171,6 @@ export function MapAreaStatusSheet({
                 icon="radar"
                 label={t('map.empty.radius')}
                 value={radiusLabel}
-              />
-            ) : null}
-            {level != null ? (
-              <MetaRow
-                icon="stairs"
-                label={t('map.empty.level')}
-                value={String(level)}
               />
             ) : null}
             {refreshedLabel ? (

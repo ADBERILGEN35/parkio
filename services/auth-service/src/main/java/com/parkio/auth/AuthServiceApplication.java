@@ -1,5 +1,6 @@
 package com.parkio.auth;
 
+import com.parkio.auth.infrastructure.lifecycle.OperatorAccountDeletionLaunch;
 import com.parkio.auth.infrastructure.lifecycle.UserSuspendedReemissionLaunch;
 import com.parkio.auth.infrastructure.recovery.RecoveryReplayLaunch;
 import java.util.Map;
@@ -25,6 +26,10 @@ public class AuthServiceApplication {
         // The one-shot re-emission of UserSuspended (ADMIN-PANEL.md): its own small context, never the service.
         if (UserSuspendedReemissionLaunch.applies(System.getenv(), System.getProperties())) {
             System.exit(UserSuspendedReemissionLaunch.run());
+        }
+        // The one-shot deletion of an account whose owner asked by e-mail (account-deletion-by-email.md).
+        if (OperatorAccountDeletionLaunch.applies(System.getenv(), System.getProperties())) {
+            System.exit(OperatorAccountDeletionLaunch.run());
         }
         OptionalInt refused = RecoveryReplayLaunch.startOrdinary(AuthServiceApplication.class, args);
         if (refused.isPresent()) {

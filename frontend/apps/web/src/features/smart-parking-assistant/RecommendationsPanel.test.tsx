@@ -19,7 +19,7 @@ const candidate: ParkingCandidate = {
   longitude: 27.13,
   distanceMeters: 240,
   baselineOrder: 0,
-  sourceLabel: 'İZUM',
+  sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
   availability: {
     kind: 'MUNICIPAL',
     freshness: 'LIVE',
@@ -71,6 +71,18 @@ describe('RecommendationsPanel occupancy ageing', () => {
   it('shows a just-received live answer as live, with its count', () => {
     renderPanelAt(60_000);
     expect(screen.getByText('Live availability · 12 / 100 free')).toBeInTheDocument();
+  });
+
+  it.each([
+    [1240, 'Live availability · 1,018 / 1,240 free'],
+    [null, 'Live availability · Free spaces: 1,018'],
+  ])('groups large counts, with a capacity of %s (LK-17)', (capacityTotal, text) => {
+    const large = { ...candidate, availability: { ...candidate.availability, availableSpaces: 1018, capacityTotal } };
+    renderPanelAt(60_000, {
+      ...answer,
+      data: { ...answer.data, candidates: [large] },
+    } as unknown as UseQueryResult<RecommendationResponse, Error>);
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it('shows an answer received 16 minutes ago as stale, without its count', () => {

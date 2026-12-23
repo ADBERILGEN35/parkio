@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.RegistryPersistencePort;
@@ -104,6 +106,32 @@ class LinkReviewApplicationServiceTest {
         verify(persistence, never()).attachSourceLinksAndSupersede(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    /** Only a reopen takes the merge of an accepted pair apart; another decision would change the state alone. */
+    @Test
+    void anAcceptedPairTakesAnotherDecisionOnlyAfterAReopen() {
+        when(persistence.findCandidate(candidateId)).thenReturn(Optional.of(accepted(facilityA)));
+
+        assertThatThrownBy(() -> service.reject(candidateId, 1, "wrong accept", "admin-1"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("reopen it first");
+        assertThatThrownBy(() -> service.distinct(candidateId, 1, "wrong accept", "admin-1"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("reopen it first");
+        assertThatThrownBy(() -> service.accept(candidateId, 1, facilityB, "admin-1"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("reopen it first");
+
+        verify(persistence, times(3)).findCandidate(candidateId);
+        verifyNoMoreInteractions(persistence);
+    }
+
+    private RegistryPersistencePort.Candidate accepted(UUID chosen) {
+        return new RegistryPersistencePort.Candidate(
+                candidateId, facilityA, facilityB,
+                "izmir-izum-otoparklar", "izum-1",
+                "osm-geofabrik-turkey", "osm-1",
+                "IZUM_OSM", "{}", "{}", 0.8, "[]",
+                clock.instant(), "v1", "v1", "ACCEPTED", "admin-1", clock.instant(), null,
+                chosen, LinkCandidateGenerationService.class.getSimpleName(), 1);
     }
 
     private RegistryPersistencePort.Candidate candidate(String hardConflicts, String state) {

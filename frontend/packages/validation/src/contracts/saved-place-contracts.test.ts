@@ -20,6 +20,22 @@ describe('saved-place contracts', () => {
     });
     expect(parsed.kind).toBe('HOME');
     expect(parsed.placeIdentity).toBeUndefined();
+    expect(parsed.labelIsDefault).toBeUndefined();
+  });
+
+  it.each([true, false])('keeps the marker of a default label (%s)', (labelIsDefault) => {
+    const parsed = savedPlaceSchema.parse({
+      id: '11111111-1111-4111-8111-111111111111',
+      kind: 'HOME',
+      label: 'Home',
+      latitude: 41.01,
+      longitude: 28.97,
+      source: 'SYSTEM',
+      createdAt: '2026-08-06T12:00:00Z',
+      updatedAt: '2026-08-06T12:00:00Z',
+      labelIsDefault,
+    });
+    expect(parsed.labelIsDefault).toBe(labelIsDefault);
   });
 
   it('requires CUSTOM create label', () => {

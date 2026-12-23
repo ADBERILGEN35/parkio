@@ -9,6 +9,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { parkingKeys } from '@/data/keys';
 import { DEFAULT_MUNICIPAL_RADIUS_METERS } from '@/lib/municipalDiscoveryRadius';
 import {
+  DISCOVERY_REFETCH_INTERVAL_MS,
+  isNotFound,
   municipalFacilityDetailQueryOptions,
   mySpotsQueryOptions,
   nearbyMunicipalFacilitiesQueryOptions,
@@ -80,6 +82,10 @@ export function useNearbyRoadsideSegmentsQuery(
   });
 }
 
+/**
+ * The car park of an open page, asked for like the map lists: its live number is out of date after
+ * minutes. Not in the shared options, which the saved places use for every favourite car park.
+ */
 export function useMunicipalFacilityDetailQuery(
   facilityId: string | null,
   options?: { enabled?: boolean },
@@ -88,6 +94,10 @@ export function useMunicipalFacilityDetailQuery(
   return useQuery({
     ...municipalFacilityDetailQueryOptions(sdk, facilityId ?? ''),
     enabled: (options?.enabled ?? true) && Boolean(facilityId),
+    // A car park that is gone stays gone. One that never loaded waits for a press: each new read would
+    // take its error and the retry off the screen.
+    refetchInterval: (query) =>
+      query.state.data === undefined || isNotFound(query.state.error) ? false : DISCOVERY_REFETCH_INTERVAL_MS,
   });
 }
 

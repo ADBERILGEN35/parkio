@@ -234,19 +234,18 @@ A service the deploy builds carries `git rev-parse HEAD`. With the default hoste
 Confirm it before the next deploy through `.github/workflows/hosted-beta-deploy.yml`, or before
 running `deploy-hosted-beta.sh` by hand.
 
-**Two facts block or break the next deploy until the owner decides about the web image:**
+**One fact breaks the next deploy until the owner decides about the web image; a second one is settled:**
 
 1. **Web runs the production web image.**
-   - The profile no longer builds web on the host. It runs the digest pin from `docker/docker-compose.web-release-pin.yml` (`ghcr.io/…/web@sha256:aacf9dc9…`, from PR #91).
+   - The profile no longer builds web on the host. It runs the digest pin from `docker/docker-compose.web-release-pin.yml` (`ghcr.io/…/web@sha256:…`).
    - That image has production's public configuration baked in, including the API base URL: `https://api.parkio.dev/api/v1`, or `https://app.parkio.dev/api/v1` from D-F4 release 2 on.
    - On a host whose `PARKIO_DOMAIN` is not production's, the hosted-beta web app calls production's API. The edge CSP blocks those calls, or, if it allows them, beta users reach production.
    - The preflight and the smoke checks do not catch this: they check the env file and the API, not the pinned bundle.
    - **The deploy and the rollback now refuse it (H2).** The web API endpoint check compares the bound image's baked `VITE_API_BASE_URL` with the env's, and stops before anything starts ("web API endpoint check failed; nothing was started"). See `docs/operations/container-hardening-inventory.md`.
    - How hosted-beta gets a web image built for its own domain is an owner decision, and a source or pin change outside CL-F12.
-2. **The deploy and the rollback are refused until the web pin moves to an image built from #198 or later.**
-   - `docker/docker-compose.hosted-beta.yml` mounts an empty tmpfs at `/etc/nginx/conf.d` (#261).
-   - The pinned web image predates #198, so the conf.d check refuses to start it ("web conf.d check failed; nothing was started").
-   - See "Web images built before #198" in [the rollback runbook](./rollback-runbook.md#web-images-built-before-198).
+2. **Settled: the web pin is newer than #198.** Until then the conf.d check refused to start the pinned image.
+   An older web image is still refused, see "Web images built before #198" in
+   [the rollback runbook](./rollback-runbook.md#web-images-built-before-198).
 
 **The hosted-beta profile refuses production configuration** (owner decision 2026-10-05, CL-F12 item 4).
 - **What it checks.** `deploy-hosted-beta.sh`, `rollback-hosted-beta.sh` and `validate-hosted-beta-compose.sh` stop when the rendered model gives the edge a production hostname. The hostnames are `api.parkio.dev`, `app.parkio.dev` and `media.parkio.dev`, recorded in `scripts/lib/deploy-common.sh`.

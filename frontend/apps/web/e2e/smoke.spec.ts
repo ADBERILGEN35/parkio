@@ -382,9 +382,9 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
 
   await expect(page.getByLabel('Search location')).toBeVisible();
   if (mobile) {
-    await expect(page.getByRole('button', { name: 'Filters and search options' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search options' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Search results, collapsed/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Filters and search options' }).click();
+    await page.getByRole('button', { name: 'Search options' }).click();
   } else {
     await expect(page.getByRole('heading', { name: 'Find parking' })).toBeVisible();
     await page.getByText('Advanced coordinates').click();

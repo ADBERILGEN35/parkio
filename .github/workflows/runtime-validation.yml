@@ -9,6 +9,7 @@ on:
       - "gradle/image-build.sh"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/runtime-validation.yml"
+      - "scripts/ci/compose-caddy-free-ports.yml"
       - "scripts/ci/compose_image_identity.py"
       - "scripts/ci/gradle_ro_dep_cache.py"
       - "benchmarks/scripts/wait-http-ready.mjs"
@@ -54,7 +55,7 @@ jobs:
 
       - name: Log in to GHCR for private MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -290,8 +291,14 @@ jobs:
           python3 scripts/ci/compose_image_identity.py record "$RUNNER_TEMP/compose-model.json" \
             --expect-revision "$revision" --out runtime-validation-artifacts/image-identity.json \
             --override "$RUNNER_TEMP/compose-pull-never.json"
-          docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES -f "$RUNNER_TEMP/compose-pull-never.json" up -d --no-build
+          docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES -f "$RUNNER_TEMP/compose-pull-never.json" \
+            -f scripts/ci/compose-caddy-free-ports.yml up -d --no-build
           python3 scripts/ci/compose_image_identity.py verify runtime-validation-artifacts/image-identity.json
+
+      # "address already in use" names the port but not its holder (run 51006864213, port 443).
+      - name: Show which process holds each host port
+        if: failure()
+        run: sudo ss -H -lntup
 
       - name: Wait for required healthchecks
         run: |
@@ -412,12 +419,15 @@ jobs:
           set -euo pipefail
           mkdir -p runtime-validation-artifacts
           headers=runtime-validation-artifacts/spa-login-headers.txt
+          # Docker chose Caddy's host port (scripts/ci/compose-caddy-free-ports.yml). --connect-to reaches
+          # it with the URL, the Host header and the TLS name of port 443.
+          edge="$(docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES port caddy 443)"
           # Caddy issues an internal certificate for *.localhost names, shortly after it starts. Wait
           # (at most 60 s) until the TLS handshake for each edge name succeeds; any HTTP answer counts.
           # This only waits for readiness: the assertions below are unchanged.
           for name in app.runtime-validation.localhost media.runtime-validation.localhost; do
             deadline=$((SECONDS + 60))
-            until curl -sS -k -o /dev/null --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/"; do
+            until curl -sS -k -o /dev/null --max-time 5 --connect-to "$name:443:$edge" "https://$name/"; do
               if [ "$SECONDS" -ge "$deadline" ]; then
                 echo "::error::Caddy did not complete a TLS handshake for $name within 60 s" >&2
                 exit 1
@@ -425,7 +435,7 @@ jobs:
               sleep 2
             done
           done
-          curl -sS -k --resolve app.runtime-validation.localhost:443:127.0.0.1 \
+          curl -sS -k --connect-to "app.runtime-validation.localhost:443:$edge" \
             -D "$headers" -o /dev/null https://app.runtime-validation.localhost/login
           grep -i '^content-security-policy:' "$headers" | tee runtime-validation-artifacts/spa-csp.txt
           # The image sends its own CSP upstream; it renders connect-src from the same PARKIO_*
@@ -455,7 +465,8 @@ jobs:
           bucket="$(env_value MINIO_BUCKET)"
           media=https://media.runtime-validation.localhost
           body=runtime-validation-artifacts/media-edge-body.txt
-          edge() { curl -sS -k --resolve media.runtime-validation.localhost:443:127.0.0.1 -o "$body" -w '%{http_code}' "$@"; }
+          caddy="$(docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES port caddy 443)"
+          edge() { curl -sS -k --connect-to "media.runtime-validation.localhost:443:$caddy" -o "$body" -w '%{http_code}' "$@"; }
           # A signed read reaches MinIO with the Host header it was signed for.
           test "$(edge --aws-sigv4 aws:amz:us-east-1:s3 --user "$(env_value MINIO_ROOT_USER):$(env_value MINIO_ROOT_PASSWORD)" \
             "$media/$bucket/?location=")" = 200

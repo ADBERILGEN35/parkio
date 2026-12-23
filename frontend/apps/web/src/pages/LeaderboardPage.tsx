@@ -15,6 +15,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LeaderboardRow, initialsFor, useAnonymousLabel } from '@/components/product/LeaderboardRow';
 import { gamificationKeys } from '@/data/keys';
+import { formatNumber } from '@/lib/format';
 
 /** "Show more" steps over the existing `limit` param (no real pagination). */
 const LIMIT_STEPS = [10, 20, 50, 100] as const;
@@ -97,7 +98,7 @@ export function LeaderboardPage() {
     <div className="mx-auto w-full max-w-4xl min-w-0 px-md py-lg text-on-background md:px-xl">
       <header className="mb-lg min-w-0">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold uppercase tracking-wider text-primary">
-          <Icon name="leaderboard" className="text-[16px] leading-none" />
+          <Icon name="leaderboard" className="text-[1rem] leading-none" />
           {t('gamification.eyebrow')}
         </p>
         <h1 className="m-0 mt-sm break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">
@@ -143,7 +144,7 @@ export function LeaderboardPage() {
                 disabled={query.isFetching}
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-lg py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
               >
-                <Icon name="expand_more" className="text-[18px] leading-none" />
+                <Icon name="expand_more" className="text-[1.125rem] leading-none" />
                 {loadingMore ? t('leaderboard.loading') : t('leaderboard.showMore')}
               </button>
             ) : null}
@@ -177,12 +178,12 @@ function YourStanding({
     return (
       <Surface level="raised" className="rounded-3xl p-lg">
         <p className="m-0 mb-md flex items-center gap-xs text-label-md font-semibold uppercase tracking-wider text-primary">
-          <Icon name="person_pin_circle" className="text-[18px] leading-none" />
+          <Icon name="person_pin_circle" className="text-[1.125rem] leading-none" />
           {t('leaderboard.yourStanding')}
         </p>
-        <div className="grid min-w-0 grid-cols-3 gap-sm sm:gap-md">
+        <div className="grid min-w-0 grid-cols-3 gap-sm tight:grid-cols-1 sm:gap-md">
           <MetricCard dense label={t('leaderboard.rank')} value={`#${entry.rank}`} icon="trophy" />
-          <MetricCard dense label={t('leaderboard.points')} value={entry.totalPoints} icon="stars" />
+          <MetricCard dense label={t('leaderboard.points')} value={formatNumber(entry.totalPoints)} icon="stars" />
           <MetricCard dense label={t('leaderboard.level')} value={entry.currentLevel} icon="military_tech" />
         </div>
       </Surface>
@@ -195,7 +196,7 @@ function YourStanding({
   return (
     <Surface level="flat" className="rounded-2xl p-md">
       <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant">
-        <Icon name="info" className="text-[18px] leading-none text-primary" />
+        <Icon name="info" className="text-[1.125rem] leading-none text-primary" />
         {t('leaderboard.notRanked', { limit: shownCount })}
       </p>
     </Surface>
@@ -213,7 +214,7 @@ function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: 
   const ordered = entries.length === 3 ? [entries[1]!, entries[0]!, entries[2]!] : entries;
 
   return (
-    <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-sm sm:gap-lg">
+    <section aria-label={t('leaderboard.podium')} className="flex items-end justify-center gap-sm tight:flex-col tight:items-stretch sm:gap-lg">
       {ordered.map((entry) => (
         <PodiumCard key={entry.userId} entry={entry} isMe={isOwnEntry(entry, myUserId)} />
       ))}
@@ -223,7 +224,7 @@ function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: 
 
 function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean }) {
   const { t } = useTranslation('parking');
-  const label = useAnonymousLabel(entry.userId);
+  const label = useAnonymousLabel(entry);
   const isFirst = entry.rank === 1;
   // Staggered podium heights (1st tallest).
   const padTop = entry.rank === 1 ? 'pt-lg' : entry.rank === 2 ? 'pt-md' : 'pt-sm';
@@ -233,7 +234,9 @@ function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean })
     <Surface
       level={isFirst ? 'raised' : 'card'}
       className={cn(
-        'relative flex w-full max-w-[10rem] flex-col items-center gap-xs rounded-3xl px-sm pb-md text-center',
+        'relative flex w-full max-w-[10rem] flex-col items-center gap-xs rounded-3xl px-sm pb-md text-center tight:max-w-none',
+        // One below the other, the first place comes first.
+        isFirst ? 'tight:order-first' : null,
         padTop,
         isMe ? 'ring-2 ring-primary' : null,
       )}
@@ -266,7 +269,7 @@ function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean })
         ) : null}
       </p>
 
-      <p className="m-0 text-headline-md text-primary">{entry.totalPoints}</p>
+      <p className="m-0 text-headline-md text-primary">{formatNumber(entry.totalPoints)}</p>
       <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">
         {t('leaderboard.points')}
       </p>

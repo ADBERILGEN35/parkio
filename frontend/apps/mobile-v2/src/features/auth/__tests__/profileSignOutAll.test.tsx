@@ -22,6 +22,7 @@ const mockReplace = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: mockReplace, push: jest.fn(), back: jest.fn(), canGoBack: () => false }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/pushNotifications', () => ({

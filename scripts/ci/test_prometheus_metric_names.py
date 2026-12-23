@@ -40,6 +40,19 @@ def exported(root):
     return names
 
 
+def gauges(root):
+    """The gauges the services register: Prometheus gets their names without _total."""
+    names, counters = set(), set()
+    for path in list(root.glob("services/*/src/main/java/**/*.java")) + list(root.glob("platform/**/src/main/java/**/*.java")):
+        source = path.read_text(encoding="utf-8")
+        constants = dict(re.findall(r'\bString\s+(\w+)\s*=\s*"([^"\n]*)"', source))
+        for kind, argument in re.findall(r'\b([Gg]auge|[Cc]ounter)(?:\s*\.builder)?\(\s*("[^"\n]*"|\w+)', source):
+            name = argument.strip('"') if argument.startswith('"') else constants.get(argument)
+            if name:
+                (names if kind.lower() == "gauge" else counters).add(re.sub(r"[.-]", "_", name))
+    return names - counters
+
+
 def metrics(expression):
     """The metric names in a PromQL expression."""
     expression = re.sub(r"#[^\n]*", " ", expression)
@@ -82,11 +95,13 @@ class PrometheusMetricNamesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.known = exported(ROOT)
+        cls.not_counters = {f"{name}_total" for name in gauges(ROOT)}
         cls.recorded = {rule["record"] for _, rule in rules(ROOT) if "record" in rule}
 
     def unknown(self, names):
         return sorted(name for name in names if name not in self.recorded and not FOREIGN.match(name)
-                      and name not in self.known and SUFFIX.sub("", name) not in self.known)
+                      and name not in self.known
+                      and (name in self.not_counters or SUFFIX.sub("", name) not in self.known))
 
     def test_the_parser_finds_the_metrics_of_an_expression(self):
         self.assertEqual({"a_total", "b:c"}, metrics('sum by (le) (rate(a_total{x="y_z"}[5m])) / on(k) b:c > 0.5'))
@@ -94,6 +109,11 @@ class PrometheusMetricNamesTest(unittest.TestCase):
     def test_a_wrong_ending_is_not_an_exported_name(self):
         self.assertEqual([], self.unknown({"login_failures_total", "parkio_media_rejected_count_total"}))
         wrong = ["login_failures_count", "parkio_media_rejected_total"]
+        self.assertEqual(wrong, self.unknown(set(wrong)))
+
+    def test_a_gauge_has_no_total(self):
+        self.assertEqual([], self.unknown({"parkio_outbox_deadlettered_count", "parkio_outbox_deadlettered_total"}))
+        wrong = ["parkio_outbox_deadlettered_count_total", "parkio_redis_memory_used_total"]
         self.assertEqual(wrong, self.unknown(set(wrong)))
 
     def test_rules_read_exported_metrics(self):

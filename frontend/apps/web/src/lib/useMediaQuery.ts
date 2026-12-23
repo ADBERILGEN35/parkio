@@ -28,5 +28,5 @@ function readMatch(query: string): boolean {
   return window.matchMedia(query).matches;
 }
 
-/** Tailwind `md` breakpoint (768px) — the desktop/mobile cutover for the map shell. */
-export const DESKTOP_QUERY = '(min-width: 768px)';
+/** Tailwind `md` breakpoint (48rem, 768 px at the normal text size): the desktop/mobile cutover for the map shell. */
+export const DESKTOP_QUERY = '(min-width: 48rem)';

@@ -7,6 +7,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { PulseMotif } from '@/components/ui/PulseMotif';
 import { useLocale } from '@/i18n/LocaleProvider';
 import type { ParkioLocale } from '@/i18n/translations';
+import { chooseAccountLocale } from '@/services/accountLocale';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -19,6 +20,8 @@ export default function LanguageScreen() {
 
   const choose = (next: ParkioLocale) => {
     setLocale(next);
+    // Sent to the account at the next sign-in.
+    void chooseAccountLocale(next);
     router.push('/(onboarding)/slides');
   };
 

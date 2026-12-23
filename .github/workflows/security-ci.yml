@@ -170,7 +170,7 @@ jobs:
       # Authenticated ghcr pull avoids anonymous trivy-db rate limits
       # (TOOMANYREQUESTS) when fetching the vulnerability database.
       - name: Log in to ghcr.io
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -329,7 +329,7 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -599,8 +599,8 @@ jobs:
           SELECT_RESULT: ${{ needs.select.result }}
           SELECT_ANY: ${{ needs.select.outputs.any }}
           CONTAINER_RESULT: ${{ needs.container-images.result }}
+          CODEQL_ENABLED: ${{ vars.CODEQL_ENABLED }}
         run: |
-          # codeql may legitimately be "skipped" (gate off) — that is not a failure.
           fail=0
           for r in "$SECRETS_RESULT" "$DEPENDENCIES_RESULT" "$SELECT_RESULT"; do
             if [ "$r" != "success" ]; then fail=1; fi
@@ -614,7 +614,15 @@ jobs:
               fail=1
             fi
           fi
-          if [ "$CODEQL_RESULT" = "failure" ]; then fail=1; fi
+          # CodeQL may be skipped only while CODEQL_ENABLED switches it off. A cancelled scan, like the
+          # one a matrix or runner timeout leaves, is no result.
+          if [ "$CODEQL_RESULT" != "success" ]; then
+            if [ "$CODEQL_RESULT" = "skipped" ] && [ "$CODEQL_ENABLED" != "true" ]; then
+              echo "CodeQL skipped: CODEQL_ENABLED is not true."
+            else
+              fail=1
+            fi
+          fi
           if [ "$fail" -eq 1 ]; then
             echo "::error::One or more Security CI gates failed. See the job summary."
             exit 1

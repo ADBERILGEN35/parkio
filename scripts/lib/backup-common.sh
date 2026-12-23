@@ -440,7 +440,7 @@ parkio_backup_write_manifest() {
 
   mkdir -p "$(dirname "${manifest_path}")"
   local retention="${BACKUP_RETENTION_DAYS:-14}"
-  local offsite_retention="${BACKUP_OFFSITE_RETENTION_DAYS:-14}"
+  local offsite_retention="${BACKUP_OFFSITE_RETENTION_DAYS:-35}"
   local encrypt_on=0
   if [ -n "${BACKUP_ENCRYPT_PASSPHRASE:-}" ]; then encrypt_on=1; fi
   local offsite_kind

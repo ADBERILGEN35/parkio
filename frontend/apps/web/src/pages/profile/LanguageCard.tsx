@@ -20,7 +20,8 @@ export function LanguageCard() {
   // The language the page is shown in is the one selected.
   const locale = i18n.language;
   const setLocale = useLocaleStore((s) => s.setLocale);
-  const save = useSavePreferences('preferredLocale');
+  // Two choices sent at once could be stored in the wrong order, and a held arrow key makes dozens.
+  const save = useSavePreferences('preferredLocale', { inTurn: true, lastOnly: true });
 
   const choose = (next: ParkioLocale) => {
     if (next === locale) return;

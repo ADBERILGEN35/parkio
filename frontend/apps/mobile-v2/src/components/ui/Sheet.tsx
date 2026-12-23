@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { useEffect, useId, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useId } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
+import { useKeyboardShown } from './useKeyboardShown';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -27,23 +28,6 @@ function debugLog(message: string): void {
   if (__DEV__) {
     console.info(message);
   }
-}
-
-/** Whether the keyboard is up; a sheet opened from a focused field mounts with it already shown. */
-function useKeyboardShown(): boolean {
-  const [shown, setShown] = useState(() => Keyboard.isVisible());
-  useEffect(() => {
-    // iOS announces the keyboard before it moves; Android only after.
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, () => setShown(true));
-    const hide = Keyboard.addListener(hideEvent, () => setShown(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return shown;
 }
 
 /**
@@ -101,7 +85,13 @@ export function Sheet({ visible, onClose, title, scrollable = false, children }:
         text field in a sheet would be typed blind: the host shrinks by the keyboard's overlap
         instead, which lifts the panel and its actions above the keyboard.
       */}
-      <KeyboardAvoidingView behavior="padding" style={styles.host} testID="sheet-host">
+      <KeyboardAvoidingView
+        behavior="padding"
+        // See KeyboardSpace: on Android the hide event would leave a strip.
+        enabled={Platform.OS === 'ios' || keyboardShown}
+        style={styles.host}
+        testID="sheet-host"
+      >
         <View
           testID="sheet-backdrop-slot"
           style={[styles.backdropSlot, scrollable ? { minHeight: insets.top + MIN_BACKDROP } : null]}

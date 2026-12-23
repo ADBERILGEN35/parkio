@@ -69,7 +69,7 @@ export function ParkHereAtFacilityButton({
     >
       <Icon
         name={busy ? 'progress_activity' : 'local_parking'}
-        className={cn('text-[18px] leading-none', busy && 'animate-spin')}
+        className={cn('text-[1.125rem] leading-none', busy && 'animate-spin')}
       />
       {label}
     </Button>

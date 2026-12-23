@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { isParkioApiError } from '@parkio/api-client';
 import type { ModerationReport } from '@parkio/types';
@@ -7,6 +8,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
@@ -86,6 +88,38 @@ function reasonLabel(reason: string, t: ReturnType<typeof useT>): string {
   return label === key ? reason : label;
 }
 
+/**
+ * What a report without a case is about (RVP-1): the spot as a link, anything else by its id. Shown
+ * also when the reporter is withheld: moderation-service keeps back who reported, not the target.
+ */
+function ReportTarget({ report }: { report: StaffReport }) {
+  const theme = useTheme();
+  const t = useT();
+  const router = useRouter();
+  return (
+    <View style={styles.target}>
+      <Chip label={t(`reports.target.${report.targetType}`)} size="sm" />
+      {report.targetType === 'PARKING_SPOT' ? (
+        <PressableScale
+          scaleTo={0.98}
+          onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: report.targetId } })}
+          accessibilityRole="link"
+          accessibilityLabel={t('reports.viewSpot')}
+          style={styles.spotLink}
+        >
+          <AppText variant="labelMd" color={theme.colors.primaryInk}>
+            {t('reports.viewSpot')}
+          </AppText>
+        </PressableScale>
+      ) : (
+        <AppText variant="labelSm" color={theme.colors.outline} selectable style={styles.flex}>
+          {report.targetId}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
 function StaffReportRow({ report, showTarget }: { report: StaffReport; showTarget: boolean }) {
   const theme = useTheme();
   const t = useT();
@@ -102,11 +136,7 @@ function StaffReportRow({ report, showTarget }: { report: StaffReport; showTarge
           {formatRelative(report.createdAt, now, locale)}
         </AppText>
       </View>
-      {showTarget ? (
-        <View style={styles.chips}>
-          <Chip label={t(`reports.target.${report.targetType}`)} size="sm" />
-        </View>
-      ) : null}
+      {showTarget ? <ReportTarget report={report} /> : null}
       <AppText variant="bodySm" color={colors.onSurfaceVariant}>
         {report.description?.trim()
           ? report.description
@@ -247,6 +277,7 @@ const styles = StyleSheet.create({
   list: { gap: 10, paddingHorizontal: 20, paddingTop: 8 },
   row: { gap: 4, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  chips: { flexDirection: 'row', gap: 6 },
+  target: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  spotLink: { paddingVertical: 8 },
   flex: { flex: 1 },
 });

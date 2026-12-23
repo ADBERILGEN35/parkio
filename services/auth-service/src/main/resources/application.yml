@@ -155,6 +155,8 @@ parkio:
       inbox-retention: ${PARKIO_INBOX_RETENTION:P30D}
       fixed-delay-ms: ${PARKIO_RETENTION_FIXED_DELAY_MS:3600000}
       batch-size: ${PARKIO_RETENTION_BATCH_SIZE:1000}
+      # Each run deletes batches until no expired row is left or this budget per table is spent.
+      max-run-per-table: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:PT2M}
       # Refresh tokens are deleted this long after they expired (an expired token is refused anyway).
       refresh-token-enabled: ${PARKIO_REFRESH_TOKEN_RETENTION_ENABLED:true}
       refresh-token-retention: ${PARKIO_REFRESH_TOKEN_RETENTION:P30D}
@@ -166,6 +168,14 @@ parkio:
       dry-run: ${PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN:true}
       batch-size: ${PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE:200}
       max-batches: ${PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES:50}
+    # One-shot deletion of one account whose owner asked for it by e-mail
+    # (docs/operations/account-deletion-by-email.md): runs only under the account-deletion profile, in its own small
+    # context, needs PARKIO_ACCOUNT_ERASURE_ENABLED, and is a dry run unless told otherwise.
+    account-deletion:
+      account-id: ${PARKIO_AUTH_ACCOUNT_DELETION_ACCOUNT_ID:}
+      # The address stored with that account: both must name the same one.
+      email: ${PARKIO_AUTH_ACCOUNT_DELETION_EMAIL:}
+      dry-run: ${PARKIO_AUTH_ACCOUNT_DELETION_DRY_RUN:true}
     # D-P21 (AUTHAPI-14 / AUTHINF-05), C18 shape: each clean-up job starts in dry run (it only reports how many
     # rows it would delete: a log line and the gauge parkio_auth_<job>_dry_run_candidates); one batch per run.
     # Expired password-reset links, this long after they expired:

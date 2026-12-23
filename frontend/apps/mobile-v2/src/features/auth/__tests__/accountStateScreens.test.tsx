@@ -37,7 +37,6 @@ jest.mock('@/services/api', () => ({
 }));
 
 jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }));
-jest.mock('@/features/auth/pendingProfile', () => ({ stashPendingProfile: jest.fn(async () => undefined) }));
 
 /**
  * #670 (AUTH-02): an INVITE registration needs the invitation link's token, which this app cannot

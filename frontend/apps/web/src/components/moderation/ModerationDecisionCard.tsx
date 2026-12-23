@@ -43,18 +43,16 @@ const VARIANT_SURFACE: Record<RejectionPresentationVariant, string> = {
 export function ModerationDecisionCard({
   rejection,
   status,
-  confidenceScore,
   technical,
 }: {
   rejection: SpotRejection | null | undefined;
   status?: string | null;
-  /** Supporting AI confidence only — never replaces the decision. Hidden when absent. */
-  confidenceScore?: number | null;
   /** Optional additive technical evidence already available to the client. */
   technical?: DecisionTechnicalEvidence | null;
 }) {
   const { t } = useTranslation('parking');
-  // Raw codes are for staff, as on mobile: the owner of a rejected spot gets sentences only.
+  // Raw codes, the policy version and the technical part are for staff, as on mobile: the owner of a
+  // rejected spot gets sentences only.
   const staffViewer = useAuthStore((state) => hasPrivilegedRole(state.roles));
   if (!rejection) {
     return null;
@@ -88,7 +86,7 @@ export function ModerationDecisionCard({
       label: t('rejection.rejectedAt'),
       value: formatInstant(rejection.rejectedAt),
     },
-    ...(rejection.policyVersion
+    ...(staffViewer && rejection.policyVersion
       ? [
           {
             label: t('rejection.policyVersion'),
@@ -109,11 +107,6 @@ export function ModerationDecisionCard({
     technical,
   });
 
-  const showConfidence =
-    presentation.variant === 'AI_POLICY' &&
-    typeof confidenceScore === 'number' &&
-    Number.isFinite(confidenceScore);
-
   return (
     <article
       className={cn(
@@ -129,7 +122,7 @@ export function ModerationDecisionCard({
           <p className="m-0 flex items-center gap-xs text-title-md text-on-surface">
             <Icon
               name={VARIANT_ICON[presentation.variant]}
-              className="text-[22px] leading-none"
+              className="text-[1.375rem] leading-none"
               aria-hidden
             />
             <span>{presentation.title}</span>
@@ -155,27 +148,9 @@ export function ModerationDecisionCard({
 
       <ModeratorNote note={presentation.moderatorNote} />
 
-      {showConfidence ? (
-        <section
-          className="rounded-lg bg-surface/70 px-md py-sm"
-          data-testid="decision-confidence"
-          aria-label={t('decision.confidence.aria')}
-        >
-          <p className="m-0 text-label-sm text-on-surface-variant">
-            {t('decision.confidence.title')}
-          </p>
-          <p className="m-0 mt-xs text-title-md tabular-nums text-on-surface">
-            {formatConfidencePercent(confidenceScore)}
-          </p>
-          <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-            {t('decision.confidence.supporting')}
-          </p>
-        </section>
-      ) : null}
-
       <DecisionMetadata items={metadataItems} />
 
-      <TechnicalDetailsAccordion rows={technicalRows} />
+      {staffViewer ? <TechnicalDetailsAccordion rows={technicalRows} /> : null}
     </article>
   );
 }

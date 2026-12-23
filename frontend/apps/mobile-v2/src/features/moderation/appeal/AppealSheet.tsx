@@ -41,7 +41,12 @@ export function AppealSheet({
   const { colors } = theme;
 
   return (
-    <Sheet visible={caseId !== null} onClose={onClose} title={t('reports.appeal.title')}>
+    <Sheet
+      visible={caseId !== null}
+      // A failure is said in the sheet: closed while it is sent, the appeal would look delivered.
+      onClose={submitting ? () => undefined : onClose}
+      title={t('reports.appeal.title')}
+    >
       <AppText variant="bodySm" color={colors.onSurfaceVariant}>
         {t('reports.appeal.body')}
       </AppText>

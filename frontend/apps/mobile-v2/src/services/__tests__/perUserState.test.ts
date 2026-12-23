@@ -159,6 +159,13 @@ describe('per-user state on a shared phone (#685)', () => {
     await expectNoUserAData();
   });
 
+  it('drops the name and address of a sign-up that an older version kept, for the same person too', async () => {
+    await adoptSession(signInResponse('user-a'));
+    await writeJson('pending-profile', { email: 'user-a@parkio.dev', displayName: 'Old Name' });
+    await adoptSession(signInResponse('user-a'));
+    expect(await readJson('pending-profile')).toBeNull();
+  });
+
   it('keeps A’s own share draft when A signs back in', async () => {
     await adoptSession(signInResponse('user-a'));
     useShareDraftStore.getState().setDescription('A: yarım kalan paylaşım');

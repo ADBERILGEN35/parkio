@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.gateway.shared.ApiError;
 import com.parkio.gateway.shared.GatewayHeaders;
+import io.netty.channel.ConnectTimeoutException;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -73,18 +76,32 @@ class GatewayErrorWebExceptionHandlerTest {
         assertThat(body.message()).isNotBlank().doesNotContain("internal detail");
     }
 
+    /** X-23: the other ways a service cannot be reached are in {@code AuthenticatedDownstreamFailureHttpIT}. */
     @Test
-    void aFailedProxiedCallIsA500WithoutTheExceptionText() throws Exception {
-        MockServerWebExchange exchange = exchange("corr-downstream");
+    void aServiceThatDoesNotAcceptTheConnectionInTimeIsA503WithoutTheExceptionText() throws Exception {
+        MockServerWebExchange exchange = routed("corr-downstream");
 
-        handler.handle(exchange, new ConnectException("Connection refused: localhost/127.0.0.1:8083")).block();
+        handler.handle(exchange, new ConnectTimeoutException(
+                "connection timed out after 2000 ms: localhost/127.0.0.1:8083")).block();
 
-        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         ApiError body = readBody(exchange);
         assertThat(body.code()).isEqualTo("SERVICE_UNAVAILABLE");
         assertThat(body.message()).isEqualTo("Service is temporarily unavailable. Please try again.");
         assertThat(body.traceId()).isEqualTo("corr-downstream");
-        assertThat(body.toString()).doesNotContain("localhost", "8083", "Connection refused");
+        assertThat(body.toString()).doesNotContain("localhost", "8083", "timed out");
+    }
+
+    /** X-23: only the network failure of a routed call whose service has not answered yet is a 503. */
+    @Test
+    void anyOtherUndeclaredFailureStaysA500() {
+        MockServerWebExchange notAnIoFailure = routed("corr-bug");
+        handler.handle(notAnIoFailure, new IllegalStateException("bug")).block();
+        assertThat(notAnIoFailure.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+
+        MockServerWebExchange noRoute = exchange("corr-no-route");
+        handler.handle(noRoute, new ConnectException("Connection refused")).block();
+        assertThat(noRoute.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     /**
@@ -229,6 +246,13 @@ class GatewayErrorWebExceptionHandlerTest {
         UpstreamRefusedException() {
             super("upstream refused");
         }
+    }
+
+    private static MockServerWebExchange routed(String correlationId) {
+        MockServerWebExchange exchange = exchange(correlationId);
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                Route.async().id("parking-service").uri("http://parking-service:8083").predicate(any -> true).build());
+        return exchange;
     }
 
     private static MockServerWebExchange exchange(String correlationId) {

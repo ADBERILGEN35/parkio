@@ -14,6 +14,7 @@ import { QueryFailureState, queryScreenState } from '@/components/feedback/Query
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
@@ -157,56 +158,58 @@ export default function ProfileEditScreen() {
           <Skeleton height={110} radius={16} />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-        >
-          <View style={styles.emailRow}>
-            <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.email} numberOfLines={1}>
-              {user?.email}
-            </AppText>
-            <Badge
-              label={t('profile.account.emailVerified')}
-              icon="check-decagram-outline"
-              fg={colors.secondary}
-              bg={colors.secondaryContainer}
-              size="sm"
+        <KeyboardSpace>
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
+            <View style={styles.emailRow}>
+              <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.email} numberOfLines={1}>
+                {user?.email}
+              </AppText>
+              <Badge
+                label={t('profile.account.emailVerified')}
+                icon="check-decagram-outline"
+                fg={colors.secondary}
+                bg={colors.secondaryContainer}
+                size="sm"
+              />
+            </View>
+            <TextField
+              label={t('profile.account.displayName')}
+              placeholder={t('profile.account.displayNamePlaceholder')}
+              value={displayName}
+              onChangeText={setField('displayName')}
+              maxLength={50}
+              error={nameInvalid ? t('common.error.fieldInvalid', { label: t('profile.account.displayName') }) : null}
             />
-          </View>
-          <TextField
-            label={t('profile.account.displayName')}
-            placeholder={t('profile.account.displayNamePlaceholder')}
-            value={displayName}
-            onChangeText={setField('displayName')}
-            maxLength={50}
-            error={nameInvalid ? t('common.error.fieldInvalid', { label: t('profile.account.displayName') }) : null}
-          />
-          <TextField
-            label={t('profile.account.phone')}
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={(value) => {
-              setField('phoneNumber')(value);
-              setPhoneError(false);
-            }}
-            onBlur={() => setPhoneError(phoneInvalid)}
-            maxLength={32}
-            helper={t('profile.account.phoneRule')}
-            error={phoneError ? t('profile.account.phoneInvalid') : null}
-          />
-          <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
-          <Button
-            label={t('common.save')}
-            onPress={() => {
-              if (phoneInvalid) setPhoneError(true);
-              if (phoneInvalid || nameInvalid) return;
-              save.mutate({ body: changes, sent: values });
-            }}
-            loading={save.isPending}
-            disabled={nothingToSave || nameLengthWrong}
-          />
-        </ScrollView>
+            <TextField
+              label={t('profile.account.phone')}
+              keyboardType="phone-pad"
+              value={phone}
+              onChangeText={(value) => {
+                setField('phoneNumber')(value);
+                setPhoneError(false);
+              }}
+              onBlur={() => setPhoneError(phoneInvalid)}
+              maxLength={32}
+              helper={t('profile.account.phoneRule')}
+              error={phoneError ? t('profile.account.phoneInvalid') : null}
+            />
+            <TextField label={t('profile.account.city')} value={city} onChangeText={setField('city')} maxLength={80} />
+            <Button
+              label={t('common.save')}
+              onPress={() => {
+                if (phoneInvalid) setPhoneError(true);
+                if (phoneInvalid || nameInvalid) return;
+                save.mutate({ body: changes, sent: values });
+              }}
+              loading={save.isPending}
+              disabled={nothingToSave || nameLengthWrong}
+            />
+          </ScrollView>
+        </KeyboardSpace>
       )}
     </SafeAreaView>
   );

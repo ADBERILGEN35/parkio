@@ -5,6 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SUPPORT_CONTACT_EMAIL } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SuspendedAppeal } from '@/features/moderation/appeal/SuspendedAppeal';
 import { useT } from '@/i18n/LocaleProvider';
@@ -33,43 +34,45 @@ export default function SuspendedScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.center}>
-          <View style={[styles.iconBubble, { backgroundColor: colors.errorContainer }]}>
-            <MaterialCommunityIcons name="account-lock-outline" size={34} color={colors.error} />
-          </View>
-          <AppText variant="headlineMd" align="center" accessibilityRole="header">
-            {t('auth.suspended.title')}
-          </AppText>
-          <AppText variant="bodyMd" align="center" color={colors.onSurfaceVariant}>
-            {t('auth.suspended.body')}
-          </AppText>
-        </View>
-        <SuspendedAppeal onSignIn={() => void leave('/(auth)/login')} />
-        <View style={styles.contact}>
-          <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
-            {t('auth.suspended.contact')}
-          </AppText>
-          <PressableScale
-            scaleTo={0.98}
-            accessibilityRole="link"
-            accessibilityLabel={SUPPORT_CONTACT_EMAIL}
-            onPress={() => {
-              // No mail app: the address stays on screen to copy.
-              void Linking.openURL(`mailto:${SUPPORT_CONTACT_EMAIL}`).catch(() => undefined);
-            }}
-          >
-            <AppText variant="titleMd" align="center" color={colors.primaryInk}>
-              {SUPPORT_CONTACT_EMAIL}
+      <KeyboardSpace>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.center}>
+            <View style={[styles.iconBubble, { backgroundColor: colors.errorContainer }]}>
+              <MaterialCommunityIcons name="account-lock-outline" size={34} color={colors.error} />
+            </View>
+            <AppText variant="headlineMd" align="center" accessibilityRole="header">
+              {t('auth.suspended.title')}
             </AppText>
-          </PressableScale>
-        </View>
-      </ScrollView>
+            <AppText variant="bodyMd" align="center" color={colors.onSurfaceVariant}>
+              {t('auth.suspended.body')}
+            </AppText>
+          </View>
+          <SuspendedAppeal onSignIn={() => void leave('/(auth)/login')} />
+          <View style={styles.contact}>
+            <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
+              {t('auth.suspended.contact')}
+            </AppText>
+            <PressableScale
+              scaleTo={0.98}
+              accessibilityRole="link"
+              accessibilityLabel={SUPPORT_CONTACT_EMAIL}
+              onPress={() => {
+                // No mail app: the address stays on screen to copy.
+                void Linking.openURL(`mailto:${SUPPORT_CONTACT_EMAIL}`).catch(() => undefined);
+              }}
+            >
+              <AppText variant="titleMd" align="center" color={colors.primaryInk}>
+                {SUPPORT_CONTACT_EMAIL}
+              </AppText>
+            </PressableScale>
+          </View>
+        </ScrollView>
+      </KeyboardSpace>
       <Button
         label={t('auth.suspended.signOut')}
         variant="tonal"
