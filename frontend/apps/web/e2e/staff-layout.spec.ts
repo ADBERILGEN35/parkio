@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
 const DRIVER_ID = '0b8f6c3a-0000-4000-8000-0000000000a2';
@@ -134,6 +134,24 @@ async function openStaffPage(page: Page, path: string, width: number, locale: 't
 const pageOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** The words of the matched elements that stand in more than one line; a hyphen may end a line. */
+const brokenWords = (texts: Locator) =>
+  texts.evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent ?? '').matchAll(/[^\s-]+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) broken.push(word[0]);
+        }
+      }
+      return broken;
+    }),
+  );
+
 /** The numbers of the tiles that run over the edge of their box. */
 const cutNumbers = (page: Page) =>
   page
@@ -158,6 +176,15 @@ test.describe('Staff pages on phones and tablets', () => {
       await page.goto('/admin/analytics');
       await expect(page.getByText('12.284.500')).toBeVisible();
       expect(await cutNumbers(page)).toEqual([]);
+    });
+  }
+
+  for (const width of [360, 768, 912, 1024, 1280]) {
+    test(`the security tiles keep their words and numbers whole at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin/security', width, 'en');
+      await expect(page.getByText('18,345')).toBeVisible();
+      expect(await cutNumbers(page)).toEqual([]);
+      expect(await brokenWords(page.locator('main p'))).toEqual([]);
     });
   }
 });
