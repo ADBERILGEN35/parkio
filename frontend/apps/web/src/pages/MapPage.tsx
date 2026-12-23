@@ -2247,7 +2247,7 @@ function MapView({
               </button>
               <button
                 type="button"
-                aria-label={t('filtersAria')}
+                aria-label={t('searchOptions')}
                 aria-expanded={advancedOpen}
                 onClick={() => {
                   setAdvancedOpen((open) => !open);

@@ -15,6 +15,7 @@
   "useMyLocation": "Use my location",
   "locating": "Locating...",
   "advanced": "Advanced coordinates",
+  "searchOptions": "Search options",
   "latitude": "Latitude",
   "longitude": "Longitude",
   "radius": "Radius (m, default 1000)",

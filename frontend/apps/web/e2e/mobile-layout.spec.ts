@@ -453,7 +453,7 @@ test.describe('Mobile layout integrity', () => {
     await expect(page).toHaveURL(/\/map$/);
 
     const filters = page.getByRole('button', {
-      name: /Filters and search options|Filtreler ve arama seçenekleri/i,
+      name: /Search options|Arama seçenekleri/i,
     });
     await expect(filters).toBeVisible({ timeout: 15_000 });
     await expect(toast).toBeVisible();

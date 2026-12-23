@@ -15,6 +15,7 @@
   "useMyLocation": "Konumumu kullan",
   "locating": "Konum alınıyor...",
   "advanced": "Gelişmiş koordinatlar",
+  "searchOptions": "Arama seçenekleri",
   "latitude": "Enlem",
   "longitude": "Boylam",
   "radius": "Yarıçap (m, varsayılan 1000)",

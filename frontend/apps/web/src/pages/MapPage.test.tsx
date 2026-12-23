@@ -384,7 +384,7 @@ const valiItems: GeocodeResult[] = [
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function openSearchOptions(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Filters and search options' }));
+  await user.click(screen.getByRole('button', { name: 'Search options' }));
 }
 
 const spot: PublicSpot = {
@@ -421,14 +421,14 @@ const smartReturnSettings: SmartReturnSettings = {
 };
 
 const ENGLISH_FORM = {
-  options: 'Filters and search options',
+  options: 'Search options',
   lat: 'Latitude',
   lng: 'Longitude',
   radius: 'Radius (m, default 1000)',
   search: 'Search nearby',
 };
 const TURKISH_FORM = {
-  options: 'Filtreler ve arama seçenekleri',
+  options: 'Arama seçenekleri',
   lat: 'Enlem',
   lng: 'Boylam',
   radius: 'Yarıçap (m, varsayılan 1000)',
@@ -1855,7 +1855,7 @@ describe('MapPage', () => {
       renderWithProviders(<MapPage />);
       const user = userEvent.setup();
 
-      await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+      await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
       await user.type(screen.getByLabelText('Enlem'), '38,4,2');
       await user.type(screen.getByLabelText('Boylam'), '190');
       await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
@@ -3590,7 +3590,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
 
     renderWithProviders(<MapPage municipalDiscoveryEnabled />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+    await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
     await user.type(screen.getByLabelText('Enlem'), '38.42');
     await user.type(screen.getByLabelText('Boylam'), '27.14');
     await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
@@ -3864,7 +3864,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
 
     renderWithProviders(<MapPage municipalDiscoveryEnabled />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Filtreler ve arama seçenekleri' }));
+    await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
     await user.type(screen.getByLabelText('Enlem'), '38.42');
     await user.type(screen.getByLabelText('Boylam'), '27.14');
     await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
@@ -5884,7 +5884,7 @@ describe('MapPage panels, order and keyboard', () => {
   ])('%s', async (_, control, open) => {
     stubMapProps.tileNotice = true;
     renderAt(720, 450);
-    const options = await screen.findByRole('button', { name: 'Filters and search options' });
+    const options = await screen.findByRole('button', { name: 'Search options' });
     await userEvent.setup().click(options);
     expect(options).toHaveAttribute('aria-expanded', 'true');
 

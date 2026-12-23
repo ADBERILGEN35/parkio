@@ -229,7 +229,7 @@ test.describe('/map panels', () => {
   for (const { width, height } of [SIZES[1], { width: 320, height: 480 }]) {
     test(`keep every search option within reach at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });
-      await page.getByRole('button', { name: 'Filters and search options' }).click();
+      await page.getByRole('button', { name: 'Search options' }).click();
 
       const submit = page.getByRole('button', { name: 'Search nearby' });
       // To the middle, as far as the panel goes: "if needed" stops at the panel's edge in whole pixels,
@@ -253,7 +253,7 @@ test.describe('/map panels', () => {
         await page.keyboard.press('Enter');
         await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeFocused();
       } else {
-        await page.getByRole('button', { name: 'Filters and search options' }).focus();
+        await page.getByRole('button', { name: 'Search options' }).focus();
         await page.keyboard.press('Enter');
         await expect(page.getByRole('button', { name: 'Search nearby' })).toBeVisible();
       }
