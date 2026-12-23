@@ -112,7 +112,8 @@ function AuthHero() {
       />
 
       <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-xs text-inverse-on-surface md:left-lg md:top-lg md:translate-x-0 md:translate-y-0">
-        <BrandMark size={32} className="drop-shadow-sm" />
+        {/* The mark is as blue as the panel behind it. */}
+        <BrandMark size={44} className="rounded-full bg-white p-sm" />
         <span className="text-headline-md font-bold">{t('common:brand', { defaultValue: 'Parkio' })}</span>
       </div>
 

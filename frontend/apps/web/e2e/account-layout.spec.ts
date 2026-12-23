@@ -94,4 +94,12 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
     await expect(address).toBeVisible();
     expect(await address.evaluate(linesOf)).toBe(1);
   });
+
+  test('the mark of the sign-in pages stands on white, not blue on blue', async ({ page }) => {
+    await mockApi(page, null, 'en');
+    await page.goto('/login');
+    const mark = page.locator('aside img');
+    await expect(mark).toBeVisible();
+    expect(await mark.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+  });
 });
