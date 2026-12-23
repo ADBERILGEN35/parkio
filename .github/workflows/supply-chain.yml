@@ -30,7 +30,9 @@ permissions:
   attestations: write
 
 concurrency:
-  group: supply-chain-${{ github.ref }}
+  # A run that is started by hand or by master's scheduler has a group of its own: a merge into api must not
+  # cancel it (the scheduler reports a cancelled run as failed). Pushes and pull requests replace the older run.
+  group: supply-chain-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

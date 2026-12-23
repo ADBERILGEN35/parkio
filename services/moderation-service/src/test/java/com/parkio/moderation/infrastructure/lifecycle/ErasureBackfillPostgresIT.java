@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.moderation.application.AccountErasureHandler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.lang.ref.Reference;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -210,7 +211,9 @@ class ErasureBackfillPostgresIT {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         List<Map<String, Object>> before = snapshot();
 
-        Map<String, Long> counted = new ErasureBackfillJob(jdbc, registry, true, true, 500, 50).run();
+        // Micrometer holds the source of a gauge weakly, so the job must stay reachable until the last gauge is read.
+        ErasureBackfillJob job = new ErasureBackfillJob(jdbc, registry, true, true, 500, 50);
+        Map<String, Long> counted = job.run();
 
         assertThat(counted).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
@@ -223,6 +226,7 @@ class ErasureBackfillPostgresIT {
         assertThat(candidates(registry, CASE_TARGET)).isEqualTo(1.0);
         assertThat(candidates(registry, CASE_OWNER)).isEqualTo(1.0);
         assertThat(candidates(registry, CASE_ASSIGNEE)).isEqualTo(1.0);
+        Reference.reachabilityFence(job);
     }
 
     /** The service runs the job with its shipped settings: on, in dry run. */

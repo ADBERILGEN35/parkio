@@ -38,9 +38,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-yaml
 
       - name: Gate unit tests
-        run: python3 -m unittest scripts/ci/test_ci_gate.py scripts/ci/test_junit_summary.py scripts/ci/test_detect_path_scope.py scripts/ci/test_path_filtered_summary_gate.py scripts/ci/test_check_public_host_details.py scripts/ci/test_check_script_modes.py scripts/ci/test_integration_shards.py scripts/ci/test_runbook_settings.py scripts/ci/test_operator_health_references.py scripts/ci/test_prometheus_metric_names.py scripts/ci/test_outbox_redrive_sql.py scripts/ci/test_production_overlays_required.py scripts/ci/test_operator_documents.py scripts/ci/test_operator_scripts.py scripts/ci/test_package_marketing_bundles.py
+        run: python3 -m unittest scripts/ci/test_ci_gate.py scripts/ci/test_junit_summary.py scripts/ci/test_detect_path_scope.py scripts/ci/test_path_filtered_summary_gate.py scripts/ci/test_check_public_host_details.py scripts/ci/test_check_script_modes.py scripts/ci/test_integration_shards.py scripts/ci/test_runbook_settings.py scripts/ci/test_operator_health_references.py scripts/ci/test_prometheus_metric_names.py scripts/ci/test_outbox_redrive_sql.py scripts/ci/test_production_overlays_required.py scripts/ci/test_operator_documents.py scripts/ci/test_operator_scripts.py scripts/ci/test_package_marketing_bundles.py scripts/ci/test_script_tests_are_run.py
 
-      # The repository is public: docs/ and agent-tools/ name roles, not personal addresses or SSH logins (G-05, #487).
+      # The repository is public: docs/ and agent-tools/ name roles, not personal addresses or SSH logins (G-05, #487),
+      # and no tracked file names a mailbox at a private mail provider.
       - name: Public docs carry no personal addresses or SSH logins
         run: python3 scripts/ci/check_public_host_details.py
 

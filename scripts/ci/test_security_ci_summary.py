@@ -71,6 +71,18 @@ class SummaryGateTest(unittest.TestCase):
                 self.assertNotEqual(run_gate(CODEQL_ENABLED="true", CODEQL_RESULT=result), 0)
 
 
+class ImageBuildContextTest(unittest.TestCase):
+    def test_the_trivy_database_stays_out_of_the_image_builds(self):
+        # The images are built from the workspace. About 1.9 GB of database went into each build and its layer.
+        cache = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["env"]["TRIVY_CACHE_DIR"]
+        workspace = "${{ github.workspace }}/"
+        self.assertTrue(cache.startswith(workspace), cache)
+        folder = cache[len(workspace):].split("/")[0]
+        ignored = (WORKFLOW.parents[2] / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"{folder}/", ignored)
+        self.assertEqual([line for line in ignored if line.startswith(f"!{folder}")], [])
+
+
 REPORTS = "Require every scan report"
 LIBRARY = "Block on high and critical library findings with a fix"
 CRITICAL = "Block on critical image findings"

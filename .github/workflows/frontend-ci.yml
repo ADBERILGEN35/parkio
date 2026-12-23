@@ -250,7 +250,8 @@ jobs:
     needs: detect
     if: needs.detect.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A normal run takes 12 to 14 minutes; a slow package mirror has added eight to the browser installation.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7

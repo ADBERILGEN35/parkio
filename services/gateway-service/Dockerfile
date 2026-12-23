@@ -4,7 +4,8 @@
 # An empty stage unless the build passes `--build-context gradle-ro-dep-cache=<dir>`. CI passes a copy
 # of Backend CI's dependency cache there (scripts/ci/gradle_ro_dep_cache.py). Gradle then takes each
 # dependency it finds there instead of downloading it, never writes to it, and downloads the others
-# as before. The bind mount below is in no layer of either stage.
+# as before; the Gradle distribution comes from there too. The bind mount below is in no layer of
+# either stage. gradle/image-build.sh reads it and tries a failed download again.
 FROM scratch AS gradle-ro-dep-cache
 
 # ---- build stage ----
@@ -13,8 +14,7 @@ WORKDIR /workspace
 COPY . .
 RUN chmod +x ./gradlew
 RUN --mount=type=bind,from=gradle-ro-dep-cache,target=/gradle-ro-dep-cache \
-    if [ -d /gradle-ro-dep-cache/modules-2 ]; then export GRADLE_RO_DEP_CACHE=/gradle-ro-dep-cache; fi \
- && ./gradlew :services:gateway-service:bootJar --no-daemon
+    bash gradle/image-build.sh :services:gateway-service:bootJar --no-daemon
 
 # ---- runtime stage ----
 FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7 AS runtime
