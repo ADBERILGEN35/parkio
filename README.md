@@ -140,7 +140,7 @@ Implemented or documented in the current release line:
 
 - JDK 21
 - Docker Desktop or Docker Engine with Compose v2
-- Node.js 22.13 or later (`.node-version`) and Corepack
+- Node.js 24.15 or later (`.node-version`) and Corepack
 - pnpm version pinned by [`frontend/package.json`](frontend/package.json)
 
 ### Backend Build

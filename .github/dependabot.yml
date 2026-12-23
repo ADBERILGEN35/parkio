@@ -216,7 +216,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@testing-library/react-native"
         update-types: ["version-update:semver-major"]
-      # The Node types follow the Node version in `.node-version`, 22 (#1065).
+      # The Node types follow the Node version in `.node-version`, 24.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
@@ -257,7 +257,7 @@ updates:
       # The rule needs the `21-jdk`/`21-jre` tags that the Dockerfiles carry next to the digest.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-      # The web image is built with Node 22, as `.node-version` says. Its support ends on 2027-04-30.
+      # The web image is built with Node 24, as `.node-version` says. Its support ends on 2028-04-30.
       # The Node 26 image has no corepack, so the build stops (#860).
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]

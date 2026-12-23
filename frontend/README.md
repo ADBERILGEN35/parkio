@@ -48,7 +48,7 @@ signal forwarding, and core-flow wiring are documented in
 
 ## Prerequisites
 
-- Node.js ≥ 22.13
+- Node.js 24.15 or newer; `.node-version` in the repository root names the version of CI
 - pnpm 11.18.0 via Corepack (`corepack enable` recommended; `corepack pnpm -v`
   should print `11.18.0`)
 - Parkio backend running locally (gateway on port **8080**)

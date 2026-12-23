@@ -496,10 +496,10 @@ jobs:
         with:
           package_json_file: source/frontend/package.json
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
           cache-dependency-path: source/frontend/pnpm-lock.yaml
 
