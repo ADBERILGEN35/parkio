@@ -26,8 +26,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -213,15 +215,38 @@ public class ParkingSessionService {
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
-        int completed = 0;
+        StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            if (staleRows.tryAutoComplete(candidate.getId(), now)) {
-                completed++;
+            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now));
+        }
+        metrics.recordAutoCompleted(page.succeeded);
+        metrics.recordSchedulerProcessed(candidates.size());
+        return new ParkingSessionStaleBatchResult(candidates.size(), page.succeeded, page.failed);
+    }
+
+    /**
+     * Runs the candidates of one page. The transaction of a candidate has ended when its failure arrives
+     * here, so the failure ends nothing else: a session its owner changed meanwhile is skipped, any other
+     * failure is logged and counted in the page's result, and the rest of the page goes on either way.
+     */
+    private static final class StalePage {
+
+        private int succeeded;
+        private int failed;
+
+        void run(UUID sessionId, BooleanSupplier candidate) {
+            try {
+                if (candidate.getAsBoolean()) {
+                    succeeded++;
+                }
+            } catch (OptimisticLockingFailureException conflict) {
+                log.debug("Skipping a parking session changed meanwhile sessionId={}", sessionId);
+            } catch (RuntimeException exception) {
+                failed++;
+                log.error("Stale parking-session candidate failed and stays as it was sessionId={}; "
+                        + "the rest of the page goes on", sessionId, exception);
             }
         }
-        metrics.recordAutoCompleted(completed);
-        metrics.recordSchedulerProcessed(candidates.size());
-        return new ParkingSessionStaleBatchResult(candidates.size(), completed);
     }
 
     /**
@@ -256,15 +281,13 @@ public class ParkingSessionService {
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
-        int sent = 0;
+        StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            if (staleRows.trySendReminder(candidate.getId(), stage, now)) {
-                sent++;
-            }
+            page.run(candidate.getId(), () -> staleRows.trySendReminder(candidate.getId(), stage, now));
         }
-        metrics.recordReminderSent(stage.name(), sent);
+        metrics.recordReminderSent(stage.name(), page.succeeded);
         metrics.recordSchedulerProcessed(candidates.size());
-        return new ParkingSessionStaleBatchResult(candidates.size(), sent);
+        return new ParkingSessionStaleBatchResult(candidates.size(), page.succeeded, page.failed);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

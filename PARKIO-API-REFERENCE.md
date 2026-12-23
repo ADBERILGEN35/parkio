@@ -118,13 +118,13 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Parking
 | Call | Endpoint | Notes |
 |---|---|---|
-| Nearby search | `GET /parking/spots/nearby?lat&lng&radius&limit` | radius ≤ 50000 (default 1000 m), limit ≤ 50 (default 10); results also capped by the caller's level access policy → `PublicSpot[]` |
+| Nearby search | `GET /parking/spots/nearby?lat&lng&radius&limit` | radius ≤ 50000 (default 1000 m), limit ≤ 50 (default 10); the same at every level → `PublicSpot[]` |
 | Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot`; `viewerOwnsSpot` says whether the caller owns the spot (also in the nearby, verify and claim answers); the driver whose record claimed a taken spot gets it with `parkingSessionId` and `claimUndoableUntil`, everyone else 404 |
 | Spot photo URL | `GET /parking/spots/{spotId}/media-access-url?variant=small` | → `{spotId, mediaId, accessUrl, expiresAt, variant}` — short-lived signed URL (~5 min); re-fetch when expired. `variant` is `original` (default) or `small` (for lists and thumbnails); the answer names the copy served, and a photo without a small copy answers `original`. Any other `variant` → 400 `INVALID_REQUEST` |
 | Create spot 🔑 | `POST /parking/spots` | `CreateSpotRequest` → `Spot`; 422 `MEDIA_NOT_READY` if photo not uploaded/clean yet; 422 `ILLEGAL_SPOT_REJECTED` for illegal legalStatus |
 | Verify spot 🔑 | `POST /parking/spots/{spotId}/verify` | `{result: 'AVAILABLE'\|'FILLED'\|'INVALID'\|'ILLEGAL_OR_RISKY'\|'WRONG_VEHICLE_SIZE'}` → `PublicSpot` (owners cannot verify own spot; once per user) |
 | Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (terminal `FILLED`) |
-| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters) |
+| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null |
 
 ### Media
 | Call | Endpoint | Notes |
@@ -490,7 +490,7 @@ export class ParkioClient {
 ## 10. Practical integration notes
 
 1. **No public demo account exists.** To get data flowing you must register a real account and complete email verification — which depends on the deployed email provider actually sending. If verification mail doesn't arrive in the hosted env, that's an operator/provider configuration issue (admins can resend or verify via the admin API).
-2. **A fresh account starts at Level 1:** nearby search is capped to 300 m radius / 3 results / 20 views per day until points accrue (§ access policy). Don't mistake the cap for "no data."
+2. **A fresh account starts at Level 1:** that limits nothing on the server. No service applies the radius, result and daily view limits of a level; nearby search answers every level the same way. Only `mobile-v2` sends the radius and limit of the caller's level with its search.
 3. **The İzmir default center** (`lat 38.4192, lng 27.1287`) is where beta spots will cluster; searching elsewhere will legitimately return empty.
 4. **Spot creation is asynchronous:** `POST /parking/spots` returns `PENDING_VALIDATION`; the Gemini gate flips it to `ACTIVE` / `PENDING_REVIEW` / `REJECTED` seconds later. Poll `GET /parking/my-spots/{id}` and design for every outcome, including the terminal `REVIEW_FAILED` (moderation never reached a verdict within its deadline, retries were exhausted, or the approval arrived after `maxPublishableAge` — show a retry/failure message, never an indefinite "pending").
    **`expiresAt` is null while pending and is only a countdown once the spot is published.** Do not render a remaining-time value for `PENDING_VALIDATION` / `PENDING_REVIEW` or a null `expiresAt`. On a still-fresh approval the spot receives its full advertised window measured from the approval instant. Approvals past `max-publishable-age` (default 30m from creation) become `REVIEW_FAILED` rather than publishing a stale availability report.
