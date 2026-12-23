@@ -46,7 +46,11 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
   return (
     <View style={styles.container}>
       {/* Location summary (edit link back to step 2). */}
-      <Pressable onPress={onEditLocation} accessibilityRole="button" accessibilityLabel={t('share.step.location')}>
+      <Pressable
+        onPress={onEditLocation}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('share.step.location')}, ${addressText.trim() || t('spot.address.unknown')}`}
+      >
         <Card tone={1} padding={10}>
           <View style={styles.summaryRow}>
             <View style={[styles.thumb, { backgroundColor: colors.surfaceContainer3 }]}>
@@ -115,7 +119,7 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
         <Pressable
           onPress={() => setContextSheetOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={t('share.details.context')}
+          accessibilityLabel={`${t('share.details.context')}, ${t(`context.${parkingContext}`)}`}
           style={[
             styles.selectField,
             { borderColor: colors.controlBorder, backgroundColor: colors.surface, borderRadius: radius.input },

@@ -175,6 +175,8 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
     refetchOnWindowFocus: false,
     variant: 'small',
   });
+  const verifications = countLabel(t, 'spot.verifications', spot.verificationCount);
+  const confidence = t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) });
 
   return (
     <View style={styles.row}>
@@ -183,16 +185,17 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
         photoUri={photo.data ?? null}
         clockPaused={paused}
         onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
+        footerLabel={`${verifications}, ${confidence}`}
         footer={
           <View style={styles.ownerFooter}>
             <Chip
               icon="check-circle-outline"
-              label={countLabel(t, 'spot.verifications', spot.verificationCount)}
+              label={verifications}
               size="sm"
             />
             <Chip
               icon="chart-arc"
-              label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
+              label={confidence}
               size="sm"
             />
           </View>
