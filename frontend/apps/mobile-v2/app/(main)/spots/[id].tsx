@@ -18,7 +18,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
-import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
+import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
 import { DecisionCard } from '@/features/moderation/decision';
@@ -46,6 +46,7 @@ import {
 } from '@/lib/getRejectionPresentation';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { formatClock, formatCountdown, remainingFraction, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -59,7 +60,7 @@ export default function SpotDetailScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
   const spotId = typeof params.id === 'string' ? params.id : '';
-  const now = useNowTick(1000);
+  const now = serverTimeAt(useNowTick(1000));
   const { colors } = theme;
   // An older server hides a claimed spot from its claimer (the next GET is a 404), so the
   // screen remembers a claim whose answer named no parking record instead of reading that 404 as
@@ -105,7 +106,8 @@ export default function SpotDetailScreen() {
 
   // Owner view falls back to /my-spots data when the public endpoint hides
   // non-discoverable states (pending/rejected are 404 for the public view).
-  const spot: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
+  const answered: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
+  const spot = answered && spotAt(answered, now);
   const photo = useSpotPhoto(spot ? spotId : null);
 
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as

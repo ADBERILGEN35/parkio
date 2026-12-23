@@ -10,6 +10,7 @@ import type { TranslationKey } from '@/i18n/translations';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { formatDistance, formatShortDuration, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   discoveryFailureCopyKey,
@@ -77,7 +78,7 @@ export function MapListFallback({
   const { locale } = useLocale();
   const { colors } = useTheme();
   // Minutes are enough for "time left" in a row; the map's rings tick, the list does not need to.
-  const now = useNowTick(60_000);
+  const now = serverTimeAt(useNowTick(60_000));
 
   const distanceTo = (point: LatLng): number | null =>
     distanceFrom ? haversineMeters(distanceFrom, point) : null;

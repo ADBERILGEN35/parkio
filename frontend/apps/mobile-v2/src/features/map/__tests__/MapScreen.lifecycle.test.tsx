@@ -434,6 +434,22 @@ describe('MapScreen location quality and selection', () => {
     expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...moved, silent: true });
   });
 
+  // MM-14: the next answer can be half a minute away, and does not come without a network.
+  it('drops a spot whose time ran out since the answer', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    const ending = { ...spot, status: 'ACTIVE', expiresAt: new Date(OBSERVED_MS + 40_000).toISOString() };
+    mockNearbySpots.mockReturnValue(settled([ending], { dataUpdatedAt: OBSERVED_MS }));
+    renderWithProviders(<MapScreen />);
+    focusScreen();
+    const pins = () => (mockMap.setSpots.mock.calls.at(-1)?.[0] as { id: string }[]).map(({ id }) => id);
+    expect(pins()).toEqual([spot.id]);
+    await act(async () => {
+      jest.advanceTimersByTime(61_000);
+    });
+    expect(pins()).toEqual([]);
+    jest.useRealTimers();
+  });
+
   it('closes a selection whose spot left the results and does not reopen it later', async () => {
     const view = renderWithProviders(<MapScreen />);
     act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));

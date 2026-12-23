@@ -9,6 +9,7 @@ import {
   LOCATED_ZOOM,
   MUNICIPAL_NEARBY_RESULT_LIMIT,
   haversineMeters,
+  withoutExpiredSpots,
   type LatLng,
 } from '@parkio/geo';
 import type {
@@ -92,6 +93,7 @@ import { apiErrorCode } from '@/lib/apiErrors';
 import { formatClock, formatRadius } from '@/lib/time';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { serverTimeAt } from '@/services/serverClock';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
 
@@ -324,7 +326,16 @@ export default function MapScreen() {
     COMMUNITY_SEARCH_RESULT_LIMIT,
     { active: focused },
   );
-  const spots = useMemo(() => nearby.data ?? [], [nearby.data]);
+  // A spot whose time ran out since the answer is no longer in the list, on the map or counted.
+  const nearbyReceivedAt = nearby.dataUpdatedAt;
+  const spots = useMemo(
+    () =>
+      withoutExpiredSpots(nearby.data ?? [], {
+        nowMs: serverTimeAt(nowMs),
+        receivedAtMs: serverTimeAt(nearbyReceivedAt),
+      }),
+    [nearby.data, nearbyReceivedAt, nowMs],
+  );
 
   const municipalNearby = useNearbyMunicipalFacilities(
     municipalLayerActive ? effectiveSearchCenter : null,

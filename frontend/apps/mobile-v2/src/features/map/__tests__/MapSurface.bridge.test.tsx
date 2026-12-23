@@ -1,6 +1,7 @@
 import React, { createRef } from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { recordServerDate, resetServerClock } from '@/services/serverClock';
 import { MapSurface, type MapSurfaceHandle } from '../MapSurface';
 
 // A document that has not booted by then is treated as failed, so the list fallback can take over.
@@ -324,6 +325,20 @@ describe('MapSurface bridge readiness', () => {
     renderSurface({ onMove: jest.fn() });
     expect(mockWebViewProps?.source.html.includes("post({ type: 'move'")).toBe(true);
   });
+});
+
+/** MM-14: the page has only the clock of the phone. */
+it('tells the page how far the server is from the clock of the phone', () => {
+  const quarter = 15 * 60_000;
+  recordServerDate(new Date(Date.now() - quarter).toUTCString());
+  mockInject.mockClear();
+  const { ref } = renderSurface();
+  post('boot');
+  act(() => ref.current?.setSpots([]));
+  resetServerClock();
+  const script = String(mockInject.mock.calls.at(-1)?.[0]);
+  const offset = Number(/clockOffsetMs\\?":(-?\d+)/.exec(script)?.[1]);
+  expect(Math.abs(offset + quarter)).toBeLessThan(3_000);
 });
 
 /** MM-17: a pin drawn over the map stays on its place only while the map cannot be moved. */

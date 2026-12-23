@@ -14,6 +14,7 @@ import type { LatLng } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
 import { useT } from '@/i18n/LocaleProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import { decodeMapBridgeMessage } from './mapBridgeDecode';
 import {
@@ -273,7 +274,11 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   useImperativeHandle(
     ref,
     () => ({
-      setSpots: (spots) => dispatch({ op: 'setSpots', spots }),
+      setSpots: (spots) => {
+        // The page has only the phone's clock, and the times of the spots are the server's.
+        const phoneNow = Date.now();
+        dispatch({ op: 'setSpots', spots, clockOffsetMs: Math.round(serverTimeAt(phoneNow) - phoneNow) });
+      },
       setSelected: (id) => dispatch({ op: 'setSelected', id }),
       setMunicipalFacilities: (facilities) =>
         dispatch({ op: 'setMunicipalFacilities', facilities }),

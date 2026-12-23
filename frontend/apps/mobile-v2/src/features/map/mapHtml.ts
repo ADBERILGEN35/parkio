@@ -456,9 +456,15 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       }
 
       var countdownTimer = null;
+      // How far the server's clock is from this phone's; comes with the spots.
+      var clockOffsetMs = 0;
+
+      function serverNow() {
+        return Date.now() + clockOffsetMs;
+      }
 
       function tickCountdowns() {
-        var now = Date.now();
+        var now = serverNow();
         if (!document.hidden) {
           Object.keys(markers).forEach(function (id) { updateMarkerEl(markers[id], now); });
         }
@@ -509,7 +515,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
               entry.el.setAttribute('aria-label', data.accessibilityLabel);
             }
           }
-          updateMarkerEl(entry, Date.now());
+          updateMarkerEl(entry, serverNow());
         });
         Object.keys(markers).forEach(function (id) {
           if (!seen[id]) {
@@ -518,7 +524,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           }
         });
         applySelection();
-        syncCountdownTicker(Date.now());
+        syncCountdownTicker(serverNow());
       }
 
       function applySelection() {
@@ -728,7 +734,10 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       window.__parkio_dispatch = function (json) {
         try {
           var message = typeof json === 'string' ? JSON.parse(json) : json;
-          if (message.op === 'setSpots') setSpots(message.spots || []);
+          if (message.op === 'setSpots') {
+            clockOffsetMs = Number(message.clockOffsetMs) || 0;
+            setSpots(message.spots || []);
+          }
           else if (message.op === 'setSelected') { selectedId = message.id || null; applySelection(); }
           else if (message.op === 'setMunicipalFacilities') setMunicipalFacilities(message.facilities || []);
           else if (message.op === 'setSelectedMunicipal') {

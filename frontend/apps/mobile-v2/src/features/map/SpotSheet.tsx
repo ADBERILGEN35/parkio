@@ -9,13 +9,14 @@ import { Chip } from '@/components/ui/Chip';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
-import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
+import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 
@@ -44,7 +45,7 @@ export function SpotSheet(props: SpotSheetProps) {
 }
 
 function OpenSpotSheet({
-  spot,
+  spot: openedSpot,
   distanceMeters,
   onClose,
   onOpenDetail,
@@ -53,7 +54,8 @@ function OpenSpotSheet({
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
-  const now = useNowTick(1000);
+  const now = serverTimeAt(useNowTick(1000));
+  const spot = spotAt(openedSpot, now);
   // The spot whose sheet is dragged up: a collapse or another spot goes back to the small copy.
   const [expandedSpotId, setExpandedSpotId] = useState<string | null>(null);
   const expanded = expandedSpotId === spot.id;
@@ -77,9 +79,9 @@ function OpenSpotSheet({
         onClose();
         return;
       }
-      setExpandedSpotId(index > 0 ? spot.id : null);
+      setExpandedSpotId(index > 0 ? openedSpot.id : null);
     },
-    [onClose, spot.id],
+    [onClose, openedSpot.id],
   );
 
   const live = isOpenSpot(spot);
@@ -145,13 +147,15 @@ function OpenSpotSheet({
           )}
         </View>
 
-        <SpotActions
-          spotId={spot.id}
-          position={{ latitude: spot.latitude, longitude: spot.longitude }}
-          variant="peek"
-          viewerOwnsSpot={spot.viewerOwnsSpot}
-          communityWarning={spot.communityWarning}
-        />
+        {spot.status === 'EXPIRED' ? null : (
+          <SpotActions
+            spotId={spot.id}
+            position={{ latitude: spot.latitude, longitude: spot.longitude }}
+            variant="peek"
+            viewerOwnsSpot={spot.viewerOwnsSpot}
+            communityWarning={spot.communityWarning}
+          />
+        )}
 
         {/* Expanded content */}
         <View style={styles.expanded}>

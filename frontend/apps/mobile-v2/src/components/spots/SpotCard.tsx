@@ -8,12 +8,13 @@ import { Glass } from '@/components/ui/Glass';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { CountdownText } from './CountdownText';
 import { FreshnessRing, useNowTick } from './FreshnessRing';
 import { SpotPhoto } from './SpotPhoto';
-import { isOpenSpot, spotCommunityWarning, statusVisual } from './statusVisuals';
+import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from './statusVisuals';
 import { spotChips, spotTitle } from './spotChips';
 
 export interface SpotCardProps {
@@ -36,7 +37,7 @@ export interface SpotCardProps {
  * countdown (top-right); title, freshness line, chips.
  */
 export function SpotCard({
-  spot,
+  spot: listedSpot,
   photoUri,
   distanceMeters,
   onPress,
@@ -47,10 +48,11 @@ export function SpotCard({
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
+  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
+  const now = serverTimeAt(useNowTick(preview || !isOpenSpot(listedSpot) ? 60_000 : 1000, !clockPaused));
+  const spot = preview ? listedSpot : spotAt(listedSpot, now);
   const live = isOpenSpot(spot);
   const warning = spotCommunityWarning(spot);
-  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
-  const now = useNowTick(preview || !live ? 60_000 : 1000, !clockPaused);
   const { colors } = theme;
 
   const fraction =

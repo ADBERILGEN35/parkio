@@ -129,7 +129,8 @@ function loadPage() {
   const tick = () => [...timers.values()].forEach((callback) => callback());
   const arcWrites = () => elements.reduce((sum, element) => sum + (element.arc?.writes ?? 0), 0);
   const warned = () => elements.some(({ warn }) => warn !== null && warn.style.display !== 'none');
-  return { dispatch, tick, timers, arcWrites, warned, document };
+  const hidden = () => elements.some((element) => (element.style as Record<string, string>).display === 'none');
+  return { dispatch, tick, timers, arcWrites, warned, hidden, document };
 }
 
 const NOW = Date.parse('2026-12-10T10:00:00Z');
@@ -194,6 +195,21 @@ describe('map countdown rings', () => {
     page.tick();
 
     expect(page.arcWrites()).toBeGreaterThan(afterFirstDraw);
+  });
+
+  // MM-14: the times are the server's, and the clock of a phone can be wrong.
+  it('count on the time of the server when the phone is ahead of it', () => {
+    const page = loadPage();
+    now = NOW + 15 * 60_000;
+    page.dispatch({ op: 'setSpots', spots: [spot('a', true, 10)], clockOffsetMs: -15 * 60_000 });
+    expect(page.hidden()).toBe(false);
+    now += 9 * 60_000;
+    page.tick();
+    expect(page.hidden()).toBe(false);
+    now += 2 * 60_000;
+    page.tick();
+    expect(page.hidden()).toBe(true);
+    expect(page.timers.size).toBe(0);
   });
 
   it('stop the timer once the last countdown has ended', () => {
