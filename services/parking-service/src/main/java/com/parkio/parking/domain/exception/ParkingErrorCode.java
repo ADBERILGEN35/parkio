@@ -13,6 +13,8 @@ public enum ParkingErrorCode {
     SPOT_ALREADY_GIVEN_BACK,
     /** The caller claimed as many spots as an account may in an hour or a day. */
     CLAIM_LIMIT_REACHED,
+    /** The owner's spot was taken, rejected or failed its review: there is nothing left to withdraw. */
+    SPOT_NOT_WITHDRAWABLE,
     SPOT_EXPIRED,
     PARKING_SESSION_NOT_FOUND,
     PARKING_SESSION_NOT_ACTIVE,

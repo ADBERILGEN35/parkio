@@ -62,7 +62,8 @@ class ParkingSpotStatusCountsTest {
                 CREATE TABLE parking_spots (
                     id UUID PRIMARY KEY,
                     status VARCHAR(32) NOT NULL,
-                    activated_at TIMESTAMP WITH TIME ZONE
+                    activated_at TIMESTAMP WITH TIME ZONE,
+                    end_reason VARCHAR(32)
                 )
                 """);
         clock = new MutableClock(NOW);
@@ -117,6 +118,17 @@ class ParkingSpotStatusCountsTest {
         scrape();
         assertThat(jdbc.statements).hasSize(2);
         assertThat(gauge("parkio.parking.active.count")).isEqualTo(3.0);
+        assertThat(gauge("parkio.parking.expired_before_approved.total")).isEqualTo(1.0);
+    }
+
+    /** A spot its owner withdrew during the review expired as well, but no review used up its lifetime. */
+    @Test
+    void aSpotWithdrawnDuringItsReviewIsNoSpotThatExpiredBeforeItWasPublished() {
+        insert(ParkingSpotStatus.EXPIRED, 2, false);
+        jdbc.update("UPDATE parking_spots SET end_reason = 'WITHDRAWN_BY_OWNER'");
+        insert(ParkingSpotStatus.EXPIRED, 1, false);
+
+        assertThat(gauge("parkio.parking.expired.count")).isEqualTo(3.0);
         assertThat(gauge("parkio.parking.expired_before_approved.total")).isEqualTo(1.0);
     }
 

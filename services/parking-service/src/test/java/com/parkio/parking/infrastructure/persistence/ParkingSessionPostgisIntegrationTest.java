@@ -1220,18 +1220,19 @@ class ParkingSessionPostgisIntegrationTest {
 
             Future<MvcResult> claim = executor.submit(() ->
                     claimApi(userId, spot.id(), claimKey).andReturn());
-            // The claim is answered while the expiry job still holds its uncommitted write.
-            MvcResult claimResult = claim.get(30, TimeUnit.SECONDS);
-            assertThat(expiry.isDone()).isFalse();
-            assertThat(claimResult.getResponse().getStatus()).isEqualTo(409);
-            assertThat((String) JsonPath.read(
-                    claimResult.getResponse().getContentAsString(), "$.code"))
-                    .isEqualTo("SPOT_EXPIRED");
+            // The claim waits for the row the expiry job holds, and then finds the spot ended.
+            awaitRequestWaitingForASpot();
+            assertThat(claim.isDone()).isFalse();
             assertRolledBackCommunityClaim(spot.id(), userId, claimKey, 0);
-            assertThat(otherExpiredSaves).hasValue(0);
 
             releaseExpirySave.countDown();
             expiry.get(30, TimeUnit.SECONDS);
+            MvcResult claimResult = claim.get(30, TimeUnit.SECONDS);
+            assertThat(claimResult.getResponse().getStatus()).isEqualTo(409);
+            assertThat((String) JsonPath.read(
+                    claimResult.getResponse().getContentAsString(), "$.code"))
+                    .isEqualTo("SPOT_NOT_CLAIMABLE");
+            assertThat(otherExpiredSaves).hasValue(0);
         } finally {
             releaseExpirySave.countDown();
             executor.shutdownNow();
@@ -1277,11 +1278,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.randomUUID(), ParkingSpotStatus.ACTIVE, clock.instant().plusSeconds(600));
         String firstKey = UUID.randomUUID().toString();
         String secondKey = UUID.randomUUID().toString();
-        CyclicBarrier sessionBarrier = new CyclicBarrier(2);
+        // Whichever claim comes first holds the spot until the other one waits for it.
         doAnswer(invocation -> {
             ParkingSession candidate = invocation.getArgument(0);
             if (candidate.getParkingSource() == ParkingSource.COMMUNITY) {
-                await(sessionBarrier);
+                awaitRequestWaitingForASpot();
             }
             return invocation.callRealMethod();
         }).when(repositoryAdapter).save(any(ParkingSession.class));
@@ -1308,7 +1309,7 @@ class ParkingSessionPostgisIntegrationTest {
                 : secondResult;
         assertThat((String) JsonPath.read(
                 conflict.getResponse().getContentAsString(), "$.code"))
-                .isEqualTo("ACTIVE_PARKING_SESSION_EXISTS");
+                .isEqualTo("SPOT_NOT_CLAIMABLE");
         String committedKey = firstResult.getResponse().getStatus() == 200 ? firstKey : secondKey;
         String rolledBackKey = firstResult.getResponse().getStatus() == 409 ? firstKey : secondKey;
 
@@ -1394,11 +1395,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.randomUUID(), ParkingSpotStatus.ACTIVE, clock.instant().plusSeconds(600));
         UUID firstUser = UUID.randomUUID();
         UUID secondUser = UUID.randomUUID();
-        CyclicBarrier spotSaveBarrier = new CyclicBarrier(2);
+        // The first claim is not stored before the second one waits for the spot.
         doAnswer(invocation -> {
             ParkingSpot candidate = invocation.getArgument(0);
             if (candidate.id().equals(spot.id()) && candidate.status() == ParkingSpotStatus.FILLED) {
-                await(spotSaveBarrier);
+                awaitRequestWaitingForASpot();
             }
             return invocation.callRealMethod();
         }).when(spotRepositoryAdapter).save(any(ParkingSpot.class));
@@ -1420,7 +1421,7 @@ class ParkingSessionPostgisIntegrationTest {
                     .orElseThrow();
             assertThat((String) JsonPath.read(
                     conflict.getResponse().getContentAsString(), "$.code"))
-                    .isEqualTo("CONFLICT");
+                    .isEqualTo("SPOT_NOT_CLAIMABLE");
         } finally {
             executor.shutdownNow();
         }
@@ -1903,23 +1904,32 @@ class ParkingSessionPostgisIntegrationTest {
     }
 
     private void awaitBlockedIdempotencyClaim() {
+        awaitBlockedStatement("%idempotency_records%", "The retry did not block on the in-flight idempotency claim");
+    }
+
+    private void awaitRequestWaitingForASpot() {
+        awaitBlockedStatement("SELECT * FROM parking_spots WHERE id = % FOR UPDATE",
+                "The second request did not wait for the spot");
+    }
+
+    private void awaitBlockedStatement(String statement, String failure) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            Integer blockedClaims = jdbc.queryForObject(
+            Integer blocked = jdbc.queryForObject(
                     """
                     SELECT count(*)
                     FROM pg_stat_activity
                     WHERE datname = current_database()
                       AND pid <> pg_backend_pid()
                       AND wait_event_type = 'Lock'
-                      AND query ILIKE '%idempotency_records%'
+                      AND query ILIKE ?
                     """,
-                    Integer.class);
-            if (blockedClaims != null && blockedClaims > 0) {
+                    Integer.class, statement);
+            if (blocked != null && blocked > 0) {
                 return;
             }
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
         }
-        throw new AssertionError("The retry did not block on the in-flight idempotency claim");
+        throw new AssertionError(failure);
     }
 }

@@ -376,6 +376,23 @@ public class ParkingController {
         return SpotResponse.from(parkingService.publicView(parkingService.getMySpot(ownerUserId, spotId)));
     }
 
+    @Operation(
+            operationId = "withdrawSpot",
+            summary = "Withdraw one of the current user's parking spots",
+            description = "Ends the spot while it waits for its review or is listed and nobody has taken it: its "
+                    + "status becomes EXPIRED with endReason WITHDRAWN_BY_OWNER, and other users no longer see it "
+                    + "or its photo. Points already given stay. No request body and no Idempotency-Key: a repeat "
+                    + "gets the same answer. 404 SPOT_NOT_FOUND for an unknown spot or somebody else's; 409 "
+                    + "SPOT_NOT_WITHDRAWABLE once it was taken, rejected or failed its review; 409 SPOT_EXPIRED "
+                    + "when its time has run out.")
+    @SecurityRequirement(name = "bearerAuth")
+    @StandardApiResponses
+    @PostMapping("/spots/{spotId}/withdraw")
+    public SpotResponse withdrawSpot(@RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+                                     @PathVariable("spotId") UUID spotId) {
+        return SpotResponse.from(parkingService.withdrawSpot(spotId, requireUserId(userId)));
+    }
+
     /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */
     private static UUID requireUserId(String headerValue) {
         if (headerValue == null || headerValue.isBlank()) {

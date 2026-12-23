@@ -491,6 +491,10 @@
     "tr": "Bu yer artık doğrulanamaz.",
     "en": "This spot can no longer be verified."
   },
+  "SPOT_NOT_WITHDRAWABLE": {
+    "tr": "Bu paylaşım artık geri çekilemez.",
+    "en": "This listing can no longer be withdrawn."
+  },
   "SPOT_REPORT_WINDOW_CLOSED": {
     "tr": "Bu yer çok önce sona erdi; artık bildirilemez.",
     "en": "This spot ended too long ago to be reported."

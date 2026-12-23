@@ -163,6 +163,9 @@ public class ParkingApplicationService {
     /** History reason of a spot ended, or a claim fixed, because its owner was suspended. */
     static final String REASON_OWNER_SUSPENDED = ParkingSpotExpiredEvent.REASON_OWNER_SUSPENDED;
 
+    /** History reason of a spot its owner took back. */
+    static final String REASON_WITHDRAWN_BY_OWNER = ParkingSpotExpiredEvent.REASON_WITHDRAWN_BY_OWNER;
+
     private final ParkingSpotRepository spots;
     private final ParkingSpotVerificationRepository verifications;
     private final ParkingSpotStatusHistoryRepository statusHistory;
@@ -468,13 +471,44 @@ public class ParkingApplicationService {
         return spot;
     }
 
+    /**
+     * Ends the caller's own spot before its time, while it waits for its review or is published and nobody
+     * has taken it. It expires with the end reason {@code WITHDRAWN_BY_OWNER}: from then on it and its photo
+     * exist for its owner and moderators only, and a photo check or approval that answers later changes
+     * nothing. Points already given stay, and the photo stays used. A repeat answers the spot as it is.
+     *
+     * <p>The spot is locked before it is read, as a claim locks it, so of a withdrawal and a claim at the
+     * same moment the second one finds what the first one did.
+     */
+    public ParkingSpot withdrawSpot(UUID spotId, UUID ownerUserId) {
+        if (!ownerFence.admitWrite(ownerUserId)) {
+            throw new ParkingException(
+                    ParkingErrorCode.FORBIDDEN, "This account cannot withdraw parking spots.");
+        }
+        ParkingSpot spot = spots.lockById(spotId)
+                .filter(found -> found.isOwnedBy(ownerUserId))
+                // Another user's spot answers like an unknown id.
+                .orElseThrow(() -> new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND));
+        Instant now = clock.instant();
+        ParkingSpotStatus previous = spot.status();
+        if (!spot.withdraw(now)) {
+            return spot;
+        }
+        ParkingSpot saved = spots.save(spot);
+        recordHistory(saved, previous, REASON_WITHDRAWN_BY_OWNER, now);
+        outbox.append(ParkingSpotExpiredEvent.of(saved, now, REASON_WITHDRAWN_BY_OWNER));
+        log.info("Spot lifecycle transition spotId={} transition={}->{} reason={}",
+                saved.id(), previous, saved.status(), REASON_WITHDRAWN_BY_OWNER);
+        return saved;
+    }
+
     /** Applies a verification/report from a non-owner who has not verified before. */
     public ParkingSpot verifySpot(UUID spotId, UUID verifierUserId, VerificationResult result) {
         if (!ownerFence.admitWrite(verifierUserId)) {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot verify parking spots.");
         }
-        ParkingSpot spot = requireSpotKnownTo(spotId, verifierUserId);
+        ParkingSpot spot = requireKnownTo(requireSpot(spotId), verifierUserId);
         Instant now = clock.instant();
         if (hasElapsed(spot, now)) {
             throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
@@ -503,11 +537,11 @@ public class ParkingApplicationService {
 
     /**
      * The spot, unless it is hidden from {@code userId}: for anyone but its owner a spot that was never
-     * public or that moderation or the community hid answers {@code SPOT_NOT_FOUND}, exactly like an
-     * unknown id. A spot that was public and has ended keeps the answers that say so.
+     * public, that moderation or the community hid, or that its owner withdrew answers
+     * {@code SPOT_NOT_FOUND}, exactly like an unknown id. A spot that was public and has ended otherwise
+     * keeps the answers that say so.
      */
-    private ParkingSpot requireSpotKnownTo(UUID spotId, UUID userId) {
-        ParkingSpot spot = requireSpot(spotId);
+    private ParkingSpot requireKnownTo(ParkingSpot spot, UUID userId) {
         if (!spot.isOwnedBy(userId) && spot.isHiddenFromOthers(rules.singleReportHides())) {
             throw new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND);
         }
@@ -523,13 +557,18 @@ public class ParkingApplicationService {
      * A non-owner claims a listed spot, marking it filled and starting the claimer's COMMUNITY parking
      * record. The answer links that record and says until when ending it re-opens the spot: the
      * undo window from now, never past the spot's own expiry.
+     *
+     * <p>The spot is locked before it is read, so of two drivers who claim it at once the second finds it
+     * taken, and one who comes after its owner's withdrawal finds nothing. The clock is read under the lock:
+     * a claim that had to wait past the spot's expiry comes too late.
      */
     public SpotView claimSpotWithRecord(UUID spotId, UUID claimerUserId) {
         if (!ownerFence.admitWrite(claimerUserId)) {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot claim parking spots.");
         }
-        ParkingSpot spot = requireSpotKnownTo(spotId, claimerUserId);
+        ParkingSpot spot = requireKnownTo(spots.lockById(spotId)
+                .orElseThrow(() -> new ParkingException(ParkingErrorCode.SPOT_NOT_FOUND)), claimerUserId);
         // PostgreSQL keeps microseconds: the claim's instant is cut to them here, so the stored record, the
         // answer, ParkingSpotClaimed and a later ParkingSpotClaimUndone (read back from the record) name
         // the same instant.

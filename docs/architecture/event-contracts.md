@@ -731,8 +731,12 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 - **Producer:** `parking-service`
 - **Expected consumers:** `notification-service`, `analytics-service` (planned);
   `moderation-service` (records the spot's end for staff: `spotEndReason` is the event's optional
-  `reason` when present, e.g. `OWNER_SUSPENDED`, else `EXPIRED`; the case stays open and decidable).
+  `reason` when present, e.g. `OWNER_SUSPENDED` or `WITHDRAWN_BY_OWNER`, else `EXPIRED`; the case
+  stays open and decidable).
 - **Envelope:** `eventType=ParkingSpotExpired`.
+- **Semantics:** the spot's time ran out, or it was ended before its time for the `reason` given.
+  A spot its owner withdrew may never have been published: it then ends with this event and not
+  with `ParkingSpotReviewFailed`, which would tell the owner about a review that failed.
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
@@ -741,7 +745,7 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 | `ownerUserId` | UUID (string) | yes | Spot owner. |
 | `status` | string (enum) | yes | Resulting status (`EXPIRED`). |
 | `occurredAt` | timestamp (UTC) | yes | Expiry time. |
-| `reason` | string | no | Null for an ordinary expiry. `OWNER_SUSPENDED`: the owner's account was suspended (`UserSuspended`) and the published spot was ended early; no penalty, and the owner is not to be notified about this ending. |
+| `reason` | string | no | Null for an ordinary expiry. `OWNER_SUSPENDED`: the owner's account was suspended (`UserSuspended`) and the published spot was ended early; no penalty, and the owner is not to be notified about this ending. `WITHDRAWN_BY_OWNER`: the owner took the spot back, published or still waiting for its review; points already given stay, and nobody is to be notified. An open string. |
 
 - **Version:** 1. **Compatibility:** append-only.
 

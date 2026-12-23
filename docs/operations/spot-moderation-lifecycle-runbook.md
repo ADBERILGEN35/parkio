@@ -69,6 +69,11 @@ REVIEW_FAILED (terminal)
   publication. Clients must never render a countdown for pending / null expiry.
 - AI approval and human moderator approval share the same `publishFromPending` domain path
   — one TTL calculation, one freshness check.
+- The owner can end the spot in every state before the terminal ones, pending included
+  (`POST /parking/spots/{id}/withdraw`). It becomes `EXPIRED` with
+  `parking_spots.end_reason = 'WITHDRAWN_BY_OWNER'` and a history row of that reason; a photo
+  check, an approval or a queue decision that arrives later changes nothing. An open case about
+  it stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`, until staff close it.
 - `REVIEW_FAILED` is the explicit alternative to "pending forever" or "publish stale".
   It is a platform failure, not a contributor penalty — no points are deducted and the
   owner is invited to resubmit.
@@ -744,7 +749,7 @@ All on parking-service `/actuator/prometheus`.
 | Metric | Meaning | Alert |
 |---|---|---|
 | `parkio_parking_expired_before_approved_count_total` | live invariant violations | `ParkioSpotExpiredBeforeApproval`: any rise within an hour pages |
-| `parkio_parking_expired_before_approved` | stored rows expired without publication | none: rows from before V16 can keep it above 0. A rise belongs to the counter above |
+| `parkio_parking_expired_before_approved` | stored rows expired without publication, except those their owner withdrew (`end_reason`; an image from before V66 counts them too) | none: rows from before V16 can keep it above 0. A rise belongs to the counter above |
 | `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
 | `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: such a spot still waits in the [spot review queue](#human-review-the-spot-review-queue) and can be decided until `max-publishable-age` |
 | `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |

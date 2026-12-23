@@ -53,6 +53,11 @@ class ClaimLimitsMigrationPostgresIT {
                 .containsEntry("given_back_at", null);
         assertThat(jdbc.queryForList("SELECT given_back_at FROM parking_spot_claims WHERE given_back_at IS NOT NULL",
                 Timestamp.class)).containsExactly(Timestamp.from(undone));
+        // The image before this release writes spots without the column.
+        assertThat(jdbc.queryForMap("SELECT is_nullable, column_default FROM information_schema.columns "
+                + "WHERE table_name = 'parking_spots' AND column_name = 'end_reason'"))
+                .containsEntry("is_nullable", "YES")
+                .containsEntry("column_default", null);
     }
 
     private UUID record(UUID user, UUID claimedSpot, Instant startedAt, Instant endedAt, Instant undoneAt) {

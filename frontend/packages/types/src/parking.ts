@@ -135,6 +135,23 @@ export interface PublicSpot {
    * without a user, absent from an older server (then find out as before). Never says who the owner is.
    */
   viewerOwnsSpot?: boolean | null;
+  /**
+   * Why an `EXPIRED` spot ended before its time; null for every other spot, absent from an older server.
+   * Only the owner and moderators get an answer about a withdrawn spot. An open string, so a newer server
+   * can add values: read it with {@link isWithdrawnByOwner} and treat a value this build does not know as
+   * an ordinary end.
+   */
+  endReason?: string | null;
+}
+
+/** Mirrors parking-service `SpotEndReason`. */
+export const SPOT_END_REASONS = ['WITHDRAWN_BY_OWNER'] as const;
+
+export type SpotEndReason = (typeof SPOT_END_REASONS)[number];
+
+/** Whether its owner took the spot back (`POST /parking/spots/{id}/withdraw`). */
+export function isWithdrawnByOwner(spot: Pick<PublicSpot, 'endReason'>): boolean {
+  return spot.endReason === 'WITHDRAWN_BY_OWNER';
 }
 
 /** Mirrors parking-service's community warning on a spot answer, public or in the owner's view. */

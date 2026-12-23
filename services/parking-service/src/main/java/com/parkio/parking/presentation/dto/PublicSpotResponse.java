@@ -24,6 +24,9 @@ import java.util.UUID;
  * <p>{@code viewerOwnsSpot}, additive: whether the signed-in user the answer is for owns the spot, so a
  * client needs no second request to find out; null when the answer is built without a user. It never
  * says who the owner is.
+ *
+ * <p>{@code endReason}, additive: {@code WITHDRAWN_BY_OWNER} on an {@code EXPIRED} spot its owner took back,
+ * else null. Only the owner and moderators get an answer about such a spot.
  */
 public record PublicSpotResponse(
         UUID id,
@@ -47,7 +50,10 @@ public record PublicSpotResponse(
         Instant claimUndoableUntil,
         @Schema(description = "Whether the signed-in viewer owns this spot; null without a viewer. "
                 + "Never says who the owner is.", nullable = true)
-        Boolean viewerOwnsSpot) {
+        Boolean viewerOwnsSpot,
+        @Schema(description = "Why the spot ended before its time: WITHDRAWN_BY_OWNER on an EXPIRED spot its "
+                + "owner took back; null for an open spot and for every other end.", nullable = true)
+        String endReason) {
 
     public PublicSpotResponse(
             UUID id,
@@ -72,7 +78,7 @@ public record PublicSpotResponse(
         this(id, mediaId, latitude, longitude, addressText, description, manualLocationEdited,
                 suitableVehicleTypes, parkingContext, legalStatus, violationReasons, status,
                 expiresAt, createdAt, updatedAt, rejection, communityWarning, parkingSessionId,
-                claimUndoableUntil, null);
+                claimUndoableUntil, null, null);
     }
 
     public PublicSpotResponse(
@@ -151,6 +157,7 @@ public record PublicSpotResponse(
                 s.status().name(), s.expiresAt(), s.createdAt(), s.updatedAt(), rejection,
                 view.communityWarning() == null ? null : view.communityWarning().name(),
                 view.parkingSessionId(), view.claimUndoableUntil(),
-                viewerUserId == null ? null : s.isOwnedBy(viewerUserId));
+                viewerUserId == null ? null : s.isOwnedBy(viewerUserId),
+                s.endReason() == null ? null : s.endReason().name());
     }
 }
