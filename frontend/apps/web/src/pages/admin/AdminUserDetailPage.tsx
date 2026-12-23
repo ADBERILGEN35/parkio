@@ -120,7 +120,7 @@ export function AdminUserDetailPage() {
             title={t('users.detail.invalidIdTitle')}
             description={t('users.detail.invalidIdDescription')}
           />
-          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary underline">
             {t('users.detail.backToUsers')}
           </Link>
         </div>
@@ -143,7 +143,7 @@ export function AdminUserDetailPage() {
         <div className="flex flex-col items-start gap-md">
           <RetryableErrorAlert error={detail.error} onRetry={detail.refetch} retrying={detail.isFetching} />
           {/* An unknown or erased account id (audit rows link every actor) is a dead end otherwise. */}
-          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+          <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary underline">
             {t('users.detail.backToUsers')}
           </Link>
         </div>

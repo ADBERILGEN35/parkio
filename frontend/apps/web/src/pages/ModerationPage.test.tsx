@@ -3148,19 +3148,21 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
     note: 'The sign was hidden.',
   };
 
-  /** Answers appeals; an answered one leaves the open list and is resolved in the full one. */
-  function useAnsweredAppeals(status = 200) {
+  /** Answers appeals; an answered one leaves the open list and is resolved in the full one, or gone (404). */
+  function useAnsweredAppeals(status = 200, code = '') {
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     const answered = new Set<string>();
     useModerationHandlers();
     server.use(
       http.get(`${API_BASE}/moderation/appeals`, ({ request }) => {
-        const all = [openAppeal, secondAppeal].map((appeal) =>
-          answered.has(appeal.id)
-            ? { ...appeal, status: 'ACCEPTED' as const, resolvedAt: '2026-06-11T11:00:00Z' }
-            : appeal,
-        );
+        const all = [openAppeal, secondAppeal]
+          .filter((appeal) => status !== 404 || !answered.has(appeal.id))
+          .map((appeal) =>
+            answered.has(appeal.id)
+              ? { ...appeal, status: 'ACCEPTED' as const, resolvedAt: '2026-06-11T11:00:00Z' }
+              : appeal,
+          );
         return HttpResponse.json(
           new URL(request.url).searchParams.get('status') ? all.filter((appeal) => appeal.status === 'OPEN') : all,
         );
@@ -3169,7 +3171,7 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
         answered.add(String(params.id));
         return status === 200
           ? HttpResponse.json({ ...openAppeal, id: params.id, status: 'ACCEPTED' })
-          : HttpResponse.json(apiErrorBody('INVALID_APPEAL_STATE', 'Resolved.'), { status });
+          : HttpResponse.json(apiErrorBody(code, 'Refused.'), { status });
       }),
     );
   }
@@ -3180,8 +3182,12 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept appeal' }));
   }
 
-  it.each([200, 409])('goes on to the next open appeal, then to the heading (answer %d)', async (status) => {
-    useAnsweredAppeals(status);
+  it.each([
+    [200, ''],
+    [409, 'INVALID_APPEAL_STATE'],
+    [404, 'APPEAL_NOT_FOUND'],
+  ])('goes on to the next open appeal, then to the heading (answer %d %s)', async (status, code) => {
+    useAnsweredAppeals(status, code);
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
