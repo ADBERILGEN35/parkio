@@ -56,6 +56,8 @@ export interface MapHtmlOptions {
   colors: MapHtmlColors;
   /** Show interactive spot markers (main map). Pickers pass false. */
   interactiveSpots?: boolean;
+  /** False: a still picture that takes no drag, pinch or tap. */
+  interactive?: boolean;
   /**
    * Test-only: fail before MapLibre Map construction (injected init failure).
    * Used for acceptance of the native error UI — not actual GPU capability.
@@ -346,6 +348,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           style: ${styleJson},
           center: [${camera.lng}, ${camera.lat}],
           zoom: ${camera.zoom},
+          interactive: ${options.interactive !== false},
           attributionControl: { compact: true },
           dragRotate: false,
           pitchWithRotate: false,

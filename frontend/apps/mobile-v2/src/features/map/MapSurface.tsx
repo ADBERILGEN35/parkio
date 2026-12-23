@@ -104,6 +104,8 @@ export interface MapSurfaceProps {
   initialZoom: number;
   /** Interactive spot markers (main map); pickers pass false. */
   interactiveSpots?: boolean;
+  /** False for a map that only shows a place: a drag would move it away from the pin drawn over it. */
+  interactive?: boolean;
   /**
    * The map document can take markers and camera commands (it booted). `cameraCommandsFlushed`:
    * a camera move queued for this document ran at boot.
@@ -134,6 +136,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     initialCenter,
     initialZoom,
     interactiveSpots = true,
+    interactive = true,
     onReady,
     onLoad,
     onError,
@@ -178,6 +181,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       zoom: initialZoom,
       mode: theme.mode,
       interactiveSpots,
+      interactive,
       forceInitFailure,
       emitMove,
       colors: {

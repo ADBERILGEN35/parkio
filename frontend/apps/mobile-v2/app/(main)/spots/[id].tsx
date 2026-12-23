@@ -466,6 +466,7 @@ export default function SpotDetailScreen() {
               initialCenter={{ lat: spot.latitude, lng: spot.longitude }}
               initialZoom={DETAIL_ZOOM}
               interactiveSpots={false}
+              interactive={false}
               onReady={undefined}
               style={styles.miniMap}
             />

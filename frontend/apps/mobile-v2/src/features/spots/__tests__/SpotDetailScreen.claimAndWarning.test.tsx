@@ -47,7 +47,13 @@ jest.mock('@tanstack/react-query', () => {
   };
 });
 
-jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+const mockMapProps: Record<string, unknown>[] = [];
+jest.mock('@/features/map/MapSurface', () => ({
+  MapSurface: (props: Record<string, unknown>) => {
+    mockMapProps.push(props);
+    return null;
+  },
+}));
 jest.mock('@/features/spots/SpotActions', () => {
   const { Pressable, Text } = jest.requireActual('react-native');
   return {
@@ -243,4 +249,10 @@ describe('SpotDetailScreen for the driver who claimed the spot', () => {
     fireEvent.press(getByText('mock-claim'));
     getByText(tr['spot.claimed.cta']);
   });
+});
+
+it('shows the place on a map that cannot be dragged away from its pin', () => {
+  mockSpot.mockReturnValue(spot());
+  renderWithProviders(<SpotDetailScreen />);
+  expect(mockMapProps.at(-1)).toMatchObject({ interactive: false });
 });

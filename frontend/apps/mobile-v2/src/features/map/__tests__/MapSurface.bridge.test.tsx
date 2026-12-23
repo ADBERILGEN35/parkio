@@ -325,3 +325,11 @@ describe('MapSurface bridge readiness', () => {
     expect(mockWebViewProps?.source.html.includes("post({ type: 'move'")).toBe(true);
   });
 });
+
+/** MM-17: a pin drawn over the map stays on its place only while the map cannot be moved. */
+it('builds a map that takes no gestures when asked to, and a movable one otherwise', () => {
+  renderSurface();
+  expect(mockWebViewProps?.source.html).toMatch(/interactive: true,/);
+  renderSurface({ interactive: false });
+  expect(mockWebViewProps?.source.html).toMatch(/interactive: false,/);
+});
