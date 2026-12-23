@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { AccountNotVerifiedError } from '@parkio/api-client';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -107,6 +108,26 @@ describe('verification resend cooldown', () => {
     renderWithProviders(<CheckEmailScreen />);
     await advanceSeconds(90);
     expect(resendButton()).toBeDisabled();
+  });
+
+  // MC-07: Android stops timers in the background, where the person reads the mail.
+  it('goes by the clock when the app comes back from the mail app', async () => {
+    let onChange: (state: AppStateStatus) => void = () => undefined;
+    const listen = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      onChange = listener as typeof onChange;
+      return { remove: jest.fn() } as never;
+    });
+    renderWithProviders(<CheckEmailScreen />);
+    await advanceSeconds(60);
+    await act(async () => {
+      fireEvent.press(resendButton());
+    });
+    expect(resendButton()).toBeDisabled();
+
+    jest.setSystemTime(Date.now() + 5 * 60_000);
+    act(() => onChange('active'));
+    expect(resendButton()).toBeEnabled();
+    listen.mockRestore();
   });
 
   it('sends no second request from sign-in inside the cooldown', async () => {
