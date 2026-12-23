@@ -153,7 +153,7 @@ export const tr = {
     'Tek bir fotoğraf yeter. Konum verisi (EXIF) sunucuda silinir; topluluk doğruladıkça sinyal güçlenir.',
   'onboarding.slide3.title': 'Katkı yapın, seviye atlayın',
   'onboarding.slide3.body':
-    'Yer paylaştıkça ve doğruladıkça puan kazanır, sıralamada yükselirsiniz.',
+    'Park yeri paylaştıkça ve doğruladıkça puan kazanır, sıralamada yükselirsiniz.',
   'onboarding.permission.location.title': 'Konum',
   'onboarding.permission.location.body':
     'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken.',
