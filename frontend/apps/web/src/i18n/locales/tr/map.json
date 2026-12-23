@@ -267,6 +267,12 @@
     "activeAria": "Aktif park oturumu, {{duration}} süredir park edilmiş",
     "elapsed": "{{duration}} süredir park edilmiş",
     "elapsedAria": "Geçen park süresi {{duration}}",
+    "duration": {
+      "underMinute": "1 dk’dan az",
+      "minutes": "{{minutes}} dk",
+      "hours": "{{hours}} sa",
+      "hoursMinutes": "{{hours}} sa {{minutes}} dk"
+    },
     "findMyCar": "Arabamı bul",
     "findMyCarAria": "Arabamı bul: haritayı park ettiğiniz araca ortalayın",
     "recenterAria": "Haritayı park edilen araca yeniden ortala",

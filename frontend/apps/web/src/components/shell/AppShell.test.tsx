@@ -107,7 +107,7 @@ describe('AppShell parking bar (D-P18)', () => {
     act(() => {
       queryClient.setQueryData(parkingKeys.activeSession(), parked);
     });
-    const back = await screen.findByRole('link', { name: /^Parked for 1:05:0\d.*Show on map$/ });
+    const back = await screen.findByRole('link', { name: /^Parked for 1 hr 5 min.*Show on map$/ });
     expect(screen.getByRole('main')).toContainElement(back);
 
     await userEvent.setup().click(back);

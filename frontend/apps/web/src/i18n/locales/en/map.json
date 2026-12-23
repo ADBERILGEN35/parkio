@@ -267,6 +267,12 @@
     "activeAria": "Active parking session, parked for {{duration}}",
     "elapsed": "Parked for {{duration}}",
     "elapsedAria": "Elapsed parking time {{duration}}",
+    "duration": {
+      "underMinute": "under 1 min",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} hr",
+      "hoursMinutes": "{{hours}} hr {{minutes}} min"
+    },
     "findMyCar": "Find my car",
     "findMyCarAria": "Find my car: center the map on your parked car",
     "recenterAria": "Recenter map on parked car",

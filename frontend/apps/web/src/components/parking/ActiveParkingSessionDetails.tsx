@@ -4,7 +4,7 @@ import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { claimUndoTime } from '@/data/parking/claimUndo';
-import { formatElapsedFromStartedAt } from '@/lib/parkingSessionElapsed';
+import { elapsedText } from '@/lib/parkingSessionElapsed';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 import { useActiveParkingSessionActions } from './useActiveParkingSessionActions';
 import { useNowTicker } from './useNowTicker';
@@ -44,7 +44,7 @@ export function ActiveParkingSessionDetails({
 }: ActiveParkingSessionDetailsProps) {
   const { t } = useTranslation('map');
   const now = useNowTicker(session.status === 'ACTIVE');
-  const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
+  const elapsed = elapsedText(session.startedAt, now, t);
   const sourceKey = sourceLabelKey(session.parkingSource);
   // Shown and asked by this device's clock; what a cancel does is the server's answer.
   const undoTime = claimUndoTime(session.claimUndoableUntil, now);
@@ -395,7 +395,7 @@ export function ActiveParkingBar({ session }: { session: ParkingSessionResponse 
     >
       <Icon name="directions_car" className="text-[20px] leading-none text-primary" filled />
       <span className="min-w-0 flex-1 tabular-nums">
-        {t('parkingSession.elapsed', { duration: formatElapsedFromStartedAt(session.startedAt, now) })}
+        {t('parkingSession.elapsed', { duration: elapsedText(session.startedAt, now, t) })}
       </span>{' '}
       <span className="shrink-0 font-semibold text-primary">{t('preview.showOnMap')}</span>
     </Link>
