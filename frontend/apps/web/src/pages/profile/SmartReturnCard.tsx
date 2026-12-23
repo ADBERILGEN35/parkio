@@ -795,7 +795,7 @@ function HomeLocationField({
             <Icon name="home" className="text-[1.125rem] leading-none text-primary" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-body-md font-medium text-on-surface">{label || t('smartReturn.savedArea')}</span>
+            <span className="block truncate tight:whitespace-normal text-body-md font-medium text-on-surface">{label || t('smartReturn.savedArea')}</span>
             {stored ? (
               <span className="flex items-center gap-xs text-label-sm text-secondary">
                 <Icon name="check" className="text-[0.875rem] leading-none" />

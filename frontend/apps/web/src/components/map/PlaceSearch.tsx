@@ -16,6 +16,7 @@ import {
   type AutocompleteStatus,
   type PlaceSearchFn,
 } from '@/lib/usePlaceAutocomplete';
+import { scrollIntoList } from './scrollIntoList';
 
 export interface PlaceSearchProps {
   /** Visible field label (also the accessible name). */
@@ -99,6 +100,8 @@ export function PlaceSearch({
   const [query, setQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  /** The arrow keys chose the highlighted option, not the mouse: the list scrolls to it. */
+  const keyMovedRef = useRef(false);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -116,6 +119,13 @@ export function PlaceSearch({
       onInteractionChange?.(false);
     };
   }, [onInteractionChange]);
+
+  const highlightedId = highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined;
+  useEffect(() => {
+    if (!keyMovedRef.current || !highlightedId) return;
+    keyMovedRef.current = false;
+    scrollIntoList(document.getElementById(highlightedId));
+  }, [highlightedId]);
 
   const closeDropdown = () => {
     setDropdownOpen(false);
@@ -171,10 +181,12 @@ export function PlaceSearch({
       if (suggestions.length === 0) return;
       event.preventDefault();
       setDropdownOpen(true);
+      keyMovedRef.current = true;
       setHighlightedIndex((index) => (index + 1) % suggestions.length);
     } else if (event.key === 'ArrowUp') {
       if (suggestions.length === 0) return;
       event.preventDefault();
+      keyMovedRef.current = true;
       setHighlightedIndex((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
     } else if (event.key === 'Enter') {
       if (showDropdown && highlightedIndex >= 0 && suggestions[highlightedIndex]) {
@@ -231,7 +243,7 @@ export function PlaceSearch({
             aria-controls={listShown ? listboxId : undefined}
             aria-autocomplete="list"
             aria-label={compact ? resolvedLabel : undefined}
-            aria-activedescendant={highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined}
+            aria-activedescendant={highlightedId}
             className={
               compact
                 ? cn(
@@ -349,7 +361,8 @@ function SuggestionsDropdown({
                 role="option"
                 aria-selected={index === highlightedIndex}
                 onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => onHover(index)}
+                // Not `enter`: a list that scrolls under a resting mouse would take the highlight along.
+                onMouseMove={() => onHover(index)}
                 onClick={() => onSelect(result)}
                 className={cn(
                   'flex w-full cursor-pointer flex-col items-start gap-0 px-md py-sm text-left transition-colors',

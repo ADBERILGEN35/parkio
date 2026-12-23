@@ -340,6 +340,18 @@ test.describe('public Explore in little room', () => {
         lines.filter((line) => line.scrollHeight > line.clientHeight + 1).map((line) => line.textContent),
       );
       expect(cut).toEqual([]);
+      // The arrow keys keep the highlighted one in view, with the mouse resting over the list too.
+      await options.first().hover();
+      for (const index of [1, 2, 3, 4]) {
+        await field.press('ArrowDown');
+        await expect(options.nth(index)).toHaveAttribute('aria-selected', 'true');
+        await expect(options.nth(index)).toBeInViewport({ ratio: 0.95 });
+      }
+      await page.waitForTimeout(300);
+      await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+      for (let press = 0; press < 4; press += 1) await field.press('ArrowUp');
+      await expect(options.first()).toBeInViewport({ ratio: 0.95 });
+
       // The wheel reaches the last one, and a press on it lands: no script scrolls for the reader.
       await options.first().hover();
       await page.mouse.wheel(0, 1_000);
