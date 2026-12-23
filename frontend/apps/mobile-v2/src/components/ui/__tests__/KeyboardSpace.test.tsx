@@ -22,7 +22,7 @@ describe('forms and the Android keyboard', () => {
     (StyleSheet.flatten(screen.getByTestId(testID).props.style).paddingBottom as number | undefined) ?? 0;
 
   /** The form's area is 700 high from y = 60; the keyboard then covers everything below y = 500. */
-  async function openKeyboard(testID = 'keyboard-space') {
+  async function openKeyboard(testID = 'keyboard-space', event = 'keyboardDidShow') {
     await act(async () => {
       fireEvent(screen.getByTestId(testID), 'layout', {
         persist: () => undefined,
@@ -30,7 +30,7 @@ describe('forms and the Android keyboard', () => {
       });
     });
     await act(async () => {
-      DeviceEventEmitter.emit('keyboardDidShow', {
+      DeviceEventEmitter.emit(event, {
         duration: 0,
         easing: 'keyboard',
         endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 },
@@ -98,6 +98,33 @@ describe('forms and the Android keyboard', () => {
     );
     await openKeyboard();
     expect(roomOf()).toBe(0);
+  });
+
+  /** These screens have no scroll view that makes the room on iOS: the area does it there too. */
+  it.each([
+    [
+      'AuthScreen',
+      'keyboard-space',
+      () => (
+        <AuthScreen title="Sign in">
+          <TextInput />
+        </AuthScreen>
+      ),
+    ],
+    [
+      'Sheet',
+      'sheet-host',
+      () => (
+        <Sheet visible onClose={() => undefined}>
+          <TextInput />
+        </Sheet>
+      ),
+    ],
+  ])('%s ends above the keyboard on iOS', async (_name, testID, render) => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    renderWithProviders(render());
+    await openKeyboard(testID, 'keyboardWillShow');
+    expect(roomOf(testID)).toBe(260);
   });
 
   /** `automaticallyAdjustKeyboardInsets` exists on iOS only: alone it leaves Android covered. */
