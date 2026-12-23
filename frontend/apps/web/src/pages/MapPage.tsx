@@ -74,6 +74,7 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { focusIsLost } from '@/lib/focusIsLost';
@@ -1787,11 +1788,12 @@ function MapView({
   );
   const selectedMapAnnouncement = useMemo(() => {
     if (selectionOrigin === 'map' && selectedMunicipalFacility) {
+      const municipal = hasMunicipalSource(selectedMunicipalFacility);
       const name =
         selectedMunicipalFacility.displayName?.trim() ||
         selectedMunicipalFacility.addressText?.trim() ||
-        t('municipal.unnamedFacility');
-      return t('mapSelection.municipal', { name });
+        t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
+      return t(municipal ? 'mapSelection.municipal' : 'mapSelection.carPark', { name });
     }
     if (selectionOrigin === 'map' && selectedSpot) {
       const address =

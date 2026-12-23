@@ -56,6 +56,9 @@ export function ActiveParkingSessionDetails({
   const keepStaleLeaveRef = useRef<HTMLButtonElement>(null);
   const keepCompleteRef = useRef<HTMLButtonElement>(null);
   const keepCancelRef = useRef<HTMLButtonElement>(null);
+  const alreadyLeftRef = useRef<HTMLButtonElement>(null);
+  const leaveRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   // While the confirmed leave completes, the leave panel stays (busy) instead of the first question.
   const showStaleConfirm =
@@ -161,6 +164,7 @@ export function ActiveParkingSessionDetails({
                   : t('parkingSession.stale.stillParked')}
               </Button>
               <Button
+                ref={alreadyLeftRef}
                 type="button"
                 variant="secondary"
                 className="min-w-0 flex-1"
@@ -183,6 +187,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepStaleLeaveRef}
+            returnFocusRef={alreadyLeftRef}
           >
             <p id={staleLeaveBodyId} className="m-0 text-label-sm font-medium text-on-surface-variant">
               {t('parkingSession.stale.leaveBody')}
@@ -264,6 +269,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCompleteRef}
+            returnFocusRef={leaveRef}
           >
             <p id={completeBodyId} className="m-0 text-label-sm font-medium text-on-surface">
               {t('parkingSession.complete.confirmBody')}
@@ -294,6 +300,7 @@ export function ActiveParkingSessionDetails({
           </InlineConfirmPanel>
         ) : showStaleConfirm || showStaleLeaveConfirm || showCancelConfirm ? null : (
           <Button
+            ref={leaveRef}
             type="button"
             variant="outline"
             className="w-full"
@@ -315,6 +322,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCancelRef}
+            returnFocusRef={cancelRef}
           >
             <p
               id={cancelBodyId}
@@ -365,6 +373,7 @@ export function ActiveParkingSessionDetails({
               </p>
             ) : null}
             <Button
+              ref={cancelRef}
               type="button"
               variant="ghost"
               className="w-full text-on-surface-variant"

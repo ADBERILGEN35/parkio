@@ -194,6 +194,22 @@ describe('ActiveParkingSessionDetails', () => {
     expect(completeCalls).toBe(0);
   });
 
+  it.each([
+    ['active-parking-leave', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-cancel', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-already-left', '2026-07-24T10:00:00.000Z'],
+  ])('gives the keyboard back to %s when its question is closed (WM-19)', async (trigger, confirmedAt) => {
+    renderCard({ ...session, startedAt: confirmedAt, lastConfirmedAt: confirmedAt });
+    const user = userEvent.setup();
+
+    (await screen.findByTestId(trigger)).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId(trigger)).toHaveFocus());
+  });
+
   it('completes exactly once and writes null into the active cache', async () => {
     let completeCalls = 0;
     server.use(

@@ -544,6 +544,7 @@ describe('PublicExplorePage', () => {
     await userEvent.click(screen.getByTestId('municipal-facility-marker'));
     const preview = await screen.findByTestId('selected-municipal-facility-preview');
     expect(preview).toHaveTextContent('Alsancak roadside sample');
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Municipal parking');
     expect(screen.getByTestId('municipal-access-restriction')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-occupancy-status')).toBeInTheDocument();
     await userEvent.click(screen.getByTestId('municipal-facility-view-details'));

@@ -32,7 +32,7 @@
   "searchThisArea": "Search this area",
   "searchPlaceholder": "Search Parkio",
   "placeSearchLabel": "Search location",
-  "placeSearchPlaceholder": "Search street, neighborhood, or place...",
+  "placeSearchPlaceholder": "Street or place",
   "locateAria": "Use my location",
   "zoomIn": "Zoom in",
   "zoomOut": "Zoom out",
@@ -42,6 +42,7 @@
   "mapSelection": {
     "community": "Selected community spot: {{address}}",
     "municipal": "Selected municipal facility: {{name}}",
+    "carPark": "Selected car park: {{name}}",
     "parkedCar": "Selected parked car location"
   },
   "layers": {
@@ -156,7 +157,8 @@
     "mapTitle": "Map",
     "markerTitle": "Map marker",
     "toggleAttribution": "Show or hide the map credits",
-    "mapFeedback": "Improve this map"
+    "mapFeedback": "Improve this map",
+    "twoFingers": "Use two fingers to move the map"
   },
   "municipal": {
     "inventoryLabel": "Municipal parking",
@@ -249,7 +251,6 @@
       "openInMapsA11y": "Open in maps: opens the facility's location in an external maps app, in a new tab",
       "openInMapsExternal": "Opens in a new tab",
       "locationUnavailable": "Location isn't available for this facility.",
-      "mapUnavailable": "Map couldn't be loaded. Facility details remain available.",
       "mapAria": "Map of municipal parking facility: {{name}}"
     },
     "freshness": {

@@ -9,6 +9,7 @@ import {
   isValidLatLng,
 } from './mapConfig';
 import { Recenter } from './Recenter';
+import { SpotPin } from './SpotPin';
 import { useMapLibreLocale } from './useMapLibreLocale';
 
 /** A place to show; a new `requestKey` goes there again, also after the user moved the map. */
@@ -60,7 +61,11 @@ export function MapPicker({
       onClick={(event) => onPick(event.lngLat.lat, wrapLongitude(event.lngLat.lng))}
       style={{ height, width: '100%', borderRadius: '0.5rem' }}
     >
-      {marker ? <Marker longitude={marker.lng} latitude={marker.lat} anchor="bottom" /> : null}
+      {marker ? (
+        <Marker longitude={marker.lng} latitude={marker.lat} anchor="center">
+          <SpotPin />
+        </Marker>
+      ) : null}
       {target ? (
         <Recenter
           lat={target.lat}

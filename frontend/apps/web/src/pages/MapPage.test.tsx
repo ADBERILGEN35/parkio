@@ -2864,7 +2864,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'stub-select-first-facility' }));
     expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
+    // The fixture's only source is OpenStreetMap.
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Car park');
   });
 
   it('sends explicit municipal radiusMeters=5000 without changing community radius query', async () => {
@@ -3449,7 +3450,12 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
     expect(screen.queryByTestId('selected-municipal-facility-preview')).not.toBeInTheDocument();
   });
 
-  it('announces marker-driven selection without repeating the same message for list selection', async () => {
+  it.each([
+    ['municipal facility: Announce Lot', { contributingSourceKeys: ['izmir-izum-otoparklar'] }],
+    // OpenStreetMap lists every kind of car park: the card does not call these municipal either.
+    ['car park: Announce Lot', { contributingSourceKeys: ['osm-geofabrik-turkey'] }],
+    ['car park: Car park', { contributingSourceKeys: ['osm-geofabrik-turkey'], displayName: null, addressText: null }],
+  ])('announces marker-driven selection without repeating the same message for list selection: %s', async (selected, facility) => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
       http.get(`${API_BASE}/parking/facilities/nearby`, () =>
@@ -3459,6 +3465,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
             displayName: 'Announce Lot',
             latitude: 38.42,
             longitude: 27.14,
+            ...facility,
           }),
         ]),
       ),
@@ -3473,7 +3480,7 @@ describe('MapPage dual-inventory layer visibility (WEB-MUNI-05)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'stub-select-first-facility' }));
     expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
-      'Selected municipal facility: Announce Lot',
+      `Selected ${selected}`,
     );
 
     await user.click(screen.getByTestId('municipal-facility-result'));

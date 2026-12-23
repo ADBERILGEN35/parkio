@@ -32,7 +32,7 @@
   "searchThisArea": "Bu alanda ara",
   "searchPlaceholder": "Parkio’da ara",
   "placeSearchLabel": "Konum ara",
-  "placeSearchPlaceholder": "Sokak, mahalle veya yer arayın...",
+  "placeSearchPlaceholder": "Sokak veya yer",
   "locateAria": "Konumumu kullan",
   "zoomIn": "Yakınlaştır",
   "zoomOut": "Uzaklaştır",
@@ -42,6 +42,7 @@
   "mapSelection": {
     "community": "Seçilen topluluk park yeri: {{address}}",
     "municipal": "Seçilen belediye tesisi: {{name}}",
+    "carPark": "Seçilen otopark: {{name}}",
     "parkedCar": "Seçilen park edilmiş araç konumu"
   },
   "layers": {
@@ -156,7 +157,8 @@
     "mapTitle": "Harita",
     "markerTitle": "Harita işaretçisi",
     "toggleAttribution": "Harita kaynaklarını göster veya gizle",
-    "mapFeedback": "Bu haritayı iyileştir"
+    "mapFeedback": "Bu haritayı iyileştir",
+    "twoFingers": "Haritayı kaydırmak için iki parmağınızı kullanın"
   },
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",
@@ -249,7 +251,6 @@
       "openInMapsA11y": "Haritalarda aç: tesisin konumu harici harita uygulamasında, yeni sekmede açılır",
       "openInMapsExternal": "Yeni sekmede açılır",
       "locationUnavailable": "Bu tesis için konum kullanılamıyor.",
-      "mapUnavailable": "Harita yüklenemedi. Tesis ayrıntıları kullanılabilir durumda kalır.",
       "mapAria": "Belediye otopark tesisi haritası: {{name}}"
     },
     "freshness": {

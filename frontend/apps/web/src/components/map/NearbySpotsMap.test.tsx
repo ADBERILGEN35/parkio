@@ -98,6 +98,9 @@ describe('NearbySpotsMap', () => {
         'Marker.Title': 'Harita işaretçisi',
         'AttributionControl.ToggleAttribution': 'Harita kaynaklarını göster veya gizle',
         'AttributionControl.MapFeedback': 'Bu haritayı iyileştir',
+        'CooperativeGesturesHandler.MobileHelpText': 'Haritayı kaydırmak için iki parmağınızı kullanın',
+        'CooperativeGesturesHandler.WindowsHelpText': 'Haritayı kaydırmak için iki parmağınızı kullanın',
+        'CooperativeGesturesHandler.MacHelpText': 'Haritayı kaydırmak için iki parmağınızı kullanın',
       });
     } finally {
       await withLocale('en');

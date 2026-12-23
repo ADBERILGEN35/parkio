@@ -363,6 +363,84 @@ test.describe('Mobile layout integrity', () => {
     expect(short).toEqual([]);
   });
 
+  test('the buttons of a parking history row keep their words in one line, inside the button', async ({ page }) => {
+    await page.route('**/api/v1/parking/sessions/history**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: '0b8f6c3a-0000-0000-0000-0000000000a1',
+              status: 'COMPLETED',
+              parkingSource: 'MANUAL',
+              latitude: 38.42,
+              longitude: 27.14,
+              startedAt: '2026-06-11T09:00:00Z',
+              endedAt: '2026-06-11T10:00:00Z',
+              estimatedFee: null,
+              lastConfirmedAt: null,
+              completionType: 'MANUAL',
+            },
+          ],
+          nextCursor: null,
+        }),
+      }),
+    );
+    await login(page);
+    await page.goto('/profile?section=parking-history');
+    const row = page.getByTestId('parking-history-open-maps').locator('..');
+    await expect(row).toBeVisible();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 740 });
+      const wrong = await row.getByRole('button').evaluateAll((buttons) =>
+        buttons
+          .map((button) => {
+            const words = document.createRange();
+            words.selectNodeContents(button);
+            const inside = words.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return { name: button.textContent, lines: inside.height, left: inside.left - box.left, right: box.right - inside.right };
+          })
+          .filter(({ lines, left, right }) => lines > 24 || left < 8 || right < 8),
+      );
+      expect(wrong, `${width} px`).toEqual([]);
+      await assertNoDocumentOverflow(page);
+    }
+  });
+
+  test('the text links of the own spots are at least 24 px high', async ({ page }) => {
+    const spot = {
+      id: '0b8f6c3a-0000-0000-0000-000000000010',
+      ownerUserId: USER_ID,
+      latitude: 38.42,
+      longitude: 27.14,
+      addressText: 'Test Street 1',
+      suitableVehicleTypes: ['ANY'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      createdAt: '2026-06-11T09:00:00Z',
+      updatedAt: '2026-06-11T09:00:00Z',
+      expiresAt: '2999-01-01T00:00:00Z',
+    };
+    await page.route('**/api/v1/parking/my-spots**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { ...spot, status: 'ACTIVE' },
+          { ...spot, id: '0b8f6c3a-0000-0000-0000-000000000012', status: 'REVIEW_FAILED', expiresAt: null },
+        ]),
+      }),
+    );
+    await login(page);
+    await page.goto('/my-spots');
+    const links = page.locator('main li a');
+    await expect(links).toHaveCount(4);
+    const heights = await links.evaluateAll((all) => all.map((link) => link.getBoundingClientRect().height));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+  });
+
   test('notification filters stay in sight without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

@@ -12,6 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { hasMunicipalSource } from '@/lib/carParkKind';
+import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSpacesText } from '@/lib/municipalOccupancyText';
@@ -56,10 +58,11 @@ export function SelectedMunicipalFacilityPreview({
   const { t } = useTranslation('map');
   const { search: mapSearch } = useLocation();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const dataSourceLabels = municipalDataSourceLabels(facility);
@@ -73,7 +76,7 @@ export function SelectedMunicipalFacilityPreview({
   return (
     <div
       role="group"
-      aria-label={t('municipal.previewAria', { name: title })}
+      aria-label={municipal ? t('municipal.previewAria', { name: title }) : title}
       data-testid="selected-municipal-facility-preview"
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-secondary/15',
@@ -91,8 +94,8 @@ export function SelectedMunicipalFacilityPreview({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-sm">
             <div className="min-w-0">
-              <SoftBadge tone="success" icon="garage" className="mb-xs">
-                {t('municipal.inventoryLabel')}
+              <SoftBadge tone="success" icon="garage" className="mb-xs" data-testid="facility-kind">
+                {t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet')}
               </SoftBadge>
               <p
                 className="m-0 line-clamp-2 text-body-md font-semibold text-on-surface"
@@ -171,7 +174,7 @@ export function SelectedMunicipalFacilityPreview({
                   ? municipalSpacesText(facility, t)
                   : occupancyKind === 'stale_live' && facility.capacityTotal != null
                     ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                        capacity: facility.capacityTotal,
+                        capacity: formatNumber(facility.capacityTotal),
                       })}`
                     : t(`municipal.${availabilityCopyKey}`)}
               </dd>
