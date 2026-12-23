@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 import { API_BASE, server } from '@/test/server';
 import {
@@ -34,6 +34,9 @@ const mapRenders = vi.hoisted(
       topOverlayRef?: { current: HTMLElement | null };
       recenterRequest?: number;
       frameRevision?: string;
+      framePoints?: Array<{ lat: number; lng: number }>;
+      frameEnabled?: boolean;
+      frameMaxZoom?: number;
       showFloatingControls?: boolean;
       tileNoticeTarget?: HTMLElement | null;
       municipalFreshnessClock?: { nowMs: number; receivedAtMs: number };
@@ -70,7 +73,12 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     center: { lat: number; lng: number };
     zoom?: number;
     recenterRequest?: number;
-    discoveryFrame?: { revision: string };
+    discoveryFrame?: {
+      revision: string;
+      points: Array<{ lat: number; lng: number }>;
+      enabled: boolean;
+      maxZoom?: number;
+    };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
     onLocate?: () => void;
@@ -92,6 +100,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       topOverlayRef,
       recenterRequest,
       frameRevision: discoveryFrame?.revision,
+      framePoints: discoveryFrame?.points,
+      frameEnabled: discoveryFrame?.enabled,
+      frameMaxZoom: discoveryFrame?.maxZoom,
       showFloatingControls,
       tileNoticeTarget,
       municipalFreshnessClock,
@@ -129,6 +140,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         onClick={() => onViewCenterChange?.({ lat: 38.4600004, lng: 27.2200004 }, 4_000, true)}
       >
         User drags the map
+      </button>
+      <button
+        type="button"
+        data-testid="user-drags-far"
+        onClick={() => onViewCenterChange?.({ lat: 38.5, lng: 27.3 }, 4_000, true)}
+      >
+        User drags the map far
       </button>
       {/* Stands in for the user panning the map to Ankara: MapLibre reports the settled view. */}
       <button
@@ -210,12 +228,12 @@ function discoveryResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function grantedPosition(lat: number, lng: number): GeolocationPosition {
+function grantedPosition(lat: number, lng: number, accuracy = 10): GeolocationPosition {
   return {
     coords: {
       latitude: lat,
       longitude: lng,
-      accuracy: 10,
+      accuracy,
       altitude: null,
       altitudeAccuracy: null,
       heading: null,
@@ -485,6 +503,8 @@ describe('PublicExplorePage', () => {
       '2 parking facilities',
     );
     expect(screen.getByTestId('municipal-hidden-teaser')).toHaveTextContent('+5 more');
+    // At least 24 px high, as WCAG 2.5.8 asks of a target (X-17).
+    expect(screen.getByTestId('municipal-hidden-teaser')).toHaveClass('min-h-6');
     expect(screen.getAllByTestId('municipal-facility-marker')).toHaveLength(2);
   });
 
@@ -624,6 +644,36 @@ describe('PublicExplorePage', () => {
     );
   });
 
+  it.each([
+    ['takes too long', { code: 3 }, 'We could not determine your location. You can search manually.'],
+    ['cannot be found', { code: 2 }, 'We could not determine your location. You can search manually.'],
+    ['is refused', { code: 1 }, 'Location permission was not granted. You can search manually.'],
+  ])('says why there is no position when it %s (WM-10)', async (_, failure, message) => {
+    getCurrentPosition.mockImplementation((_success: PositionCallback, error?: PositionErrorCallback) => {
+      error?.({ ...failure, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError);
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByTestId('map-floating-locate'));
+
+    expect(await screen.findByTestId('public-explore-location-feedback')).toHaveTextContent(message);
+  });
+
+  it('says when the browser has no location service (WM-10)', async () => {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByTestId('map-floating-locate'));
+
+    expect(await screen.findByTestId('public-explore-location-feedback')).toHaveTextContent(
+      'Geolocation is not available in this browser. You can search manually.',
+    );
+  });
+
   it('fans out the municipal markers on /explore, below the search and discovery stack', async () => {
     server.use(
       http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
@@ -721,6 +771,249 @@ describe('PublicExplorePage', () => {
     expect(located.lng).toBe('27.2');
     expect(Number(located.limit)).toBeLessThanOrEqual(6);
     expect(Number(located.radiusMeters)).toBeLessThanOrEqual(5000);
+  });
+
+  it.each([
+    [5_000, 12, true],
+    [1_000, 15, false],
+    [30, 15, false],
+  ])('shows a position known to %d m at zoom %d and says when it is only approximate (WM-22)', async (accuracy, zoom, said) => {
+    getCurrentPosition.mockImplementation((success: PositionCallback) => {
+      success(grantedPosition(38.45, 27.2, accuracy));
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await screen.findByTestId('public-explore-map');
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+
+    await waitFor(() => expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 }));
+    expect(mapRenders.at(-1)).toMatchObject({ zoom, frameMaxZoom: zoom });
+    const feedback = screen.queryByTestId('public-explore-location-feedback');
+    if (!said) {
+      expect(feedback).not.toBeInTheDocument();
+      return;
+    }
+    expect(feedback).toHaveTextContent(
+      'Your location is only approximate. Search for a place for more accurate results.',
+    );
+
+    // It speaks of the search around the position only.
+    await userEvent.click(screen.getByTestId('user-drags-map'));
+    await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+    expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+    expect(mapRenders.at(-1)?.frameMaxZoom).toBeUndefined();
+  });
+
+  it('goes back to an approximate position at city level when the destination is cleared (WM-22)', async () => {
+    getCurrentPosition.mockImplementation((success: PositionCallback) => {
+      success(grantedPosition(38.45, 27.2, 5_000));
+    });
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+      http.get(`${API_BASE}/public/geocoding/search`, () =>
+        HttpResponse.json({
+          results: [
+            { id: 'dest-1', displayName: 'Forum Bornova', primary: 'Forum Bornova', secondary: 'Bornova, İzmir', lat: 38.46, lng: 27.22 },
+          ],
+        }),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await screen.findByTestId('public-explore-map');
+    await userEvent.click(screen.getByTestId('map-floating-locate'));
+    await screen.findByTestId('public-explore-location-feedback');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum');
+    await userEvent.click(await screen.findByRole('option', { name: /Forum Bornova/ }));
+    expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('place-search-clear'));
+
+    expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.45, lng: 27.2 }, zoom: 12, frameMaxZoom: 12 });
+  });
+
+  describe('while locate waits for its answer (WM-2)', () => {
+    async function pressLocateAndWait() {
+      const answer: { fix: () => Promise<void>; fail: () => Promise<void> } = {
+        fix: () => Promise.resolve(),
+        fail: () => Promise.resolve(),
+      };
+      getCurrentPosition.mockImplementation((success: PositionCallback, error?: PositionErrorCallback) => {
+        answer.fix = () => act(async () => success(grantedPosition(38.45, 27.2)));
+        answer.fail = () =>
+          act(async () =>
+            error?.({ code: 2, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError),
+          );
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+        http.get(`${API_BASE}/public/geocoding/search`, () =>
+          HttpResponse.json({
+            results: [
+              {
+                id: 'dest-1',
+                displayName: 'Forum Bornova',
+                primary: 'Forum Bornova',
+                secondary: 'Bornova, İzmir',
+                lat: 38.46,
+                lng: 27.22,
+              },
+            ],
+          }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-map');
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      expect(screen.getByTestId('map-floating-locate')).toBeDisabled();
+      return answer;
+    }
+
+    it('keeps the destination the visitor chose meanwhile, and the button works again', async () => {
+      const answer = await pressLocateAndWait();
+      await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum');
+      await userEvent.click(await screen.findByRole('option', { name: /Forum Bornova/ }));
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
+
+      await answer.fix();
+
+      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
+      expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('Forum Bornova');
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
+
+      // The next press is a new question.
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('');
+    });
+
+    it('leaves the text and the list of a search the visitor is typing when the position comes', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'For');
+      // Some browsers leave the focus in the field when a button is pressed.
+      fireEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.keyboard('um');
+      await screen.findByRole('option', { name: /Forum Bornova/ });
+
+      await answer.fix();
+
+      expect(field).toHaveValue('Forum');
+      expect(field).toHaveFocus();
+      expect(screen.getByRole('option', { name: /Forum Bornova/ })).toBeInTheDocument();
+    });
+
+    it('leaves the list open that the visitor went back to when the position comes', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum');
+      await screen.findByRole('option', { name: /Forum Bornova/ });
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.click(field);
+
+      await answer.fix();
+
+      expect(field).toHaveFocus();
+      expect(screen.getByRole('option', { name: /Forum Bornova/ })).toBeInTheDocument();
+    });
+
+    it('takes the answer of a text typed before the button and searched after it', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum');
+      fireEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.keyboard('{Enter}');
+
+      await answer.fix();
+      expect(field).toHaveValue('Forum');
+      answerSearch();
+
+      expect(await screen.findByTestId('destination-marker')).toHaveTextContent('Forum');
+    });
+
+    it('takes the single answer of a search typed after the button was pressed, also after the position', async () => {
+      const answer = await pressLocateAndWait();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum{Enter}');
+
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+      expect(field).toHaveValue('Forum');
+      expect(field).toHaveFocus();
+
+      answerSearch();
+      expect(await screen.findByTestId('destination-marker')).toHaveTextContent('Forum');
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
+    });
+
+    it('drops the single answer of a search typed before the button was pressed (WM-17)', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      await userEvent.type(screen.getByRole('combobox', { name: 'Search destination' }), 'Forum{Enter}');
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+
+      answerSearch();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+    });
+
+    it('says nothing about a position that fails after "Search this area"', async () => {
+      const answer = await pressLocateAndWait();
+      await userEvent.click(screen.getByTestId('user-drags-map'));
+      await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+
+      await answer.fail();
+
+      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
+    });
   });
 
   it('sends the map back and frames it again when locate finds the position it already had', async () => {
@@ -941,6 +1234,38 @@ describe('PublicExplorePage', () => {
       expect(summary).toHaveTextContent('1 parking facility');
       expect(screen.getByTestId('public-explore-retry-status')).toHaveTextContent('Parking data loaded.');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the list of a failed map, and says the data may be old, when a refresh fails (WM-8)', async () => {
+      let available = true;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          available
+            ? HttpResponse.json(discoveryResponse())
+            : HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }),
+        ),
+      );
+      const user = userEvent.setup();
+      const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('fail-map-style'));
+      expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
+
+      available = false;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: ['public-explore'] });
+      });
+
+      const alert = await screen.findByTestId('public-explore-query-error');
+      expect(alert).toHaveTextContent("Couldn't refresh the results. They may be out of date.");
+      expect(alert).not.toHaveTextContent('temporarily unavailable');
+      expect(screen.getByRole('list')).toHaveTextContent(facility.displayName);
+
+      // The retry keeps its focus rules (CL-F20): the results take it once they are there.
+      available = true;
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.getByTestId('public-explore-list-fallback')).toHaveFocus());
+      expect(screen.queryByTestId('public-explore-query-error')).not.toBeInTheDocument();
     });
 
     // Review R2-N2: a failed Retry must not leave a pending focus move for a later, unrelated load.
@@ -1168,6 +1493,170 @@ describe('PublicExplorePage', () => {
     });
   });
 
+  describe('when a refresh brings other car parks (WM-16)', () => {
+    const at = (item: typeof facility) => ({ lat: item.latitude, lng: item.longitude });
+
+    async function openAndRefresh(before: unknown[], after: unknown[], beforeRefresh?: () => Promise<void>) {
+      let facilities = before;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse({ facilities }))),
+      );
+      mapRenders.length = 0;
+      const { runtime } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await waitFor(() => expect(screen.queryByTestId('public-explore-loading')).not.toBeInTheDocument());
+      await beforeRefresh?.();
+      const first = mapRenders.at(-1)!;
+      facilities = after;
+      await act(async () => {
+        await runtime.queryClient.refetchQueries({ queryKey: ['public-explore'] });
+      });
+      await waitFor(() => expect(mapRenders.at(-1)!.municipalFacilities).toHaveLength(after.length));
+      return { first, last: mapRenders.at(-1)! };
+    }
+
+    it('gives the phone its map buttons back when the selected car park is gone, and leaves the camera', async () => {
+      const { first, last } = await openAndRefresh([facility], [farFacility], async () => {
+        await userEvent.click(await screen.findByTestId('municipal-facility-marker'));
+        expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
+        expect(mapRenders.at(-1)!.showFloatingControls).toBe(false);
+      });
+
+      expect(screen.queryByTestId('selected-municipal-facility-preview')).not.toBeInTheDocument();
+      expect(last.showFloatingControls).toBe(true);
+      expect(first).toMatchObject({ frameEnabled: true, framePoints: [at(facility)] });
+      expect(last).toMatchObject({ frameEnabled: true, framePoints: [at(facility)], frameRevision: first.frameRevision });
+    });
+
+    it('does not frame the first car park that only a refresh brings', async () => {
+      const { first, last } = await openAndRefresh([], [facility]);
+
+      expect(first.frameEnabled).toBe(false);
+      expect(last.frameEnabled).toBe(false);
+    });
+
+    it('frames the first answer of the next search, not the points of the one before', async () => {
+      const { last } = await openAndRefresh([facility], [facility, farFacility]);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [farFacility] }));
+        }),
+      );
+      await userEvent.click(screen.getByTestId('user-drags-map'));
+      await userEvent.click(await screen.findByTestId('public-explore-search-area'));
+      await screen.findByTestId('public-explore-loading');
+      expect(mapRenders.at(-1)!.frameEnabled).toBe(false);
+      // Moved on while the answer is awaited: the frame is the page's move, so the offer goes.
+      await userEvent.click(screen.getByTestId('user-drags-far'));
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
+
+      answer();
+
+      await waitFor(() => expect(mapRenders.at(-1)!.framePoints).toEqual([at(farFacility)]));
+      expect(mapRenders.at(-1)!.frameEnabled).toBe(true);
+      expect(mapRenders.at(-1)!.frameRevision).not.toBe(last.frameRevision);
+      expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('while the page stays open (WM-20)', () => {
+    /** Serves each answer in turn, then repeats the last one; `hold` keeps the next one back. */
+    function serveInTurn(...answers: Array<() => Response>) {
+      const feed = { calls: 0, hold: null as Promise<void> | null };
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          const answer = answers[Math.min(feed.calls, answers.length - 1)];
+          feed.calls += 1;
+          await feed.hold;
+          return answer();
+        }),
+      );
+      return feed;
+    }
+    const list = (...facilities: unknown[]) => () => HttpResponse.json(discoveryResponse({ facilities }));
+    const failure = () => HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('asks again after a minute, and shows the results before it until the answer is there', async () => {
+      const feed = serveInTurn(list(facility), list(facility, farFacility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const summary = await screen.findByTestId('public-explore-discovery-summary');
+      expect(summary).toHaveTextContent('1 parking facility');
+      let answer: () => void = () => undefined;
+      feed.hold = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(55_000));
+      expect(feed.calls).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      await waitFor(() => expect(feed.calls).toBe(2));
+
+      expect(screen.getByTestId('public-explore-discovery-summary')).toBe(summary);
+      expect(summary).toHaveTextContent('1 parking facility');
+      act(() => answer());
+      await waitFor(() => expect(summary).toHaveTextContent('2 parking facilities'));
+    });
+
+    it('does not say again that nothing is nearby', async () => {
+      const feed = serveInTurn(list());
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const empty = await screen.findByTestId('public-explore-empty');
+      let answer: () => void = () => undefined;
+      feed.hold = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      await waitFor(() => expect(feed.calls).toBe(2));
+
+      // The same element: a status that comes back is read out again.
+      expect(screen.getByTestId('public-explore-empty')).toBe(empty);
+      act(() => answer());
+    });
+
+    it('leaves the focus where the visitor has put it when the results come', async () => {
+      const feed = serveInTurn(failure, failure, list(facility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      const search = screen.getByRole('combobox', { name: 'Search destination' });
+      act(() => search.focus());
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+      expect(await screen.findByTestId('public-explore-discovery-summary')).toBeInTheDocument();
+      expect(feed.calls).toBe(3);
+      expect(search).toHaveFocus();
+    });
+
+    it('hands the focus of the Retry button to the results that came without it', async () => {
+      // The first request and its automatic retry fail, and so do the two of the Retry button.
+      const feed = serveInTurn(failure, failure, failure, failure, list(facility));
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      fireEvent.click(retry);
+      retry.focus();
+      await waitFor(() => expect(feed.calls).toBe(4), { timeout: 4000 });
+      await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
+      expect(retry).toHaveFocus();
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+      await waitFor(() => expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus());
+      expect(retry).not.toBeInTheDocument();
+    });
+  });
+
   describe('while the car parks load (E2E-WB-34)', () => {
     it('says so until the first answer arrives', async () => {
       let answer: () => void = () => undefined;
@@ -1280,6 +1769,27 @@ describe('PublicExplorePage', () => {
       // Back where the page had put the map: nothing new to search.
       await user.click(screen.getByTestId('user-nudges-map'));
       expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+    });
+
+    it('keeps the offer when the answer awaited meanwhile is empty and moves nothing', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [], municipalHiddenCount: 0 }));
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await userEvent.click(await screen.findByTestId('user-drags-map'));
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
+
+      answer();
+
+      expect(await screen.findByTestId('public-explore-empty')).toBeInTheDocument();
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
     });
 
     it('moves the keyboard to the results of the area', async () => {

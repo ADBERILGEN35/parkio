@@ -1,8 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MapPage } from '@/pages/MapPage';
+// The page loads it on demand. Loaded with the tests, it is there when a test waits a second for it.
+import '@/features/smart-parking-assistant/MapAssistant';
 
 vi.mock('@/app/AppRuntimeContext', () => ({
   useParkioSdk: () => ({
@@ -69,6 +71,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
 }));
 
 vi.mock('@/data/hooks/useMeQueries', () => ({
+  useMyPreferencesQuery: () => ({ data: undefined, isPending: true }),
   useMySmartReturnQuery: () => ({ data: null, isSuccess: false }),
   useMyVehicleQuery: () => ({ data: null }),
 }));
@@ -95,13 +98,20 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-function renderMap(flag: boolean) {
+const shown = { search: '' };
+function Address() {
+  shown.search = useLocation().search;
+  return null;
+}
+
+function renderMap(flag: boolean, address = '/map') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/map']} useTransitions={false}>
+      <MemoryRouter initialEntries={[address]} useTransitions={false}>
+        <Address />
         <MapPage
           municipalDiscoveryEnabled={false}
           smartParkingAssistantEnabled={flag}
@@ -121,14 +131,36 @@ describe('MapPage smart parking assistant flag', () => {
     expect(screen.queryByTestId('assistant-entry')).not.toBeInTheDocument();
   });
 
-  it('shows assistant entry when flag is on', () => {
+  it('shows assistant entry when flag is on', async () => {
     renderMap(true);
-    expect(screen.getByTestId('assistant-entry')).toBeInTheDocument();
+    expect(await screen.findByTestId('assistant-entry')).toBeInTheDocument();
   });
 
-  it('opens destination search from the entry control', () => {
+  it('opens destination search from the entry control', async () => {
     renderMap(true);
-    fireEvent.click(screen.getByTestId('assistant-entry'));
+    fireEvent.click(await screen.findByTestId('assistant-entry'));
     expect(screen.getByTestId('assistant-destination-search')).toBeInTheDocument();
+  });
+
+  const WITH_DESTINATION = '/map?layers=community&destLat=38.42&destLng=27.13&destLabel=Konak&destSource=GEOCODING&candidate=c1';
+  const assistantParams = () => [...new URLSearchParams(shown.search).keys()].filter((key) => /^dest|^candidate$/.test(key));
+
+  it('restores the destination of its address and takes it out again when it is cleared', async () => {
+    renderMap(true, WITH_DESTINATION);
+    expect(await screen.findByTestId('assistant-recommendations-panel')).toBeInTheDocument();
+    expect(assistantParams()).toEqual(expect.arrayContaining(['destLat', 'destLng', 'destLabel', 'candidate']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'assistant.clearDestination' }));
+
+    await waitFor(() => expect(screen.queryByTestId('assistant-recommendations-panel')).not.toBeInTheDocument());
+    expect(assistantParams()).toEqual([]);
+  });
+
+  it('takes an assistant address apart in a build without it, and shows nothing of it', async () => {
+    renderMap(false, WITH_DESTINATION);
+
+    await waitFor(() => expect(assistantParams()).toEqual([]));
+    expect(shown.search).toContain('layers=');
+    expect(screen.queryByTestId('assistant-recommendations-panel')).not.toBeInTheDocument();
   });
 });

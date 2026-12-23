@@ -1,4 +1,5 @@
 import { assertMapSupported } from './maplibreSetup';
+import { wrapLongitude } from '@parkio/geo';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import {
   DEFAULT_MAP_CENTER,
@@ -57,7 +58,7 @@ export function MapPicker({
       locale={mapLibreLocale}
       dragRotate={false}
       pitchWithRotate={false}
-      onClick={(event) => onPick(event.lngLat.lat, event.lngLat.lng)}
+      onClick={(event) => onPick(event.lngLat.lat, wrapLongitude(event.lngLat.lng))}
       style={{ height, width: '100%', borderRadius: '0.5rem' }}
     >
       {marker ? (

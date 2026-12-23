@@ -94,6 +94,23 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
   });
 
+  it.each([
+    ['link', undefined],
+    ['button', () => undefined],
+  ])('stays green under the mouse, where its white words can be read: as a %s (LK-6)', (_, onViewDetails) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility()}
+        onClose={() => undefined}
+        onViewDetails={onViewDetails}
+      />,
+    );
+    const details = screen.getByTestId('municipal-facility-view-details');
+    expect(details).toHaveClass('text-on-secondary', 'hover:bg-secondary/90');
+    // The mint one: white words on it had a contrast of 1.33:1.
+    expect(details).not.toHaveClass('hover:bg-secondary-container');
+  });
+
   it('hands the distance and the map query to the detail page without putting them in the link', () => {
     const facility = makeMunicipalFacility();
     const { router } = renderWithProviders(
