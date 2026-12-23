@@ -215,8 +215,8 @@ export function AccountCard() {
 
         <div className="rounded-2xl bg-surface-container p-md">
           <h3 className="m-0 flex items-center gap-xs text-title-lg text-on-surface">
-            <Icon name="shield_lock" className="text-[1.125rem] leading-none text-primary" />
-            {t('account.sessionControls')}
+            <Icon name="shield_lock" className="text-[1.125rem] leading-none text-primary tight:hidden" />
+            <span className="min-w-0">{t('account.sessionControls')}</span>
           </h3>
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
             {t('account.sessionHelp')}

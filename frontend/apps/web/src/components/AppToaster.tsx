@@ -101,6 +101,8 @@ export function AppToaster() {
         className: 'font-sans',
         // Sonner's own 13 px, in rem: a toast grows with the reader's text size too.
         style: { fontSize: '0.8125rem' },
+        // The same for its button: 12 px in a box of 24 px.
+        actionButtonStyle: { fontSize: '0.75rem', height: '1.5rem' },
         closeButtonAriaLabel: t('toasts.close'),
       }}
     />

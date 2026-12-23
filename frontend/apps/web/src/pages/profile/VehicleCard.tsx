@@ -117,7 +117,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
         {!hasVehicle ? (
           <div className="flex items-start gap-sm rounded-xl bg-surface-container-low p-md">
             <Icon name="directions_car" className="text-[1.25rem] leading-none text-primary" />

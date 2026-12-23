@@ -178,7 +178,7 @@ export default {
   plugins: [
     /**
      * `tight:` a window narrower than 20 rem: a phone with enlarged text. At the normal text size that
-     * is less than 320 px, so what these classes change never shows there.
+     * is less than 320 px, so what these classes change does not show at 320 px and wider.
      */
     ({ addVariant }) => addVariant('tight', '@media (max-width: 19.99rem)'),
   ],

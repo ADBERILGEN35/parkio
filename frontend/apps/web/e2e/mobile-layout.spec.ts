@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD } from './fixtures/credentials';
 
 const PASSWORD = E2E_PASSWORD;
@@ -634,6 +634,47 @@ async function setBrowserTextSize(page: Page, px: number) {
   await session.send('Page.setFontSizes', { fontSizes: { standard: px, fixed: px } });
 }
 
+/** The page's own fonts are in place: they arrive after the first text and change what is measured. */
+async function fontsLoaded(page: Page) {
+  const loaded = await page.evaluate(async () => {
+    // Not the stand-in: it is a font of the computer (Arial), and the CI runner has none.
+    const own = [...document.fonts].filter((font) => !font.family.includes('Fallback'));
+    return (await Promise.all(own.map((font) => font.load()))).length;
+  });
+  expect(loaded).toBeGreaterThan(0);
+}
+
+/** By how many pixels the content is wider than its box: the content scrolls, not the document. */
+const sidewaysScroll = (page: Page) =>
+  page.locator('main').first().evaluate((main) => main.scrollWidth - main.clientWidth);
+
+/** The words of the matched elements that stand in more than one line; a hyphen may end a line. */
+const brokenWords = (page: Page, selector: string) =>
+  page.locator(selector).evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent ?? '').matchAll(/[^\s-]+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) broken.push(word[0]);
+        }
+      }
+      return broken;
+    }),
+  );
+
+/** Text and list entries of the page whose content is cut or runs over their edge. */
+const widerThanTheirBox = (page: Page) =>
+  page.locator('main').evaluate((main) =>
+    [...main.querySelectorAll('p, span, li')]
+      .filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
+      .filter((element) => getComputedStyle(element).display !== 'inline' && !element.closest('.sr-only'))
+      .map((element) => element.textContent),
+  );
+
 /** Controls and headings of the page that reach over the right or left edge of the window. */
 async function outsideTheWindow(page: Page): Promise<string[]> {
   return page.locator('main :is(a, button, input, select, textarea, h1, h2, h3)').evaluateAll((elements) =>
@@ -668,6 +709,55 @@ test.describe('text at twice its size on a 320 px phone', () => {
             ),
           }),
         );
+        // The level rules of the service, and points of a reader who has some.
+        const levels = [
+          [0, 99, 300, 3, 20],
+          [100, 299, 500, 5, 40],
+          [300, 699, 1000, 10, 75],
+          [700, 1499, 1500, 15, 150],
+          [1500, null, 2500, 25, 300],
+        ].map(([minPoints, maxPoints, searchRadiusMeters, resultLimit, dailyViewLimit], index) => ({
+          level: index + 1,
+          minPoints,
+          maxPoints,
+          searchRadiusMeters,
+          resultLimit,
+          dailyViewLimit,
+          verifiedSpotPriority: index > 2,
+          notificationPriority: index > 3,
+        }));
+        const answers: Record<string, unknown> = {
+          '/gamification/levels': levels,
+          '/gamification/me/points': { userId: USER_ID, totalPoints: 1_284, recentTransactions: [] },
+          '/gamification/me/level': {
+            userId: USER_ID,
+            currentLevel: 4,
+            totalPoints: 1_284,
+            currentLevelMinPoints: 700,
+            nextLevelMinPoints: 1500,
+            pointsToNextLevel: 216,
+          },
+          // A decision about the reader: /reports then offers the appeal.
+          '/moderation/cases/me': [
+            {
+              id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+              reason: 'SPAM_BEHAVIOR',
+              resolutionAction: 'DEDUCT_POINTS',
+              resolvedAt: '2026-06-11T10:00:00Z',
+              appealable: true,
+              appealStatus: null,
+              targetType: 'USER',
+              spotId: null,
+              appealDeadline: '2999-01-01T00:00:00Z',
+            },
+          ],
+          '/moderation/reports/me': [],
+        };
+        for (const [path, answer] of Object.entries(answers)) {
+          await page.route(`**/api/v1${path}`, (route) =>
+            route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) }),
+          );
+        }
         await page.route('**/api/v1/parking/my-spots**', (route) =>
           route.fulfill({
             status: 200,
@@ -731,22 +821,27 @@ test.describe('text at twice its size on a 320 px phone', () => {
       });
 
       test('the pages keep their controls and headings inside the window', async ({ page }) => {
-        const routes = [
-          '/leaderboard',
-          '/gamification',
-          '/profile',
-          '/profile?section=vehicle',
-          '/profile?section=notifications',
-          '/upload',
-          '/my-spots',
-          '/notifications',
+        // Each page with a part that comes with its data, so that no placeholder is measured.
+        const main = page.locator('main');
+        const routes: [string, Locator][] = [
+          ['/leaderboard', main.locator('ol > li').first()],
+          ['/gamification', main.getByText(/^1[.,]500\+/)],
+          ['/profile', main.getByRole('heading', { name: /^Very Long Display Name/ }).first()],
+          ['/profile?section=vehicle', main.locator('fieldset').first()],
+          ['/profile?section=notifications', main.getByRole('checkbox').first()],
+          ['/upload', main.getByRole('button').first()],
+          ['/my-spots', main.getByRole('link', { name: LONG_ADDRESS }).first()],
+          ['/notifications', main.getByRole('heading', { level: 1 })],
+          ['/reports', main.getByRole('heading', { name: /itiraz|appeal/i }).first()],
         ];
-        for (const path of routes) {
+        for (const [path, own] of routes) {
           await page.goto(path);
           await expect(page.locator('main h1').first()).toBeVisible();
-          // The data has replaced the placeholders.
+          await expect(own, path).toBeVisible();
           await expect(page.locator('main [aria-busy="true"], main .animate-pulse')).toHaveCount(0);
+          await fontsLoaded(page);
           await assertNoDocumentOverflow(page);
+          expect(await sidewaysScroll(page), path).toBeLessThanOrEqual(0);
           expect(await outsideTheWindow(page), path).toEqual([]);
         }
       });
@@ -755,16 +850,17 @@ test.describe('text at twice its size on a 320 px phone', () => {
         await page.goto('/leaderboard');
         const rows = page.locator('main ol > li');
         await expect(rows).toHaveCount(2);
-        const cut = await page.locator('main').evaluate((main) =>
-          [...main.querySelectorAll('p, span, li')]
-            .filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
-            .filter((element) => getComputedStyle(element).display !== 'inline')
-            .map((element) => element.textContent),
-        );
-        expect(cut).toEqual([]);
+        await fontsLoaded(page);
+        expect(await widerThanTheirBox(page)).toEqual([]);
         // "Sürücü A4B2C4" / "Driver A4B2C4": two or three lines, not one letter in each.
         const name = rows.first().getByText(/A4B2C4/);
         expect((await name.boundingBox())!.width).toBeGreaterThan(100);
+        expect(await brokenWords(page, 'main section p, main section span')).toEqual([]);
+        await page.goto('/gamification');
+        await expect(page.getByText(/^1[.,]500\+/)).toBeVisible();
+        await fontsLoaded(page);
+        expect(await brokenWords(page, 'main p, main li span')).toEqual([]);
+        expect(await widerThanTheirBox(page)).toEqual([]);
       });
 
       test('the title of a spot card has its own row, above its status', async ({ page }) => {
@@ -807,6 +903,9 @@ test.describe('text at twice its size on a 320 px phone', () => {
         const bar = (await page.getByRole('navigation').locator('visible=true').last().boundingBox())!;
         expect(summary.height).toBeGreaterThan(20);
         expect(summary.y + summary.height).toBeLessThanOrEqual(bar.y);
+        // And for the sources of the map below that line: its room doubles with the text.
+        const sheet = (await page.locator('section', { has: page.getByTestId('map-sheet-summary') }).last().boundingBox())!;
+        expect(bar.y - sheet.y).toBeGreaterThan(160);
       });
     });
   }

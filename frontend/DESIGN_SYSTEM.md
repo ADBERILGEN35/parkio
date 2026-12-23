@@ -138,7 +138,7 @@ Conventions: headlines use bold weights + negative tracking; uppercase labels ad
 
 - Write text sizes as a token or in rem, never in px. An icon in a box of fixed size takes a bound: `text-[min(1.25rem,28px)]`.
 - The widths where the layout changes are in rem too, in the classes, in `index.css` and in the code's media queries. A 1280 px window with text at 200 % gets the layout of a 640 px one.
-- `tight:` holds for a window narrower than 20rem, that is a phone with enlarged text, never one with normal text. Use it to stack columns, let a row wrap or hide a decorative tile. Check a new page at 320×640 with text at 200 %.
+- `tight:` holds for a window narrower than 20rem: a phone with enlarged text. With text at its normal size that is only a window under 320 px. Use it to stack columns, let a row wrap or hide a decorative tile. Check a new page at 320×640 with text at 200 %.
 - `h-touch w-touch` is an icon-only control over the map: 44 px, also with larger text.
 - The labels of the phone's tab bar (`text-tab`) grow only as far as six tabs in one line allow.
 

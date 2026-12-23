@@ -337,7 +337,7 @@ function SuggestionsDropdown({
           id={listboxId}
           role="listbox"
           aria-label={label}
-          className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
+          className="m-0 flex max-h-[min(15rem,45dvh)] list-none flex-col overflow-y-auto p-0"
         >
           {results.map((result, index) => {
             const secondary = placeAreaLabel(result);
@@ -358,11 +358,11 @@ function SuggestionsDropdown({
                     : 'hover:bg-surface-container-low',
                 )}
               >
-                <span className="line-clamp-1 text-body-md font-medium text-on-surface">
+                <span className="line-clamp-1 text-body-md font-medium text-on-surface tight:line-clamp-none">
                   {result.primary}
                 </span>
                 <span
-                  className="line-clamp-1 text-label-sm text-on-surface-variant"
+                  className="line-clamp-1 text-label-sm text-on-surface-variant tight:line-clamp-none"
                   aria-hidden={secondary === result.primary || undefined}
                 >
                   {secondary}

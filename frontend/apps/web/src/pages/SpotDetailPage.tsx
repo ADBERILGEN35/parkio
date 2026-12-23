@@ -215,8 +215,8 @@ function PremiumSection({
       <div className="mb-md flex flex-wrap items-start justify-between gap-sm">
         <div className="min-w-0">
           <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
-            {icon ? <Icon name={icon} className="text-primary" /> : null}
-            {title}
+            {icon ? <Icon name={icon} className="text-primary tight:hidden" /> : null}
+            <span className="min-w-0">{title}</span>
           </h2>
           {description ? (
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">{description}</p>
@@ -787,8 +787,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         tabIndex={-1}
         className="m-0 flex items-center gap-sm text-title-lg text-on-surface focus:outline-none"
       >
-        <Icon name="bolt" className="text-primary" />
-        {t('spotDetail.actions')}
+        <Icon name="bolt" className="text-primary tight:hidden" />
+        <span className="min-w-0">{t('spotDetail.actions')}</span>
       </h2>
       <p className="m-0 mt-xs text-body-md text-on-surface-variant">
         {t('spotDetail.actionsHint')}

@@ -140,7 +140,7 @@ async function openWithFonts(page: Page, path: string) {
 }
 
 /** An administrator's session in front of made-up answers; what is not listed answers 404. */
-async function openStaffPage(page: Page, path: string, width: number, locale: 'tr' | 'en') {
+async function openStaffPage(page: Page, path: string, width: number, locale: 'tr' | 'en', own: Record<string, unknown> = {}) {
   const me = { id: USER_ID, email: 'admin@parkio.dev', status: 'ACTIVE', roles: ['ADMIN'] };
   await page.setViewportSize({ width, height: 900 });
   await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
@@ -162,6 +162,7 @@ async function openStaffPage(page: Page, path: string, width: number, locale: 't
     if (asked === '/users/me/preferences') {
       return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: locale });
     }
+    if (asked in own) return json(own[asked]);
     if (asked in ANSWERS) return json(ANSWERS[asked]);
     return json({ code: 'NOT_MOCKED', message: asked }, 404);
   });
@@ -211,6 +212,27 @@ const hintOverflow = (field: Locator) =>
   });
 
 test.describe('Staff pages on phones and tablets', () => {
+  test('the sessions of an account stay inside the page with text at 200 % at 320 px', async ({ page }) => {
+    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+    const browser = await page.context().newCDPSession(page);
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await openStaffPage(page, `/admin/users/${DRIVER_ID}`, 320, 'tr', {
+      [`/admin/users/${DRIVER_ID}`]: {
+        ...(ANSWERS[`/admin/users/${DRIVER_ID}`] as object),
+        sessions: ['REUSE_DETECTED', 'PASSWORD_CHANGED', null].map((revokedReason, index) => ({
+          sessionId: `0b8f6c3a-0000-4000-8000-0000000000d${index}`,
+          createdAt: `${DAY}T09:00:00Z`,
+          expiresAt: '2027-06-11T09:00:00Z',
+          revoked: revokedReason !== null,
+          revokedReason,
+        })),
+      },
+    });
+    await expect(page.getByText(/PASSWORD_CHANGED/)).toBeVisible();
+    expect(await page.locator('main').last().evaluate((main) => main.scrollWidth - main.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
   test('the address of an account wraps in the title', async ({ page }) => {
     await openStaffPage(page, `/admin/users/${DRIVER_ID}`, 360, 'tr');
     const title = page.getByRole('heading', { level: 1, name: LONG_EMAIL });

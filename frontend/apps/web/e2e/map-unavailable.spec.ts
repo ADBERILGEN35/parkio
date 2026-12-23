@@ -303,38 +303,51 @@ test.describe('public Explore in little room', () => {
     await expect(share).toBeInViewport({ ratio: 1 });
   });
 
-  test('the suggestions of the search can be pressed with text at 200 % on a 320 px phone', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 640 });
-    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
-    const session = await page.context().newCDPSession(page);
-    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
-    await blockExternal(page);
-    await mockApi(page, { signedIn: false });
-    await page.route('**/api/v1/public/geocoding/search**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          results: ['Pier', 'Market', 'Stadium'].map((word, index) => ({
-            id: `place-${index}`,
-            displayName: `Test ${word}, Test City`,
-            primary: `Test ${word}`,
-            secondary: 'Test City',
-            province: 'Test City',
-            lat: 41.02 + index / 100,
-            lng: 28.98,
-          })),
+  for (const [width, height] of [[320, 640], [640, 360]] as const) {
+    test(`the suggestions of the search can be read and pressed with text at 200 % at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+      await blockExternal(page);
+      await mockApi(page, { signedIn: false });
+      await page.route('**/api/v1/public/geocoding/search**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            results: ['Pier', 'Market', 'Stadium', 'Coast Park', 'Hospital'].map((word, index) => ({
+              id: `place-${index}`,
+              displayName: `Testingtown ${word}, Test City`,
+              primary: `Testingtown ${word}`,
+              secondary: 'Test City',
+              province: 'Test City',
+              lat: 41.02 + index / 100,
+              lng: 28.98,
+            })),
+          }),
         }),
-      }),
-    );
-    await fulfillStyle(page, STYLE_NO_TILES, 200);
-    await page.goto('/explore');
-    const field = page.getByRole('combobox');
-    await field.fill('Test');
-    const options = page.getByRole('option');
-    await expect(options).toHaveCount(3);
-    // A click that lands proves that the list is not cut off below the field.
-    await options.nth(1).click({ timeout: 5_000 });
-    await expect(field).toHaveValue(/Market/);
-  });
+      );
+      await fulfillStyle(page, STYLE_NO_TILES, 200);
+      await page.goto('/explore');
+      const field = page.getByRole('combobox');
+      await field.fill('Test');
+      const options = page.getByRole('option');
+      await expect(options).toHaveCount(5);
+      // Not cut off below the field, and no name cut before the word that tells it from the others.
+      await expect(options.first()).toBeInViewport({ ratio: 1 });
+      const cut = await options.locator('span').evaluateAll((lines) =>
+        lines.filter((line) => line.scrollHeight > line.clientHeight + 1).map((line) => line.textContent),
+      );
+      expect(cut).toEqual([]);
+      // The wheel reaches the last one, and a press on it lands: no script scrolls for the reader.
+      await options.first().hover();
+      await page.mouse.wheel(0, 1_000);
+      const last = options.last();
+      await expect(last).toBeInViewport({ ratio: 0.95 });
+      const box = (await last.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(field).toHaveValue(/Hospital/);
+    });
+  }
 });

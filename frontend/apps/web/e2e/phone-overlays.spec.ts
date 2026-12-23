@@ -270,6 +270,22 @@ test.describe('floating parts at 360x740', () => {
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
   });
 
+  test('on /map a toast leaves the cards uncovered with text at 200 % on a 320 px phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    const handle = page.getByRole('button', { name: /Search results, half/ });
+    await expect(handle).toBeVisible({ timeout: 15_000 });
+    await handle.press('ArrowDown');
+    await expect(page.getByRole('button', { name: /start a parking session/i })).toBeVisible();
+    await pressParkedForToast(page);
+    // Taller than the room of a toast of two lines at the normal text size.
+    expect((await page.locator('[data-sonner-toast]').boundingBox())!.height).toBeGreaterThan(88);
+    expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
+  });
+
   test('on /map "I parked" keeps its button in view above a selected spot while a toast shows', async ({ page }) => {
     // WEBX-07 (WMAP-27): a toast moves the cards down by its room. While a place is selected, "I parked"
     // keeps one row, so its button and the spot's details link both lie inside the cards' room, which

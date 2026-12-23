@@ -433,8 +433,8 @@ function LevelRuleItem({
             : 'border-outline-variant/30 bg-surface-container-low',
       )}
     >
-      <div className="flex items-center justify-between gap-sm">
-        <span className="flex items-center gap-sm text-body-md font-semibold text-on-surface">
+      <div className="flex items-center justify-between gap-sm tight:flex-col tight:items-start">
+        <span className="flex items-center gap-sm text-body-md font-semibold text-on-surface tight:flex-wrap">
           <Icon name={statusIcon} className={cn('text-[1.125rem] leading-none', statusTone)} />
           {t('gamification.levelNumber', { level: rule.level })}
           {current ? (

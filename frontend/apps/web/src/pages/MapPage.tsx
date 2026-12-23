@@ -214,8 +214,9 @@ function parseCoord(value: unknown): number {
 
 /** Gap in px between the phone top overlay and the expanded sheet. */
 const SHEET_TOP_GAP = 8;
-/** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap. */
+/** Room in px kept above the phone cards while a toast shows: a two-line toast and a gap, or more for a taller one. */
 const PHONE_TOAST_ROOM = 88;
+const PHONE_TOAST_GAP = 15;
 /** Gap in px between the collapsed sheet and the cards above it. */
 const PHONE_CARD_GAP = 8;
 /** Room in px above and below the cards inside their scroller, which would cut off their shadow (LK-23). */
@@ -532,7 +533,17 @@ function MapView({
   const offlineRoom = belowHeader ? OFFLINE_ROOM_BELOW_HEADER : OFFLINE_ROOM;
   // On a phone a toast starts below the whole top overlay (search row, centre line, "Search this
   // area"), and the cards above the collapsed sheet make room for it while it shows.
-  const toastShown = useSonner().toasts.length > 0;
+  const { toasts } = useSonner();
+  const toastShown = toasts.length > 0;
+  const [toastRoom, setToastRoom] = useState(PHONE_TOAST_ROOM);
+  useEffect(() => {
+    // A frame later: the toaster draws the toast in an update of its own.
+    const frame = requestAnimationFrame(() => {
+      const heights = [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')].map((toast) => toast.offsetHeight);
+      setToastRoom(Math.max(PHONE_TOAST_ROOM, ...heights.map((height) => height + PHONE_TOAST_GAP)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [toasts]);
   useLayoutEffect(() => {
     if (isDesktop) return;
     const root = document.documentElement;
@@ -2549,7 +2560,7 @@ function MapView({
               isDesktop
                 ? { top: DESKTOP_EDGE + searchPanelHeight + DESKTOP_CARD_GAP, bottom: DESKTOP_EDGE }
                 : {
-                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
+                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? toastRoom : 0, offlineRoom)})`,
                     bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
                   }
             }

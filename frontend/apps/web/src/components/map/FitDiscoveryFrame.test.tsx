@@ -56,7 +56,7 @@ describe('FitDiscoveryFrame', () => {
     expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({ maxZoom: 12 });
   });
 
-  // MapLibre throws when the paddings leave exactly no room and all points are one.
+  // MapLibre throws when the paddings leave exactly no room.
   it('leaves the map where it is when it is too short for a frame', () => {
     fakeMap.height = 140 + 96;
     try {
@@ -154,6 +154,19 @@ describe('FitDiscoveryFrame', () => {
       render(frame({ topOverlayRef }));
       fakeMap.moveByUser();
       growTo(228);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes up for a frame that had no room, also after the map was moved to the place', () => {
+      overlayBottom = 700;
+      const { rerender } = render(frame({ topOverlayRef, enabled: false }));
+      // The move to a searched place starts before its car parks arrive.
+      fakeMap.moveByUser();
+      rerender(frame({ topOverlayRef }));
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).not.toHaveBeenCalled();
+
+      growTo(160);
       expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
     });
 
