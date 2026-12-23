@@ -2,10 +2,9 @@
 # Appended only by scripts/parkio-prod-compose.sh after the Civo Alertmanager overlay,
 # and only when the invocation uses the hosted-beta production file list.
 #
-# Live activation: the overlay may land on api before the migration window. Do NOT
-# check out a release tip that includes this wrapper wiring onto /opt/parkio-release
-# until redis-data and minio-data have been migrated (stop → apply both → then
-# activate). See docs/operations/nonroot-volume-migration.md and the U18 plan.
+# Live on the production host since 2026-10-14. On another host, migrate redis-data and
+# minio-data first (stop → apply both → then activate).
+# See docs/operations/nonroot-volume-migration.md.
 #
 # invite-production and hosted-beta (without this wrapper) stay root-start for
 # these services so fresh volumes remain usable.

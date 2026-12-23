@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -275,6 +276,22 @@ class CompositeActions(unittest.TestCase):
 class Repository(unittest.TestCase):
     def test_every_repository_workflow_passes(self):
         self.assertEqual(check.main([]), 0)
+
+    def test_a_merge_does_not_cancel_a_run_that_the_scheduler_started(self):
+        # master's scheduler dispatches these files on api and reports a cancelled run as failed. A push to api
+        # shares the ref, so in one group with it the merge cancels the dispatched run (run 51034130632).
+        workflows = check.ROOT / ".github" / "workflows"
+        dispatcher = (workflows / "scheduled-restore-drills.yml").read_text(encoding="utf-8")
+        names = re.search(r"allowed='([^']+)'", dispatcher).group(1).split()
+        pushed = {}
+        for name in names:
+            workflow = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))
+            if "push" in workflow[True]:
+                pushed[name] = workflow["concurrency"]["group"]
+        self.assertEqual(sorted(pushed), ["backup-restore-drill.yml", "security-ci.yml", "supply-chain.yml"])
+        for name, group in pushed.items():
+            with self.subTest(workflow=name):
+                self.assertTrue(group.endswith("-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}"), group)
 
     def test_a_workflow_named_like_an_action_is_still_checked(self):
         for extra in ("", "runs: {using: composite}\n"):

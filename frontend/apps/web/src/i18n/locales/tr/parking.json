@@ -63,11 +63,6 @@
       "title": "Moderatör notu",
       "aria": "Moderatör notu"
     },
-    "confidence": {
-      "title": "AI güveni",
-      "aria": "AI güveni (destekleyici bilgi)",
-      "supporting": "Yalnızca destekleyici bilgidir — kararın yerini almaz."
-    },
     "technical": {
       "title": "Teknik ayrıntılar",
       "provider": "Sağlayıcı",
@@ -95,10 +90,10 @@
     "notListed": "Haritada gösterilmiyor",
     "lifetimeEnded": "Sona erdi",
     "lessThanMinuteLeft": "1 dakikadan az kaldı",
+    "refreshFailed": "Sayfa yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
     "reviewFailedTitle": "İnceleme tamamlanamadı",
     "reviewFailedBody": "Bu paylaşım süresi içinde incelenemediği için yayınlanmadı. Puanınız etkilenmedi; yeniden paylaşabilirsiniz.",
     "parkingContext": "Park bağlamı",
-    "confidence": "Güven",
     "lastUpdated": "Son güncelleme",
     "created": "Oluşturulma",
     "photoExpires": "Fotoğraf bağlantısının süresi {{time}} tarihinde doluyor. Görüntü yüklenmezse bu sayfayı yenileyin.",
@@ -109,13 +104,12 @@
     "reporting": "Bildiriliyor…",
     "claimSuccess": "Buraya park ettiniz. Yer herkes için dolu olarak işaretlendi.",
     "expiresAt": "bitiş {{time}}",
+    "endedAt": "bitiş {{time}}",
     "confidenceValue": "Güven {{score}}",
     "verifications_one": "{{count}} doğrulama",
     "verifications_other": "{{count}} doğrulama",
     "filledReports_one": "{{count}} doluluk bildirimi",
     "filledReports_other": "{{count}} doluluk bildirimi",
-    "verificationsLabel": "Doğrulamalar",
-    "filledReportsLabel": "Doluluk bildirimleri",
     "suitableFor": "Uygun araçlar",
     "loadingPhoto": "Fotoğraf yükleniyor",
     "photoUnavailable": "Fotoğraf kullanılamıyor",
@@ -125,6 +119,7 @@
     "photoAlt": "Park yeri",
     "refreshing": "Yenileniyor…",
     "refreshPhoto": "Fotoğraf bağlantısını yenile",
+    "photoRefreshFailed": "Fotoğraf bağlantısı yenilenemedi.",
     "address": "Adres",
     "description": "Açıklama",
     "coordinates": "Koordinatlar",
@@ -133,8 +128,6 @@
     "vehicleSuitability": "Araç uygunluğu",
     "communitySignal": "Topluluk sinyali",
     "communitySignalDesc": "Bu kayıttan özet — tam bir doğrulama geçmişi değil.",
-    "verificationCount": "Doğrulama sayısı",
-    "filledReportCount": "Doluluk bildirimi sayısı",
     "freshnessNote": "Tazelik, kaydın son güncellendiği zamanı gösterir.",
     "location": "Konum",
     "locationDesc": "Haritada park yeri koordinatları — yakındakilere bakmak için ana haritadaki işaretlere dokunun.",
@@ -199,6 +192,7 @@
     "activeNote": "Haritada yayında; diğer sürücüler görüyor.",
     "verifiedNote": "Haritada yayında; başka bir sürücü müsait olduğunu doğruladı.",
     "suspiciousNote": "Bu yer için olumsuz bildirim var. Tek bildirimde haritada uyarıyla kalır, ikincisinde haritadan kalkar.",
+    "suspiciousRemovedNote": "Bu yer için olumsuz bildirim var; artık haritada gösterilmiyor.",
     "filledNote": "Bu yer artık dolu; haritada gösterilmiyor."
   },
   "reports": {
@@ -271,8 +265,8 @@
     "loadingProgress": "İlerlemeniz yükleniyor…",
     "currentLevelLabel": "Mevcut seviye",
     "levelNumber": "Seviye {{level}}",
-    "totalPointsValue_one": "Toplam {{count}} puan",
-    "totalPointsValue_other": "Toplam {{count}} puan",
+    "totalPointsValue_one": "Toplam {{points}} puan",
+    "totalPointsValue_other": "Toplam {{points}} puan",
     "maxLevelReached": "En yüksek seviye",
     "ptsToLevel": "Sonraki seviyeye {{points}} puan ({{level}})",
     "totalPoints": "Toplam puan",
@@ -404,13 +398,13 @@
           "body": "Park yeriniz bir moderatör tarafından reddedildi."
         },
         "spotRejectedPenalty": {
-          "points_one": "Bu nedenle {{count}} puan düşüldü.",
-          "points_other": "Bu nedenle {{count}} puan düşüldü."
+          "points_one": "Bu nedenle {{points}} puan düşüldü.",
+          "points_other": "Bu nedenle {{points}} puan düşüldü."
         },
         "moderationPenalty": {
           "title": "Moderasyon kararı",
-          "points_one": "{{count}} puan düşüldü.",
-          "points_other": "{{count}} puan düşüldü."
+          "points_one": "{{points}} puan düşüldü.",
+          "points_other": "{{points}} puan düşüldü."
         }
       },
       "system": {
@@ -427,8 +421,8 @@
           }
         },
         "appealAccepted": {
-          "points_one": "{{count}} puanınız iade edildi.",
-          "points_other": "{{count}} puanınız iade edildi."
+          "points_one": "{{points}} puanınız iade edildi.",
+          "points_other": "{{points}} puanınız iade edildi."
         },
         "appealAcceptedNotRestored": {
           "body": "İtirazınız kabul edildi ve askıya alma kararı geri alındı.",
@@ -453,8 +447,8 @@
         "spotClaimUndone": {
           "title": "Park yeriniz yeniden listelendi",
           "body": "Park yerinizi alan sürücü vazgeçti, park yeriniz yeniden listelendi.",
-          "points_one": "Bu alım için kazandığınız {{count}} puan geri alındı.",
-          "points_other": "Bu alım için kazandığınız {{count}} puan geri alındı."
+          "points_one": "Bu alım için kazandığınız {{points}} puan geri alındı.",
+          "points_other": "Bu alım için kazandığınız {{points}} puan geri alındı."
         },
         "spotReviewFailed": {
           "title": "Paylaşımınız incelenemedi",

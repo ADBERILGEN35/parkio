@@ -10,6 +10,8 @@ import { Icon, SoftBadge, cn } from '@parkio/ui';
 import type { ParkingCandidate } from '@parkio/types';
 import { useTranslation } from 'react-i18next';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { hasMunicipalSource } from '@/lib/carParkKind';
+import { formatNumber } from '@/lib/format';
 import { MAX_VISIBLE_REASONS } from '@/lib/recommendationPresentation';
 import { formatDistance } from '@/lib/spotDiscovery';
 
@@ -58,6 +60,9 @@ export function RecommendationCard({
 }: RecommendationCardProps) {
   const { t } = useTranslation('map');
   const isMunicipal = candidate.channel === 'MUNICIPAL_FACILITY';
+  // A candidate brings no source keys. The channel holds car parks known from OpenStreetMap alone too.
+  const municipalSource =
+    isMunicipal && hasMunicipalSource({ contributingSourceKeys: null, sourceLabel: candidate.sourceLabel ?? null });
   const availability = candidate.availability;
   // Classified and aged as the facility it points to (#718, as #713 on mobile): freshness wins
   // over a retained number, and with the clock a cached answer ages from the time it arrived.
@@ -74,23 +79,29 @@ export function RecommendationCard({
     .slice(0, MAX_VISIBLE_REASONS);
   // The server names a nameless candidate in English.
   const titleKey = recommendationTitleKey(candidate);
-  const title = titleKey ? t(titleKey) : candidate.title;
+  const title = !titleKey
+    ? candidate.title
+    : t(
+        titleKey === 'assistant.titleFallback.municipal' && !municipalSource
+          ? 'assistant.titleFallback.offStreet'
+          : titleKey,
+      );
 
-  const channelLabel = isMunicipal
-    ? t('assistant.channelMunicipal')
-    : t('assistant.channelCommunity');
+  const channelLabel = !isMunicipal
+    ? t('assistant.channelCommunity')
+    : t(municipalSource ? 'assistant.channelMunicipal' : 'assistant.titleFallback.offStreet');
 
   let occupancyText: string | null = null;
   // A municipal count shows only while the answer is live or aging, as on the facility.
   const showCount = !isMunicipal || stillLive;
   if (showCount && availability?.availableSpaces != null && availability.capacityTotal != null) {
     occupancyText = t('assistant.spacesAvailable', {
-      available: availability.availableSpaces,
-      capacity: availability.capacityTotal,
+      available: formatNumber(availability.availableSpaces),
+      capacity: formatNumber(availability.capacityTotal),
     });
   } else if (showCount && availability?.availableSpaces != null) {
     occupancyText = t('assistant.spacesAvailableOnly', {
-      available: availability.availableSpaces,
+      available: formatNumber(availability.availableSpaces),
     });
   } else {
     const statusKey = recommendationCommunityStatusKey(availability?.communityStatus);
@@ -136,7 +147,7 @@ export function RecommendationCard({
 
         <div className="flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
           <span className="inline-flex items-center gap-0.5">
-            <Icon name="near_me" className="text-[14px] leading-none" />
+            <Icon name="near_me" className="text-[0.875rem] leading-none" />
             {formatDistance(candidate.distanceMeters)}
           </span>
           {candidate.sourceLabel ? (

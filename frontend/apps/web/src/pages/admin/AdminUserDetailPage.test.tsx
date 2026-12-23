@@ -1,6 +1,6 @@
 import { toParkioError } from '@parkio/api-client';
 import { API_ERROR_CATALOGUE, type AdminUserDetail, type AuthRoleName, type AuthUserStatus } from '@parkio/types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -480,7 +480,10 @@ describe('AdminUserDetailPage after an action', () => {
       },
     );
 
-    expect(await screen.findByRole('link', { name: 'Back to the users list' })).toHaveAttribute(
+    const back = await screen.findByRole('link', { name: 'Back to the users list' });
+    // It stands alone, so its colour is not enough to tell it from text.
+    expect(back.className.split(/\s+/)).toContain('underline');
+    expect(back).toHaveAttribute(
       'href',
       '/admin/users?q=driver',
     );
@@ -572,7 +575,9 @@ describe('AdminUserDetailPage recent actions', () => {
     });
     renderPage();
 
-    expect(await screen.findByText('Role: Moderator')).toBeInTheDocument();
+    const event = (await screen.findByText('Role: Moderator')).closest('li');
+    // To the second, as in the audit list: the order within a minute matters.
+    expect(event).toHaveTextContent(/\d{1,2}:\d{2}:00\b/);
   });
 });
 
@@ -587,8 +592,150 @@ describe('AdminUserDetailPage with a malformed id (VWB-02)', () => {
     );
 
     expect(await screen.findByText('Invalid user link')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to the users list' })).toHaveAttribute('href', '/admin/users');
+    const back = screen.getByRole('link', { name: 'Back to the users list' });
+    expect(back.className.split(/\s+/)).toContain('underline');
+    expect(back).toHaveAttribute('href', '/admin/users');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(getUser).not.toHaveBeenCalled();
+  });
+});
+
+// The window gets the focus back and the refresh fails: nothing that was loaded or typed is lost (RVP-7).
+describe('AdminUserDetailPage after a refresh that fails', () => {
+  const failed = 'Could not refresh. This is the data as it was last loaded.';
+  const refuse = (status: number, code: string) =>
+    toParkioError(status, { code, message: 'No.', traceId: 'trace-1', timestamp: '2026-12-22T10:00:00Z' });
+
+  it('keeps the account, the open dialog and the typed reason, and asks again on request', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const user = userEvent.setup();
+    const { queryClient } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam in three spots');
+
+    getUser.mockRejectedValue(refuse(503, 'SERVICE_UNAVAILABLE'));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText(failed)).toBeInTheDocument();
+    expect(reasonField()).toHaveValue('spam in three spots');
+    expect(screen.getByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    getUser.mockResolvedValue(detail);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(failed)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, 'FORBIDDEN'],
+    [404, 'USER_NOT_FOUND'],
+  ])('shows no account the server no longer gives out (%d)', async (status, code) => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const { queryClient } = renderPage();
+    await screen.findByRole('button', { name: 'Suspend' });
+
+    getUser.mockRejectedValue(refuse(status, code));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByRole('link', { name: 'Back to the users list' })).toBeInTheDocument();
+    expect(screen.queryByText('driver@example.test')).not.toBeInTheDocument();
+  });
+
+  it('does not open the dialog again, without its reason, once the account can be read again', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    const user = userEvent.setup();
+    const { queryClient } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    getUser.mockRejectedValue(refuse(404, 'USER_NOT_FOUND'));
+    await act(() => queryClient.refetchQueries());
+    await screen.findByRole('link', { name: 'Back to the users list' });
+
+    getUser.mockResolvedValue(detail);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('heading', { name: 'driver@example.test' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not say the account is shown as it is now when that read failed', async () => {
+    getUser.mockReset().mockResolvedValue(detail);
+    suspendUser.mockReset().mockImplementation(async () => {
+      getUser.mockRejectedValue(refuse(503, 'SERVICE_UNAVAILABLE'));
+      throw refuse(409, 'INVALID_ADMIN_ACTION');
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+    expect(await screen.findByText(failed)).toBeInTheDocument();
+    expect(screen.queryByText(/The page now shows the account as it is now/)).not.toBeInTheDocument();
+  });
+});
+
+// auth-service refuses every action of a plain admin on a super admin's account (RVP-11).
+describe("AdminUserDetailPage on a super admin's account", () => {
+  const superAdmin: AdminUserDetail = {
+    ...detail,
+    user: { ...detail.user, roles: ['USER', 'ADMIN', 'SUPER_ADMIN'], emailVerified: false },
+    sessions: [
+      {
+        sessionId: '33333333-0000-0000-0000-000000000001',
+        createdAt: '2026-12-20T09:00:00Z',
+        expiresAt: '2027-01-20T09:00:00Z',
+        revoked: false,
+        revokedReason: null,
+      } as AdminUserDetail['sessions'][number],
+    ],
+  };
+  const note = "This is a super admin's account. Only a super admin can act on it.";
+
+  it.each<[string, AdminUserDetail['user']['status']]>([
+    ['an active', 'ACTIVE'],
+    ['a suspended', 'SUSPENDED'],
+    ['an erased', 'ERASED'],
+  ])('offers a plain admin nothing on %s one, and says why once', async (_name, status) => {
+    getUser.mockReset().mockResolvedValue({ ...superAdmin, user: { ...superAdmin.user, status } });
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    const page = screen.getByText(note).closest('main') ?? document.body;
+    expect(within(page).queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByText(/requires the Super admin role/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Only actions that take access away/)).not.toBeInTheDocument();
+  });
+
+  it('offers a super admin the actions', async () => {
+    getUser.mockReset().mockResolvedValue(superAdmin);
+    renderPage(['SUPER_ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke all sessions' })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it('offers a plain admin the actions on any other account', async () => {
+    getUser.mockReset().mockResolvedValue({ ...detail, user: { ...detail.user, roles: ['USER', 'ADMIN'] } });
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+});
+
+describe('AdminUserDetailPage role names (RVP-21)', () => {
+  it.each([
+    ['en', 'Granting or revoking the Admin or Super admin role requires the Super admin role.'],
+    ['tr', 'Yönetici veya Süper Yönetici rolünü vermek ya da kaldırmak için Süper Yönetici olmanız gerekir.'],
+  ] as const)('names the roles as the badges do, not by their code (%s)', async (locale, sentence) => {
+    await withLocale(locale);
+    getUser.mockReset().mockResolvedValue(detail);
+    renderPage(['ADMIN']);
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/ADMIN/)).not.toBeInTheDocument();
   });
 });

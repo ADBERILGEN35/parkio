@@ -1,6 +1,6 @@
 # gamification-service
 
-Points, badges and leaderboards
+Points, trust, levels and leaderboards
 
 - **Package:** `com.parkio.gamification`
 - **Default port:** `8085` (override with `SERVER_PORT`)
@@ -50,14 +50,16 @@ Point values and level thresholds are **seeded in Flyway migrations**, not hardc
 `level_rules`, `reward_rules`, `penalty_rules`. The handlers select a rule *key*; the
 *value* comes from the database (ai-context/02). Seeded rewards: upload owner +5;
 verified owner +20 / verifier +5; claimed owner +30 / claimer +10. Seeded penalty:
-rejected (illegal/risky) owner −25 (fake/spam penalties seeded but not yet wired).
+rejected (illegal/risky) owner −25; a moderator's `DEDUCT_POINTS` takes the fake (−25) or the spam
+(−15) penalty, by the reason of the case.
 
 ## Event handling (inbox) and outbox
 
 Inbound parking events are consumed **idempotently** via `inbox_events` (by
 `eventId`) and each point change is also idempotent via `point_transactions.idempotency_key`:
 
-- `ParkingSpotCreated` → owner upload reward
+- `ParkingSpotActivated` → owner upload reward (`ParkingSpotCreated` pays it only for a spot that is
+  already public, which no new spot is)
 - `ParkingSpotVerified` (AVAILABLE) → owner + verifier rewards
 - `ParkingSpotClaimed` → owner + claimer rewards
 - `ParkingSpotRejectedByModerator` (naming the owner) + `ParkingSpotRejectionApplied`
@@ -91,8 +93,8 @@ Each point change appends to the outbox: `PointsEarned` / `PointsDeducted` and
 or the `ContributionScoreUpdated` event, so neither is written any more; the table keeps older
 rows until account erasure deletes them. The inbound
 event DTOs are **local copies** of parking-service's payloads (contracts are
-duplicated, never shared). A Kafka consumer/publisher is not wired yet — handlers are
-invoked directly.
+duplicated, never shared). The `*KafkaConsumer` classes call the handlers, and
+`GamificationOutboxRelay` publishes the outbox.
 
 ## Refunds and the trust ledger
 
@@ -143,10 +145,8 @@ accepted.
 
 ## Backlog (not yet implemented)
 
-- Kafka consumer (parking events) + outbox relay (publish to Kafka).
-- Contribution-score **decay** over a rolling window (currently the snapshot tracks
-  lifetime points); a scheduled job will recompute it.
-- Wiring of the seeded fake/spam penalties to moderation events.
+- Contribution-score **decay** over a rolling window (today points count for
+  a lifetime); a scheduled job would recompute it.
 
 ## Run locally
 

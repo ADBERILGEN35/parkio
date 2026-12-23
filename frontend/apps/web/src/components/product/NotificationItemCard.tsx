@@ -38,7 +38,7 @@ export function NotificationItemCard({ notification, action, error }: Notificati
   return (
     <li
       className={cn(
-        'flex gap-sm rounded-xl p-sm transition-colors duration-std',
+        'flex gap-sm rounded-xl p-sm transition-colors duration-std tight:flex-col',
         unread
           ? 'border-l-4 border-primary bg-surface-container-lowest shadow-sm'
           : 'bg-surface-container-low/50',
@@ -50,14 +50,14 @@ export function NotificationItemCard({ notification, action, error }: Notificati
           unread ? 'bg-primary/10 text-primary' : 'bg-surface-container-high text-on-surface-variant',
         )}
       >
-        <Icon name={visual.icon} className="text-[18px] leading-none" />
+        <Icon name={visual.icon} className="text-[1.125rem] leading-none" />
       </span>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-xs">
           <strong
             className={cn(
-              'min-w-0 flex-1 truncate text-body-md',
+              'min-w-0 flex-1 truncate text-body-md tight:whitespace-normal',
               unread ? 'text-on-surface' : 'font-normal text-on-surface-variant',
             )}
           >

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { useMyProfileQuery, useMyStatsQuery } from '@/data/hooks/useMeQueries';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, formatNumber } from '@/lib/format';
 import { accountStatusTone, trustBandTone } from './accountVisuals';
 
 const IMPACT_TILES = [
@@ -35,11 +35,11 @@ export function ImpactHero() {
 
   return (
     <section className="flex min-w-0 flex-col gap-lg rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-md shadow-soft sm:p-lg">
-      <div className="flex min-w-0 items-start gap-md">
+      <div className="flex min-w-0 items-start gap-md tight:flex-col">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-container text-headline-md text-on-primary-container sm:h-16 sm:w-16">
           {initial}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 tight:w-full">
           <h2 className="m-0 break-words text-headline-md text-on-surface [overflow-wrap:anywhere]" title={heading}>
             {heading}
           </h2>
@@ -49,7 +49,7 @@ export function ImpactHero() {
             <p className="m-0 mt-xs flex min-h-[1lh] min-w-0 items-center gap-xs text-body-md text-on-surface-variant">
               {city ? (
                 <>
-                  <Icon name="location_on" className="shrink-0 text-[16px] leading-none" />
+                  <Icon name="location_on" className="shrink-0 text-[1rem] leading-none" />
                   <span className="truncate">{city}</span>
                 </>
               ) : null}
@@ -76,7 +76,7 @@ export function ImpactHero() {
           role="status"
           aria-label={t('impact.loading')}
           aria-busy="true"
-          className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4"
+          className="grid min-w-0 grid-cols-2 gap-sm tight:grid-cols-1 sm:gap-md lg:grid-cols-4"
         >
           {IMPACT_TILES.map(({ labelKey, icon }) => (
             <MetricCard
@@ -91,8 +91,8 @@ export function ImpactHero() {
       ) : stats.data === undefined ? (
         <FriendlyApiErrorMessage error={stats.error} onRetry={stats.refetch} retrying={stats.isFetching} />
       ) : (
-        <div className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4">
-          <MetricCard dense label={t('impact.totalPoints')} value={stats.data.totalPoints} icon="stars" />
+        <div className="grid min-w-0 grid-cols-2 gap-sm tight:grid-cols-1 sm:gap-md lg:grid-cols-4">
+          <MetricCard dense label={t('impact.totalPoints')} value={formatNumber(stats.data.totalPoints)} icon="stars" />
           <MetricCard dense label={t('impact.currentLevel')} value={stats.data.currentLevel} icon="military_tech" />
           <MetricCard dense label={t('impact.trustScore')} value={stats.data.trustScore} icon="verified_user" />
           <MetricCard

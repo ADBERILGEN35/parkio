@@ -2,7 +2,7 @@ import { Icon, IconButton, StatusBadge, cn, getTrustFreshnessVisual } from '@par
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
-import { isListedSpot } from '@/lib/communityWarning';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
@@ -26,7 +26,7 @@ export interface SelectedSpotPreviewProps {
 export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPreviewProps) {
   const { t } = useTranslation(['map', 'common']);
   const { search: mapSearch } = useLocation();
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   const address = spot.addressText ?? `${spot.latitude.toFixed(5)}, ${spot.longitude.toFixed(5)}`;
   const remaining = isListedSpot(spot) && spot.expiresAt ? formatRemaining(spot.expiresAt) : null;
 
@@ -43,9 +43,9 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
       <div className="flex items-start gap-md">
         <span
           aria-hidden
-          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-md"
+          className="relative flex h-14 w-14 shrink-0 items-center justify-center tight:hidden rounded-2xl bg-primary text-on-primary shadow-md"
         >
-          <Icon name="local_parking" className="text-[28px] leading-none" filled />
+          <Icon name="local_parking" className="text-[1.75rem] leading-none" filled />
           <span className="absolute -bottom-1 -right-1 rounded-full bg-surface p-0.5 shadow-sm">
             <span className="block h-3 w-3 rounded-full bg-secondary" />
           </span>
@@ -53,7 +53,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-sm">
-            <p className="m-0 truncate text-body-md font-semibold text-on-surface" title={address}>
+            <p className="m-0 truncate tight:whitespace-normal text-body-md font-semibold text-on-surface" title={address}>
               {address}
             </p>
             <IconButton
@@ -61,7 +61,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
               icon="close"
               variant="ghost"
               onClick={onClose}
-              className="-mr-2 -mt-2 h-11 w-11 shrink-0"
+              className="-mr-2 -mt-2 h-11 w-11 shrink-0 tight:h-touch tight:w-touch"
             />
           </div>
 
@@ -69,12 +69,12 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
             <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} className="font-semibold" />
             {spot.distanceMeters !== null ? (
               <span className="inline-flex items-center gap-xs rounded-full bg-primary/10 px-sm py-xs font-semibold text-primary">
-                <Icon name="near_me" className="text-[14px] leading-none" />
+                <Icon name="near_me" className="text-[0.875rem] leading-none" />
                 {formatDistance(spot.distanceMeters)}
               </span>
             ) : null}
-            <span className={cn('inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold', freshness.className)}>
-              <Icon name={freshness.icon} className="text-[14px] leading-none" />
+            <span className={cn('inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold', freshness?.className)}>
+              <Icon name={freshness?.icon ?? 'history'} className="text-[0.875rem] leading-none" />
               {formatRelativeAgo(spot.updatedAt)}
             </span>
           </div>
@@ -82,7 +82,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
           <CommunityWarningNote spot={spot} className="mt-sm" />
 
           <p className="m-0 mt-sm flex items-center gap-xs text-label-sm font-medium text-on-surface-variant">
-            <Icon name={remaining ? 'schedule' : 'local_parking'} className="text-[14px] leading-none" />
+            <Icon name={remaining ? 'schedule' : 'local_parking'} className="text-[0.875rem] leading-none" />
             {remaining ? `${remaining} · ` : ''}
             {enumLabel(spot.parkingContext, t, ['parkingContext'])}
           </p>
@@ -94,7 +94,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
         state={mapLinkState(mapSearch, spot.distanceMeters)}
         className="mt-md inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
       >
-        <Icon name="arrow_forward" className="text-[18px] leading-none" />
+        <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
         {t('preview.viewSpotDetails')}
       </Link>
     </div>

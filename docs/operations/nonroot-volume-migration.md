@@ -4,9 +4,9 @@ The root-start services keep starting as root because their data volumes are own
 an image user (`container-hardening-inventory.md`, exception 3). To run such a service with a fixed
 non-root `user:`, its volumes must first be owned by that uid:gid.
 
-`scripts/nonroot-volume-migration.sh` prepares that change. Owner decision B8 authorizes the
-tooling only. It has not been run against any live host, and running it there needs its own
-authorization, a maintenance window and a backup.
+`scripts/nonroot-volume-migration.sh` prepares that change. It ran on the production
+host on 2026-10-14: all twelve volumes are migrated and the non-root overlay is live. Running it on
+another host needs its own authorization, a maintenance window and a backup.
 
 ## What it does
 

@@ -24,7 +24,7 @@ class VisionMetricsTest {
             "LIKELY_PARKING", "UNCERTAIN", "NOT_A_PARKING_SPOT", "FAIL_CLOSED");
     private static final List<String> HTTP_4XX_ERROR_TYPES = List.of(
             "invalid_request_error", "authentication_error", "billing_error", "permission_error",
-            "not_found_error", "request_too_large", "rate_limit_error");
+            "not_found_error", "conflict_error", "request_too_large", "rate_limit_error");
 
     private static Counter counter(SimpleMeterRegistry registry, String category, String errorType) {
         return registry.find(ERRORS)

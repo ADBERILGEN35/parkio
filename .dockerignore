@@ -3,7 +3,7 @@
 #                                                                             #
 # Every backend service image builds from the REPO ROOT as context           #
 # (`context: ..` in docker/docker-compose.apps.yml; Dockerfiles do `COPY . .` #
-# then `./gradlew :services:<svc>:bootJar`). Without this file the context    #
+# then `bash gradle/image-build.sh ...`). Without this file the context     #
 # would include real secrets (docker/.env), database dumps, the .git history, #
 # node_modules and build output — bloating images, slowing builds, and        #
 # risking secrets being baked into image layers.                              #
@@ -40,6 +40,9 @@ buildSrc/build/
 buildSrc/.gradle/
 buildSrc/.kotlin/
 out/
+
+# ---- Tool caches (CI keeps the Trivy database, about 1.9 GB, in .cache/trivy) ----
+.cache/
 
 # ---- Node / frontend generated output ----
 **/node_modules/

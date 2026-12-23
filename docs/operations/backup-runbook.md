@@ -106,7 +106,7 @@ that still holds a plaintext `minio/` tree.
 |----------|---------|---------|
 | `BACKUP_DIR` | Local destination | `./backups` |
 | `BACKUP_RETENTION_DAYS` | Local prune | `14` |
-| `BACKUP_OFFSITE_RETENTION_DAYS` | Documented offsite lifecycle | `14` |
+| `BACKUP_OFFSITE_RETENTION_DAYS` | Recorded in the manifest as the offsite lifecycle; deletes nothing | `35` |
 | `BACKUP_PRODUCTION_MODE` | Fail-closed encrypt+offsite | `0` (dev) |
 | `BACKUP_ENCRYPT_PASSPHRASE` | AES-256-CBC PBKDF2 for **DB dumps** and **MinIO** offsite artifact | empty (off) |
 | `BACKUP_OFFSITE_KIND` | `s3` / `azure` / `gcs` / empty=auto (auto never picks `gcs`) | auto |

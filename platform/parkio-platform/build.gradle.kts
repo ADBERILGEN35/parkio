@@ -2,6 +2,8 @@ import java.util.concurrent.TimeUnit
 
 plugins {
     `java-library`
+    // ConsumerFailureContract: the test each service with Kafka consumers extends.
+    `java-test-fixtures`
 }
 
 group = "com.parkio"
@@ -42,10 +44,18 @@ dependencies {
     api("io.opentelemetry:opentelemetry-context")
 
     implementation("org.slf4j:slf4j-api")
+    // EventValueSerializer and ConsumerErrorHandling. Compile only: each service with Kafka brings spring-kafka
+    // itself, and gateway-service, which has none, gets nothing from here.
+    compileOnly(libs.spring.kafka)
+
+    testFixturesImplementation(platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.springBoot.get()}"))
+    testFixturesImplementation(libs.spring.boot.starter.test)
+    testFixturesImplementation(libs.spring.kafka)
 
     testImplementation(platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.springBoot.get()}"))
     testImplementation(libs.spring.boot.starter.test)
     testImplementation(libs.spring.boot.starter.jdbc)
+    testImplementation(libs.spring.kafka)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     // Lz4CompressionCompatibilityTest compiles against lz4-java (a runtime-only dependency of kafka-clients);

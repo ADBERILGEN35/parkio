@@ -40,7 +40,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByTestId('moderation-decision-card')).not.toBeInTheDocument();
   });
 
-  it('renders AI decision with localized reason and hides confidence when absent', () => {
+  it('renders AI decision with localized reason', () => {
     renderWithProviders(<ModerationDecisionCard rejection={AI} status="REJECTED" />);
 
     const card = screen.getByTestId('moderation-decision-card');
@@ -49,17 +49,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
       /does not appear related to a parking space/i,
     );
-    expect(screen.queryByTestId('decision-confidence')).not.toBeInTheDocument();
     expect(screen.getByTestId('decision-metadata')).toBeInTheDocument();
-  });
-
-  it('shows confidence as supporting information when provided', () => {
-    renderWithProviders(
-      <ModerationDecisionCard rejection={AI} status="REJECTED" confidenceScore={0.92} />,
-    );
-
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent('92%');
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(/supporting information/i);
   });
 
   it('renders moderator decision with separate note section', () => {
@@ -71,7 +61,6 @@ describe('ModerationDecisionCard', () => {
     );
     expect(screen.getByText(/moderator decision/i)).toBeInTheDocument();
     expect(screen.getByTestId('moderator-note')).toHaveTextContent('User uploaded a screenshot.');
-    expect(screen.queryByTestId('decision-confidence')).not.toBeInTheDocument();
   });
 
   it('renders migration as non-AI system policy close', () => {
@@ -135,6 +124,25 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByText('MANUAL_MODERATOR_REJECTION')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['AI', AI],
+    ['moderator', { ...MODERATOR, rejectedBy: null }],
+    ['migration', MIGRATION],
+  ])('shows the owner neither the policy version nor the technical part of a decision (%s, RVP-14)', (_, rejection) => {
+    renderWithProviders(<ModerationDecisionCard rejection={rejection} status="REJECTED" />, { authRoles: ['USER'] });
+
+    expect(screen.getByTestId('decision-metadata')).toHaveTextContent(/Decided by|Source/);
+    expect(screen.queryByText(/photo-policy/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Policy version')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('technical-details')).not.toBeInTheDocument();
+  });
+
+  it('shows staff the policy version', () => {
+    renderWithProviders(<ModerationDecisionCard rejection={AI} status="REJECTED" />, { authRoles: ['MODERATOR'] });
+
+    expect(screen.getByTestId('decision-metadata')).toHaveTextContent('2026-07-photo-policy-v3-recall');
+  });
+
   it('keeps technical details collapsed until toggled', async () => {
     const user = userEvent.setup();
     renderWithProviders(
@@ -142,6 +150,7 @@ describe('ModerationDecisionCard', () => {
         rejection={AI}
         technical={{ provider: 'gemini', providerReason: 'UNRELATED_SUBJECT' }}
       />,
+      { authRoles: ['MODERATOR'] },
     );
 
     expect(screen.getByTestId('technical-details')).toBeInTheDocument();

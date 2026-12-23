@@ -114,7 +114,7 @@ export function AppealForm({
       <form onSubmit={onSubmit}>
         <fieldset
           disabled={appealMutation.isPending || appealClosed}
-          className="m-0 flex flex-col gap-sm border-0 p-0"
+          className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
         >
           <Input
             label={t('parking:reports.caseId')}

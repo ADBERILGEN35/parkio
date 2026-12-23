@@ -134,6 +134,14 @@ Font family: **Inter** (weights loaded: 400, 500, 600, 700). Icons: **Material S
 
 Conventions: headlines use bold weights + negative tracking; uppercase labels add `uppercase tracking-wider`/`tracking-widest`; usage pattern in markup is always the pair `font-{token} text-{token}`.
 
+**The reader's own text size (WCAG 1.4.4).** The px values above and in section 3 are the sizes at the browser's normal text size. In `apps/web/tailwind.config.js` they are in rem (16 px each), so text grows with the size a reader sets in the browser:
+
+- Write text sizes as a token or in rem, never in px. An icon in a box of fixed size takes a bound: `text-[min(1.25rem,28px)]`.
+- The widths where the layout changes are in rem too, in the classes, in `index.css` and in the code's media queries. A 1280 px window with text at 200 % gets the layout of a 640 px one.
+- `tight:` holds for a window narrower than 20rem: a phone with enlarged text. With text at its normal size that is only a window under 320 px. Use it to stack columns, let a row wrap or hide a decorative tile. Check a new page at 320×640 with text at 200 %.
+- `h-touch w-touch` is an icon-only control over the map: 44 px, also with larger text.
+- The labels of the phone's tab bar (`text-tab`) grow only as far as six tabs in one line allow.
+
 ### 1.3 Border radius scale
 
 Configured in every screen's Tailwind config (overriding defaults):

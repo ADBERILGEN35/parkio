@@ -3,6 +3,7 @@ import type { MunicipalFacility } from '@parkio/types';
 import { cn, Icon } from '@parkio/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 
 export interface MunicipalFacilityMarkerProps {
@@ -65,11 +66,11 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
   const { t } = useTranslation('map');
   const occupancy = municipalOccupancyText(facility, freshnessClock, t);
   const tone = pinTone(occupancy);
-  const title =
-    facility.displayName?.trim() ||
-    facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
-  const label = t('municipal.markerAria', { name: title, occupancy: occupancy.text });
+  const kind = t(
+    hasMunicipalSource(facility) ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet',
+  );
+  const title = facility.displayName?.trim() || facility.addressText?.trim() || kind;
+  const label = t('municipal.markerAria', { kind, name: title, occupancy: occupancy.text });
 
   return (
     <button
@@ -86,7 +87,7 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
         onSelect(facility.id);
       }}
       className={cn(
-        'group relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30 motion-safe:hover:-translate-y-0.5',
+        'group relative flex h-[min(2.5rem,40px)] w-[min(2.5rem,40px)] items-center justify-center rounded-xl border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30 motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-secondary/25',
         recommended && !selected && 'ring-2 ring-tertiary/50',
         occupancyTone(occupancy.kind),
@@ -106,25 +107,24 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
         data-pin-tone={tone}
         className={cn(
           'relative flex items-center justify-center rounded-md shadow-sm transition-transform duration-std group-hover:scale-105',
-          occupancy.short === null ? 'h-6 w-6' : 'h-[34px] w-[34px] flex-col gap-px',
+          occupancy.short === null ? 'h-[min(1.5rem,24px)] w-[min(1.5rem,24px)]' : 'h-[34px] w-[34px] flex-col gap-px',
           PIN_TONE_CLASS[tone],
         )}
       >
         <Icon
           name={occupancy.kind === 'stale_live' ? 'schedule' : 'local_parking'}
-          className="text-[14px] leading-none"
+          className="text-[min(0.875rem,14px)] leading-none"
           filled
         />
         {occupancy.short === null ? null : (
           <span
             data-testid="municipal-facility-marker-occupancy"
-            className="whitespace-nowrap text-[11px] font-bold leading-none tabular-nums"
+            className="whitespace-nowrap text-[min(0.6875rem,11px)] font-bold leading-none tabular-nums"
           >
             {occupancy.short}
           </span>
         )}
       </span>
-      <span className="sr-only">{t('municipal.inventoryLabel')}</span>
     </button>
   );
 });

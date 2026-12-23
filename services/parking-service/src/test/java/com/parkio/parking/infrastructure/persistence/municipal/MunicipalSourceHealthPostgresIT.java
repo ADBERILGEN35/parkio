@@ -9,7 +9,9 @@ import com.parkio.parking.externalsource.MunicipalSourceOperationalState;
 import com.parkio.parking.externalsource.MunicipalSyncResult;
 import com.parkio.parking.externalsource.MunicipalSyncRunStatus;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
@@ -82,7 +84,9 @@ class MunicipalSourceHealthPostgresIT {
                 """,
                 UUID.class);
 
-        Instant t0 = Instant.parse("2026-07-30T19:00:00Z");
+        // Not a fixed date: the RUNNING row below has to be old enough for the health view (10 minutes), but the
+        // watchdog of this context fails runs older than 20 minutes.
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(18)).truncatedTo(ChronoUnit.SECONDS);
         insertCompleted(sourceId, "SUCCESS", null, t0);
         insertCompleted(sourceId, "FAILED", "read_timeout", t0.plusSeconds(60));
         insertCompleted(sourceId, "FAILED", "read_timeout", t0.plusSeconds(120));

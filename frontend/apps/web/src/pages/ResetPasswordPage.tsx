@@ -144,7 +144,7 @@ export function ResetPasswordPage() {
     return (
       <AuthSplitLayout title={t('auth:resetPassword.title')} subtitle={t('auth:resetPassword.subtitle')}>
         <p className="m-0 flex items-center gap-sm text-body-md text-on-surface-variant" role="status">
-          <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+          <Icon name="progress_activity" className="animate-spin text-[1.125rem] leading-none text-primary" />
           {t('auth:resetPassword.checkingLink')}
         </p>
       </AuthSplitLayout>
@@ -187,7 +187,7 @@ export function ResetPasswordPage() {
 
         <Button type="submit" disabled={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:resetPassword.submitting') : t('auth:resetPassword.submit')}
-          {isSubmitting ? null : <Icon name="lock_reset" className="text-[18px] leading-none" />}
+          {isSubmitting ? null : <Icon name="lock_reset" className="text-[1.125rem] leading-none" />}
         </Button>
       </form>
 

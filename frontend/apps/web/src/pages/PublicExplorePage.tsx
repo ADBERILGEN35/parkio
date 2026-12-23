@@ -12,15 +12,21 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
 import {
+  APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
   DEFAULT_PICKER_ZOOM,
   LOCATED_ZOOM,
   type LatLng,
 } from '@/components/map/mapConfig';
-import { acquireBrowserPosition } from '@/components/parking/acquireBrowserPosition';
+import {
+  acquireBrowserPosition,
+  type BrowserGeolocationFailure,
+} from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
+import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import {
   publicExploreAnswerTime,
@@ -46,16 +52,20 @@ const PUBLIC_EXPLORE_LIMIT = 6;
 const PUBLIC_EXPLORE_RADIUS_METERS = 5_000;
 /** CL-F20: one automatic retry after a failed public query; after that the visitor retries. */
 const PUBLIC_EXPLORE_QUERY_RETRIES = 1;
+/** How often an open page asks again, as the phone app does; TanStack Query pauses it in a hidden tab. */
+const PUBLIC_EXPLORE_REFRESH_MS = 60_000;
 
 /** Destination framing: enough context for nearby municipal markers without over-zoom. */
 const DESTINATION_ZOOM = DEFAULT_PICKER_ZOOM;
+/** Only a browser without the service is to blame for it: a position can come at the next press. */
+const GEO_FEEDBACK_KEYS = {
+  denied: 'map:geoDenied',
+  unsupported: 'map:geoUnavailable',
+  timeout: 'map:geoFailed',
+  unavailable: 'map:geoFailed',
+} as const satisfies Record<BrowserGeolocationFailure, string>;
 /** The markers of a map whose style never loaded: none (stable, so the map's memoised layers do not churn). */
 const NO_MAP_FACILITIES: MunicipalFacility[] = [];
-
-/** The focused button left the page, and the user has not gone on to anything else. */
-function focusIsLost(): boolean {
-  return document.activeElement === null || document.activeElement === document.body;
-}
 
 interface SelectedDestination {
   id: string;
@@ -75,7 +85,8 @@ interface SelectedDestination {
  * and must never be treated as the visitor's position.
  * {@link selectedDestination} is the searched place and must never become userLocation.
  *
- * Locate rule: pressing locate clears selectedDestination and rediscovers around user.
+ * Locate rule: pressing locate clears selectedDestination and rediscovers around user, unless the
+ * visitor has searched elsewhere before the position came.
  *
  * Area rule: moving the map requests nothing. It offers "search this area", and only that button
  * moves the search, with the same limits, to the middle of the map; it clears selectedDestination too.
@@ -86,7 +97,8 @@ interface SelectedDestination {
  * Count invariant: displayed visible count == renderable green marker count.
  *
  * Failures (CL-F20): the map and search stay when the public query fails. An alert explains it and
- * offers a retry. When the map style never loads, the facilities are listed instead, under an alert.
+ * offers a retry. After a failed refresh the car parks stay too, and the alert says they may be old.
+ * When the map style never loads, the facilities are listed instead, under an alert.
  */
 export function PublicExplorePage() {
   const { publicExploreApi, publicGeocodingApi } = useParkioSdk();
@@ -110,6 +122,8 @@ export function PublicExplorePage() {
   const [discoveryOrigin, setDiscoveryOrigin] = useState<LatLng>(DEFAULT_MAP_CENTER);
   /** Real browser geolocation only — null until locate succeeds. */
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  /** The zoom for that position: a street, or the city when the position is only approximate. */
+  const [userLocationZoom, setUserLocationZoom] = useState(LOCATED_ZOOM);
   /** Searched destination — independent of userLocation. */
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(
     null,
@@ -117,6 +131,16 @@ export function PublicExplorePage() {
   /** Remount search when locate clears destination so the field resets. */
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [locating, setLocating] = useState(false);
+  /**
+   * Only the last question counts, as on /map: a chosen destination, "search this area" and the next
+   * press of locate raise the number, and a position asked for before that moves nothing any more.
+   */
+  const questionRef = useRef(0);
+  /** The visitor has gone to the search field, typed or searched since they pressed locate: that comes after it. */
+  const fieldUsedRef = useRef(false);
+  const noteFieldUse = () => {
+    fieldUsedRef.current = true;
+  };
   /** CL-F20: the map style has not loaded, so the facilities are listed instead. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
   /** Where the map shows its own notices and its "load again" button: below the search, not under it. */
@@ -142,7 +166,15 @@ export function PublicExplorePage() {
   const areaSearchPendingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const emptyStatusRef = useRef<HTMLParagraphElement>(null);
-  const retryRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement | null>(null);
+  /** A refresh can take the alert away under a focused Retry button: the results then take the focus. */
+  const attachRetry = useCallback((button: HTMLButtonElement) => {
+    retryRef.current = button;
+    return () => {
+      retryRef.current = null;
+      if (document.activeElement === button) setResultsFocusRequest((count) => count + 1);
+    };
+  }, []);
   const listFallbackRef = useRef<HTMLElement>(null);
   /** The search and discovery stack over the top of the map: framing and fanned markers stay below it. */
   const topOverlayRef = useRef<HTMLDivElement>(null);
@@ -177,6 +209,7 @@ export function PublicExplorePage() {
       }),
     enabled: frontendConfig.features.publicExplore,
     staleTime: 30_000,
+    refetchInterval: PUBLIC_EXPLORE_REFRESH_MS,
     retry: PUBLIC_EXPLORE_QUERY_RETRIES,
   });
 
@@ -196,6 +229,9 @@ export function PublicExplorePage() {
   const communitySpotCountInScope = query.data?.communitySpotCountInScope ?? null;
   const selected =
     municipalFacilities.find((facility) => facility.id === selectedId) ?? null;
+  // A refresh no longer holds the selected car park: its card is gone, and so is the selection, which
+  // keeps the map's buttons away on a phone.
+  if (selectedId !== null && selected === null && query.data !== undefined) setSelectedId(null);
   const selectedDistanceMeters =
     selected && userLocation
       ? haversineMeters(userLocation, {
@@ -216,26 +252,22 @@ export function PublicExplorePage() {
     [selectedDestination],
   );
 
-  const discoveryFramePoints = useMemo(
-    () =>
-      municipalFacilities.map((facility) => ({
-        lat: facility.latitude,
-        lng: facility.longitude,
-      })),
-    [municipalFacilities],
-  );
-
-  const discoveryFrameRevision = useMemo(
-    () =>
-      `${recenterRequest}:${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}:${municipalFacilities
-        .map((facility) => facility.id)
-        .join(',')}`,
-    [recenterRequest, discoveryOrigin.lat, discoveryOrigin.lng, municipalFacilities],
-  );
+  // The map frames the first answer to each search. A refresh may bring other car parks, but it must
+  // not move the camera away from what the visitor is looking at.
+  const searchRevision = `${recenterRequest}:${discoveryOrigin.lat.toFixed(6)},${discoveryOrigin.lng.toFixed(6)}`;
+  const [frame, setFrame] = useState<{ revision: string; points: LatLng[] }>({ revision: '', points: [] });
+  const searchFramed = frame.revision === searchRevision;
+  if (!searchFramed && query.data !== undefined) {
+    setFrame({
+      revision: searchRevision,
+      points: municipalFacilities.map((facility) => ({ lat: facility.latitude, lng: facility.longitude })),
+    });
+  }
 
   const { area: searchableArea, onViewSettled } = useAreaSearchOffer(
     discoveryOrigin,
-    discoveryFrameRevision,
+    // The page moves the map twice: to the searched place, then to the frame of an answer with car parks.
+    `${searchRevision}:${searchFramed && frame.points.length > 0}`,
     PUBLIC_EXPLORE_RADIUS_METERS,
   );
   const handleViewCenterChange = useCallback(
@@ -257,7 +289,8 @@ export function PublicExplorePage() {
    * focused Retry button with it, for as long as the retry runs.
    */
   const queryFailed = query.errorUpdatedAt > query.dataUpdatedAt;
-  const showListFallback = mapUnavailable && query.isSuccess;
+  // A failed refresh keeps the answer before it: the list stays, and the alert says it may be old.
+  const showListFallback = mapUnavailable && query.data !== undefined;
   const listFallbackEmpty = showListFallback && municipalFacilities.length === 0;
   const retryStatus =
     retryOutcome?.kind === 'succeeded' && query.isSuccess && query.dataUpdatedAt === retryOutcome.at
@@ -305,13 +338,13 @@ export function PublicExplorePage() {
     if (userLocation) {
       setDiscoveryOrigin(userLocation);
       setMapCenter(userLocation);
-      setMapZoom(LOCATED_ZOOM);
+      setMapZoom(userLocationZoom);
     } else {
       setDiscoveryOrigin(DEFAULT_MAP_CENTER);
       setMapCenter(DEFAULT_MAP_CENTER);
       setMapZoom(DEFAULT_MAP_ZOOM);
     }
-  }, [selectedDestination, userLocation]);
+  }, [selectedDestination, userLocation, userLocationZoom]);
 
   const selectDestination = useCallback((result: GeocodeResult) => {
     const next: SelectedDestination = {
@@ -320,12 +353,14 @@ export function PublicExplorePage() {
       lat: result.lat,
       lng: result.lng,
     };
+    questionRef.current += 1;
     // Never assign destination coordinates to userLocation.
     setSelectedDestination(next);
     setDiscoveryOrigin({ lat: next.lat, lng: next.lng });
     setMapCenter({ lat: next.lat, lng: next.lng });
     setMapZoom(DESTINATION_ZOOM);
     setSelectedId(null);
+    setLocationFeedback(null);
   }, []);
 
   const searchThisArea = () => {
@@ -335,15 +370,19 @@ export function PublicExplorePage() {
       lng: Number(searchableArea.lng.toFixed(6)),
     };
     areaSearchPendingRef.current = true;
+    questionRef.current += 1;
     // The results are for the area on the map now, not for the place searched before.
     setSelectedDestination(null);
     setSearchResetKey((key) => key + 1);
     setMapCenter(next);
     setDiscoveryOrigin(next);
     setSelectedId(null);
+    setLocationFeedback(null);
   };
 
   const locate = useCallback(async () => {
+    const question = ++questionRef.current;
+    fieldUsedRef.current = false;
     setLocating(true);
     setLocationFeedback(null);
     const result = await acquireBrowserPosition({
@@ -352,24 +391,25 @@ export function PublicExplorePage() {
       maximumAge: 0,
     });
     setLocating(false);
+    if (question !== questionRef.current) return;
     if (!result.ok) {
-      if (result.reason === 'denied') {
-        setLocationFeedback(t('map:geoDenied'));
-      } else {
-        setLocationFeedback(t('map:geoUnavailable'));
-      }
+      setLocationFeedback(t(GEO_FEEDBACK_KEYS[result.reason]));
       return;
     }
     const next: LatLng = {
       lat: Number(result.latitude.toFixed(6)),
       lng: Number(result.longitude.toFixed(6)),
     };
+    const approximate = result.accuracy > APPROXIMATE_POSITION_METERS;
+    const zoom = approximate ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM;
+    if (approximate) setLocationFeedback(t('map:geoApproximate'));
     // Locate means "parking around me" — clear any active destination.
     setSelectedDestination(null);
-    setSearchResetKey((key) => key + 1);
+    if (!fieldUsedRef.current) setSearchResetKey((key) => key + 1);
     setUserLocation(next);
+    setUserLocationZoom(zoom);
     setMapCenter(next);
-    setMapZoom(LOCATED_ZOOM);
+    setMapZoom(zoom);
     setRecenterRequest((request) => request + 1);
     setDiscoveryOrigin(next);
     setSelectedId(null);
@@ -382,7 +422,7 @@ export function PublicExplorePage() {
     >
       {/* Product-family top chrome (AppShell DesktopNav visual language). */}
       {/* On a phone the header and the map start below the offline banner's room (OfflineBanner). */}
-      <header className="absolute inset-x-0 top-[var(--parkio-offline-inset,0px)] z-50 h-16 md:top-0 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
+      <header className="absolute inset-x-0 top-[var(--parkio-offline-inset,0px)] z-50 h-[var(--parkio-desktop-nav-height)] md:top-0 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-sm px-md">
           <Link
             to="/explore"
@@ -412,7 +452,7 @@ export function PublicExplorePage() {
         </div>
       </header>
 
-      <main className="absolute inset-x-0 bottom-0 top-[calc(4rem+var(--parkio-offline-inset,0px))] z-0 overflow-hidden md:top-16">
+      <main className="absolute inset-x-0 bottom-0 top-[calc(var(--parkio-desktop-nav-height)+var(--parkio-offline-inset,0px))] z-0 overflow-hidden md:top-[var(--parkio-desktop-nav-height)]">
         <h1 className="sr-only">{t('explore:title')}</h1>
         {hardUnavailable ? (
           <div className="flex h-full items-center justify-center p-lg">
@@ -432,11 +472,22 @@ export function PublicExplorePage() {
           <>
             <div
               ref={topOverlayRef}
-              className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[440px] md:items-start"
+              className={cn(
+                'pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[27.5rem] md:items-start',
+                // Scrolls where the list or enlarged text leaves the share button no room. Not while the
+                // reader searches: the suggestions hang below the field and would be cut off.
+                !searchInteractionActive &&
+                  (showListFallback
+                    ? 'max-h-full overflow-y-auto pb-md'
+                    : 'tight:max-h-full tight:overflow-y-auto [@media(max-height:19.99rem)]:max-h-full [@media(max-height:19.99rem)]:overflow-y-auto'),
+              )}
             >
               <div
+                onFocus={noteFieldUse}
+                onInput={noteFieldUse}
+                onSubmit={noteFieldUse}
                 data-testid="public-explore-destination-search"
-                className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-sm shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
+                className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-sm shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[25rem]"
               >
                 <PlaceSearch
                   key={searchResetKey}
@@ -447,6 +498,7 @@ export function PublicExplorePage() {
                   debounceMs={PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS}
                   retry={false}
                   near={visibleCenter}
+                  questionRef={questionRef}
                   showClear
                   clearLabel={t('explore:destinationSearchClear')}
                   onSelect={selectDestination}
@@ -459,17 +511,23 @@ export function PublicExplorePage() {
                 <div
                   role="alert"
                   data-testid="public-explore-query-error"
-                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
+                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[25rem]"
                 >
-                  <h2 className="m-0 text-title-sm font-semibold text-on-surface">
-                    {t('explore:unavailableTitle')}
-                  </h2>
-                  <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
-                    {t('explore:queryErrorBody')}
-                  </p>
+                  {query.data === undefined ? (
+                    <>
+                      <h2 className="m-0 text-title-sm font-semibold text-on-surface">
+                        {t('explore:unavailableTitle')}
+                      </h2>
+                      <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
+                        {t('explore:queryErrorBody')}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="m-0 text-body-sm text-on-surface">{t('map:discovery.refreshFailed')}</p>
+                  )}
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard focus. */}
                   <button
-                    ref={retryRef}
+                    ref={attachRetry}
                     type="button"
                     data-testid="public-explore-retry"
                     onClick={retryQuery}
@@ -479,7 +537,7 @@ export function PublicExplorePage() {
                   >
                     <Icon
                       name="refresh"
-                      className={`text-[18px] leading-none${query.isFetching ? ' motion-safe:animate-spin' : ''}`}
+                      className={`text-[1.125rem] leading-none${query.isFetching ? ' motion-safe:animate-spin' : ''}`}
                     />
                     {t('explore:retry')}
                   </button>
@@ -492,7 +550,7 @@ export function PublicExplorePage() {
               <div
                 ref={setMapNoticeTarget}
                 className={cn(
-                  'pointer-events-auto w-full empty:hidden md:w-[400px]',
+                  'pointer-events-auto w-full empty:hidden md:w-[25rem]',
                   searchInteractionActive && 'hidden',
                 )}
               />
@@ -501,19 +559,19 @@ export function PublicExplorePage() {
               {!searchInteractionActive ? (
                 <>
               {/* Coherent discovery stack — visible count + optional membership teasers. */}
-              {discoverySettled && municipalFacilities.length > 0 ? (
+              {municipalFacilities.length > 0 ? (
                 <div
                   ref={summaryRef}
                   tabIndex={-1}
                   data-testid="public-explore-discovery-summary"
                   className="pointer-events-auto inline-flex max-w-full flex-col gap-1.5 rounded-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm">
+                  <div className="inline-flex max-w-full items-center gap-1.5 tight:flex-wrap rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm">
                     <Icon
                       name="garage"
-                      className="shrink-0 text-[18px] leading-none text-secondary"
+                      className="shrink-0 text-[1.125rem] leading-none text-secondary"
                     />
-                    <span className="min-w-0 truncate font-medium">
+                    <span className="min-w-0 truncate font-medium tight:whitespace-normal">
                       {t('explore:municipalVisible', { count: municipalFacilities.length })}
                     </span>
                     {municipalHiddenCount > 0 ? (
@@ -530,7 +588,7 @@ export function PublicExplorePage() {
                           onClick={() => {
                             requireAuth('/map', 'municipalMore');
                           }}
-                          className="shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+                          className="min-h-6 shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                         >
                           {t('explore:municipalMore', { count: municipalHiddenCount })}
                         </button>
@@ -546,8 +604,8 @@ export function PublicExplorePage() {
                       }}
                       className="inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md font-medium text-tertiary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-tertiary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-tertiary/30"
                     >
-                      <Icon name="groups" className="shrink-0 text-[18px] leading-none" />
-                      <span className="min-w-0 truncate">
+                      <Icon name="groups" className="shrink-0 text-[1.125rem] leading-none" />
+                      <span className="min-w-0 truncate tight:whitespace-normal">
                         {t('explore:communityCount', { count: communitySpotCountInScope })}
                       </span>
                     </button>
@@ -562,7 +620,7 @@ export function PublicExplorePage() {
                 >
                   <Icon
                     name="progress_activity"
-                    className="shrink-0 text-[18px] leading-none text-secondary motion-safe:animate-spin"
+                    className="shrink-0 text-[1.125rem] leading-none text-secondary motion-safe:animate-spin"
                   />
                   {t('explore:loading')}
                 </p>
@@ -574,7 +632,7 @@ export function PublicExplorePage() {
                   onClick={searchThisArea}
                   className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+                  <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
                   {t('map:searchThisArea')}
                 </button>
               ) : null}
@@ -587,7 +645,7 @@ export function PublicExplorePage() {
                   {locationFeedback}
                 </p>
               ) : null}
-              {discoverySettled && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
+              {query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
                 <p
                   ref={emptyStatusRef}
                   tabIndex={-1}
@@ -604,7 +662,7 @@ export function PublicExplorePage() {
                   tabIndex={-1}
                   aria-labelledby={listFallbackEmpty ? mapUnavailableTitleId : listHeadingId}
                   data-testid="public-explore-list-fallback"
-                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:w-[400px]"
+                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:w-[25rem]"
                 >
                   <div role="alert" data-testid="public-explore-map-unavailable">
                     <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
@@ -629,12 +687,16 @@ export function PublicExplorePage() {
                               onClick={() => setSelectedId(facility.id)}
                               className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                             >
-                              <Icon name="garage" className="shrink-0 text-[18px] leading-none text-secondary" />
+                              <Icon name="garage" className="shrink-0 text-[1.125rem] leading-none text-secondary" />
                               <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate">
+                                <span className="truncate tight:whitespace-normal">
                                   {facility.displayName?.trim() ||
                                     facility.addressText?.trim() ||
-                                    t('map:municipal.unnamedFacility')}
+                                    t(
+                                      hasMunicipalSource(facility)
+                                        ? 'map:municipal.unnamedFacility'
+                                        : 'map:assistant.titleFallback.offStreet',
+                                    )}
                                 </span>{' '}
                                 <span className="text-label-sm text-on-surface-variant">
                                   {municipalOccupancyText(facility, freshnessClock, t).text}
@@ -656,14 +718,14 @@ export function PublicExplorePage() {
                 onClick={openContributeGate}
                 className="pointer-events-auto inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-left text-primary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
               >
-                <Icon name="add_location_alt" className="shrink-0 text-[18px] leading-none" />
+                <Icon name="add_location_alt" className="shrink-0 text-[1.125rem] leading-none" />
                 <span className="min-w-0">
-                  <span className="block truncate text-label-md font-semibold">
+                  <span className="block truncate text-label-md font-semibold tight:whitespace-normal">
                     {t('explore:contributeCta')}
                   </span>
                   <span
                     data-testid="public-explore-contribute-support"
-                    className="mt-0.5 block truncate text-label-sm font-medium text-on-surface-variant"
+                    className="mt-0.5 block truncate text-label-sm font-medium text-on-surface-variant tight:hidden"
                   >
                     {t('explore:contributeSupport')}
                   </span>
@@ -686,9 +748,11 @@ export function PublicExplorePage() {
                 destinationMarker={destinationMarker}
                 discoveryFrame={{
                   anchor: discoveryOrigin,
-                  points: discoveryFramePoints,
-                  revision: discoveryFrameRevision,
-                  enabled: discoverySettled && discoveryFramePoints.length > 0,
+                  points: frame.points,
+                  revision: frame.revision,
+                  enabled: searchFramed && frame.points.length > 0,
+                  // The search around the position keeps that position's zoom, not a street in any case.
+                  maxZoom: discoveryOrigin === userLocation ? userLocationZoom : undefined,
                 }}
                 onPickCenter={() => undefined}
                 selectedId={null}
@@ -716,7 +780,7 @@ export function PublicExplorePage() {
             </Suspense>
 
             {selected ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[380px] md:p-0">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}

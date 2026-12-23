@@ -9,6 +9,7 @@ const map = vi.hoisted(() => ({
   easeTo: vi.fn(),
   getZoom: () => 13,
   initial: [] as { longitude: number; latitude: number; zoom: number }[],
+  tap: null as unknown as (event: { lngLat: { lat: number; lng: number } }) => void,
 }));
 
 vi.mock('react-map-gl/maplibre', async () => {
@@ -18,11 +19,14 @@ vi.mock('react-map-gl/maplibre', async () => {
     default: function MapStub({
       children,
       initialViewState,
+      onClick,
     }: {
       children?: React.ReactNode;
+      onClick: typeof map.tap;
       initialViewState: (typeof map.initial)[number];
     }) {
       useState(() => map.initial.push(initialViewState));
+      map.tap = onClick;
       return <div>{children}</div>;
     },
     Marker: ({ longitude, latitude }: { longitude: number; latitude: number }) => (
@@ -50,6 +54,17 @@ describe('MapPicker', () => {
       { longitude: DEFAULT_MAP_CENTER.lng, latitude: DEFAULT_MAP_CENTER.lat, zoom: DEFAULT_PICKER_ZOOM },
     ]);
     expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it('gives the ordinary longitude of a point tapped on a repeated world (WM-18)', () => {
+    const onPick = vi.fn();
+    render(<MapPicker {...noPin} onPick={onPick} />);
+
+    map.tap({ lngLat: { lat: 38.42, lng: 387.14 } });
+
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick.mock.calls[0][0]).toBe(38.42);
+    expect(onPick.mock.calls[0][1]).toBeCloseTo(27.14, 6);
   });
 
   it('shows the place the page asks for close up, without a pin there', () => {

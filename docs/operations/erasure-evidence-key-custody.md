@@ -16,7 +16,7 @@ and store compatibility: `docs/operations/n02-gcs-evidence-store-compatibility.m
 | Production recovery | Remains **BLOCKED** pending legal retention basis, real-provider validation, intentional enablement |
 | Keys / infrastructure | **Not** created or provisioned by this decision |
 
-Production duration for object retention remains **unset** (discarded 400-day placeholder stays discarded). Engineering floor guidance only: offsite backup window 14 days → technical floor ≥ 45 days (14+30); recommended engineering floor before counsel ≥ 90 days. Test retention stays short and synthetic.
+Production duration for object retention remains **unset** (discarded 400-day placeholder stays discarded). Engineering floor guidance only: an offsite copy can be restored for up to 42 days (35 days lifecycle and 7 days soft delete) → technical floor ≥ 72 days (42+30); recommended engineering floor before counsel ≥ 90 days. Test retention stays short and synthetic.
 
 ## Roles
 

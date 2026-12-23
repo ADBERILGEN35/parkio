@@ -13,7 +13,8 @@ Completed erasures are never reversed.
 
 `ACTIVE` → `ERASURE_IN_PROGRESS` (login blocked, refresh revoked, session epoch
 bumped) → `ERASED` (email replaced with `erased-{uuid}@invalid.localhost`,
-password randomized) after **all** participant acks.
+password randomized) after **all** participant acks. A deletion that an operator starts for somebody who asks by
+e-mail also begins at `PENDING_VERIFICATION`, `SUSPENDED` or `BANNED`.
 
 After the erasure request commits, auth-service also removes the account's login-throttle state from
 Redis (failure counters, waits and known-client markers; CL-F15 v2, `docs/architecture/login-throttling.md`),
@@ -24,7 +25,7 @@ during the pending window can recreate failure counters and waits (at most 24 h)
 known-client markers. Of the marker's four writers (`docs/architecture/login-throttling.md`), a login, a
 change-password and a refresh-token rotation are refused for a non-active account before the marker is
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
-refused for a non-active account; a deletion request never marks a client known.
+refused for an account that is being erased; a deletion request never marks a client known.
 
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
@@ -32,8 +33,15 @@ Coordinator: **auth-service**. It does not write other service databases.
 
 ## API
 
-- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only
+- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only. Answers 202 with the deletion
+  state and ends every session of the account. It leaves the browser's refresh cookie in place, as `logout-all`
+  does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
+  naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
+- The last active SUPER_ADMIN is refused (`409 LAST_SUPER_ADMIN`), as for a suspension or a role change
+- No endpoint for an administrator. For somebody who asks by e-mail and cannot sign in, an operator runs a one-shot
+  command on the host; it starts the same deletion without the password check, needs the same switch and takes the id and the stored address
+  ([account-deletion-by-email.md](../operations/account-deletion-by-email.md))
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
@@ -80,6 +88,41 @@ Participants: `user`, `parking`, `media`, `moderation`, `gamification`,
 
 Idempotency: repeat `DELETE` returns existing status; handlers tombstone-first;
 acks upsert by `(erasure_request_id, service_name)`.
+
+## Web app
+
+The address for an app store's "delete your account" link is `https://<app host>/delete-account`. Signed out, it leads
+through sign-in and back. It is useful only while the switch is on: with the switch off it leads to the profile, so give
+it to a store after `PARKIO_ACCOUNT_ERASURE_ENABLED=true`, not before.
+
+The profile page asks `GET /account/deletion-status` on a visit and shows "Delete account" as the last row of the account
+card only after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row
+and no message, and the next visit asks again. So one expected 403 per profile visit is normal while the switch is off,
+and no web release is needed to turn the feature on or off.
+
+`DeleteAccountPage.tsx` says what goes and what stays, then asks for the password. Its texts are
+`account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+
+| Answer | Page |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs out as "Sign out of all devices" does; `/deletion-requested` says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | how long to wait, as at a password change |
+| 5xx, no answer, 409 `CONFLICT` (another request at that moment) | says that it is not known whether the request arrived; it can be sent again |
+| 401 to the first request | an ordinary end of the session: sign-in, then back to the page |
+
+A request without an answer is remembered for as long as the session lasts, on every page. When the server then ends the
+session (401 to any request of the app), `/deletion-requested` says that the deletion has probably started, and that a
+sign-in which works shows that the account was not deleted. It is forgotten when the session is renewed, because a deletion
+revokes the refresh tokens in its own transaction, and when the visitor signs out. A page load forgets it too.
+
+`/deletion-requested` opens over a filled-in share form without asking, and the form's details are not kept in the tab. The
+sign-in page after it does not name other reasons for the end of the session.
+
+An answer that arrives after another account has signed in in the browser changes nothing in the page. The refresh cookie
+is the server's part: while the 202 clears it, a late one signs the next account out of the browser. The request is sent
+without credentials, which prevents that only while the API is on another origin than the app. The release image has the
+API on the app's own origin, so the 202 must have stopped clearing the cookie before the switch is turned on.
 
 ## Policy matrix (summary)
 

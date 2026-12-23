@@ -2,7 +2,8 @@
 
 Hosted-beta reachability for additional municipal open-data hosts:
 [municipal-open-data-egress.md](municipal-open-data-egress.md).
-Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`.
+Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`. That record is from the old
+Azure host; repeat the probe from the present one before asking a municipality for access.
 
 ## Hosted-beta Compose env bindings (DATA-WP-02C)
 
@@ -831,7 +832,7 @@ POST /api/v1/parking/municipal/sources/osm-geofabrik-turkey/import?dryRun=true
 POST /api/v1/parking/municipal/sources/osm-geofabrik-turkey/import?dryRun=false
 ```
 
-Dry-run must not create OSM facilities. Mutating import must not create occupancy snapshots. Soft-deactivation of missing OSM elements runs only after a **complete successful** import; concurrent RUNNING sync skips; re-import reactivates previously soft-deactivated facilities.
+Dry-run must not create OSM facilities. Mutating import must not create occupancy snapshots. Soft-deactivation of missing OSM elements runs only after a **complete successful** import; concurrent RUNNING sync skips; re-import reactivates previously soft-deactivated facilities. An element with a broken geometry keeps its facility; `removalSkipped` in the quality report says that an import removed nothing, because it held an element without a readable identity (`unidentified_features`) or no readable element at all (`no_readable_features`).
 
 ### 6. Kill switches / rollback
 

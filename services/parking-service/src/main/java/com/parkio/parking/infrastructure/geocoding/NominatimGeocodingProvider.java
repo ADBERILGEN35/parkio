@@ -124,9 +124,13 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
      * Resilience fallback: invoked when the call fails or a policy trips (circuit
      * open / bulkhead full / rate limit exceeded / transport error). Translates any
      * cause into {@link GeocodingUnavailableException} so the service degrades.
+     *
+     * <p>Public on purpose: Resilience4j switches the access to any other method on before each call and off
+     * after it, for all callers at once, so of two searches that failed together one could end in an
+     * {@code IllegalAccessException} (a 500).
      */
     @SuppressWarnings("unused") // referenced by name from @CircuitBreaker(fallbackMethod = ...)
-    private List<GeocodeResult> searchFallback(String query, int limit, GeocodeNear near, Throwable cause) {
+    public List<GeocodeResult> searchFallback(String query, int limit, GeocodeNear near, Throwable cause) {
         log.warn("geocoding provider unavailable: {}", cause.getClass().getSimpleName());
         throw new GeocodingUnavailableException("Geocoding provider is unavailable.", cause);
     }

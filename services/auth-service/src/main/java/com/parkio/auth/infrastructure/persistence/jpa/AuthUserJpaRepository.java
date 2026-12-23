@@ -57,6 +57,11 @@ public interface AuthUserJpaRepository
             + "WHERE r.name = :roleName AND u.status = :status")
     long countByRoleNameAndStatus(@Param("roleName") RoleName roleName, @Param("status") AuthUserStatus status);
 
+    @Query("SELECT COUNT(DISTINCT u.id) FROM AuthUserEntity u JOIN u.roles r "
+            + "WHERE r.name = :roleName AND u.status NOT IN :excluded")
+    long countByRoleNameAndStatusNotIn(@Param("roleName") RoleName roleName,
+                                       @Param("excluded") Collection<AuthUserStatus> excluded);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "UPDATE auth_users SET preferred_locale = :locale, preferred_locale_changed_at = :occurredAt, "
             + "version = version + 1, updated_at = now() "

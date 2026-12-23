@@ -79,9 +79,8 @@ describe('MunicipalFacilityResults', () => {
     });
     expect(screen.getByTestId('municipal-facility-empty')).toBeInTheDocument();
     expect(screen.getByText('No municipal facilities nearby')).toBeInTheDocument();
-    expect(
-      screen.getByText(/No official parking facilities found within 5 km/i),
-    ).toBeInTheDocument();
+    // The whole sentence: the spots' list can stand above this one or be switched off (WM-14).
+    expect(screen.getByText('No official parking facilities found within 5 km.')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-radius-active')).toHaveTextContent(/5 km/i);
     fireEvent.click(screen.getByTestId('municipal-radius-expand'));
     expect(onRadius).toHaveBeenCalledWith(10_000);
@@ -129,9 +128,23 @@ describe('MunicipalFacilityResults', () => {
     expect(onSelect).toHaveBeenCalledWith('fac-9');
   });
 
-  it('exposes bounded accessible names for municipal result buttons', () => {
-    renderResults();
-    expect(screen.getByRole('button', { name: /municipal parking/i })).toBeInTheDocument();
+  // As the card of the same car park says it (LK-26).
+  it.each([
+    ['a municipality', 'izmir-izum-otoparklar', 'Municipal parking', 'Municipal parking facility'],
+    ['OpenStreetMap alone', 'osm-geofabrik-turkey', 'Car park', 'Car park'],
+  ])('names a row known from %s', (_, source, kind, nameless) => {
+    const facilities = [
+      makeMunicipalFacility({ id: 'fac-named', contributingSourceKeys: [source] }),
+      makeMunicipalFacility({ id: 'fac-nameless', contributingSourceKeys: [source], displayName: null, addressText: null }),
+    ];
+    renderResults({
+      search: queryResult({ isSuccess: true, status: 'success', data: facilities }),
+      facilities,
+      totalCount: 2,
+    });
+    const names = screen.getAllByTestId('municipal-facility-result').map((row) => row.getAttribute('aria-label'));
+    expect(names[0]).toMatch(new RegExp(`^${kind}: Konak Otopark, `));
+    expect(names[1]).toMatch(new RegExp(`^${kind}: ${nameless}, `));
   });
 
   it('renders filter chips and announces filter state', () => {
