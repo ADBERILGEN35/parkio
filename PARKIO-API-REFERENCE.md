@@ -151,9 +151,12 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 |---|---|---|
 | Near a point | `GET /parking/facilities/nearby?lat&lng[&radiusMeters=1000][&limit=100]` | → `MunicipalFacility[]`, nearest first; `radiusMeters` 1-50000, `limit` at most 100 |
 | One car park | `GET /parking/facilities/{id}` | → `MunicipalFacility`; 404 without a body for an id that is unknown or not published |
+| Streets with parking places | `GET /parking/roadside/nearby?lat&lng[&radiusMeters=1000][&limit=20]` | → `RoadsideSegment[]`, nearest first; `radiusMeters` 1-5000, `limit` 1-50. 404 while streets are not published: `GET /parking/facilities/nearby` answers with `X-Parkio-Roadside-Published: true` when they are |
 | Near a point, no account | `GET /public/explore/facilities[?lat&lng][&radiusMeters=5000][&limit=6]` | → `{facilities: PublicExploreFacility[], municipalTotalInScope, municipalHiddenCount, communitySpotCountInScope: null, generatedAt}`; `lat` and `lng` together or not at all (then İzmir's centre), `radiusMeters` 1-5000, `limit` 1-6; any other parameter is 400 |
 
 `openState` of a car park in all three answers: `OPEN` or `CLOSED` is what the city's feed says now. It is null while the reading is as old as the source's stale limit (900 s) or older, without a reading, and for sources that have no word for it (İZELMAN, OpenStreetMap). A closed car park has no `availableSpaces`; its freshness is `UNAVAILABLE`, and `STALE` once the reading is old.
+
+`sourceListDate` (`YYYY-MM-DD`, also on streets) is the day of the city's list a row was copied from: İZELMAN's car parks and streets come from lists of November 2022, so show the date with them. It is null for İZUM and İSPARK, which are read live, and for OpenStreetMap. Streets have no reading time: their `updatedAt`, and `dataUpdatedAt` in the public answer, are null.
 
 ### Media
 | Call | Endpoint | Notes |

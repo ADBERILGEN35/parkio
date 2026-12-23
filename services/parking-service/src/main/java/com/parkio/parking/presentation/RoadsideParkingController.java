@@ -1,6 +1,9 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.externalsource.MunicipalListDatePolicy;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -33,7 +36,7 @@ public class RoadsideParkingController {
             throw new IllegalArgumentException("invalid roadside nearby query");
         }
         return jdbc.sql("SELECT s.id,s.display_name,s.district,s.neighborhood,s.address_or_description,"
-                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.updated_at "
+                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.source_content_at "
                         + "FROM municipal_roadside_segments s "
                         + "WHERE s.active=true AND s.publication_status='PUBLISHED' "
                         + "AND EXISTS ("
@@ -48,19 +51,25 @@ public class RoadsideParkingController {
                         + "LIMIT :limit")
                 .param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
                 .query((rs, row) -> {
-                    java.sql.Timestamp updated = rs.getTimestamp("updated_at");
+                    java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
                     return new RoadsideView(
                         rs.getObject("id", UUID.class), rs.getString("display_name"), rs.getString("district"),
                         rs.getString("neighborhood"), rs.getString("address_or_description"),
                         rs.getDouble("latitude"), rs.getDouble("longitude"),
                         (Integer) rs.getObject("capacity_total"), null, rs.getString("source_age_classification"),
-                        "Izmir Metropolitan Municipality / IZELMAN A.S.", true,
-                        updated == null ? null : updated.toInstant());
+                        "Izmir Metropolitan Municipality / IZELMAN A.S.", true, null,
+                        MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE,
+                                contentAt == null ? null : contentAt.toInstant()));
                 }).list();
     }
 
+    /**
+     * {@code updatedAt} is always null: nobody reads a street, and the time of our import passed for a reading.
+     * {@code sourceListDate} is the day of the city's list.
+     */
     public record RoadsideView(
             UUID id, String displayName, String district, String neighborhood, String address,
             double latitude, double longitude, Integer capacityTotal, Integer availableSpaces,
-            String sourceAgeClassification, String attribution, boolean legalStatusUnknown, Instant updatedAt) {}
+            String sourceAgeClassification, String attribution, boolean legalStatusUnknown, Instant updatedAt,
+            LocalDate sourceListDate) {}
 }

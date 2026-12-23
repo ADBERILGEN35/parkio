@@ -131,6 +131,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                     f.access_classification,
                     s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                     f.primary_source_key, l.id AS record_link_id, s.source_key AS record_source_key,
+                    s.source_content_at AS record_content_at,
                     (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                      FROM municipal_facility_source_links lx
                      JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -178,6 +179,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                   f.primary_source_key,
                   s.source_key AS record_source_key, l.source_metadata_json AS record_metadata_json,
+                  s.source_content_at AS record_content_at,
                   (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                    FROM municipal_facility_source_links lx
                    JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -220,6 +222,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
                          l.id AS record_link_id, s.source_key AS record_source_key,
+                         s.source_content_at AS record_content_at,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -303,6 +306,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
                          l.id AS record_link_id, s.source_key AS record_source_key,
+                         s.source_content_at AS record_content_at,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -347,6 +351,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         MunicipalAccessClassification accessClassification = access == null || access.isBlank()
                 ? MunicipalAccessClassification.UNKNOWN
                 : MunicipalAccessClassification.valueOf(access);
+        Timestamp contentAt = rs.getTimestamp("record_content_at");
         return new Facility(rs.getObject("id", UUID.class), rs.getString("display_name"),
                 rs.getString("operator_name"), MunicipalFacilityType.valueOf(rs.getString("facility_type")),
                 rs.getString("address_text"), rs.getDouble("latitude"), rs.getDouble("longitude"),
@@ -357,6 +362,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 MunicipalSourceIdentity.parseLinkedKeys(rs.getString("linked_source_keys")),
                 accessClassification,
                 rs.getString("ispark_source_metadata_json"),
-                new SourceRecord(rs.getString("record_source_key"), rs.getString("record_metadata_json")));
+                new SourceRecord(rs.getString("record_source_key"), rs.getString("record_metadata_json"),
+                        contentAt == null ? null : contentAt.toInstant()));
     }
 }

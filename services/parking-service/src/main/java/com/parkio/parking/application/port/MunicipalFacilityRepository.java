@@ -2,9 +2,11 @@ package com.parkio.parking.application.port;
 
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -57,10 +59,19 @@ public interface MunicipalFacilityRepository {
             }
             return MunicipalSourceIdentity.isIspark(sourceKey) ? isparkSourceMetadataJson : null;
         }
+
+        /** The day of the city's list, when the row is read from {@code sourceKey} and that is a dated list. */
+        public LocalDate listDateOf(String sourceKey) {
+            return sourceRecord != null && sourceRecord.sourceKey().equals(sourceKey)
+                    ? MunicipalListDatePolicy.listDate(sourceKey, sourceRecord.contentAt()) : null;
+        }
     }
 
-    /** The source link a row is read from: its source, and the metadata the import stored with it. */
-    record SourceRecord(String sourceKey, String metadataJson) {}
+    /**
+     * The source link a row is read from: its source, the metadata the import stored with it, and the time of the
+     * source's content where the source is a dated list.
+     */
+    record SourceRecord(String sourceKey, String metadataJson, Instant contentAt) {}
 
     /** {@code showsThisSource} is false when the car park keeps the values of a linked source that goes before. */
     record Upserted(UUID id, boolean inserted, boolean changed, boolean showsThisSource) {}

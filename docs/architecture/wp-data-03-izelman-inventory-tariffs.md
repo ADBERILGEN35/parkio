@@ -22,6 +22,11 @@ Facility rows are official off-street inventory. Roadside rows are either `POINT
 Neither inventory type supplies occupancy and `availableSpaces` is always unknown.
 İZUM remains the only municipal live-occupancy source.
 
+The answers date these rows by the city's list: `sourceListDate` is the day of the source content time
+(`municipal_data_sources.source_content_at` for car parks, the segment's own `source_content_at` for streets),
+never the time of the import. A street has no reading time: `updatedAt` of `GET /parking/roadside/nearby` and
+`dataUpdatedAt` of a street in Public Explore are null.
+
 Tariff bands preserve decimal amounts and source text. Without explicit validity
 evidence, a tariff is `UNKNOWN`; aged-out material is `HISTORICAL`. Neither may be
 presented as a current guaranteed price.

@@ -42,7 +42,7 @@ public class RoadsideDiscoveryQueryAdapter implements RoadsideDiscoveryQueryPort
     public List<RoadsideSegment> nearby(double lat, double lng, int radiusMeters, int limit) {
         return jdbc.sql("""
                 SELECT s.id,s.display_name,s.address_or_description,s.latitude,s.longitude,
-                       s.capacity_total,s.updated_at
+                       s.capacity_total,s.source_content_at
                 FROM municipal_roadside_segments s
                 WHERE s.active=true AND s.publication_status='PUBLISHED'
                   AND s.location IS NOT NULL
@@ -64,7 +64,7 @@ public class RoadsideDiscoveryQueryAdapter implements RoadsideDiscoveryQueryPort
                 .param("sourceKey", IzelmanSourceKeys.ROADSIDE)
                 .param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
                 .query((rs, row) -> {
-                    java.sql.Timestamp updated = rs.getTimestamp("updated_at");
+                    java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
                     return new RoadsideSegment(
                             rs.getObject("id", UUID.class),
                             rs.getString("display_name"),
@@ -72,7 +72,7 @@ public class RoadsideDiscoveryQueryAdapter implements RoadsideDiscoveryQueryPort
                             rs.getDouble("latitude"),
                             rs.getDouble("longitude"),
                             (Integer) rs.getObject("capacity_total"),
-                            updated == null ? null : updated.toInstant());
+                            contentAt == null ? null : contentAt.toInstant());
                 })
                 .list();
     }

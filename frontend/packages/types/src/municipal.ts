@@ -90,6 +90,11 @@ export interface MunicipalFacility {
    * not "open"; absent from an older server.
    */
   openState?: MunicipalOpenState | null;
+  /**
+   * Day (`YYYY-MM-DD`) of the city's list this row was copied from: İZELMAN's car parks and streets come from
+   * lists of November 2022. Null for a car park that is read live; absent from an older server.
+   */
+  sourceListDate?: string | null;
 }
 
 export type MunicipalFacilityResponse = MunicipalFacility;

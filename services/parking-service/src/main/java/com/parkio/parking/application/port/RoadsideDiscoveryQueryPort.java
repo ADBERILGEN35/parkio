@@ -6,6 +6,7 @@ import java.util.UUID;
 
 /** Read-only published İZELMAN roadside segments for discovery surfaces. */
 public interface RoadsideDiscoveryQueryPort {
+    /** {@code contentAt} is the time of the city's list. Streets have no reading, and our import is none. */
     record RoadsideSegment(
             UUID id,
             String displayName,
@@ -13,7 +14,7 @@ public interface RoadsideDiscoveryQueryPort {
             double latitude,
             double longitude,
             Integer capacityTotal,
-            Instant updatedAt) {}
+            Instant contentAt) {}
 
     long countNearby(double lat, double lng, int radiusMeters);
 

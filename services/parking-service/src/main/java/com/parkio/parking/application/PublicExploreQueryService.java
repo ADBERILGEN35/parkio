@@ -5,6 +5,7 @@ import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
@@ -12,6 +13,7 @@ import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.PublicExplorePublicationPolicy.ReviewedPublicFamily;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingDataSourceDescriptor;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
@@ -272,7 +274,7 @@ public class PublicExploreQueryService {
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
                         : facility.accessClassification(),
-                new MunicipalSourceFacts(staleReading ? null : stated));
+                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishingKey)));
     }
 
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {
@@ -287,10 +289,12 @@ public class PublicExploreQueryService {
                 segment.capacityTotal(),
                 null,
                 MunicipalOccupancyFreshness.UNAVAILABLE,
-                segment.updatedAt(),
+                null,
                 IZELMAN_ROADSIDE_SOURCE_LABEL,
                 IZELMAN_ROADSIDE_ATTRIBUTION,
-                MunicipalAccessClassification.UNKNOWN);
+                MunicipalAccessClassification.UNKNOWN,
+                new MunicipalSourceFacts(null,
+                        MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE, segment.contentAt())));
     }
 
     static String resolvePublishingSourceKey(

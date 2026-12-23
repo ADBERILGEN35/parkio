@@ -21,6 +21,7 @@ import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
@@ -327,6 +328,43 @@ class MunicipalFacilityQueryServiceTest {
                 readSecondsAgo, true, state, freshness);
     }
 
+    @Test
+    void aCarParkFromACityListCarriesTheDayOfTheList() {
+        IzelmanProperties published = new IzelmanProperties();
+        published.setFacilityPublicationEnabled(true);
+
+        assertThat(listDateOf(Set.of(IzelmanSourceKeys.CLOSED), IzelmanSourceKeys.CLOSED, published))
+                .isEqualTo(LocalDate.parse("2022-11-25"));
+    }
+
+    /** The row is shown for its OpenStreetMap link; İZELMAN's part of it is not published. */
+    @Test
+    void anUnpublishedCityListLeavesNoDate() {
+        assertThat(listDateOf(Set.of(IzelmanSourceKeys.CLOSED, MunicipalSourceIdentity.OSM),
+                IzelmanSourceKeys.CLOSED, new IzelmanProperties())).isNull();
+    }
+
+    @Test
+    void aLiveCarParkHasNoListDate() {
+        assertThat(listDateOf(Set.of(MunicipalSourceIdentity.IZUM), MunicipalSourceIdentity.IZUM,
+                new IzelmanProperties())).isNull();
+    }
+
+    private static LocalDate listDateOf(Set<String> linked, String recordKey, IzelmanProperties izelman) {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        MunicipalSourceProperties municipal = new MunicipalSourceProperties();
+        municipal.getOsm().setPublicationEnabled(true);
+        when(facilities.findById(id)).thenReturn(Optional.of(new MunicipalFacilityRepository.Facility(
+                id, "BOSTANLI KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, "", 38.4, 27.1,
+                254, false, false, "label", "attribution", 300, 900, recordKey, linked,
+                MunicipalAccessClassification.PUBLIC, null,
+                new MunicipalFacilityRepository.SourceRecord(
+                        recordKey, "{}", Instant.parse("2022-11-25T00:00:00Z")))));
+        return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), municipal, izelman)
+                .findById(id).orElseThrow().facts().listDate();
+    }
+
     @ParameterizedTest
     @CsvSource({
         "Closed,  60, false, CLOSED, UNAVAILABLE",
@@ -353,7 +391,7 @@ class MunicipalFacilityQueryServiceTest {
                 100, false, false, "label", "attribution", 300, 900, sourceKey, Set.of(sourceKey),
                 MunicipalAccessClassification.PUBLIC,
                 MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
-                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata));
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata, null));
         when(facilities.findById(id)).thenReturn(Optional.of(facility));
         when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(facility));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.of(

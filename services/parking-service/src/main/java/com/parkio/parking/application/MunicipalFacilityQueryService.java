@@ -264,7 +264,16 @@ public class MunicipalFacilityQueryService {
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
                         : facility.accessClassification(),
-                new MunicipalSourceFacts(staleReading ? null : stated));
+                new MunicipalSourceFacts(staleReading ? null : stated,
+                        publishedRecordKey(facility, linked).map(facility::listDateOf).orElse(null)));
+    }
+
+    /** The source of the record the row carries; nothing when that source is linked but not published. */
+    private Optional<String> publishedRecordKey(
+            MunicipalFacilityRepository.Facility facility, Set<String> linked) {
+        return Optional.ofNullable(facility.sourceRecord())
+                .map(MunicipalFacilityRepository.SourceRecord::sourceKey)
+                .filter(publicationPolicy.publishableSourceKeys(linked)::contains);
     }
 
     /**

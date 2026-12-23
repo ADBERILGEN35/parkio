@@ -6,6 +6,7 @@ import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.testsupport.PostgisTestImages;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -184,16 +185,18 @@ class PublicExploreRepositoryPostgresIT {
                 BOTH_KEYS)).isPresent();
     }
 
-    /** The open state (DQ-1) is read from the record of the link that the row is shown for. */
+    /** The open state and the date of a city list are read from the record of the link the row is shown for. */
     @Test
     void everyReadCarriesTheRecordOfItsSourceLink() {
         jdbc.sql("""
                 UPDATE municipal_facility_source_links SET source_metadata_json='{"status":"Closed"}'
                 WHERE external_id='public-in-0'
                 """).update();
+        jdbc.sql("UPDATE municipal_data_sources SET source_content_at='2022-11-25T00:00:00Z' WHERE source_key=:key")
+                .param("key", MunicipalSourceIdentity.IZUM).update();
         UUID id = included.getFirst();
         var expected = new MunicipalFacilityRepository.SourceRecord(
-                MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}");
+                MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}", Instant.parse("2022-11-25T00:00:00Z"));
 
         assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 500, 6, IZUM_KEYS))
                 .filteredOn(row -> row.id().equals(id))

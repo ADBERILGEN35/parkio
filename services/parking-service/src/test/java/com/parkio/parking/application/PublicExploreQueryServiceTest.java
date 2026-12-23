@@ -24,6 +24,7 @@ import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -618,7 +619,60 @@ class PublicExploreQueryServiceTest {
                 "ignored", "ignored", 300, 900, sourceKey,
                 Set.of(sourceKey), MunicipalAccessClassification.PUBLIC,
                 MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
-                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata));
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata, null));
+    }
+
+    private static PublicExploreQueryService.FacilityView discoverRecordOf(
+            String family, String sourceKey, Instant contentAt) {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var row = new MunicipalFacilityRepository.Facility(
+                UUID.randomUUID(), "Konak Otopark", "IZELMAN A.S.", MunicipalFacilityType.OFF_STREET,
+                "Konak, Izmir", 38.4237, 27.1428, 120, false, false,
+                "ignored", "ignored", 300, 900, sourceKey,
+                Set.of(sourceKey), MunicipalAccessClassification.PUBLIC, null,
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, "{}", contentAt));
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+                .thenReturn(List.of(row));
+        return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies(family))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
+                .facilities().getFirst();
+    }
+
+    /** İZELMAN's car parks are copied from lists of November 2022: the answer says so. */
+    @ParameterizedTest
+    @CsvSource({
+        "izelman-open-parking-facilities,    2022-11-28",
+        "izelman-closed-parking-facilities,  2022-11-25",
+        "izelman-barrier-parking-facilities, 2022-11-28",
+    })
+    void aCarParkFromACityListCarriesTheDayOfTheList(String sourceKey, LocalDate day) {
+        var view = discoverRecordOf("IZELMAN", sourceKey, day.atStartOfDay(ZoneOffset.UTC).toInstant());
+
+        assertThat(view.facts().listDate()).isEqualTo(day);
+        assertThat(view.dataUpdatedAt()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "IZUM,   izmir-izum-otoparklar",
+        "ISPARK, istanbul-ispark-parks",
+        "OSM,    osm-geofabrik-turkey",
+    })
+    void aCarParkFromAnUndatedSourceHasNoListDate(String family, String sourceKey) {
+        assertThat(discoverRecordOf(family, sourceKey, Instant.parse("2026-12-01T00:00:00Z")).facts().listDate())
+                .isNull();
+        assertThat(discoverRecordOf(family, sourceKey, null).facts().listDate()).isNull();
+    }
+
+    /** The time of our import read like a reading of the street; nobody reads a street. */
+    @Test
+    void aStreetCarriesTheDayOfTheListAndNoReadingTime() {
+        var view = PublicExploreQueryService.projectRoadside(new RoadsideDiscoveryQueryPort.RoadsideSegment(
+                UUID.randomUUID(), "1393 SK.", "1393 SK. ÜZERİNDEKİ OTOPARK CEPLERİ", 38.43, 27.14, 61,
+                Instant.parse("2022-11-25T00:00:00Z")));
+
+        assertThat(view.facts().listDate()).isEqualTo(LocalDate.parse("2022-11-25"));
+        assertThat(view.dataUpdatedAt()).isNull();
     }
 
     private static PublicExploreQueryService.FacilityView discoverIspark(
