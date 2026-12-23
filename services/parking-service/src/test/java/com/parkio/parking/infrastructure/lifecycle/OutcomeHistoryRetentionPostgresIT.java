@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,9 @@ class OutcomeHistoryRetentionPostgresIT {
     private static DataSourceTransactionManager transactionManager;
 
     private SimpleMeterRegistry meters;
+
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<ParkingRecordRetentionJob> jobs = new ArrayList<>();
 
     @BeforeAll
     static void migrate() {
@@ -256,7 +260,10 @@ class OutcomeHistoryRetentionPostgresIT {
         OutcomeHistoryRetention outcomes = new OutcomeHistoryRetention(jdbc, new ParkingOwnerFenceAdapter(jdbc),
                 transactionManager, new OutcomeHistoryPeriod(Duration.ofDays(365), CLOCK), true, dryRun, batchSize);
         meters = new SimpleMeterRegistry();
-        return new ParkingRecordRetentionJob(jdbc, CLOCK, meters, off, off, off, off, off, List.of(outcomes));
+        ParkingRecordRetentionJob job =
+                new ParkingRecordRetentionJob(jdbc, CLOCK, meters, off, off, off, off, off, List.of(outcomes));
+        jobs.add(job);
+        return job;
     }
 
     private static Timestamp daysAgo(int days) {
