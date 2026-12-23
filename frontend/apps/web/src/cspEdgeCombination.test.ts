@@ -21,7 +21,8 @@ import { describe, expect, it } from 'vitest';
  */
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoDir = resolve(appDir, '../../..');
-const envsh = resolve(appDir, 'docker/15-parkio-web-csp.envsh');
+/** Named from `appDir`, where the shell runs: no path of this machine becomes part of a command. */
+const envsh = './docker/15-parkio-web-csp.envsh';
 const hasSh = !spawnSync('sh', ['-c', 'true']).error;
 
 const DEPLOYMENT = {
@@ -34,7 +35,8 @@ const APP_ORIGIN = 'https://app.parkio.test';
 type Policy = Map<string, string[]>;
 
 function runEnvsh(env: Record<string, string>, variable = 'PARKIO_WEB_CSP_CONNECT_SRC') {
-  return spawnSync('sh', ['-c', `. "$0"; printf "%s" "$${variable}"`, envsh], {
+  return spawnSync('sh', ['-c', `. ${envsh}; printf "%s" "$${variable}"`], {
+    cwd: appDir,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env },
     encoding: 'utf8',
   });

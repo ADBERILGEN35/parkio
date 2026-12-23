@@ -513,6 +513,70 @@ describe('CenterInUncovered with a place selected already', () => {
     });
   });
 
+  it.each([
+    ['when a panel covers it', HALF_SHEET, COVERED],
+    ['when it is chosen', LOW_SHEET, { latitude: 700, longitude: 180 }],
+  ])('brings it in %s under a finger that has stopped the glide of a drag', async (_, insets, place) => {
+    const before = insets === LOW_SHEET ? null : place;
+    const { rerender } = render(<Page insets={LOW_SHEET} place={before} />);
+    await rest();
+    press();
+    map.drag();
+    release();
+
+    press();
+    await nextFrame();
+    rerender(<Page insets={insets} place={place} />);
+    map.easeTo.mockClear();
+    await nextFrame();
+    // Not under the finger: a move started now would cut off the drag that it may begin.
+    expect(map.easeTo).not.toHaveBeenCalled();
+    release();
+    await nextFrame();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({
+      padding: insets,
+      center: [180, place.latitude],
+      duration: 280,
+    });
+  });
+
+  it('only makes room when the finger that stopped the glide drags the map after a panel covered it', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={COVERED} />);
+    await rest();
+    press();
+    map.drag();
+    release();
+    press();
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    map.drag();
+    release();
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
+  it('only makes room when a second finger comes down on a map in hand before a panel covers it', async () => {
+    const { rerender } = render(<Page insets={LOW_SHEET} place={COVERED} />);
+    await rest();
+    press();
+    map.drag();
+    press({ pointerId: 2, isPrimary: false });
+    rerender(<Page insets={HALF_SHEET} place={COVERED} />);
+    map.easeTo.mockClear();
+
+    release({ pointerId: 2, isPrimary: false });
+    release();
+    await rest();
+
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({ padding: HALF_SHEET, duration: 280 });
+  });
+
   it('does not take it back from a user who stops the glide of their drag with another press', async () => {
     const { rerender } = render(<Page insets={LOW_SHEET} place={null} />);
     await rest();

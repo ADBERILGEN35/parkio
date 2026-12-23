@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -27,7 +28,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>{@code ParkingSpotVerified} is handled only when its result is
  * {@code ILLEGAL_OR_RISKY}. Legacy {@code ParkingSpotRejected} events remain supported.
- * {@code ParkingSpotReviewFailed} closes the spot's open case as {@code EXPIRED} (#814).
+ * {@code ParkingSpotReviewFailed} closes the spot's open case as {@code EXPIRED} (#814), and so does
+ * {@code ParkingSpotRejectionApplied} when the automatic photo check refused the spot.
  * {@code ParkingSpotCreated} records the spot's owner, so the owner's account erasure can close the
  * spot's moderation (#841). {@code ParkingSpotExpired}, {@code ParkingSpotMarkedFilled} and
  * {@code ParkingSpotClaimed} record that a published spot ended, which staff see on its case; the case
@@ -44,6 +46,7 @@ public class ParkingEventsKafkaConsumer {
     private static final String SPOT_REJECTED = "ParkingSpotRejected";
     private static final String SPOT_VERIFIED = "ParkingSpotVerified";
     private static final String SPOT_REVIEW_FAILED = "ParkingSpotReviewFailed";
+    private static final String SPOT_REJECTION_APPLIED = "ParkingSpotRejectionApplied";
     private static final String SPOT_CREATED = "ParkingSpotCreated";
     private static final String SPOT_CLAIM_UNDONE = "ParkingSpotClaimUndone";
 
@@ -78,6 +81,8 @@ public class ParkingEventsKafkaConsumer {
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectedEvent.class));
             case SPOT_REVIEW_FAILED -> moderationService.handleParkingSpotReviewFailed(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotReviewFailedEvent.class));
+            case SPOT_REJECTION_APPLIED -> moderationService.handleParkingSpotRejectionApplied(
+                    objectMapper.treeToValue(envelope.payload(), ParkingSpotRejectionAppliedEvent.class));
             case SPOT_CREATED -> spotCreated.handle(
                     objectMapper.treeToValue(envelope.payload(), ParkingSpotCreatedEvent.class));
             case ModerationApplicationService.SPOT_EXPIRED, ModerationApplicationService.SPOT_MARKED_FILLED,

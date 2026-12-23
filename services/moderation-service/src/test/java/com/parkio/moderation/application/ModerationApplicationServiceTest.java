@@ -13,6 +13,7 @@ import com.parkio.moderation.application.event.MediaRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
@@ -1067,18 +1068,14 @@ class ModerationApplicationServiceTest {
     }
 
     @Test
-    void failedNotAParkingSpotWithNullSpotOpensMediaCase() {
-        UUID media = UUID.randomUUID();
-
+    void aRefusedPhotoNoSpotUsesOpensNoCase() {
+        service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), null));
+        // Refused for its quality alone, without a risk type.
         service.handleAiValidationCompleted(new AiValidationCompletedEvent(
-                UUID.randomUUID(), media, null,
-                "FAILED", 0, 10, 20, 40, List.of("NOT_A_PARKING_SPOT"), NOW));
+                UUID.randomUUID(), UUID.randomUUID(), null, "FAILED", 0, 10, 20, 40, List.of(), NOW));
 
-        assertThat(cases.byId).hasSize(1);
-        ModerationCase opened = cases.byId.values().iterator().next();
-        assertThat(opened.targetType()).isEqualTo(ModerationTargetType.MEDIA);
-        assertThat(opened.targetId()).isEqualTo(media);
-        assertThat(opened.severity()).isEqualTo(ModerationSeverity.HIGH);
+        assertThat(cases.byId).isEmpty();
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test
@@ -1161,7 +1158,7 @@ class ModerationApplicationServiceTest {
         UUID media = UUID.randomUUID();
         UUID spot = UUID.randomUUID();
         UUID moderator = UUID.randomUUID();
-        service.handleAiValidationCompleted(notAParkingSpot(media, null));
+        service.handleAiValidationCompleted(legalRiskWarning(media, null));
         UUID caseId = cases.byId.keySet().iterator().next();
         service.assignCase(caseId, moderator);
 
@@ -1201,7 +1198,7 @@ class ModerationApplicationServiceTest {
         UUID standalone = UUID.randomUUID();
         service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), UUID.randomUUID()));
 
-        service.handleAiValidationCompleted(notAParkingSpot(standalone, null));
+        service.handleAiValidationCompleted(legalRiskWarning(standalone, null));
 
         assertThat(cases.byId.values())
                 .filteredOn(c -> c.targetType() == ModerationTargetType.MEDIA)
@@ -1212,6 +1209,127 @@ class ModerationApplicationServiceTest {
     private static AiValidationCompletedEvent notAParkingSpot(UUID media, UUID spot) {
         return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
                 "FAILED", 0, 10, 20, 97, List.of("NOT_A_PARKING_SPOT"), NOW);
+    }
+
+    // --- The automatic refusal of a spot ends its moderation (ParkingSpotRejectionApplied from the AI) ---
+
+    /**
+     * The refusal and its application travel on two topics, so either may arrive first. Whatever the
+     * order, no case waits for a decision that parking-service would ignore.
+     */
+    @Test
+    void aSpotTheAutomaticCheckRefusedKeepsNoOpenCaseWhateverArrivesFirst() {
+        UUID resultFirst = UUID.randomUUID();
+        UUID rejectionFirst = UUID.randomUUID();
+
+        service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), resultFirst));
+        outbox.events.clear();
+        service.handleParkingSpotRejectionApplied(rejectionApplied(resultFirst, "AI"));
+
+        assertThat(cases.byId.values()).singleElement().satisfies(expired -> {
+            assertThat(expired.targetId()).isEqualTo(resultFirst);
+            assertThat(expired.status()).isEqualTo(ModerationStatus.EXPIRED);
+            assertThat(expired.expiryReason()).isEqualTo("AI_REJECTED");
+            assertThat(expired.resolvedAt()).isEqualTo(NOW);
+            assertThat(expired.resolutionAction()).isNull();
+            assertThat(expired.ownerUserId()).isNull();
+        });
+        cases.byId.clear();
+
+        service.handleParkingSpotRejectionApplied(rejectionApplied(rejectionFirst, "AI"));
+        service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), rejectionFirst));
+
+        assertThat(cases.byId).isEmpty();
+        // Nobody decided: no audit record, nothing against the owner, nothing sent.
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** No rejection follows for a spot that was published before the refusal: staff can still take it down. */
+    @Test
+    void theRefusalOfAPublishedSpotKeepsItsCaseOpenForStaff() {
+        UUID media = UUID.randomUUID();
+        UUID published = UUID.randomUUID();
+        service.handleAiValidationCompleted(new AiValidationCompletedEvent(
+                UUID.randomUUID(), media, published, "PASSED", 80, 5, 90, 88, List.of(), NOW));
+        service.handleAiValidationCompleted(notAParkingSpot(media, published));
+        // Another spot's refusal is applied meanwhile.
+        service.handleParkingSpotRejectionApplied(rejectionApplied(UUID.randomUUID(), "AI"));
+        UUID caseId = cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, published).orElseThrow().id();
+
+        service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.REJECT, null, false));
+
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.RESOLVED);
+    }
+
+    /** The photo's case beside the spot's own case (#821) closes too; another spot's photo keeps its case. */
+    @Test
+    void thePhotoCaseOfARefusedSpotClosesWithTheSpot() {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        UUID otherMedia = UUID.randomUUID();
+        mediaSpots.link(media, spot, NOW);
+        mediaSpots.link(otherMedia, UUID.randomUUID(), NOW);
+        UUID photoCase = openSeriousCase(ModerationTargetType.MEDIA, media);
+        UUID otherPhotoCase = openSeriousCase(ModerationTargetType.MEDIA, otherMedia);
+        UUID spotCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+
+        service.handleParkingSpotRejectionApplied(rejectionApplied(spot, "AI"));
+
+        for (UUID closed : List.of(photoCase, spotCase)) {
+            assertThat(cases.byId.get(closed).status()).isEqualTo(ModerationStatus.EXPIRED);
+            assertThat(cases.byId.get(closed).expiryReason()).isEqualTo("AI_REJECTED");
+        }
+        assertThat(cases.byId.get(otherPhotoCase).status()).isEqualTo(ModerationStatus.OPEN);
+    }
+
+    /**
+     * A moderator's rejection comes back from parking-service with the same type. It must not end the
+     * spot's moderation: a case that a report fed stays open for staff. Only the AI's rejection does.
+     */
+    @Test
+    void aModeratorsAppliedRejectionChangesNothingHere() {
+        UUID spot = UUID.randomUUID();
+        UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+
+        service.handleParkingSpotRejectionApplied(rejectionApplied(spot, "MODERATOR"));
+        service.handleParkingSpotRejectionApplied(rejectionApplied(spot, null));
+
+        assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+        assertThat(spotReviewFailures.hasFailed(spot)).isFalse();
+    }
+
+    @Test
+    void aDecisionOnASpotTheAutomaticCheckRefusedIsRefused() {
+        UUID spot = UUID.randomUUID();
+        service.handleParkingSpotRejectionApplied(rejectionApplied(spot, "AI"));
+
+        assertThatThrownBy(() -> service.decideSpotReview(
+                new DecideSpotReviewCommand(spot, UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                .isInstanceOf(ModerationException.class)
+                .extracting(e -> ((ModerationException) e).errorCode())
+                .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+    }
+
+    /** A redelivery is dropped by the inbox, and a rejection without a spot id is ignored. */
+    @Test
+    void anAppliedRefusalIsHandledOnceAndNeedsASpot() {
+        UUID spot = UUID.randomUUID();
+        ParkingSpotRejectionAppliedEvent applied = rejectionApplied(spot, "AI");
+        service.handleParkingSpotRejectionApplied(applied);
+        assertThat(spotLocks.locked).containsOnly(spot);
+        spotLocks.locked.clear();
+
+        service.handleParkingSpotRejectionApplied(applied);
+        service.handleParkingSpotRejectionApplied(rejectionApplied(null, "AI"));
+
+        assertThat(spotLocks.locked).isEmpty();
+        assertThat(spotReviewFailures.findReason(spot)).contains("AI_REJECTED");
+    }
+
+    private static ParkingSpotRejectionAppliedEvent rejectionApplied(UUID spot, String source) {
+        return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot, source, NOW);
     }
 
     // --- #814: parking-service ends a spot's review (ParkingSpotReviewFailed) -----------------
@@ -3452,6 +3570,12 @@ class ModerationApplicationServiceTest {
         @Override
         public Optional<UUID> findSpotOf(UUID mediaId) {
             return Optional.ofNullable(spotByMedia.get(mediaId));
+        }
+
+        @Override
+        public List<UUID> findMediaOf(UUID parkingSpotId) {
+            return spotByMedia.entrySet().stream().filter(link -> link.getValue().equals(parkingSpotId))
+                    .map(Map.Entry::getKey).toList();
         }
     }
 

@@ -1,7 +1,7 @@
 import { SPOT_VEHICLE_TYPES } from '@parkio/types';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
-import { enumLabel, formatFileSize, formatRemaining, humanizeEnum, vehicleFitCaption } from './format';
+import { enumLabel, formatFileSize, formatInstant, formatInstantWithSeconds, formatRemaining, humanizeEnum, vehicleFitCaption } from './format';
 
 describe('enumLabel', () => {
   beforeAll(async () => {
@@ -38,6 +38,28 @@ describe('enumLabel Turkish', () => {
     expect(enumLabel('FILLED', i18n.t.bind(i18n), ['spotStatus'])).toBe('Dolu');
     expect(enumLabel('fresh', i18n.t.bind(i18n), ['freshness'])).toBe('Yeni');
     await i18n.changeLanguage('en');
+  });
+});
+
+describe('formatInstant (LK-16)', () => {
+  // Local time, so that the test does not depend on the machine's time zone.
+  const instant = new Date(2026, 11, 23, 14, 18, 52).toISOString();
+  /** ICU separates "2:18" and "PM" with a narrow no-break space in some versions. */
+  const plain = (text: string) => text.replace(/\s/g, ' ');
+
+  it('shows a time without seconds in both languages', () => {
+    expect(plain(formatInstant(instant, 'tr'))).toBe('23 Ara 2026 14:18');
+    expect(plain(formatInstant(instant, 'en'))).toBe('Dec 23, 2026, 2:18 PM');
+  });
+
+  it('shows the seconds where the order within a minute matters', () => {
+    expect(plain(formatInstantWithSeconds(instant, 'tr'))).toBe('23 Ara 2026 14:18:52');
+    expect(plain(formatInstantWithSeconds(instant, 'en'))).toBe('Dec 23, 2026, 2:18:52 PM');
+  });
+
+  it('keeps a value that is no instant', () => {
+    expect(formatInstant('soon')).toBe('soon');
+    expect(formatInstantWithSeconds('soon')).toBe('soon');
   });
 });
 

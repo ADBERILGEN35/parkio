@@ -68,9 +68,11 @@ public class UserReportRepositoryAdapter implements UserReportRepository {
         return jpa.existsByReporterUserIdAndCaseId(reporterUserId, caseId);
     }
 
+    /** Served by {@code idx_user_reports_reporter (reporter_user_id, created_at DESC)}. */
     @Override
     public List<UserReport> findByReporterUserId(UUID reporterUserId) {
-        return jpa.findByReporterUserIdOrderByCreatedAtDesc(reporterUserId).stream()
+        return jpa.findByReporterUserIdOrderByCreatedAtDesc(
+                        reporterUserId, PageRequest.of(0, REPORTS_OF_REPORTER_LIMIT)).stream()
                 .map(ModerationPersistenceMapper::toDomain)
                 .toList();
     }
