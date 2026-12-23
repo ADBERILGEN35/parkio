@@ -101,6 +101,98 @@ class PathFilterTest(unittest.TestCase):
     maxDiff = None
 
 
+class StackFilters(PathFilterTest):
+    """The three checks that build the images and start the Compose stack (18 to 27 minutes each)."""
+
+    STACKS = ("chaos-validation.yml", "runtime-validation.yml", "performance-smoke.yml")
+    PINS = listed("docker/docker-compose.*release-pin*.yml")
+    MINIO_PINS = "scripts/ci/assert-minio-image-pins.sh"
+    # Files that a stack names and no filter lists.
+    LEFT_OUT = {
+        MINIO_PINS: "a text check of a second; Workflow security runs it on its change",
+        "frontend/apps/web/Dockerfile": "the web image: Security CI builds and scans it on a change under frontend/",
+        "gradlew": "a source of the images, like services/*/src: Security CI builds and scans what it reaches",
+        "gradle/wrapper/gradle-wrapper.properties": "the same; the stacks only copy its distribution from the cache",
+    }
+
+    def test_a_release_pin_or_a_document_starts_no_stack(self):
+        # The stacks build their images. The pin files name the images of a release, and no stack loads one.
+        self.assertGreaterEqual(len(self.PINS), 5)
+        for path in (*self.PINS, "docker/README.md", "docker/minio/README.md"):
+            with self.subTest(path=path):
+                self.assertEqual(required(path) & set(self.STACKS), set())
+
+    def test_the_checks_that_read_the_release_pins_still_run(self):
+        for path in self.PINS:
+            with self.subTest(path=path):
+                self.assertLessEqual({"candidate-provenance-acceptance.yml", "registry-pull-recovery.yml",
+                                      "invite-production-deploy.yml"}, required(path))
+
+    def test_every_other_file_under_docker_starts_the_stacks(self):
+        for path in (*listed("docker"), "docker/new/config.yml", "docker/docker-compose.new.yml"):
+            if path not in self.PINS and not path.endswith(".md"):
+                with self.subTest(path=path):
+                    self.assertLessEqual(set(self.STACKS), required(path))
+
+    def test_every_file_a_stack_names_is_in_its_filter(self):
+        missed = {}
+        for stack in self.STACKS:
+            found = reads(stack, stop={self.MINIO_PINS})
+            for known in ("docker/docker-compose.apps.yml", "docker/prometheus/alerts.yml", "scripts/ci/gradle_ro_dep_cache.py",
+                          "docker/grafana/provisioning/dashboards/dashboards.yml", "services/auth-service/Dockerfile"):
+                self.assertIn(known, found)
+            paths = ci_gate.pull_request_trigger(WORKFLOWS[stack])["paths"]
+            for file, names in found.items():
+                # What only a Dockerfile names is a source of its image (LEFT_OUT, gradlew).
+                if not ci_gate.filter_matches(file, paths) and not all(DOCKERFILE.search(name) for name in names):
+                    missed.setdefault(file, set()).update(names)
+        self.assertEqual({file: names for file, names in missed.items() if file not in self.LEFT_OUT}, {},
+                         "named by a stack: list it in the pull_request paths, or here with the reason")
+        self.assertEqual(sorted(missed), sorted(self.LEFT_OUT))
+
+
+class IntegrationScope(PathFilterTest):
+    """Backend integration tests (Testcontainers, 12 to 16 minutes): the scope step of the detect job."""
+
+    IN_SCOPE = staticmethod(scope("backend-integration.yml"))
+    TAG = '@Tag("integration")'
+
+    def test_a_release_pin_a_document_or_an_alert_rule_starts_no_integration_test(self):
+        for path in (*StackFilters.PINS, "docker/README.md", "docker/minio/README.md", "docker/prometheus/alerts.yml"):
+            with self.subTest(path=path):
+                self.assertFalse(self.IN_SCOPE(path))
+
+    def test_everything_else_under_these_folders_starts_them(self):
+        for path in ("services/auth-service/src/main/resources/application.yml", "services/new-service/Dockerfile",
+                     "platform/parkio-platform/build.gradle.kts", "tools/dlt-redrive/x", "buildSrc/x", "gradle/libs.versions.toml",
+                     "gradlew", "docker/docker-compose.yml", "docker/minio/Dockerfile", "docker/docker-compose.new.yml",
+                     "docker/new/config.yml", "scripts/notifications-switch-resync.sh",
+                     "scripts/ci/integration_shards.py", ".github/workflows/backend-integration.yml"):
+            with self.subTest(path=path):
+                self.assertTrue(self.IN_SCOPE(path))
+
+    def test_every_file_an_integration_test_names_is_in_scope(self):
+        sources = {file: (ROOT / file).read_text(encoding="utf-8") for file in FILES
+                   if re.search(r"/src/test(Fixtures)?/.*\.java$", file)}
+        tagged = {file for file, text in sources.items() if self.TAG in text}
+        self.assertGreater(len(tagged), 100)
+        while more := {file for file in sources.keys() - tagged  # the tag is inherited
+                       if {posixpath.basename(parent)[:-5] for parent in tagged}
+                       & set(re.findall(r"\bextends\s+(\w+)", sources[file]))}:
+            tagged |= more
+        missed, seen = {}, set()
+        for file, text in sources.items():
+            if re.search(r"@(Parameterized)?Test\b", text) and file not in tagged:
+                continue  # a unit test: Backend CI runs it on every pull request
+            for name in named(file, text):
+                seen.add(name)
+                if not self.IN_SCOPE(name):
+                    missed.setdefault(name, []).append(file)
+        self.assertLessEqual({"docker/docker-compose.yml", "scripts/notifications-switch-resync.sh",
+                              "scripts/azure/sql/managed-parking-public-census.sql"}, seen)
+        self.assertEqual(missed, {}, "read by integration tests: PATH_REGEX in backend-integration.yml must match it")
+
+
 class WebScope(PathFilterTest):
     """Frontend CI: PATH_REGEX of the detect job, and the same list as `paths` of the push trigger."""
 
