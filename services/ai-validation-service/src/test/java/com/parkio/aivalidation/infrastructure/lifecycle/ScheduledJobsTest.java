@@ -43,6 +43,6 @@ class ScheduledJobsTest {
 
         assertThat(scheduled).containsExactlyInAnyOrder(
                 "AiValidationOutboxRelay#publishPending",
-                "RetentionCleanupJob#cleanup");
+                "RetentionCleanupJob#scheduledCleanup");
     }
 }

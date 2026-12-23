@@ -204,6 +204,12 @@ export const ROUTE_ELEMENT_REGISTRY: Readonly<
   [ROUTE_COMPONENT_KEYS.REDIRECT]: Object.freeze({}),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_PREPARING_PAGE]: eager(AccountPreparingPage),
   [ROUTE_COMPONENT_KEYS.ACCOUNT_SUSPENDED_PAGE]: eager(AccountSuspendedPage),
+  [ROUTE_COMPONENT_KEYS.DELETE_ACCOUNT_PAGE]: lazyComponent(
+    page(() => import('@/pages/DeleteAccountPage'), 'DeleteAccountPage'),
+  ),
+  [ROUTE_COMPONENT_KEYS.DELETION_REQUESTED_PAGE]: lazyComponent(
+    page(() => import('@/pages/DeleteAccountPage'), 'DeletionRequestedPage'),
+  ),
   [ROUTE_COMPONENT_KEYS.APPLICATION_SHELL]: eager(AppShell),
   [ROUTE_COMPONENT_KEYS.MAP_PAGE]: lazyComponent(page(() => import('@/pages/MapPage'), 'MapPage')),
   [ROUTE_COMPONENT_KEYS.SPOT_DETAIL_PAGE]: lazyComponent(

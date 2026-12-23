@@ -100,6 +100,9 @@ describe('ActiveParkingSessionDetails', () => {
     expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
     expect(screen.getByText('Parked')).toBeInTheDocument();
     expect(screen.getByTestId('active-parking-source')).toHaveTextContent('Saved by you');
+    const elapsed = screen.getByTestId('active-parking-elapsed');
+    expect(elapsed).toHaveTextContent(/^Parked for \d+ (hr|min)/);
+    expect(elapsed).toHaveAccessibleName(/^Elapsed parking time \d+ (hr|min)/);
     expect(screen.queryByText(session.id)).not.toBeInTheDocument();
     expect(screen.queryByText(/38\.42/)).not.toBeInTheDocument();
 
@@ -189,6 +192,22 @@ describe('ActiveParkingSessionDetails', () => {
     await user.click(screen.getByTestId('active-parking-keep-session'));
     expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
     expect(completeCalls).toBe(0);
+  });
+
+  it.each([
+    ['active-parking-leave', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-cancel', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-already-left', '2026-07-24T10:00:00.000Z'],
+  ])('gives the keyboard back to %s when its question is closed (WM-19)', async (trigger, confirmedAt) => {
+    renderCard({ ...session, startedAt: confirmedAt, lastConfirmedAt: confirmedAt });
+    const user = userEvent.setup();
+
+    (await screen.findByTestId(trigger)).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId(trigger)).toHaveFocus());
   });
 
   it('completes exactly once and writes null into the active cache', async () => {

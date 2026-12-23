@@ -38,7 +38,8 @@
     "reset": "Sıfırla",
     "cancel": "İptal",
     "confirm": "Onayla",
-    "na": "yok"
+    "na": "yok",
+    "refreshFailed": "Yenilenemedi. En son yüklenen veriler gösteriliyor."
   },
   "confirm": {
     "reasonLabel": "Gerekçe",
@@ -144,7 +145,7 @@
       "registered": "Kayıt tarihi",
       "activeSessions": "Aktif oturumlar",
       "rolesTitle": "Roller",
-      "rolesSuperAdminRequired": "ADMIN / SUPER_ADMIN vermek veya kaldırmak için SUPER_ADMIN gerekir.",
+      "rolesSuperAdminRequired": "Yönetici veya Süper Yönetici rolünü vermek ya da kaldırmak için Süper Yönetici olmanız gerekir.",
       "sessionsTitle": "Oturumlar",
       "sessionsEmptyTitle": "Oturum listelenmedi",
       "sessionsEmptyDescription": "Gösterilecek yenileme jetonu oturumu yok.",
@@ -155,6 +156,7 @@
       "auditEmptyTitle": "Denetim olayı yok",
       "auditEmptyDescription": "Bu kullanıcı için henüz yönetim işlemi kaydedilmedi.",
       "erasureLockedNote": "Bu hesap silindi ya da silinmekte. Yalnızca erişimi kaldıran işlemler kullanılabilir.",
+      "superAdminOnlyNote": "Bu bir süper yöneticinin hesabı. Bu hesapta yalnızca bir süper yönetici işlem yapabilir.",
       "ownAccountNote": "Bu sizin hesabınız. Panelden kendinizi askıya alamaz, kendi rollerinizi değiştiremezsiniz; gerekirse bunu başka bir yönetici yapar.",
       "refusedRefreshed": "İşlem reddedildi. Sayfa hesabın şu anki durumunu gösteriyor."
     },
@@ -184,7 +186,7 @@
     "resultFailure": "Başarısız",
     "resultUnknown": "Bilinmeyen sonuç ({{value}})",
     "correlationLabel": "Korelasyon kimliği",
-    "correlationPlaceholder": "Korelasyon kimliğinin tamamını girin (X-Correlation-Id)",
+    "correlationPlaceholder": "Kimliğin tamamını girin",
     "events": "Olaylar",
     "emptyTitle": "Denetim olayı yok",
     "emptyDescription": "Yönetim işlemleri burada görünecek.",

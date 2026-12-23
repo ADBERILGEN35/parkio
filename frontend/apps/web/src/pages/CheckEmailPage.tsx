@@ -1,12 +1,13 @@
 import { Button, Icon, Input } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { showError, showSuccess } from '@/lib/toast';
+import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
 
 /**
  * Navigation state the register page passes. The address is kept out of the URL so it
@@ -22,9 +23,11 @@ function emailFromState(state: unknown): string {
 
 export function CheckEmailPage() {
   const { authApi } = useParkioSdk();
-  const { t, i18n } = useTranslation(['auth', 'common', 'errors']);
+  const { t, i18n } = useTranslation(['auth', 'common', 'validation', 'errors']);
   const location = useLocation();
   const [email, setEmail] = useState(() => emailFromState(location.state));
+  const [emailError, setEmailError] = useState<string | undefined>();
+  const emailRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
@@ -32,13 +35,20 @@ export function CheckEmailPage() {
 
   async function resend() {
     if (!email.trim()) return;
-    setIsSubmitting(true);
     setMessage(null);
     setApiError(null);
     setTraceId(undefined);
+    // The rule of the other forms that ask for an address only.
+    const checked = createForgotPasswordSchema(t).safeParse({ email: email.trim() });
+    if (!checked.success) {
+      setEmailError(checked.error.issues[0]?.message);
+      emailRef.current?.focus();
+      return;
+    }
+    setIsSubmitting(true);
     try {
       await authApi.resendVerification({
-        email: email.trim(),
+        email: checked.data.email,
         locale: i18n.language === 'en' ? 'en' : 'tr',
       });
       const resent = t('auth:checkEmail.resent');
@@ -59,6 +69,7 @@ export function CheckEmailPage() {
   return (
     <AuthSplitLayout title={t('auth:checkEmail.title')} subtitle={t('auth:checkEmail.subtitle')}>
       <form
+        noValidate
         className="flex flex-col gap-md"
         onSubmit={(event) => {
           event.preventDefault();
@@ -67,11 +78,16 @@ export function CheckEmailPage() {
       >
         <p className="m-0 text-body-md text-on-surface-variant">{t('auth:checkEmail.body')}</p>
         <Input
+          ref={emailRef}
           label={t('auth:checkEmail.email')}
           type="email"
           autoComplete="email"
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          error={emailError}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setEmailError(undefined);
+          }}
         />
         {message ? <p className="m-0 text-body-md text-success">{message}</p> : null}
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}

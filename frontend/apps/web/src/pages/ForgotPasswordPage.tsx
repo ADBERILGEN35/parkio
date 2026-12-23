@@ -27,9 +27,14 @@ export function ForgotPasswordPage() {
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordFormValues>({ resolver: zodResolver(schema) });
 
-  const onSubmit = handleSubmit(async (values) => {
+  const clearOutcome = () => {
+    setMessage(null);
     setApiError(null);
     setTraceId(undefined);
+  };
+
+  const onSubmit = handleSubmit(async (values) => {
+    clearOutcome();
     try {
       await authApi.forgotPassword({
         email: values.email,
@@ -51,14 +56,14 @@ export function ForgotPasswordPage() {
         }
       });
     }
-  });
+  }, clearOutcome);
 
   return (
     <AuthSplitLayout
       title={t('auth:forgotPassword.title')}
       subtitle={t('auth:forgotPassword.subtitle')}
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-md">
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-md">
         <Input
           label={t('auth:forgotPassword.email')}
           type="email"

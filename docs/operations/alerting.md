@@ -78,7 +78,7 @@ If neither is set, Alertmanager uses receiver `"null"`. Alerts still evaluate; *
 
 ## Silence / acknowledgement
 
-- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket.
+- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. The Kafka dead-letter alerts have no `service`: use `alertname` and `topic` ([steps](dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on)). Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket.
 - There is no PagerDuty ack workflow yet. Treating Slack as the ack channel is an operational convention, not a product feature.
 - **Do not** disable Prometheus rule evaluation to "quiet" an incident.
 

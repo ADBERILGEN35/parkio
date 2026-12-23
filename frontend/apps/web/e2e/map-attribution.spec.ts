@@ -127,6 +127,8 @@ async function expectReachable(locator: Locator, what: string) {
 async function expectCreditsReachable(page: Page, where: string) {
   const attribution = page.locator('.maplibregl-ctrl-attrib');
   await expectReachable(attribution, `attribution, ${where}`);
+  // No larger than the summary above it in the sheet (LK-30).
+  await expect(attribution, `attribution, ${where}`).toHaveCSS('font-size', '11px');
   // The style's OpenStreetMap credit and MapLibre's own credit, as on the canvas control (#258 N1).
   await expect(attribution.locator('a[href*="openstreetmap.org/copyright"]'), `OSM credit, ${where}`).toHaveCount(1);
   await expect(attribution.locator('a[href^="https://maplibre.org"]'), `MapLibre credit, ${where}`).toHaveCount(1);

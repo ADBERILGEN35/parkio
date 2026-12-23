@@ -13,7 +13,6 @@ import { failNextRead, pressRetry } from '@/test/failedRead';
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 
 const spotMapBehavior = vi.hoisted(() => ({
-  failViaOnError: false,
   throwOnRender: false,
   lastProps: null as null | {
     latitude: number;
@@ -31,7 +30,6 @@ function StubSpotMap(props: {
   longitude: number;
   ariaLabel?: string;
   markerPresentation?: string;
-  onError?: () => void;
 }) {
   spotMapBehavior.lastProps = {
     latitude: props.latitude,
@@ -42,10 +40,6 @@ function StubSpotMap(props: {
   spotMapBehavior.mountCount += 1;
   if (spotMapBehavior.throwOnRender) {
     throw new Error('simulated map render failure');
-  }
-  if (spotMapBehavior.failViaOnError) {
-    queueMicrotask(() => props.onError?.());
-    return null;
   }
   return (
     <div
@@ -96,7 +90,6 @@ function stubFacility(overrides?: Parameters<typeof makeMunicipalFacility>[0]) {
 
 describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
   beforeEach(() => {
-    spotMapBehavior.failViaOnError = false;
     spotMapBehavior.throwOnRender = false;
     spotMapBehavior.lastProps = null;
     spotMapBehavior.mountCount = 0;
@@ -117,7 +110,6 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Off-street');
     expect(screen.getByTestId('municipal-facility-operator')).toHaveTextContent('İBB');
     expect(screen.getAllByText('OpenStreetMap').length).toBeGreaterThanOrEqual(1);
@@ -196,6 +188,28 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['LIVE', { available: '1,018', occupied: '222', capacity: '1,240' }],
+    ['STALE', null],
+  ] as const)('groups the numbers of a large car park, %s (LK-17)', async (freshness, tiles) => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      availableSpaces: 1018,
+      occupiedSpaces: 222,
+      capacityTotal: 1240,
+      freshness,
+      availabilityFreshness: freshness,
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent('1,240');
+    for (const [name, value] of Object.entries(tiles ?? {})) {
+      expect(screen.getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
+    }
+  });
+
   it('calls a full car park full (E2E-WB-29)', async () => {
     const observedAt = new Date(Date.now() - 60_000).toISOString();
     stubFacility({
@@ -238,7 +252,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       availabilityObservationTimestamp: '2026-11-30T10:00:00Z',
       sourceLabel: 'Istanbul Buyuksehir Belediyesi / ISPARK',
     });
-    // The server answers LIVE at 10:01; the page then stays open and does not refetch.
+    // The server answers LIVE at 10:01; the page then stays open and no later read succeeds.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-11-30T10:01:00Z'));
 
@@ -246,6 +260,11 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-occupancy')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () =>
+        HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 }),
+      ),
+    );
 
     await act(async () => {
       vi.setSystemTime(new Date('2026-11-30T10:19:40Z'));
@@ -260,9 +279,89 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       'The number of free spaces is not known right now',
     );
     expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 20m ago');
-    expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
-      'Live data temporarily out of date',
+  });
+
+  it('says how live the occupancy is, the address and each source once (LK-33)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      addressText: 'Konak, İzmir',
+      displayName: 'Konak Otopark',
+      contributingSourceKeys: ['osm-geofabrik-turkey', 'izmir-izum-otoparklar'],
+      availableSpaces: 97,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    await screen.findByTestId('municipal-facility-detail');
+    for (const text of ['Live occupancy', 'Konak, İzmir', 'OpenStreetMap', 'İzmir Büyükşehir Belediyesi / İZUM']) {
+      expect(screen.getAllByText(text)).toHaveLength(1);
+    }
+  });
+
+  it('does not repeat an address that is the name of the car park (LK-33)', async () => {
+    stubFacility({ addressText: ' Konak, İzmir', displayName: null });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Konak, İzmir' })).toBeInTheDocument();
+    expect(screen.getAllByText('Konak, İzmir')).toHaveLength(1);
+  });
+
+  it('keeps the retry of a car park that never loaded on screen: only a press asks again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+        hits += 1;
+        return HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 });
+      }),
     );
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 5_000 });
+    retry.focus();
+    const asked = hits;
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(65_000)));
+    expect(hits).toBe(asked);
+    expect(retry).toHaveFocus();
+  });
+
+  it('asks again while it stays open, and stops once the car park is gone (WM-20)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    const observedAt = new Date().toISOString();
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+        hits += 1;
+        if (hits === 3) return HttpResponse.json({ code: 'NOT_FOUND', message: 'Not found' }, { status: 404 });
+        return HttpResponse.json(
+          makeMunicipalFacility({
+            id: FACILITY_ID,
+            contributingSourceKeys: ['izmir-izum-otoparklar'],
+            availabilitySource: 'izmir-izum-otoparklar',
+            availabilityFreshness: 'LIVE',
+            freshness: 'LIVE',
+            availableSpaces: hits === 1 ? 45 : 12,
+            capacityTotal: 100,
+            lastUpdatedAt: observedAt,
+            availabilityObservationTimestamp: observedAt,
+          }),
+        );
+      }),
+    );
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-available')).toHaveTextContent('45');
+
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await pass(30_000);
+    await waitFor(() => expect(screen.getByTestId('municipal-occupancy-available')).toHaveTextContent('12'));
+
+    await pass(30_000);
+    expect(await screen.findByTestId('municipal-facility-detail-not-found')).toBeInTheDocument();
+    await pass(90_000);
+    expect(hits).toBe(3);
   });
 
   it('renders OSM static occupancy copy without inventing free spaces', async () => {
@@ -281,6 +380,21 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByTestId('municipal-occupancy-available')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-occupancy-occupied')).not.toBeInTheDocument();
     expect(screen.queryByText(/ETA|traffic|directions/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['osm-geofabrik-turkey', 'Car park', 'Car park'],
+    ['izmir-izum-otoparklar', 'Municipal parking', 'Municipal parking facility'],
+  ])('calls a car park from %s "%s" (LK-26)', async (source, kind, name) => {
+    stubFacility({ contributingSourceKeys: [source], displayName: null, addressText: null });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(name);
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent(new RegExp(`${kind}$`));
+    expect(screen.getByTestId('spot-map')).toHaveAttribute(
+      'aria-label',
+      source.startsWith('osm') ? `Map: ${name}` : `Map of municipal parking facility: ${name}`,
+    );
   });
 
   it('hides optional facility info and contact when values are absent', async () => {
@@ -352,7 +466,9 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
   it('renders location map and marker for valid coordinates', async () => {
     const mapsSpy = vi.spyOn(openMaps, 'openParkingLocationInMaps');
-    const { facility, getDetailHits, getNearbyHits } = stubFacility();
+    const { facility, getDetailHits, getNearbyHits } = stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+    });
 
     renderDetail(`/facilities/${FACILITY_ID}`);
 
@@ -433,8 +549,9 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
-  it('keeps textual detail and open-in-maps when map onError fires', async () => {
-    spotMapBehavior.failViaOnError = true;
+  it('keeps textual detail and open-in-maps when the map fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    spotMapBehavior.throwOnRender = true;
     const mapsSpy = vi.spyOn(openMaps, 'openParkingLocationInMaps').mockReturnValue(true);
     const user = userEvent.setup();
     stubFacility();
@@ -442,7 +559,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     renderDetail(`/facilities/${FACILITY_ID}`);
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
-    expect(await screen.findByTestId('municipal-facility-map-unavailable')).toBeInTheDocument();
+    expect(await screen.findByTestId('map-unavailable')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
     expect(screen.queryByTestId('spot-map')).not.toBeInTheDocument();
 

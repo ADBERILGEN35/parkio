@@ -16,7 +16,6 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
     expect(screen.getByText('Konak Otopark')).toBeInTheDocument();
     expect(screen.getByText('OpenStreetMap')).toBeInTheDocument();
     expect(screen.getByText('Static facility information')).toBeInTheDocument();
@@ -31,6 +30,30 @@ describe('SelectedMunicipalFacilityPreview', () => {
 
     fireEvent.click(screen.getByLabelText('Close preview'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['only OpenStreetMap', { contributingSourceKeys: ['osm-geofabrik-turkey'] }, false],
+    ['a source without a name', { contributingSourceKeys: null, sourceLabel: 'Somebody' }, false],
+    ['a municipality', { contributingSourceKeys: ['izmir-izum-otoparklar'] }, true],
+    ['a municipality and OpenStreetMap', { contributingSourceKeys: ['osm-geofabrik-turkey', 'konya-bb-otopark-bilgileri'] }, true],
+    ['a municipality, by its label alone', { contributingSourceKeys: null, sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM' }, true],
+  ])('calls a car park municipal only with a municipal source: %s (LK-26)', (_source, facility, municipal) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility(facility)} onClose={() => undefined} />,
+    );
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent(municipal ? /Municipal parking$/ : /Car park$/);
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toHaveAccessibleName(
+      municipal ? /^Selected municipal facility: / : /^(?!.*municipal)/i,
+    );
+  });
+
+  it('gives a car park without a name and address no municipal name it has no source for (LK-26)', () => {
+    const nameless = { displayName: null, addressText: null };
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility(nameless)} onClose={() => undefined} />,
+    );
+    expect(screen.queryByText('Municipal parking facility')).not.toBeInTheDocument();
   });
 
   it('does not offer claim or community spot actions', () => {
@@ -69,6 +92,23 @@ describe('SelectedMunicipalFacilityPreview', () => {
       'href',
       `/facilities/${facility.id}`,
     );
+  });
+
+  it.each([
+    ['link', undefined],
+    ['button', () => undefined],
+  ])('stays green under the mouse, where its white words can be read: as a %s (LK-6)', (_, onViewDetails) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility()}
+        onClose={() => undefined}
+        onViewDetails={onViewDetails}
+      />,
+    );
+    const details = screen.getByTestId('municipal-facility-view-details');
+    expect(details).toHaveClass('text-on-secondary', 'hover:bg-secondary/90');
+    // The mint one: white words on it had a contrast of 1.33:1.
+    expect(details).not.toHaveClass('hover:bg-secondary-container');
   });
 
   it('hands the distance and the map query to the detail page without putting them in the link', () => {
@@ -111,6 +151,21 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent('Live occupancy');
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('42 open / 100 spaces');
+  });
+
+  it('groups the capacity it still knows when the reading is out of date (LK-17)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({
+          availableSpaces: 1018,
+          capacityTotal: 1240,
+          freshness: 'STALE',
+          availabilityFreshness: 'STALE',
+        })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Capacity: 1,240');
   });
 
   it('calls a full car park full, and only while the reading holds (E2E-WB-29)', () => {

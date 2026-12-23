@@ -4,7 +4,7 @@ import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { claimUndoTime } from '@/data/parking/claimUndo';
-import { formatElapsedFromStartedAt } from '@/lib/parkingSessionElapsed';
+import { elapsedText } from '@/lib/parkingSessionElapsed';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 import { useActiveParkingSessionActions } from './useActiveParkingSessionActions';
 import { useNowTicker } from './useNowTicker';
@@ -44,7 +44,7 @@ export function ActiveParkingSessionDetails({
 }: ActiveParkingSessionDetailsProps) {
   const { t } = useTranslation('map');
   const now = useNowTicker(session.status === 'ACTIVE');
-  const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
+  const elapsed = elapsedText(session.startedAt, now, t);
   const sourceKey = sourceLabelKey(session.parkingSource);
   // Shown and asked by this device's clock; what a cancel does is the server's answer.
   const undoTime = claimUndoTime(session.claimUndoableUntil, now);
@@ -56,6 +56,9 @@ export function ActiveParkingSessionDetails({
   const keepStaleLeaveRef = useRef<HTMLButtonElement>(null);
   const keepCompleteRef = useRef<HTMLButtonElement>(null);
   const keepCancelRef = useRef<HTMLButtonElement>(null);
+  const alreadyLeftRef = useRef<HTMLButtonElement>(null);
+  const leaveRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   // While the confirmed leave completes, the leave panel stays (busy) instead of the first question.
   const showStaleConfirm =
@@ -161,6 +164,7 @@ export function ActiveParkingSessionDetails({
                   : t('parkingSession.stale.stillParked')}
               </Button>
               <Button
+                ref={alreadyLeftRef}
                 type="button"
                 variant="secondary"
                 className="min-w-0 flex-1"
@@ -183,6 +187,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepStaleLeaveRef}
+            returnFocusRef={alreadyLeftRef}
           >
             <p id={staleLeaveBodyId} className="m-0 text-label-sm font-medium text-on-surface-variant">
               {t('parkingSession.stale.leaveBody')}
@@ -264,6 +269,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCompleteRef}
+            returnFocusRef={leaveRef}
           >
             <p id={completeBodyId} className="m-0 text-label-sm font-medium text-on-surface">
               {t('parkingSession.complete.confirmBody')}
@@ -294,6 +300,7 @@ export function ActiveParkingSessionDetails({
           </InlineConfirmPanel>
         ) : showStaleConfirm || showStaleLeaveConfirm || showCancelConfirm ? null : (
           <Button
+            ref={leaveRef}
             type="button"
             variant="outline"
             className="w-full"
@@ -315,6 +322,7 @@ export function ActiveParkingSessionDetails({
             onDismiss={actions.keepSession}
             dismissDisabled={busy}
             initialFocusRef={keepCancelRef}
+            returnFocusRef={cancelRef}
           >
             <p
               id={cancelBodyId}
@@ -365,6 +373,7 @@ export function ActiveParkingSessionDetails({
               </p>
             ) : null}
             <Button
+              ref={cancelRef}
               type="button"
               variant="ghost"
               className="w-full text-on-surface-variant"
@@ -395,7 +404,7 @@ export function ActiveParkingBar({ session }: { session: ParkingSessionResponse 
     >
       <Icon name="directions_car" className="text-[20px] leading-none text-primary" filled />
       <span className="min-w-0 flex-1 tabular-nums">
-        {t('parkingSession.elapsed', { duration: formatElapsedFromStartedAt(session.startedAt, now) })}
+        {t('parkingSession.elapsed', { duration: elapsedText(session.startedAt, now, t) })}
       </span>{' '}
       <span className="shrink-0 font-semibold text-primary">{t('preview.showOnMap')}</span>
     </Link>

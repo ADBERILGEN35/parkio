@@ -1,8 +1,9 @@
 import type { CaseAboutMe, Spot } from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parkingKeys } from '@/data/keys';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders } from '@/test/utils';
 import { MySpotsPage } from './MySpotsPage';
@@ -73,12 +74,62 @@ describe('MySpotsPage', () => {
     });
     await vi.waitFor(() => expect(reads).toBe(2));
     expect(screen.getByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
+    // The page says so, instead of showing old cards as current (WM-6).
+    expect(await screen.findByText("Couldn't refresh this page. It may be out of date.")).toBeInTheDocument();
 
     // The next successful read shows the decision.
     await act(async () => {
       vi.advanceTimersByTime(31_000);
     });
     expect(await screen.findByText('Active')).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
+  });
+
+  it('reads the list again from the notice of a failed refresh (WM-6)', async () => {
+    useMySpotsHandlers([spot]);
+    const { queryClient } = renderWithProviders(<MySpotsPage />, {
+      authRoles: ['USER'],
+      initialEntries: ['/my-spots'],
+    });
+    await screen.findByText('Active');
+
+    failNextRead('/parking/my-spots');
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: parkingKeys.mySpots() });
+    });
+    const notice = await screen.findByTestId('refresh-failed');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument());
+  });
+
+  it('counts down while the list stays the same (WM-5)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = Date.now();
+    useMySpotsHandlers([
+      {
+        ...spot,
+        updatedAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 18.5 * 60_000).toISOString(),
+      },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+    expect(await screen.findByText(/18m left/)).toBeInTheDocument();
+    expect(screen.getByText(/Fresh · updated just now/)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+    });
+    expect(screen.getByText(/7m left/)).toBeInTheDocument();
+    expect(screen.getByText(/Recent · updated 11m ago/)).toBeInTheDocument();
+
+    // Past the end on this clock, and the server still lists it: its status decides, not the clock.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+    });
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText(/<1m left/)).toBeInTheDocument();
+    expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
   });
 
   it('shows the empty state when no spots have been shared', async () => {
@@ -195,6 +246,40 @@ describe('MySpotsPage', () => {
     } else {
       expect(links).toHaveLength(1);
     }
+  });
+
+  it('tells a reported spot that is still listed from one that left the map (MM-11)', async () => {
+    const reported: Spot = {
+      ...spot,
+      status: 'SUSPICIOUS',
+      expiresAt: new Date(Date.now() + 5.5 * 60_000).toISOString(),
+    };
+    useMySpotsHandlers([
+      { ...reported, communityWarning: 'MAYBE_TAKEN' },
+      { ...reported, id: `${spot.id.slice(0, -1)}7`, addressText: '7 Pier Street', communityWarning: null },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const [warned, removed] = await screen.findAllByRole('listitem');
+    expect(warned).toHaveTextContent('A driver reported that this spot may be taken.');
+    expect(warned).toHaveTextContent('After one report it stays on the map with a warning');
+    expect(warned).toHaveTextContent('5m left');
+    expect(removed).toHaveTextContent('A problem was reported with this spot; it is no longer on the map.');
+    expect(removed).not.toHaveTextContent('it stays on the map');
+    expect(removed).not.toHaveTextContent('left');
+  });
+
+  it('says of a spot that is over when it ended, not when it expires (LK-20)', async () => {
+    useMySpotsHandlers([
+      { ...spot, status: 'EXPIRED' },
+      { ...spot, id: `${spot.id.slice(0, -1)}5`, addressText: '5 Pier Street', expiresAt: new Date(Date.now() + 5.5 * 60_000).toISOString() },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const [over, listed] = await screen.findAllByRole('listitem');
+    expect(over).toHaveTextContent(/ended .*2026/);
+    expect(over).not.toHaveTextContent('expires');
+    expect(listed).toHaveTextContent(/5m left · expires /);
   });
 
   it('lists each shared spot as a list item', async () => {
@@ -315,6 +400,8 @@ describe('MySpotsPage after a failed read (E2E-WE-41)', () => {
     failNextRead('/parking/my-spots');
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
 
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
     await pressRetry();
     expect(await screen.findByRole('link', { name: '12 Curb Lane' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();

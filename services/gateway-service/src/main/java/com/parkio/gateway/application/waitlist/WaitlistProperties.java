@@ -90,9 +90,10 @@ public class WaitlistProperties {
     @NotNull
     private Duration consentMaxPastAge = Duration.ofDays(7);
 
+    /** Sign-ups and resends per client address, which an office, a campus or a mobile carrier shares. */
     @Valid
     @NotNull
-    private RateLimit ipRateLimit = new RateLimit();
+    private RateLimit ipRateLimit = RateLimit.of(60, Duration.ofHours(1));
 
     @Valid
     @NotNull
