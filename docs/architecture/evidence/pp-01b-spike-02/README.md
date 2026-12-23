@@ -8,7 +8,7 @@ Method: **repository inventory**. No secrets in Git.
 
 | Item | Location | Class |
 |------|----------|-------|
-| Board inventory + Mode A report | [`../pp-01b-spike-02-postgis-spatial-parity.md`](../pp-01b-spike-02-postgis-spatial-parity.md) | Deliverable |
+| Board inventory + Mode A report | [`../pp-01b-spike-02-postgis-spatial-parity.md`](../../pp-01b-spike-02-postgis-spatial-parity.md) | Deliverable |
 | Baseline image | `postgis/postgis:16-3.4` | REPOSITORY FACT + Mode A |
 | Extension + geography + GiST | parking Flyway V1, V2, V15, V28, V30 | REPOSITORY FACT |
 | Nearby / KNN SQL | `ParkingSpotJpaRepository` | REPOSITORY FACT |
@@ -26,7 +26,7 @@ Method: **repository inventory**. No secrets in Git.
 | Image override | `-Dparkio.postgis.image=` via `PostgisTestImages` |
 | Scripts | `scripts/pp-01b-spike-02-mode-a.ps1`, `scripts/pp-01b-spike-02-mode-a.sh` |
 | Machine evidence (gitignored) | `deploy-artifacts/pp-01b-spike-02/` |
-| Mode B | **DEFERRED** — see [pp-01b-mode-b-final-report.md](../pp-01b-mode-b-final-report.md); disposable FS validated then destroyed; PostGIS runtime not executed |
+| Mode B | **DEFERRED** — see [pp-01b-mode-b-final-report.md](../../pp-01b-mode-b-final-report.md); disposable FS validated then destroyed; PostGIS runtime not executed |
 | SPIKE-03 | Mode B engineering complete; probe DNS/TLS deferred (quota) |
 | Public production | **NO-GO** |
 | Municipal production | **DISABLED** |

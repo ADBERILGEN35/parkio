@@ -495,7 +495,7 @@ Complete (shadow-only, default disabled).
 **Status:** Current (governance evidence; does not claim production launch).
 
 **Deliverables:**
-- Operations hub: [docs/operations/wp-06-01-operational-readiness-production-governance.md](../../operations/wp-06-01-operational-readiness-production-governance.md)
+- Operations hub: [docs/operations/wp-06-01-operational-readiness-production-governance.md](../operations/wp-06-01-operational-readiness-production-governance.md)
 - Service criticality, journeys, SLO catalogue, error budget, kill switches, rollback, incident model
 - 20 incident runbooks under `docs/operations/runbooks/`
 - Prometheus `operational-readiness-*-rules.yml`, Grafana `parkio-operational-readiness.json`
@@ -508,8 +508,8 @@ Complete (shadow-only, default disabled).
 **Status:** PARTIALLY_CLOSED (see [WP-06.2A closure](../operations/wp-06-02a-staging-verification-closure.md); staging evidence only — does not claim production launch).
 
 **Deliverables:**
-- Hub: [docs/operations/wp-06-02-staging-verification-backup-restore-runtime-baseline.md](../../operations/wp-06-02-staging-verification-backup-restore-runtime-baseline.md)
-- Closure: [docs/operations/wp-06-02a-staging-verification-closure.md](../../operations/wp-06-02a-staging-verification-closure.md)
+- Hub: [docs/operations/wp-06-02-staging-verification-backup-restore-runtime-baseline.md](../operations/wp-06-02-staging-verification-backup-restore-runtime-baseline.md)
+- Closure: [docs/operations/wp-06-02a-staging-verification-closure.md](../operations/wp-06-02a-staging-verification-closure.md)
 - Staging safety guards and pipeline under `scripts/staging/`
 - Evidence schema: `docs/operations/evidence/operational-evidence-schema.json`
 - Compose overlays: `docker/docker-compose.staging-verification.yml`, `docker-compose.restore-drill.yml`
@@ -531,7 +531,7 @@ Complete (shadow-only, default disabled).
 **Status:** Current closure patch (application journeys + JWKS/parser; does not claim production launch).
 
 **Deliverables:**
-- Closure: [docs/operations/wp-06-02a-1-application-verification-closure-patch.md](../../operations/wp-06-02a-1-application-verification-closure-patch.md)
+- Closure: [docs/operations/wp-06-02a-1-application-verification-closure-patch.md](../operations/wp-06-02a-1-application-verification-closure-patch.md)
 - scripts/staging/lib/json-helper.sh, hardened run-critical-journeys.sh, verify-restored-application-apis.sh
 - Smoke no longer depends on undeclared `jq`
 - Evidence status `APPLICATION_VERIFICATION_SUCCEEDED`

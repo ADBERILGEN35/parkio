@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """What an operator meets in an incident works: titles, links of alerts, and the way a setting is applied."""
 import re
+import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -92,6 +94,20 @@ class OperatorDocumentsTest(unittest.TestCase):
                         self.assertTrue((ROOT / page).is_file(), page)
                         if anchor:
                             self.assertIn(anchor, anchors(read(ROOT / page)))
+
+    def test_every_relative_link_leads_to_a_file(self):
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md"], cwd=ROOT, capture_output=True, check=True)
+        for name in listed.stdout.decode("utf-8").split("\0"):
+            if not name or name.startswith("agent-tools/"):  # records of finished runs
+                continue
+            text = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]*`", "", read(ROOT / name), flags=re.DOTALL)
+            for link in re.findall(r"\]\(<?([^)\s>]+)", text):
+                target = unquote(link.split("#")[0])
+                if not target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
+                    continue
+                path = ROOT / target.lstrip("/") if target.startswith("/") else (ROOT / name).parent / target
+                with self.subTest(document=name, link=link):
+                    self.assertTrue(path.exists())
 
     def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
         for path in sorted(OPERATIONS.rglob("*.md")):

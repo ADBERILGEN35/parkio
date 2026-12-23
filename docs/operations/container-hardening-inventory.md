@@ -128,7 +128,7 @@ restart (`du` inside the container).
 
 **web images from before #198.** Earlier images ship their server config in
 `/etc/nginx/conf.d`, so the tmpfs hides it. nginx then starts without a server, the healthcheck
-fails and Caddy answers 502. A local probe of the current Civo pin (`aacf9dc9`, source `3bb89c6c`)
+fails and Caddy answers 502. A local probe of the pin of that time (`aacf9dc9`, source `3bb89c6c`)
 showed it: under these mounts `/login` was refused before and after a restart.
 
 `scripts/parkio-prod-compose.sh` and `parkio_compose_up` (`scripts/lib/deploy-common.sh`) run
@@ -158,8 +158,8 @@ production's API.
 - **Scope.** Invite-production and the deprecated Azure profile are not covered.
 - **Tests.** `scripts/test_web_api_endpoint_guard.py` (the guard), `scripts/test_web_api_endpoint_models.py` (the real hosted-beta and Civo models with their example env files) and `scripts/test-guard-web-synthetic-map-deploy.sh` (the wrapper and `parkio_compose_up`, including a real Docker case).
 
-**Release step.** The current Civo pin predates #198. Move it before the first deploy that
-includes this change; until then the deploy commands refuse to start web.
+**Release step: done.** The web pin has been built from #198 or later since then, and the pinned image passes
+the check.
 
 **Rollback.** With these compose files, the check also refuses a rollback of web to an image built
 before #198. `docs/beta/rollback-runbook.md` ("Web images built before #198") names the supported
@@ -233,8 +233,8 @@ from `java.library.path` first), not to make `/tmp` executable.
 ## Follow-ups prepared under B8
 
 - **Option C Compose overlay (U18 source):** `docker/docker-compose.civo-nonroot.yml`, wired by
-  `scripts/parkio-prod-compose.sh`. Live host activation waits for the redis/minio migration
-  window (`nonroot-volume-migration.md`).
+  `scripts/parkio-prod-compose.sh`. Live on the production host since 2026-10-14, with all twelve
+  volumes migrated (`nonroot-volume-migration.md`).
 - Remaining Civo root-start (exception 3): caddy (separate short window + keep
   `NET_BIND_SERVICE`), clamav (needs a non-root image/init), web (unprivileged nginx base).
 - promtail's Docker socket (exception 1): production stays on decision (i); an allowlisting
