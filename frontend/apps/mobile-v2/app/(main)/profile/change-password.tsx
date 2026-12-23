@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
@@ -29,10 +29,12 @@ type PasswordField = 'current' | 'new';
 
 /**
  * The field a refusal is about; anything else (network, server, rate limit) is about the form.
- * auth-service answers a wrong current password with INVALID_CREDENTIALS, the sign-in code.
+ * An older auth-service answers a wrong current password with INVALID_CREDENTIALS, the sign-in code.
  */
 const FIELD_BY_CODE: Readonly<Record<string, PasswordField>> = {
+  CURRENT_PASSWORD_INCORRECT: 'current',
   INVALID_CREDENTIALS: 'current',
+  PASSWORD_UNCHANGED: 'new',
   WEAK_PASSWORD: 'new',
   PASSWORD_TOO_LONG: 'new',
 };
@@ -54,6 +56,8 @@ export default function ChangePasswordScreen() {
     traceId: string | null;
     field: PasswordField | null;
   } | null>(null);
+  const currentRef = useRef<TextInput>(null);
+  const newRef = useRef<TextInput>(null);
   const formError = error && !error.field ? error : null;
   useAnnounceOnIos(formError?.message);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
@@ -97,6 +101,7 @@ export default function ChangePasswordScreen() {
           ? { ...described, message: t('profile.password.currentIncorrect'), field }
           : { ...described, field },
       );
+      if (field) (field === 'current' ? currentRef : newRef).current?.focus();
     },
   });
 
@@ -110,6 +115,7 @@ export default function ChangePasswordScreen() {
           automaticallyAdjustKeyboardInsets
         >
           <TextField
+            ref={currentRef}
             label={t('profile.password.current')}
             password
             autoComplete="current-password"
@@ -120,6 +126,7 @@ export default function ChangePasswordScreen() {
           />
           <View style={styles.newBlock}>
             <TextField
+              ref={newRef}
               label={t('profile.password.new')}
               password
               autoComplete="new-password"
