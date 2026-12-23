@@ -23,6 +23,7 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 _ROOT = Path(__file__).resolve().parent
 if str(_ROOT.parent) not in sys.path:
@@ -610,7 +611,19 @@ class DeadRowTests(RelayCase):
         pauses = [worker._compute_delay(attempt, None) for attempt in range(1, 5)]
         self.assertLess(pauses[0], 5)
         self.assertGreater(sum(pauses), 600)
-        self.assertLess(max(pauses), 1200)
+
+    def test_a_row_ends_before_the_alert_takes_it_for_a_stopped_worker(self) -> None:
+        """SlackBizRelayStopped reads a row older than 900 s as a worker that takes none."""
+        worker = self.worker()
+        worker.rng = mock.Mock(uniform=lambda low, high: high)
+        self.assertLess(sum(worker._compute_delay(attempt, None) for attempt in range(1, 5)), 900)
+
+    def test_a_requeued_row_waits_from_now(self) -> None:
+        event = self._dead_row()
+        self.store._conn.execute("UPDATE delivery_queue SET created_at=created_at-86400")
+        self.store.requeue_dead(event, operator="test")
+        oldest = self.store._conn.execute("SELECT MIN(created_at) FROM delivery_queue").fetchone()[0]
+        self.assertGreater(oldest, time.time() - 60)
 
 
 if __name__ == "__main__":

@@ -87,6 +87,10 @@ python scripts/slack_biz/worker.py --list-dlt
 python scripts/slack_biz/worker.py --requeue-dead EVENT_ID --operator alice
 ```
 
+An event whose reason starts with `delivery_unknown:` is not dead: `--requeue-dead` answers `not_found`,
+use `--resolve-unknown` above. A dead event can be posted twice when one of its earlier attempts timed out, so
+look in the channel first.
+
 The row goes back into the queue with a new attempt budget and its dead-letter copy is removed; the running
 worker sends it. This works for 7 days after the event arrived (`PARKIO_SLACK_BIZ_DEDUP_RETENTION_HOURS`),
 then the row is purged. On the host, run both commands as the relay's user and with its settings:
