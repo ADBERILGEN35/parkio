@@ -441,7 +441,7 @@ test.describe('Mobile layout integrity', () => {
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
   });
 
-  test('notification filters scroll without widening the document', async ({ page }) => {
+  test('notification filters stay in sight without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);
     await page.goto('/notifications');
@@ -449,9 +449,9 @@ test.describe('Mobile layout integrity', () => {
     await assertNoDocumentOverflow(page);
     const chips = page.getByRole('group', { name: /filtre|filter/i }).locator('button');
     await expect(chips.first()).toBeVisible();
-    await chips.last().scrollIntoViewIfNeeded();
     await expect(chips.last()).toBeVisible();
-    await assertNoDocumentOverflow(page);
+    const rightEdges = await chips.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right));
+    expect(Math.max(...rightEdges)).toBeLessThanOrEqual(320);
   });
 
   test('leaderboard summary uses a compact three-column row', async ({ page }) => {
