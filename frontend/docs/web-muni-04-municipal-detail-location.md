@@ -27,7 +27,7 @@ Coordinates come only from the existing facility detail payload:
 - The shared map box (`lazyMaps`) keeps a map failure out of the page: a failed tile leaves the map, a style that
   fails shows the box with its retry
 
-**Marker limitation:** Detail map uses SpotMap’s municipal presentation (same visual language as discovery pins). It does **not** invent a new backend category. Community SpotDetail continues to use the default Marker.
+**Marker limitation:** Detail map uses SpotMap’s municipal presentation (same visual language as discovery pins). It does **not** invent a new backend category. Community SpotDetail shows the pin of a community spot (`SpotPin`).
 
 ## Coordinate source
 
