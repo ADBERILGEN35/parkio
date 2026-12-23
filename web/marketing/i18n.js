@@ -52,7 +52,7 @@
       'status.account': 'Hesap kaydı',
       'status.account.v': 'Kapalı ve kontrollü',
       'status.note':
-        'app.parkio.dev/explore canlı ürün rotasıdır — pazarlama illüstrasyonu veya kapalı kayıt hunisi değildir.',
+        'canlı ürün rotasıdır — pazarlama illüstrasyonu veya kapalı kayıt hunisi değildir.',
       'product.kicker': 'Ürün',
       'product.h2': 'Bugün açabileceğiniz gerçek bir park ürünü.',
       'product.intro':
@@ -151,7 +151,7 @@
       'waitlist.page.withdraw.cta': 'Listeden çıkar',
       'waitlist.page.withdraw.note': 'Destek veya silme talepleri için: info@parkio.dev',
       'waitlist.page.withdraw.success':
-        'E-posta adresiniz bildirim listesinden silindi.',
+        'E-posta adresiniz bildirim listesinden silindi. Daha sonra yeniden kaydolduysanız en son e-postadaki bağlantıyı kullanın.',
       'waitlist.page.confirm.invalid':
         'Bu onay bağlantısı geçersiz veya süresi dolmuş. Listeye katılmak için ana sayfadan yeniden kaydolun.',
       'waitlist.page.withdraw.invalid':
@@ -203,6 +203,10 @@
       'about.founder.link': 'LinkedIn’de Oğuzhan Taşyaran',
       'about.contact.kicker': 'İletişim',
       'about.contact.h': 'Parkio ile iletişim',
+      'about.contact.domain': 'Alan adı',
+      'about.contact.product': 'Ürün',
+      'about.contact.company': 'Şirket',
+      'about.contact.linkedin': 'LinkedIn’de Parkio',
       'about.contact.p':
         'Ürün, veri kaynağı, iş, gizlilik veya teknik sorular için Parkio’nun herkese açık iş e-postasını kullanın.',
       'faq.kicker': 'SSS',
@@ -288,7 +292,7 @@
       'status.account': 'Account registration',
       'status.account.v': 'Closed and controlled',
       'status.note':
-        'app.parkio.dev/explore is the live product route — not a marketing illustration or closed registration funnel.',
+        'is the live product route — not a marketing illustration or closed registration funnel.',
       'product.kicker': 'Product',
       'product.h2': 'A real parking product you can open today.',
       'product.intro':
@@ -387,7 +391,7 @@
       'waitlist.page.withdraw.cta': 'Remove me',
       'waitlist.page.withdraw.note': 'For support or deletion requests: info@parkio.dev',
       'waitlist.page.withdraw.success':
-        'Your email was removed from the notification list.',
+        'Your email was removed from the notification list. If you signed up again later, use the link in our most recent email.',
       'waitlist.page.confirm.invalid':
         'This confirmation link is invalid or has expired. To join the list, sign up again on the home page.',
       'waitlist.page.withdraw.invalid':
@@ -439,6 +443,10 @@
       'about.founder.link': 'Oğuzhan Taşyaran on LinkedIn',
       'about.contact.kicker': 'Contact',
       'about.contact.h': 'Contact Parkio',
+      'about.contact.domain': 'Domain',
+      'about.contact.product': 'Product',
+      'about.contact.company': 'Company',
+      'about.contact.linkedin': 'Parkio on LinkedIn',
       'about.contact.p':
         "For product, data-source, business, privacy, or technical inquiries, use Parkio's public business email.",
       'faq.kicker': 'FAQ',

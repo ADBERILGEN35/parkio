@@ -1,3 +1,5 @@
+import { isParkioApiError } from '@parkio/api-client';
+
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The audit action in the app language; a value this build does not know stays as stored. */
@@ -35,4 +37,12 @@ export function usersListSearch(state: unknown): string {
       ? (state as { usersSearch: unknown }).usersSearch
       : undefined;
   return typeof search === 'string' && search.startsWith('?') ? search : '';
+}
+
+/**
+ * Whether the server refused a read for good: rights that were taken away, an account that is gone. What was
+ * loaded before is then not shown any longer; after any other failure it stays on screen.
+ */
+export function isReadRefused(error: unknown): boolean {
+  return isParkioApiError(error) && (error.status === 403 || error.status === 404);
 }

@@ -5,12 +5,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.parkio.gateway.application.waitlist.WaitlistProperties;
 import com.parkio.gateway.application.waitlist.WaitlistRateLimitExceededException;
+import java.io.IOException;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -120,6 +125,31 @@ class RedisWaitlistRateLimiterRedisIT {
         assertThat(ttl("waitlist:token-ip:shared")).isPositive().isLessThanOrEqualTo(Duration.ofHours(1));
     }
 
+    /** An office, a campus or a mobile carrier shares one address: sixty of its people can sign up in an hour. */
+    @Test
+    void sixtyPeopleBehindOneAddressSignUpWithinTheHourWithTheShippedLimits() throws IOException {
+        WaitlistProperties shipped = shippedProperties();
+        RedisWaitlistRateLimiter withShipped = new RedisWaitlistRateLimiter(redis, shipped);
+        for (int person = 1; person <= 60; person++) {
+            withShipped.check("campus", "address-" + person).block();
+        }
+
+        assertThatThrownBy(() -> withShipped.check("campus", "address-61").block())
+                .isInstanceOf(WaitlistRateLimitExceededException.class);
+    }
+
+    /** The limit per e-mail address stays three, whatever address the requests come from. */
+    @Test
+    void theFourthMailToOneAddressWithinTheHourIsRefusedWithTheShippedLimits() throws IOException {
+        RedisWaitlistRateLimiter withShipped = new RedisWaitlistRateLimiter(redis, shippedProperties());
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            withShipped.check("client-" + attempt, "one-person").block();
+        }
+
+        assertThatThrownBy(() -> withShipped.check("client-4", "one-person").block())
+                .isInstanceOf(WaitlistRateLimitExceededException.class);
+    }
+
     @Test
     void confirmAndUnsubscribeHaveALimitOfTheirOwn() {
         properties.getTokenRateLimit().setMaxAttempts(2);
@@ -133,6 +163,13 @@ class RedisWaitlistRateLimiterRedisIT {
                 });
         // Submissions from that address are counted apart.
         limiter.check("busy", "address").block();
+    }
+
+    private static WaitlistProperties shippedProperties() throws IOException {
+        StandardEnvironment environment = new StandardEnvironment();
+        new YamlPropertySourceLoader().load("application.yml", new ClassPathResource("application.yml"))
+                .forEach(environment.getPropertySources()::addLast);
+        return Binder.get(environment).bind("parkio.waitlist", WaitlistProperties.class).get();
     }
 
     private static Duration ttl(String key) {

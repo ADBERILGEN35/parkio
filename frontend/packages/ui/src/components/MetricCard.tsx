@@ -54,7 +54,13 @@ export function MetricCard({ label, value, icon, trend, dense, className }: Metr
         >
           {label}
         </p>
-        <p className={cn('m-0 text-on-surface', dense ? 'text-title-lg' : 'text-headline-md')}>
+        {/* A tablet leaves the tile the least room (two to a row beside a side menu). */}
+        <p
+          className={cn(
+            'm-0 text-on-surface',
+            dense ? 'text-title-lg' : 'text-headline-md md:text-title-lg lg:text-headline-md',
+          )}
+        >
           {value}
         </p>
       </div>

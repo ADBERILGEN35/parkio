@@ -285,9 +285,9 @@ YAML_PINNED = {
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX",
-        # #904: body limits per kind of route and the media route's response timeout.
+        # #904: body limits per kind of route and the media route's response timeout; the photo check's too.
         "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
-        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
+        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT", "PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT",
         # The appeal session's audience and the downstream pool's idle limit.
         "PARKIO_JWT_APPEAL_AUDIENCE", "PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME",
     ),
@@ -518,7 +518,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("gamification-service", "analytics-service"):
+for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
+                 "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
@@ -548,6 +549,7 @@ MINIO_IMAGE_SERVICES = ("minio", "minio-setup")
 # never the other way round, so a head that goes back to the socket check fails (#243 review N3).
 POSTGRES_SOCKET_HEALTHCHECK = ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
 POSTGRES_TCP_HEALTHCHECK = ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
 
 
 def strip_allowlisted_env(model, from_base=False):

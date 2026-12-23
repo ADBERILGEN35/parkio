@@ -140,8 +140,9 @@ parkio:
     # Erasure fence (PA30-S01, #597): how long a profile read or write may wait behind an
     # account erasure that holds the fence. At the bound it fails with PROFILE_BUSY: 503 on the
     # API (the gateway status check fails closed); a Kafka listener rethrows it, so the event is
-    # retried and then dead-lettered. Only this wait is bounded; the erasure's own wait is not.
-    # At least 1ms.
+    # retried and then dead-lettered. The erasure's own wait is not bounded. The same bound holds for
+    # the turn that a change of saved places, favourites or recents takes behind another one of that
+    # user. At least 1ms.
     erasure-fence:
       lock-timeout: ${PARKIO_USER_ERASURE_FENCE_LOCK_TIMEOUT:PT2S}
   smart-return:

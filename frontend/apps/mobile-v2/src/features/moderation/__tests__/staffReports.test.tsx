@@ -14,10 +14,12 @@ import { STAFF_REPORTS_PAGE_SIZE, type StaffReport } from '../StaffReports';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000c1';
 
+const mockPush = jest.fn();
+
 jest.mock('expo-router', () => ({
   Redirect: () => null,
   useLocalSearchParams: () => ({ id: '0b8f6c3a-0000-4000-8000-0000000000c1' }),
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
 }));
 
 // The report reads are the api-client's own methods over a stubbed transport, so the requests the
@@ -209,6 +211,24 @@ describe('staff report lists', () => {
       expect.objectContaining({ params: { withoutCase: true, page: 0, size: STAFF_REPORTS_PAGE_SIZE } }),
     );
     expect(screen.queryByText('Daha fazla yükle')).toBeNull();
+  });
+
+  // RVP-1: without its target nobody can follow such a report up.
+  it('says what a report without a case is about, and opens the spot', async () => {
+    const spotId = '0b8f6c3a-0000-4000-8000-0000000000d1';
+    get.mockResolvedValue({
+      data: [
+        report(4, { caseId: null, targetType: 'PARKING_SPOT', targetId: spotId, reporterUserId: null }),
+        report(5, { caseId: null, targetType: 'USER', targetId: '7c2e6c3a-0000-4000-8000-0000000000u9' }),
+      ],
+    });
+    renderScreen(<ModerationQueueScreen />);
+    fireEvent.press(await screen.findByText('Vakasız bildirimler'));
+
+    fireEvent.press(await screen.findByLabelText('Park yerini görüntüle'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(main)/spots/[id]', params: { id: spotId } });
+    expect(screen.getByText('7c2e6c3a-0000-4000-8000-0000000000u9')).toBeTruthy();
+    expect(screen.queryByText(spotId)).toBeNull();
   });
 
   it('says the list is not offered yet when the server maps the path for POST only (405)', async () => {

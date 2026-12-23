@@ -32,9 +32,9 @@ export function useMyVehicleQuery(options?: { enabled?: boolean; staleTime?: num
   });
 }
 
-export function useMyPreferencesQuery() {
+export function useMyPreferencesQuery(options?: { enabled?: boolean }) {
   const sdk = useParkioSdk();
-  return useQuery(myPreferencesQueryOptions(sdk));
+  return useQuery({ ...myPreferencesQueryOptions(sdk), enabled: options?.enabled ?? true });
 }
 
 export function useMyPreferencesLocaleBootstrapQuery(options?: { enabled?: boolean }) {

@@ -236,6 +236,10 @@
    * browser's default black focus rectangle for pointer/touch, keep focus-visible
    * for keyboard users.
    */
+  .parkio-route-focus {
+    /* Scrolled to, it stands clear of the fixed navigation. */
+    scroll-margin: calc(var(--parkio-desktop-nav-height) + 1rem) 0 calc(var(--parkio-mobile-nav-offset) + 1rem);
+  }
   .parkio-route-focus:focus {
     outline: none;
   }

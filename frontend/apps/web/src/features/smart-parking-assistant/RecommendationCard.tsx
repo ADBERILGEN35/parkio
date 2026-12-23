@@ -10,6 +10,7 @@ import { Icon, SoftBadge, cn } from '@parkio/ui';
 import type { ParkingCandidate } from '@parkio/types';
 import { useTranslation } from 'react-i18next';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { formatNumber } from '@/lib/format';
 import { MAX_VISIBLE_REASONS } from '@/lib/recommendationPresentation';
 import { formatDistance } from '@/lib/spotDiscovery';
 
@@ -85,12 +86,12 @@ export function RecommendationCard({
   const showCount = !isMunicipal || stillLive;
   if (showCount && availability?.availableSpaces != null && availability.capacityTotal != null) {
     occupancyText = t('assistant.spacesAvailable', {
-      available: availability.availableSpaces,
-      capacity: availability.capacityTotal,
+      available: formatNumber(availability.availableSpaces),
+      capacity: formatNumber(availability.capacityTotal),
     });
   } else if (showCount && availability?.availableSpaces != null) {
     occupancyText = t('assistant.spacesAvailableOnly', {
-      available: availability.availableSpaces,
+      available: formatNumber(availability.availableSpaces),
     });
   } else {
     const statusKey = recommendationCommunityStatusKey(availability?.communityStatus);

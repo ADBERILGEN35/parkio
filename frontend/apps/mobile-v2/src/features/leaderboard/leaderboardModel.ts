@@ -36,9 +36,15 @@ export function partitionLeaderboard(entries: LeaderboardEntry[], selfId?: strin
   };
 }
 
-export function anonymousDriverLabel(userId: string, format: (shortId: string) => string): string {
-  const shortId = userId.replace(/-/g, '').slice(0, 4).toUpperCase();
-  return format(shortId);
+/**
+ * The name of a driver without a display name: the server's `handle`, the same for every viewer.
+ * An older server sends none; there the short id of the row stands in, as before.
+ */
+export function anonymousDriverLabel(
+  entry: Pick<LeaderboardEntry, 'userId' | 'handle'>,
+  format: (shortId: string) => string,
+): string {
+  return format(entry.handle || entry.userId.replace(/-/g, '').slice(0, 4).toUpperCase());
 }
 
 export function truncateDisplayName(name: string, max = 18): string {

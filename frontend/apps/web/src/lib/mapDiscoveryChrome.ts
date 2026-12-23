@@ -76,6 +76,17 @@ export interface MapDiscoveryChrome {
   ctaCount: number;
 }
 
+/**
+ * Whether a list has nothing to say yet. The rows of the search before stay on screen until the new
+ * ones come, but an empty answer kept from it does not mean that this search found nothing.
+ */
+export function awaitsFirstRows(
+  search: { isPending: boolean; isPlaceholderData: boolean },
+  rowCount: number,
+): boolean {
+  return search.isPending || (search.isPlaceholderData && rowCount === 0);
+}
+
 function settledInventoryHasResults(args: {
   layerVisible: boolean;
   pending: boolean;

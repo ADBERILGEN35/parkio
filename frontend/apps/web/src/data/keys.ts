@@ -19,6 +19,7 @@ export const meKeys = {
   /** Locale bootstrap reads preferences without sharing the profile form cache entry. */
   preferencesLocaleBootstrap: () => [...meKeys.preferences(), 'locale-bootstrap'] as const,
   smartReturn: () => [...meKeys.all, 'smart-return'] as const,
+  accountDeletion: () => [...meKeys.all, 'account-deletion'] as const,
 };
 
 export type NearbyParkingFilters = NearbySearchParams;

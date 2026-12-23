@@ -33,7 +33,26 @@ const spots = Array.from({ length: 6 }, (_, index) => {
   };
 });
 
-async function openMap(page: Page, size: { width: number; height: number }) {
+/** A record that has run for two hours, so its card asks whether the car is still there. */
+const runningRecord = () => ({
+  id: '0b8f6c3a-0000-4000-a000-000000000001',
+  status: 'ACTIVE',
+  parkingSource: 'MANUAL',
+  startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+  endedAt: null,
+  // North of the spots, clear of their markers.
+  latitude: CENTER.lat + 0.002,
+  longitude: CENTER.lng,
+  estimatedFee: null,
+  lastConfirmedAt: null,
+  completionType: null,
+});
+
+async function openMap(
+  page: Page,
+  size: { width: number; height: number },
+  { parked = false, place = '' }: { parked?: boolean; place?: string } = {},
+) {
   await page.setViewportSize(size);
   await page.addInitScript(() => {
     localStorage.setItem('parkio.locale', 'en');
@@ -52,11 +71,13 @@ async function openMap(page: Page, size: { width: number; height: number }) {
     body: JSON.stringify(data),
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
-  await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/parking/sessions/active', (route) =>
+    route.fulfill(parked ? json(runningRecord()) : { status: 204 }),
+  );
   await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
   await mockSignedInSession(page);
-  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}${place && `&place=${place}`}`);
   await expect(page.getByRole('link', { name: '1 Harbour Road', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(marker(page, 1)).toBeVisible();
 }
@@ -122,6 +143,115 @@ test.describe('/map panels', () => {
     });
   }
 
+  for (const { width, height } of [SIZES[0], SIZES[3]]) {
+    test(`keep the answers of the place search above the line below the field at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { place: 'Harbour' });
+      await page.route('**/api/v1/geocoding/search**', (route) =>
+        route.fulfill({
+          json: {
+            degraded: false,
+            results: [1, 2].map((number) => ({
+              id: `place-${number}`,
+              displayName: `Pier ${number}, Istanbul`,
+              lat: CENTER.lat,
+              lng: CENTER.lng,
+              primary: `Pier ${number}`,
+              secondary: 'Istanbul',
+            })),
+          },
+        }),
+      );
+      await expect(page.getByText('Near Harbour')).toBeVisible();
+      await page.getByRole('combobox', { name: 'Search location' }).fill('Pier');
+
+      // In its upper part, where the line below the field lay over it.
+      await page.getByRole('option', { name: /Pier 1/ }).click({ trial: true, timeout: 5_000, position: { x: 60, y: 14 } });
+    });
+  }
+
+  for (const { width, height } of [
+    { width: 1366, height: 657 },
+    { width: 1280, height: 593 },
+  ]) {
+    test(`keep every button of the cards clear of the search panel at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { parked: true });
+      await expect(page.getByTestId('active-parking-session-card')).toBeVisible();
+      await marker(page, 1).click();
+      await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeVisible();
+      const cards = page
+        .getByTestId('active-parking-session-card')
+        .or(page.getByRole('group', { name: /1 Harbour Road/ }));
+
+      // The answers of its question, the way to the car, and the spot's own.
+      const buttons = await cards.getByRole('button').or(cards.getByRole('link')).all();
+      expect(buttons.length).toBeGreaterThan(5);
+      for (const button of buttons) await button.click({ trial: true, timeout: 5_000 });
+    });
+  }
+
+  test('have one locate button over an open map, whatever room the rail has', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    const handle = page.getByRole('button', { name: /^Search results, / });
+    const locate = page.getByRole('button', { name: 'Use my location' });
+    const rail = page.getByTestId('map-floating-controls');
+    const one = async (state: string, onRail: number) => {
+      await expect(rail, state).toHaveCount(onRail);
+      await expect(locate, state).toHaveCount(1);
+      await locate.click({ trial: true, timeout: 5_000 });
+    };
+    await one('half open', 1);
+    await handle.press('End');
+    await one('collapsed', 1);
+    // What the browser's bars leave of a small phone: no room for the rail.
+    await page.setViewportSize({ width: 320, height: 480 });
+    await one('a low phone, collapsed', 0);
+    // A place's card takes the room; closing it brings the button back.
+    await marker(page, 1).press('Enter');
+    const card = page.getByRole('group', { name: /^Selected spot: / });
+    await expect(card).toBeVisible();
+    await expect(locate).toHaveCount(0);
+    await card.getByRole('button', { name: /close/i }).press('Enter');
+    await one('a low phone, card closed', 0);
+    // Under the whole sheet there is no map to move.
+    await handle.press('Home');
+    await expect(rail).toHaveCount(0);
+    await expect(locate).toHaveCount(0);
+  });
+
+  test('leave the shadow of the cards room beside their round corners', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
+    const card = page.getByTestId('park-here-start');
+    for (const { width, height } of [SIZES[0], SIZES[3], SIZES[4]]) {
+      await page.setViewportSize({ width, height });
+      await expect(card).toBeVisible();
+      // From the card to what cuts it off: the nearest ancestor that scrolls.
+      const room = () =>
+        card.evaluate((element) => {
+          let scroller = element.parentElement!;
+          while (getComputedStyle(scroller).overflowY !== 'auto') scroller = scroller.parentElement!;
+          const [inner, outer] = [element.getBoundingClientRect(), scroller.getBoundingClientRect()];
+          return Math.min(
+            inner.top - outer.top,
+            inner.left - outer.left,
+            outer.right - inner.right,
+            outer.bottom - inner.bottom,
+          );
+        });
+      // Polled: the card slides in.
+      await expect.poll(room, `${width}x${height}`).toBeGreaterThanOrEqual(8);
+      if (width >= 1024) continue;
+      // The room moves nothing: the sheet, the card and the map's controls stay 8 px apart.
+      const gaps = async () => {
+        const boxes = [page.getByTestId('map-floating-controls'), card, page.getByRole('region', { name: 'Search results', exact: true })];
+        const [rail, cards, sheet] = await Promise.all(boxes.map((part) => part.boundingBox()));
+        if (!rail || !cards || !sheet) return 'no boxes';
+        return [cards.y - (rail.y + rail.height), sheet.y - (cards.y + cards.height)].map(Math.round);
+      };
+      await expect.poll(gaps, `${width}x${height}`).toEqual([8, 8]);
+    }
+  });
+
   for (const { width, height } of [SIZES[0], SIZES[1]]) {
     test(`do not move the page while it loads at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });
@@ -137,7 +267,7 @@ test.describe('/map panels', () => {
   for (const { width, height } of [SIZES[1], { width: 320, height: 480 }]) {
     test(`keep every search option within reach at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });
-      await page.getByRole('button', { name: 'Filters and search options' }).click();
+      await page.getByRole('button', { name: 'Search options' }).click();
 
       const submit = page.getByRole('button', { name: 'Search nearby' });
       // To the middle, as far as the panel goes: "if needed" stops at the panel's edge in whole pixels,
@@ -161,7 +291,7 @@ test.describe('/map panels', () => {
         await page.keyboard.press('Enter');
         await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeFocused();
       } else {
-        await page.getByRole('button', { name: 'Filters and search options' }).focus();
+        await page.getByRole('button', { name: 'Search options' }).focus();
         await page.keyboard.press('Enter');
         await expect(page.getByRole('button', { name: 'Search nearby' })).toBeVisible();
       }

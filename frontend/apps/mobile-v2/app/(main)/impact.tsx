@@ -82,7 +82,7 @@ export default function ImpactScreen() {
               <LevelProgressBar fraction={progressFraction} />
             </View>
 
-            {/* Level = sight (brief §5.7) */}
+            {/* The reach of a level (brief §5.7); not applied yet, see the note below. */}
             {policy.data && (
               <View style={styles.section}>
                 <RadiusDiagram
@@ -93,17 +93,6 @@ export default function ImpactScreen() {
                       : null
                   }
                 />
-                <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
-                  {nextRule
-                    ? t('impact.radiusCaption', {
-                        current: formatRadius(policy.data.searchRadiusMeters, locale),
-                        next: nextRule.level,
-                        nextRadius: formatRadius(nextRule.searchRadiusMeters, locale),
-                      })
-                    : t('impact.radiusCaptionMax', {
-                        current: formatRadius(policy.data.searchRadiusMeters, locale),
-                      })}
-                </AppText>
               </View>
             )}
 
@@ -138,6 +127,8 @@ export default function ImpactScreen() {
               </View>
             )}
 
+            {policy.data && <LevelLimitsNote />}
+
             {/* Recent point ledger */}
             <Card style={styles.ledger}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
@@ -160,6 +151,7 @@ export default function ImpactScreen() {
                 <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                   {t('impact.roadmap.title')}
                 </AppText>
+                <LevelLimitsNote />
                 {levels.data
                   .slice()
                   .sort((a, b) => a.level - b.level)
@@ -213,6 +205,17 @@ export default function ImpactScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** No service applies the limits and priorities of a level today (#811), so they never read as if. */
+function LevelLimitsNote() {
+  const theme = useTheme();
+  const t = useT();
+  return (
+    <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
+      {t('impact.limitsNotApplied')}
+    </AppText>
   );
 }
 
