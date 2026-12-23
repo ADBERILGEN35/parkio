@@ -1,6 +1,7 @@
 package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,6 +17,7 @@ import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,6 +150,38 @@ class SpotDetailViewerHttpTest {
     }
 
     @Test
+    void theOwnerReadsTheSameCommunityWarningInTheirOwnSpotsAsEveryoneElse() throws Exception {
+        for (String[] report : new String[][] {
+                {"FILLED", "MAYBE_TAKEN", "FILLED"}, {"ILLEGAL_OR_RISKY", "REPORTED_RISKY", "SUSPICIOUS"}}) {
+            UUID owner = UUID.randomUUID();
+            UUID spotId = listedSpot(owner);
+            for (ResultActions own : ownAnswers(owner, spotId)) {
+                own.andExpect(jsonPath("$..communityWarning").value(contains(nullValue())));
+            }
+
+            verify(spotId, UUID.randomUUID(), report[0]).andExpect(status().isOk());
+            detail(spotId, UUID.randomUUID()).andExpect(jsonPath("$.communityWarning").value(report[1]));
+            for (ResultActions own : ownAnswers(owner, spotId)) {
+                own.andExpect(jsonPath("$..communityWarning").value(contains(report[1])));
+            }
+
+            // A second report takes the spot off the map, and the warning with it.
+            verify(spotId, UUID.randomUUID(), report[0]).andExpect(status().isOk());
+            for (ResultActions own : ownAnswers(owner, spotId)) {
+                own.andExpect(jsonPath("$..status").value(contains(report[2])))
+                        .andExpect(jsonPath("$..communityWarning").value(contains(nullValue())));
+            }
+        }
+    }
+
+    private List<ResultActions> ownAnswers(UUID owner, UUID spotId) throws Exception {
+        return List.of(
+                mockMvc.perform(authenticated(get("/api/v1/parking/my-spots"), owner)).andExpect(status().isOk()),
+                mockMvc.perform(authenticated(get("/api/v1/parking/my-spots/{spotId}", spotId), owner))
+                        .andExpect(status().isOk()));
+    }
+
+    @Test
     void aRequestWithoutAUserGetsNoSpotAnswerAtAll() throws Exception {
         UUID spotId = listedSpot(UUID.randomUUID());
 
@@ -183,10 +217,14 @@ class SpotDetailViewerHttpTest {
     }
 
     private ResultActions verify(UUID spotId, UUID userId) throws Exception {
+        return verify(spotId, userId, "AVAILABLE");
+    }
+
+    private ResultActions verify(UUID spotId, UUID userId, String result) throws Exception {
         return mockMvc.perform(authenticated(post("/api/v1/parking/spots/{spotId}/verify", spotId), userId)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"result\":\"AVAILABLE\"}"));
+                .content("{\"result\":\"" + result + "\"}"));
     }
 
     private static MockHttpServletRequestBuilder authenticated(
