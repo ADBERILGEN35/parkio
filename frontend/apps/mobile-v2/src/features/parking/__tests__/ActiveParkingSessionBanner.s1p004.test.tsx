@@ -203,6 +203,30 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     }
   });
 
+  it('keeps "Ayrıldım" blocked when an unclear cancellation is tried again without a network', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(activeParkingSessionFixture);
+    (api.parkingApi.cancelParkingSession as jest.Mock).mockRejectedValue(new NetworkError('cut off'));
+    renderBanner();
+    await waitFor(() => expect(screen.getByText('İptal')).toBeTruthy());
+    fireEvent.press(screen.getByText('İptal'));
+    await waitFor(() => expect(screen.getByText('İptal et')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('İptal et'));
+    });
+    await waitFor(() => expect(screen.getByText('Tekrar dene')).toBeTruthy());
+    expect(screen.getByLabelText('Ayrıldım')).toBeDisabled();
+    act(() => onlineManager.setOnline(false));
+    try {
+      await act(async () => {
+        fireEvent.press(screen.getByText('Tekrar dene'));
+      });
+      // The first one may have ended the record.
+      expect(screen.getByLabelText('Ayrıldım')).toBeDisabled();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+
   it('ambiguous complete shows retry without raw errors and blocks cancel', async () => {
     (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(
       activeParkingSessionFixture,
