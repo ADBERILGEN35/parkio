@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -104,7 +105,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         var closed = closedAvcilar();
         when(facilities.findById(AVCILAR_IDO)).thenReturn(Optional.of(closed));
-        when(facilities.nearby(40.9712, 28.7185, 1000, 100)).thenReturn(List.of(closed));
+        when(facilities.nearby(eq(40.9712), eq(28.7185), eq(1000), eq(100), anySet())).thenReturn(List.of(closed));
         when(snapshots.latestForFacility(AVCILAR_IDO)).thenReturn(Optional.of(
                 new MunicipalOccupancySnapshotRepository.Snapshot(
                         270, 7, 263, NOW.minusSeconds(5), 5L, true)));

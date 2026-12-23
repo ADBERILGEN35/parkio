@@ -15,9 +15,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * The admin panel's changes to accounts, with the refused ones in the audit log too. {@link
- * AdminApplicationService} records an action that succeeded in the action's own transaction; when it refuses or
- * fails, that transaction is gone, so the {@code FAILURE} row is written here afterwards, in a new one, with the
- * error code the caller gets.
+ * AdminApplicationService} records an action that succeeded in the action's own transaction (the resend of a
+ * verification mail has none, its row follows the mail); when it refuses or fails, that transaction is gone, so
+ * the {@code FAILURE} row is written here afterwards, in a new one, with the error code the caller gets.
  *
  * <p>Not transactional on purpose: the action must have rolled back, and released its locks and its connection,
  * before the row is written. Only a caller with an admin role is recorded, so nobody else can grow the log. The

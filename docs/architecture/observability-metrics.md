@@ -902,7 +902,9 @@ you act.
 1. Identify the DLT topic from the alert label, e.g. `parkio.dlt.notification`.
 2. Inspect the owning consumer service logs around the first DLT timestamp and look for poison
    record / deserialization / handler errors.
-3. Dry-run the DLT redrive tool before any replay:
+3. Dry-run the DLT redrive tool before any replay. On the production host the tool needs its libraries first and
+   runs with `--in-docker` instead of `--bootstrap-servers`
+   ([dead-letter runbook](../operations/dlq-redrive-runbook.md#running-the-kafka-tool-on-the-production-host)):
 
    ```bash
    scripts/kafka-dlt-redrive.sh \
@@ -926,6 +928,9 @@ you act.
 
    The tool preserves original headers and adds `parkio-redrive-*` audit headers. Otherwise leave
    the DLT retained and escalate; do not blindly replay poison records.
+
+5. The alert stays on until the record's retention ends, also after a redrive. Silence it for this one topic:
+   [A handled dead letter keeps the alert on](../operations/dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on).
 
 ### Runbook — `KafkaConsumerLagHigh`
 

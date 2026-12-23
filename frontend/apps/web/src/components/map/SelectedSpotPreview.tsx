@@ -2,7 +2,7 @@ import { Icon, IconButton, StatusBadge, cn, getTrustFreshnessVisual } from '@par
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
-import { isListedSpot } from '@/lib/communityWarning';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
@@ -26,7 +26,7 @@ export interface SelectedSpotPreviewProps {
 export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPreviewProps) {
   const { t } = useTranslation(['map', 'common']);
   const { search: mapSearch } = useLocation();
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   const address = spot.addressText ?? `${spot.latitude.toFixed(5)}, ${spot.longitude.toFixed(5)}`;
   const remaining = isListedSpot(spot) && spot.expiresAt ? formatRemaining(spot.expiresAt) : null;
 
@@ -73,8 +73,8 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
                 {formatDistance(spot.distanceMeters)}
               </span>
             ) : null}
-            <span className={cn('inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold', freshness.className)}>
-              <Icon name={freshness.icon} className="text-[14px] leading-none" />
+            <span className={cn('inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold', freshness?.className)}>
+              <Icon name={freshness?.icon ?? 'history'} className="text-[14px] leading-none" />
               {formatRelativeAgo(spot.updatedAt)}
             </span>
           </div>

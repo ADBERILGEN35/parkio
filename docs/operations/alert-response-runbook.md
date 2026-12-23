@@ -68,7 +68,7 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - For dead-letters: `scripts/outbox-deadletter-recovery.sh`
 - Erasure messages (event types `UserErasure*`, or `AccountErasureStuck`): see
   [Erasure messages](dlq-redrive-runbook.md#erasure-messages). Retry them; never acknowledge them.
-- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first).
+- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first; on the host with `--in-docker`, see the runbook).
 
 ## ErasureEvidenceBucketCheckFailing
 
@@ -427,6 +427,7 @@ The vision provider answered with a non-retryable 4xx in the last 15m. Such an a
 | `not_found_error` (404) | model retired or misspelled | set `PARKIO_AI_VISION_CLAUDE_MODEL` to a current model, then recreate ai-validation-service |
 | `rate_limit_error` (429) | monthly spend limit reached (`errorCode=enforced_spend_limit_reached`) | raise the limit in the Claude Console; ordinary 429s are retried and count as `http_429` |
 | `invalid_request_error` (400) | the API rejected the request; low credit can also arrive as a 400 | the WARN line's request id identifies the request for Anthropic support |
+| `conflict_error` (409) | the request conflicts with another one | not expected: every photo check is a request of its own; report it |
 | `request_too_large` (413) | request over the size limit | not expected: the photo rendition is capped; report it |
 | `other` | gemini, or a type outside the list | read the logs |
 

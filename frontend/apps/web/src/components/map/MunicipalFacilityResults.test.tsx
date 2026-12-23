@@ -79,9 +79,8 @@ describe('MunicipalFacilityResults', () => {
     });
     expect(screen.getByTestId('municipal-facility-empty')).toBeInTheDocument();
     expect(screen.getByText('No municipal facilities nearby')).toBeInTheDocument();
-    expect(
-      screen.getByText(/No official parking facilities found within 5 km/i),
-    ).toBeInTheDocument();
+    // The whole sentence: the spots' list can stand above this one or be switched off (WM-14).
+    expect(screen.getByText('No official parking facilities found within 5 km.')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-radius-active')).toHaveTextContent(/5 km/i);
     fireEvent.click(screen.getByTestId('municipal-radius-expand'));
     expect(onRadius).toHaveBeenCalledWith(10_000);

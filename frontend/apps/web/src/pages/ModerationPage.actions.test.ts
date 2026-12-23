@@ -52,6 +52,16 @@ describe('caseActionsFor', () => {
   });
 });
 
+describe('caseActionsFor an erased account (RVP-10)', () => {
+  it('offers only the dismissal, the one action moderation-service still takes', () => {
+    expect(caseActionsFor(['SUPER_ADMIN'], 'USER', ERASED_USER_SENTINEL)).toEqual(['APPROVE']);
+  });
+
+  it('offers the account actions for any other account', () => {
+    expect(caseActionsFor(['ADMIN'], 'USER', '0b8f6c3a-0000-0000-0000-0000000000b1')).toContain('SUSPEND_USER');
+  });
+});
+
 describe('accountText', () => {
   const t = (key: string) => `[${key}]`;
 

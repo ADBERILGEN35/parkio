@@ -5,6 +5,7 @@ import {
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import type { TFunction } from 'i18next';
+import { formatNumber } from './format';
 import { municipalOccupancyAgeLabel } from './municipalOccupancyAge';
 
 export interface MunicipalOccupancyText {
@@ -17,14 +18,18 @@ export interface MunicipalOccupancyText {
   short: string | null;
 }
 
-/** "57 boş / 200 kapasite", or "Dolu · 200 kapasite" without a free place. */
+/**
+ * "57 boş / 1.200 kapasite", or "Dolu · 200 kapasite" without a free place. For a live or ageing
+ * reading, which always has a number of free places.
+ */
 export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): string {
-  const { availableSpaces: available, capacityTotal: capacity } = facility;
-  if (available === 0) {
+  const available = formatNumber(facility.availableSpaces as number);
+  const capacity = facility.capacityTotal == null ? null : formatNumber(facility.capacityTotal);
+  if (facility.availableSpaces === 0) {
     const full = t('municipal.full', { ns: 'map' });
-    return capacity == null ? full : `${full} · ${t('municipal.capacityOnly', { ns: 'map', capacity })}`;
+    return capacity === null ? full : `${full} · ${t('municipal.capacityOnly', { ns: 'map', capacity })}`;
   }
-  return capacity == null
+  return capacity === null
     ? t('municipal.spacesOnly', { ns: 'map', available })
     : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
 }
@@ -46,7 +51,7 @@ export function municipalOccupancyText(
   }
   const full = facility.availableSpaces === 0;
   const spaces = municipalSpacesText(facility, t);
-  const short = full ? t('municipal.full', { ns: 'map' }) : String(facility.availableSpaces);
+  const short = full ? t('municipal.full', { ns: 'map' }) : formatNumber(facility.availableSpaces as number);
   if (kind === 'live') return { kind, full, text: spaces, short };
   const age =
     municipalOccupancyAgeLabel(facility, kind, clock) ?? t('municipal.freshness.aging', { ns: 'map' });

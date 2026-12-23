@@ -3,11 +3,13 @@ package com.parkio.parking.externalsource;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.SourceAgeClassification;
 import com.parkio.parking.externalsource.izelman.TariffCurrentness;
+import com.parkio.parking.externalsource.provider.ParkingDataSourceDescriptor;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Canonical municipal publication decisions based on stable source keys.
@@ -43,6 +45,13 @@ public final class MunicipalSourcePublicationPolicy {
                     municipal.getFakeTest() != null && municipal.getFakeTest().isPublicationEnabled();
             default -> false;
         };
+    }
+
+    /** Every known source whose facilities the public lists may show at the moment. */
+    public Set<String> publishableSourceKeys() {
+        return publishableSourceKeys(ParkingProviderCatalog.all().stream()
+                .map(ParkingDataSourceDescriptor::sourceKey)
+                .collect(Collectors.toSet()));
     }
 
     public Set<String> publishableSourceKeys(Set<String> linkedSourceKeys) {

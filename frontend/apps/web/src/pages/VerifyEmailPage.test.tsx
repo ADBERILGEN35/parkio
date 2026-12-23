@@ -150,7 +150,48 @@ describe('VerifyEmailPage', () => {
 
     expect(await screen.findByText(INVALID_LINK_EN)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
+
+  it('sends the same link again on request when verifying failed for the moment', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post(`${API_BASE}/auth/verify-email`, async ({ request }) => {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Server message.'), { status: 503 })
+          : HttpResponse.json(verifiedUser);
+      }),
+    );
+    renderVerify('?token=valid-token');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    // The button is gone while the link is checked again: the keyboard goes on from the heading.
+    expect(screen.queryByRole('button', { name: /Try again|Sign in/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+
+    expect(await screen.findByText('Email verified')).toBeInTheDocument();
+    expect(sent).toEqual([{ token: 'valid-token' }, { token: 'valid-token' }]);
+  });
+
+  it('offers no further try once the server has refused the link itself', async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/verify-email`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Server message.'), { status: 503 })
+          : HttpResponse.json(apiErrorBody('INVALID_VERIFICATION_TOKEN', 'Invalid or expired.'), { status: 400 });
+      }),
+    );
+    renderVerify('?token=expired-token');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText(INVALID_LINK_EN)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   // A signed-in user's new tab or reload opens this page while the session restore is pending.
   it.each([
     ['ends signed in', false],

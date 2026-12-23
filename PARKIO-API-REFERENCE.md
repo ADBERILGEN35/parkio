@@ -20,7 +20,7 @@ The gateway uses a **strict origin allow-list with credentialed CORS**. Verified
 | Origin | Preflight result |
 |---|---|
 | `https://app.parkio.dev` | ✅ allowed (`access-control-allow-origin` echoed, credentials allowed, all methods) |
-| `https://parkio.dev` | ❌ 403 |
+| `https://parkio.dev` | only `POST /waitlist`, `/waitlist/confirm` and `/waitlist/withdraw`, without credentials (`PARKIO_CORS_PUBLIC_ORIGINS`); ❌ 403 on everything else |
 | anything else (e.g. localhost, sandboxes) | ❌ 403 |
 
 Consequences:
@@ -46,8 +46,19 @@ POST /api/v1/auth/register            POST /api/v1/auth/login
 POST /api/v1/auth/verify-email        POST /api/v1/auth/resend-verification
 POST /api/v1/auth/forgot-password     POST /api/v1/auth/reset-password
 POST /api/v1/auth/refresh-token       POST /api/v1/auth/logout
+POST /api/v1/auth/reset-password/check
+POST /api/v1/auth/appeal-session
+GET  /api/v1/auth/registration-mode   GET  /api/v1/auth/csrf
 GET  /api/v1/auth/.well-known/jwks.json
-POST /api/v1/waitlist
+POST /api/v1/waitlist                 POST /api/v1/waitlist/resend
+POST /api/v1/waitlist/confirm         POST /api/v1/waitlist/withdraw
+```
+
+Only while the gateway runs with `PARKIO_PUBLIC_EXPLORE_ENABLED=true` (default off):
+
+```
+GET  /api/v1/public/explore/facilities
+GET  /api/v1/public/geocoding/search
 ```
 
 Everything else requires a valid Bearer token.
@@ -58,26 +69,32 @@ Everything else requires a valid Bearer token.
 |---|---|
 | `POST /moderation/reports`, `GET /moderation/reports/me`, `GET /moderation/cases/me`, `POST /moderation/appeals` | any authenticated user |
 | `/moderation/**` (queue, cases, resolution) | MODERATOR / ADMIN / SUPER_ADMIN |
+| `GET /parking/review-queue` | MODERATOR / ADMIN / SUPER_ADMIN |
 | `GET /analytics/users/**` (own stats; ownership enforced downstream) | any authenticated user |
 | `/analytics/**` (platform) | ADMIN / SUPER_ADMIN |
 | `/admin/**` (user/session/role administration) | ADMIN / SUPER_ADMIN |
 | `/ai-validations/**` | MODERATOR / ADMIN / SUPER_ADMIN |
-| `GET /waitlist/export` (`lang=tr`: semicolon-separated CSV; otherwise commas) | ADMIN / SUPER_ADMIN |
-| everything else | any authenticated user |
+| `GET /waitlist/export` (`lang=tr`: semicolon-separated CSV; otherwise commas) and `/waitlist/admin/**` | ADMIN / SUPER_ADMIN |
+| everything else | any authenticated user; the service can still ask for a role (`/parking/admin/**` and `/parking/municipal/**`) |
 
 ## 4. Rate limits (Redis token bucket, keyed by userId, else client IP)
 
 | Tier | Paths | Sustained/s | Burst |
 |---|---|---|---|
-| Auth | `/auth/**` | 5 | 10 |
+| Auth | `/auth/**`; `/account/**` | 5 | 10 |
 | Media upload | `/media/**` | 2 | 5 |
 | Parking | `/parking/**` | 10 | 20 |
 | Geocoding | `/geocoding/**` | 5 | 10 |
 | Admin | `/admin/**` | 20 | 40 |
-| Default (users, gamification, notifications, moderation, analytics) | rest | 30 | 60 |
-| Waitlist (extra) | `POST /waitlist` | 10/hour per IP, 3/hour per email | — |
+| Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
+| Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |
+| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` | 1 | 5 |
+| Waitlist (extra) | `POST /waitlist`, `POST /waitlist/resend` (one count) | 60/hour per IP, 3/hour per email | — |
+| Waitlist links | `POST /waitlist/confirm`, `POST /waitlist/withdraw` (one count) | 120/hour per IP | — |
 
-Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limit's `429` does not carry it.
+Path prefixes are counted apart, also where they share a tier (`/users/**` and `/gamification/**`, for example).
+
+Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limits' `429` carries it too: the time until that hour's count starts afresh.
 
 ## 5. Error envelope & headers
 
@@ -94,6 +111,7 @@ Headers:
 
 - `x-correlation-id` — echoed on every response; clients may send their own for tracing (1–64 characters of `A-Z a-z 0-9 . _ : -`, such as a UUID; the gateway replaces anything else with a generated id); **always show/log it on errors** (the UI surfaces it as "trace id"). Every error body the gateway writes, its own 400/404/405/5xx included, carries it as `traceId`.
 - `Idempotency-Key` — required convention on high-risk writes (spot create, verify, claim, media upload): send a UUID per logical attempt; retries reuse the same key so the server deduplicates.
+- `Cache-Control: private, no-store` — on every answer the gateway gives to an `/api/v1` request with a bearer token, errors included, unless the answer has a `Cache-Control` of its own.
 
 ## 6. Endpoint catalog
 
@@ -102,11 +120,11 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Auth
 | Call | Endpoint | Body → Response |
 |---|---|---|
-| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en'}` → `AuthResponse` (account starts `PENDING_VERIFICATION`) |
+| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` 12-100 characters, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`) |
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
-| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
+| Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); ends the session of the token, also when a refresh has already replaced it; `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
 | Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; leaves the browser's refresh cookie for `logout` to drop) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
 | Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |
@@ -114,6 +132,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Reset password | `POST /auth/reset-password` 🍪 | `{token, newPassword}` → void |
 | Change password | `POST /auth/change-password` 🍪 | `{currentPassword, newPassword}` → void |
 | Current identity | `GET /auth/me` | → `User` |
+| Delete account | `DELETE /account` | `{password}` → `202 {erasureRequestId, status}`; ends every session (leaves the browser's refresh cookie for `logout` to drop); a wrong password is `400 CURRENT_PASSWORD_INCORRECT`; `403 ACCOUNT_ERASURE_DISABLED` while the server switch is off (the default) |
+| Deletion status | `GET /account/deletion-status` | → `{erasureRequestId, status}`, `status` is `NONE` when nothing was requested; `403 ACCOUNT_ERASURE_DISABLED` while the switch is off |
 
 ### Parking
 | Call | Endpoint | Notes |
@@ -160,7 +180,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Level standing | `GET /gamification/me/level` → current/next thresholds, points to next |
 | Access policy | `GET /gamification/me/access-policy` → `{searchRadiusMeters, resultLimit, dailyViewLimit, verifiedSpotPriority, notificationPriority}` |
 | Level table | `GET /gamification/levels` → `LevelRule[]` |
-| Leaderboard | `GET /gamification/leaderboard?limit` (1–100, default 20) → `[{rank, userId, totalPoints, currentLevel}]` |
+| Leaderboard | `GET /gamification/leaderboard?limit` (1–100, default 20) → `[{rank, userId, totalPoints, currentLevel, handle, isMe}]`; `userId` is the caller's own id on the row with `isMe: true` and a pseudonym on every other row, so it cannot be used in other calls |
 
 ### Geocoding
 | Call | Endpoint |
@@ -181,7 +201,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 A moderator cannot decide on a spot they submitted: a queue decision or a resolution of a case about the spot answers 403 `OWN_SPOT_DECISION`, and 503 `PARKING_UNAVAILABLE` when moderation-service cannot check who submitted it (#808).
 
 ### Analytics (own stats: any user · platform: ADMIN)
-`GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`
+`GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/points-refunds` · `/metrics`
 
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
 `GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
@@ -190,6 +210,8 @@ Every refused or failed admin action is an audit row too (`result: FAILURE`, `de
 
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)
+
+`POST /waitlist/confirm` · `POST /waitlist/withdraw` `{token}` (from the mail's link) → `202 {status: 'confirmed'}` / `202 {status: 'withdrawn'}`; the same link sent again gets the same answer, and only the first withdrawal sends a notice. An unknown or replaced link, or an expired confirmation link: 400 `WAITLIST_TOKEN_INVALID` (a withdrawal link does not expire)
 
 ## 7. Key DTO shapes (exact field names)
 
@@ -321,9 +343,10 @@ export class ParkioClient {
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
 
-    // A 401 INVALID_CREDENTIALS is a failed password check (change-password, account deletion) behind an
-    // accepted token: a refresh cannot help, and a resend would count the same password twice on the login
-    // throttle. Only the gateway's token 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh.
+    // A 401 INVALID_CREDENTIALS is a wrong password (appeal-session), not an ended token: a refresh cannot
+    // help, and a resend would count the same password twice on the login throttle. Only the gateway's token
+    // 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh. A wrong password on change-password or
+    // account deletion is 400 CURRENT_PASSWORD_INCORRECT and never gets here.
     if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.some(p => path.startsWith(p))
         && (await res.clone().json().catch(() => null))?.code !== 'INVALID_CREDENTIALS') {
       await this.refresh();                              // single-flight

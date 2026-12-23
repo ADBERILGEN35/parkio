@@ -86,6 +86,14 @@ vi.mock('@/pages/UploadPage', () => ({
 vi.mock('@/pages/ProfilePage', () => ({
   ProfilePage: () => <span data-testid="lazy-route-marker">profile-page</span>,
 }));
+vi.mock('@/pages/DeleteAccountPage', () => ({
+  DeleteAccountPage: () => (
+    <span data-testid="lazy-route-marker">delete-account-page</span>
+  ),
+  DeletionRequestedPage: () => (
+    <span data-testid="lazy-route-marker">deletion-requested-page</span>
+  ),
+}));
 vi.mock('@/pages/ReportsPage', () => ({
   ReportsPage: () => <span data-testid="lazy-route-marker">reports-page</span>,
 }));
@@ -169,6 +177,7 @@ const EXPECTED_COMPONENT_KEYS = {
   [ROUTE_IDS.TERMS]: ROUTE_COMPONENT_KEYS.TERMS_PAGE,
   [ROUTE_IDS.PRIVACY]: ROUTE_COMPONENT_KEYS.PRIVACY_PAGE,
   [ROUTE_IDS.PUBLIC_EXPLORE]: ROUTE_COMPONENT_KEYS.PUBLIC_EXPLORE_PAGE,
+  [ROUTE_IDS.DELETION_REQUESTED]: ROUTE_COMPONENT_KEYS.DELETION_REQUESTED_PAGE,
   [ROUTE_IDS.PROTECTED_BOUNDARY]: ROUTE_COMPONENT_KEYS.PROTECTED_BOUNDARY,
   [ROUTE_IDS.AUTHENTICATED_ENTRY]: ROUTE_COMPONENT_KEYS.REDIRECT,
   [ROUTE_IDS.PREPARING]: ROUTE_COMPONENT_KEYS.ACCOUNT_PREPARING_PAGE,
@@ -181,6 +190,7 @@ const EXPECTED_COMPONENT_KEYS = {
   [ROUTE_IDS.MY_SPOTS]: ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE,
   [ROUTE_IDS.UPLOAD]: ROUTE_COMPONENT_KEYS.UPLOAD_PAGE,
   [ROUTE_IDS.PROFILE]: ROUTE_COMPONENT_KEYS.PROFILE_PAGE,
+  [ROUTE_IDS.DELETE_ACCOUNT]: ROUTE_COMPONENT_KEYS.DELETE_ACCOUNT_PAGE,
   [ROUTE_IDS.REPORTS]: ROUTE_COMPONENT_KEYS.REPORTS_PAGE,
   [ROUTE_IDS.NOTIFICATIONS]: ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE,
   [ROUTE_IDS.GAMIFICATION]: ROUTE_COMPONENT_KEYS.GAMIFICATION_PAGE,
@@ -232,6 +242,8 @@ const EXPECTED_LAZY_MARKERS: Partial<Record<RouteComponentKey, string>> = {
   [ROUTE_COMPONENT_KEYS.MY_SPOTS_PAGE]: 'my-spots-page',
   [ROUTE_COMPONENT_KEYS.UPLOAD_PAGE]: 'upload-page',
   [ROUTE_COMPONENT_KEYS.PROFILE_PAGE]: 'profile-page',
+  [ROUTE_COMPONENT_KEYS.DELETE_ACCOUNT_PAGE]: 'delete-account-page',
+  [ROUTE_COMPONENT_KEYS.DELETION_REQUESTED_PAGE]: 'deletion-requested-page',
   [ROUTE_COMPONENT_KEYS.REPORTS_PAGE]: 'reports-page',
   [ROUTE_COMPONENT_KEYS.NOTIFICATIONS_PAGE]: 'notifications-page',
   [ROUTE_COMPONENT_KEYS.GAMIFICATION_PAGE]: 'gamification-page',
@@ -400,33 +412,36 @@ async function assertRegistryMappings(
     }
   }
 
-  await Promise.all(
-    Object.entries(EXPECTED_LAZY_MARKERS).map(
-      async ([componentKey, expectedMarker]) => {
-        const registration = registry[componentKey as RouteComponentKey];
-        if (!registration.lazyComponent) {
-          throw new Error(`Missing lazy registration for '${componentKey}'.`);
-        }
-        const view = render(
-          <Suspense fallback={null}>
-            {createElement(registration.lazyComponent)}
-          </Suspense>,
+  const assertLazyMarker = async ([componentKey, expectedMarker]: [string, string]) => {
+    const registration = registry[componentKey as RouteComponentKey];
+    if (!registration.lazyComponent) {
+      throw new Error(`Missing lazy registration for '${componentKey}'.`);
+    }
+    const view = render(
+      <Suspense fallback={null}>
+        {createElement(registration.lazyComponent)}
+      </Suspense>,
+    );
+    try {
+      const marker = await within(view.container).findByTestId(
+        'lazy-route-marker',
+      );
+      if (marker.textContent !== expectedMarker) {
+        throw new Error(
+          `Incorrect lazy registration for '${componentKey}'.`,
         );
-        try {
-          const marker = await within(view.container).findByTestId(
-            'lazy-route-marker',
-          );
-          if (marker.textContent !== expectedMarker) {
-            throw new Error(
-              `Incorrect lazy registration for '${componentKey}'.`,
-            );
-          }
-        } finally {
-          view.unmount();
-        }
-      },
-    ),
-  );
+      }
+    } finally {
+      view.unmount();
+    }
+  };
+  // After the others: it shares a file with the deletion page, and Vitest hands the second of two
+  // imports of one mocked file at once the real file.
+  const isLast = ([componentKey]: [string, string]) =>
+    componentKey === ROUTE_COMPONENT_KEYS.DELETION_REQUESTED_PAGE;
+  const markers = Object.entries(EXPECTED_LAZY_MARKERS);
+  await Promise.all(markers.filter((entry) => !isLast(entry)).map(assertLazyMarker));
+  await Promise.all(markers.filter(isLast).map(assertLazyMarker));
 
   const privileged = registry[
     ROUTE_COMPONENT_KEYS.PRIVILEGED_BOUNDARY

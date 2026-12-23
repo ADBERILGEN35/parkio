@@ -28,7 +28,8 @@ No new feature flag.
 
 - Only `GET /api/v1/parking/facilities/{id}` via existing `useMunicipalFacilityDetailQuery` / `municipalFacilityDetailQueryOptions`.
 - Invalid UUID path params skip the query.
-- No polling; React Query default fetch once per mount/key.
+- While the page is open in front it asks again every 30 seconds, like the map lists. It stops at a 404, and
+  a car park that never loaded waits for the retry. The saved places read the same query without this interval.
 
 ## Map integration
 

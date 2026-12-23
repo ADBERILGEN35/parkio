@@ -966,10 +966,12 @@ product surface:
     `react-map-gl/maplibre` binding (keeps markers/popups as idiomatic React).
 - **Geolocation** — on mount `/map` attempts browser geolocation **once**. If the
   user allows it, the map centers on their location and runs a nearby search; if it
-  is denied/unavailable/times out, the map falls back to the **İzmir** beta center
-  (`38.4237, 27.1428`, zoom 12) with a friendly inline message and **does not**
-  auto-search. A *Use my location* button repeats the lookup on demand (it only
-  fills the center; the user presses Search). It is **never required**.
+  is denied/unavailable/times out, the map searches around the **İzmir** beta center
+  (`38.4237, 27.1428`, zoom 12) and says so until the next search. A *Use my location*
+  button repeats the lookup and the search on demand. It is **never required**. Only the
+  user's last question counts: a position, or its failure, that comes after a newer search
+  changes nothing. A position known no better than 1 km is searched too, but the map shows
+  the city (zoom 12) instead of the street, and the page says that it is approximate.
 - **Default center policy:** all map surfaces share the same explicit İzmir
   hosted-beta fallback from `mapConfig.ts`; only zoom differs by surface. Keep
   future city changes in that module instead of hardcoding per-page defaults.
@@ -996,14 +998,15 @@ product surface:
     hit on every keystroke. Each row shows a primary label (short name) and a
     secondary label (district/city, or the full display name). The dropdown is
     keyboard accessible — **↑/↓** move the highlight, **Enter** selects the
-    highlighted item, **Esc** closes it, and mouse click selects. Dropdown states:
+    highlighted item, **Esc** closes it and drops a lookup still on its way, and mouse
+    click selects. Dropdown states:
     *Searching…* (loading), *No places found* (empty), *Could not load suggestions*
     (error).
   - **Stale-response safety:** a monotonic request-id guard ignores out-of-order
     responses, so a slow earlier query can never overwrite a newer one.
   - **Submit fallback:** pressing **Enter with nothing highlighted** (or the Search
     button) runs an immediate geocode of the typed text; a single unambiguous match
-    is auto-selected.
+    is auto-selected, unless the user has asked the page for something else meanwhile.
   - **Provider:** OpenStreetMap **Nominatim**, called directly from the browser via
     `apps/web/src/lib/geocoding.ts`. Requests are biased to Turkey
     (`countrycodes=tr`, `accept-language=tr`, `limit=5`). No API key is stored and no
@@ -1520,6 +1523,11 @@ infer routines. It sends only the saved home area chosen by the user and today's
 return time to `user-service`; parking suggestions come from the existing real nearby
 parking search, never mocked availability. Return notifications intentionally use generic
 saved-home-area copy rather than exact street/home addresses.
+
+A notification opens `/map?smartReturn=1`. The map then searches around the saved home with
+the account's stored distance (`preferredRadiusMeters`), unless the URL names a center or a
+radius; closing the Smart Return notice goes back to the usual radius. When the saved home
+cannot be read, the page starts as `/map` does, says so and offers a retry.
 
 Smart Return is release-gated. In hosted-beta/invite-production/production, set
 `VITE_SMART_RETURN_ENABLED=true` at web build time and set the backend
