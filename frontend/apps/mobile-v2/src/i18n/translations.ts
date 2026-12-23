@@ -151,9 +151,9 @@ export const tr = {
   'onboarding.slide2.title': 'Fotoğrafla paylaşın, topluluk doğrulasın',
   'onboarding.slide2.body':
     'Tek bir fotoğraf yeter. Konum verisi (EXIF) sunucuda silinir; topluluk doğruladıkça sinyal güçlenir.',
-  'onboarding.slide3.title': 'Seviye atlayın, daha uzağı görün',
+  'onboarding.slide3.title': 'Katkı yapın, seviye atlayın',
   'onboarding.slide3.body':
-    'Katkı yaptıkça arama yarıçapınız 300 metreden 2500 metreye kadar genişler.',
+    'Yer paylaştıkça ve doğruladıkça puan kazanır, sıralamada yükselirsiniz.',
   'onboarding.permission.location.title': 'Konum',
   'onboarding.permission.location.body':
     'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken.',
@@ -348,14 +348,13 @@ export const tr = {
   'map.empty.expand': 'Genişlet',
   'map.empty.collapse': 'Daralt',
   'map.empty.radius': 'Arama yarıçapı',
-  'map.empty.level': 'Seviye',
   'map.empty.refreshed': 'Son yenileme',
   'map.viewLimit.title': 'Bugünlük görüntüleme hakkınız doldu',
   'map.viewLimit.body': 'Seviye {level} için günlük {limit} görüntüleme. Yarın sıfırlanır.',
   'map.viewLimit.cta': 'Seviyenizi yükseltin',
   'map.refreshFailed.body': 'Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.',
   'map.refreshFailed.retry': 'Tekrar deneyin',
-  'map.radiusChip': '{radius} · Sv {level}',
+  'map.radiusChip': '{radius} içinde aranıyor',
 
   // Municipal facility map preview (MOBILE-MUNI-V2-02)
   'map.municipal.unnamed': 'Belediye otoparkı',
@@ -740,8 +739,9 @@ export const tr = {
   'impact.title': 'Katkılarım',
   'impact.progressLabel': '{points} / {nextMin} puan',
   'impact.maxLevel': 'En üst seviyedesiniz',
-  'impact.radiusCaption': 'Şu an {current} görüyorsunuz · Seviye {next} ile {nextRadius}',
-  'impact.radiusCaptionMax': 'En geniş menzildesiniz: {current}',
+  // The web's words (gamification.limitsNotApplied).
+  'impact.limitsNotApplied':
+    'Henüz uygulanmıyor: bu seviye sınırları ve öncelikler bugün aramalarınızı değiştirmez. Harita araması her seviyede aynı yarıçap ve sonuç sınırlarını sunar.',
   'impact.stat.radius': 'yarıçap',
   'impact.stat.results': 'sonuç',
   'impact.stat.dailyViews': 'günlük görüntüleme',
@@ -1453,9 +1453,9 @@ export const en: Record<TranslationKey, string> = {
   'onboarding.slide2.title': 'Share with a photo, let the community verify',
   'onboarding.slide2.body':
     'One photo is enough. Location metadata (EXIF) is stripped on the server; every verification strengthens the signal.',
-  'onboarding.slide3.title': 'Level up, see further',
+  'onboarding.slide3.title': 'Contribute and level up',
   'onboarding.slide3.body':
-    'As you contribute, your search radius grows from 300 m up to 2500 m.',
+    'Share and verify spots to earn points and climb the leaderboard.',
   'onboarding.permission.location.title': 'Location',
   'onboarding.permission.location.body':
     'To show spots near you — only while you use the app.',
@@ -1640,14 +1640,13 @@ export const en: Record<TranslationKey, string> = {
   'map.empty.expand': 'Expand',
   'map.empty.collapse': 'Collapse',
   'map.empty.radius': 'Search radius',
-  'map.empty.level': 'Level',
   'map.empty.refreshed': 'Last refresh',
   'map.viewLimit.title': "You've reached today's view limit",
   'map.viewLimit.body': 'Level {level} allows {limit} views per day. Resets tomorrow.',
   'map.viewLimit.cta': 'Level up',
   'map.refreshFailed.body': "Couldn't refresh the map results. What you see may be out of date.",
   'map.refreshFailed.retry': 'Try again',
-  'map.radiusChip': '{radius} · Lv {level}',
+  'map.radiusChip': 'Searching within {radius}',
 
   'map.municipal.unnamed': 'Municipal parking',
   'map.community.markerA11y': 'Community parking spot',
@@ -2020,8 +2019,8 @@ export const en: Record<TranslationKey, string> = {
   'impact.title': 'Your impact',
   'impact.progressLabel': '{points} / {nextMin} points',
   'impact.maxLevel': "You're at the top level",
-  'impact.radiusCaption': 'You currently see {current} · Level {next} unlocks {nextRadius}',
-  'impact.radiusCaptionMax': "You're at maximum reach: {current}",
+  'impact.limitsNotApplied':
+    'Not applied yet: these level limits and priorities do not change your searches today. Map search offers the same radius and result limits at every level.',
   'impact.stat.radius': 'radius',
   'impact.stat.results': 'results',
   'impact.stat.dailyViews': 'daily views',

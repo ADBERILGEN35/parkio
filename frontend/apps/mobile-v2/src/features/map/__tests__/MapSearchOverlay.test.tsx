@@ -36,7 +36,6 @@ function renderOverlay() {
   const view = renderWithProviders(
     <MapSearchOverlay
       radiusChip={null}
-      onRadiusChipPress={jest.fn()}
       showSearchArea={false}
       onSearchArea={jest.fn()}
       onLocate={jest.fn()}
@@ -136,7 +135,6 @@ describe('MapSearchOverlay panel and chosen place', () => {
     const view = renderWithProviders(
       <MapSearchOverlay
         radiusChip={null}
-        onRadiusChipPress={jest.fn()}
         showSearchArea={false}
         onSearchArea={jest.fn()}
         onLocate={jest.fn()}
@@ -160,7 +158,6 @@ describe('MapSearchOverlay panel and chosen place', () => {
     const { getByLabelText } = renderWithProviders(
       <MapSearchOverlay
         radiusChip={null}
-        onRadiusChipPress={jest.fn()}
         showSearchArea={false}
         onSearchArea={jest.fn()}
         onLocate={jest.fn()}
