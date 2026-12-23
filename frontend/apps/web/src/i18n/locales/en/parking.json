@@ -109,6 +109,7 @@
     "reporting": "Reporting…",
     "claimSuccess": "You're parked here. Spot marked filled for everyone.",
     "expiresAt": "expires {{time}}",
+    "endedAt": "ended {{time}}",
     "confidenceValue": "Confidence {{score}}",
     "verifications_one": "{{count}} verification",
     "verifications_other": "{{count}} verifications",

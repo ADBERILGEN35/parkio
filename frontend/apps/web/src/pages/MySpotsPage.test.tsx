@@ -269,6 +269,19 @@ describe('MySpotsPage', () => {
     expect(removed).not.toHaveTextContent('left');
   });
 
+  it('says of a spot that is over when it ended, not when it expires (LK-20)', async () => {
+    useMySpotsHandlers([
+      { ...spot, status: 'EXPIRED' },
+      { ...spot, id: `${spot.id.slice(0, -1)}5`, addressText: '5 Pier Street', expiresAt: new Date(Date.now() + 5.5 * 60_000).toISOString() },
+    ]);
+    renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+
+    const [over, listed] = await screen.findAllByRole('listitem');
+    expect(over).toHaveTextContent(/ended .*2026/);
+    expect(over).not.toHaveTextContent('expires');
+    expect(listed).toHaveTextContent(/5m left · expires /);
+  });
+
   it('lists each shared spot as a list item', async () => {
     useMySpotsHandlers([spot, { ...spot, id: `${spot.id.slice(0, -1)}9`, addressText: '9 Pier Road' }]);
     renderWithProviders(<MySpotsPage />, {

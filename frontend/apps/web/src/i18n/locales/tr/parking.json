@@ -109,6 +109,7 @@
     "reporting": "Bildiriliyor…",
     "claimSuccess": "Buraya park ettiniz. Yer herkes için dolu olarak işaretlendi.",
     "expiresAt": "bitiş {{time}}",
+    "endedAt": "bitiş {{time}}",
     "confidenceValue": "Güven {{score}}",
     "verifications_one": "{{count}} doğrulama",
     "verifications_other": "{{count}} doğrulama",

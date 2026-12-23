@@ -171,7 +171,10 @@ function SpotResultCardImpl({
           {listed
             ? `${formatRemaining(spot.expiresAt, undefined, new Date(Math.min(now.getTime(), Date.parse(spot.expiresAt) - 1)))} · `
             : ''}
-          {t('spotDetail.expiresAt', { ns: 'parking', time: formatInstant(spot.expiresAt) })}
+          {t(listed ? 'spotDetail.expiresAt' : 'spotDetail.endedAt', {
+            ns: 'parking',
+            time: formatInstant(spot.expiresAt),
+          })}
         </p>
       ) : null}
 
