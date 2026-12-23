@@ -90,7 +90,7 @@ NEW_MC=<client digest, without sha256:>
 pinned() { sed -n "s#.*{$1:-ghcr.io/adberilgen35/\(parkio/[a-z-]*@sha256:[0-9a-f]\{64\}\)}.*#\1#p" docker/docker-compose.yml | head -n 1; }
 OLD_SERVER="$(pinned MINIO_IMAGE)"; OLD_MC="$(pinned MINIO_MC_IMAGE)"; echo "$OLD_SERVER $OLD_MC"   # two references
 CHECK=scripts/ci/assert-minio-image-pins.sh
-git grep -lE "${OLD_SERVER#*:}|${OLD_MC#*:}" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":!$CHECK" |
+git grep -lE "${OLD_SERVER#*:}|${OLD_MC#*:}" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":(exclude)$CHECK" |
   xargs sed -i -e "s#$OLD_SERVER#parkio/minio-server@sha256:$NEW_SERVER#g; s#$OLD_MC#parkio/minio-client@sha256:$NEW_MC#g" \
     -e "s/${OLD_SERVER#*:}/$NEW_SERVER/g; s/${OLD_MC#*:}/$NEW_MC/g"
 sed -i -e "s/^NEW_SERVER_DIGEST=.*/NEW_SERVER_DIGEST='$NEW_SERVER'/" -e "s/^NEW_MC_DIGEST=.*/NEW_MC_DIGEST='$NEW_MC'/" "$CHECK"

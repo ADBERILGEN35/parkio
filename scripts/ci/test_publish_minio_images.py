@@ -143,7 +143,7 @@ class Publication(unittest.TestCase):
         read = lambda: publication.published_digest(TAGS["minio-client"], MC)
         self.docker.failure = f"ERROR: {TAGS['minio-client']}: not found"
         self.assertIsNone(read())
-        self.docker.failure = "ERROR: unexpected status from HEAD request: 403 Forbidden"
+        self.docker.failure = "ERROR: unexpected status from HEAD request: 403 Forbidden\ndenied"
         self.assert_refused(read, "could not read")  # the package exists: 401 without a login
         self.anonymous.return_value = 403
         self.assertIsNone(read())
@@ -278,6 +278,7 @@ class PinStep(unittest.TestCase):
         block = re.search(r"```bash\n(.*?)```", section, re.S).group(1)
         block = block.replace("<server digest, without sha256:>", server).replace("<client digest, without sha256:>", client)
         self.assertNotIn("<", block)
+        self.assertNotIn("!$", runbook)  # an interactive bash replaces it by the last word of the command before
         self.bash(block.replace("./scripts/ci/assert", "bash scripts/ci/assert"))  # ends with the check
         text = self.compose.read_text(encoding="utf-8")
         self.assertIn(f"parkio/minio-server@sha256:{server}", text)

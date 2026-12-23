@@ -99,7 +99,7 @@ def published_digest(reference: str, image_id: str) -> str | None:
         # GHCR may answer 403 for a package that does not exist yet. Without a login it answers 403 only for such
         # a package (401 for a private one), so a passing 403 on an existing tag is not taken for a missing one.
         if problem.endswith(f"{reference}: not found") or (
-                problem.endswith("403 Forbidden") and anonymous_answer(reference.split("/")[-1].split(":")[0]) == 403):
+                "403 Forbidden" in problem and anonymous_answer(reference.split("/")[-1].split(":")[0]) == 403):
             return None
         raise Refused(f"could not read {reference}: {done.stderr.strip()}")
     manifest = json.loads(done.stdout)
