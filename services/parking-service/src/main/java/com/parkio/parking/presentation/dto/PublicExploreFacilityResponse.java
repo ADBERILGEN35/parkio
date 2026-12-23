@@ -1,6 +1,7 @@
 package com.parkio.parking.presentation.dto;
 
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -20,4 +21,6 @@ public record PublicExploreFacilityResponse(
         String sourceLabel,
         String attribution,
         /** Access restriction — missing metadata stays UNKNOWN, never treated as public. */
-        String accessClassification) {}
+        String accessClassification,
+        /** The city's word on a reading that is not stale; null when it says nothing about now. */
+        MunicipalOpenState openState) {}

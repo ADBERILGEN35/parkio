@@ -66,6 +66,8 @@ Pass:
 - Both ids remain in `facilities` (still discoverable; not deactivated).
 - `availabilityFreshness` is `UNAVAILABLE`.
 - `availableSpaces` is JSON null (no published count).
+- `openState` is `CLOSED` (from an image that has the field). While İSPARK's feed is silent (18:00 to 20:00 and
+  01:00 to 09:00 Türkiye time) the reading passes 900 s: then `openState` is null and the freshness is `STALE`.
 - `capacityTotal` may remain the inventory figure.
 
 Open control (must still be `isOpen=1` on the current IBB list at acceptance time; do not
@@ -83,8 +85,8 @@ Authenticated check for each closed id: freshness=UNAVAILABLE, `availableSpaces`
 count.
 
 Web UI: UNAVAILABLE / null spaces render as static copy
-("Live occupancy is not shared" / "Static facility information"). There is no closed
-badge. Availability filter buckets null spaces as unknown.
+("Live occupancy is not shared" / "Static facility information"). A client that does not read
+`openState` yet has no closed badge. Availability filter buckets null spaces as unknown.
 
 IZUM regression control (Izmir; must remain live if currently publishing):
 

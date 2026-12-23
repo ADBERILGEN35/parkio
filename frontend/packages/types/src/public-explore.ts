@@ -1,4 +1,8 @@
-import type { MunicipalFacilityType, MunicipalOccupancyFreshness } from './municipal';
+import type {
+  MunicipalFacilityType,
+  MunicipalOccupancyFreshness,
+  MunicipalOpenState,
+} from './municipal';
 
 /** Anonymous public explore facility row (reviewed municipal sources only). */
 export interface PublicExploreFacility {
@@ -17,6 +21,8 @@ export interface PublicExploreFacility {
   attribution: string;
   /** Missing access metadata is UNKNOWN — never implied public. */
   accessClassification?: string | null;
+  /** The city's word on a reading that is not stale; null or absent: nothing is known about now. */
+  openState?: MunicipalOpenState | null;
 }
 
 /**

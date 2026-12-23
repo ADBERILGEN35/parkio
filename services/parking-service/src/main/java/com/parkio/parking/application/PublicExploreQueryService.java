@@ -7,6 +7,9 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.PublicExplorePublicationPolicy.ReviewedPublicFamily;
 import com.parkio.parking.externalsource.provider.ParkingDataSourceDescriptor;
@@ -67,7 +70,28 @@ public class PublicExploreQueryService {
             Instant dataUpdatedAt,
             String sourceLabel,
             String attribution,
-            MunicipalAccessClassification accessClassification) {}
+            MunicipalAccessClassification accessClassification,
+            MunicipalSourceFacts facts) {
+        public FacilityView(
+                UUID id,
+                String displayName,
+                String operatorName,
+                MunicipalFacilityType facilityType,
+                String addressText,
+                double latitude,
+                double longitude,
+                Integer capacityTotal,
+                Integer availableSpaces,
+                MunicipalOccupancyFreshness availabilityFreshness,
+                Instant dataUpdatedAt,
+                String sourceLabel,
+                String attribution,
+                MunicipalAccessClassification accessClassification) {
+            this(id, displayName, operatorName, facilityType, addressText, latitude, longitude, capacityTotal,
+                    availableSpaces, availabilityFreshness, dataUpdatedAt, sourceLabel, attribution,
+                    accessClassification, MunicipalSourceFacts.NONE);
+        }
+    }
 
     public record DiscoveryQuery(Double latitude, Double longitude, Integer radiusMeters, Integer limit) {}
 
@@ -195,16 +219,22 @@ public class PublicExploreQueryService {
         Integer availableSpaces = null;
         Integer capacityTotal = facility.capacityTotal();
         Instant dataUpdatedAt = null;
+        MunicipalOpenState stated =
+                MunicipalOpenStatePolicy.stated(publishingKey, facility.metadataOf(publishingKey));
+        // Without a reading nobody knows how old the city's word is.
+        boolean staleReading = true;
 
         var snapshot = Optional.ofNullable(latest.get(facility.id()));
         if (snapshot.isPresent()) {
             var value = snapshot.get();
-            freshness = new OccupancyFreshnessPolicy(
+            Instant now = clock.instant();
+            var policy = new OccupancyFreshnessPolicy(
                     Duration.ofSeconds(facility.agingAfterSeconds()),
-                    Duration.ofSeconds(facility.staleAfterSeconds()))
-                    .classify(value.sourceAgeSeconds(), value.fetchedAt(), clock.instant(), value.valid(),
-                            // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
-                            value.publishable());
+                    Duration.ofSeconds(facility.staleAfterSeconds()));
+            staleReading = policy.isStale(value.sourceAgeSeconds(), value.fetchedAt(), now);
+            freshness = policy.classify(value.sourceAgeSeconds(), value.fetchedAt(), now, value.valid(),
+                    // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
+                    value.publishable());
             if (freshness == MunicipalOccupancyFreshness.LIVE
                     || freshness == MunicipalOccupancyFreshness.AGING) {
                 availableSpaces = value.availableSpaces();
@@ -214,10 +244,15 @@ public class PublicExploreQueryService {
             }
             dataUpdatedAt = value.fetchedAt();
         }
-        if (IsparkOccupancyPublicationPolicy.suppressOccupancy(
-                publishingKey, facility.isparkSourceMetadataJson())) {
+        boolean withheld = IsparkOccupancyPublicationPolicy.suppressOccupancy(
+                publishingKey, facility.isparkSourceMetadataJson());
+        if (withheld) {
             freshness = MunicipalOccupancyFreshness.UNAVAILABLE;
             availableSpaces = null;
+        }
+        if (snapshot.isPresent() && staleReading && (withheld || stated == MunicipalOpenState.CLOSED)) {
+            // The car park may have opened since: an old reading that says closed is an old reading.
+            freshness = MunicipalOccupancyFreshness.STALE;
         }
 
         return new FacilityView(
@@ -236,7 +271,8 @@ public class PublicExploreQueryService {
                 presentation.attribution(),
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification());
+                        : facility.accessClassification(),
+                new MunicipalSourceFacts(staleReading ? null : stated));
     }
 
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {

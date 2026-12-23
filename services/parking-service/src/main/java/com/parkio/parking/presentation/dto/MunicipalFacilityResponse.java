@@ -6,6 +6,7 @@ import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,9 @@ public record MunicipalFacilityResponse(
         MunicipalOccupancyFreshness availabilityFreshness,
         Instant availabilityObservationTimestamp,
         /** Access restriction — shown before the user commits to a facility. */
-        MunicipalAccessClassification accessClassification) {
+        MunicipalAccessClassification accessClassification,
+        /** The city's word on a reading that is not stale; null when it says nothing about now. */
+        MunicipalOpenState openState) {
 
     public static MunicipalFacilityResponse from(MunicipalFacilityQueryService.FacilityView view) {
         return from(view, RegistryPublicationService.Enrichment.hidden());
@@ -69,6 +72,7 @@ public record MunicipalFacilityResponse(
                 hasAvailability ? view.lastUpdatedAt() : null,
                 view.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
-                        : view.accessClassification());
+                        : view.accessClassification(),
+                view.facts().openState());
     }
 }

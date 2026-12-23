@@ -18,6 +18,7 @@ import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
@@ -31,6 +32,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class PublicExploreQueryServiceTest {
@@ -328,6 +330,88 @@ class PublicExploreQueryServiceTest {
         assertThat(view.sourceLabel()).isEqualTo(ParkingProviderCatalog.ISPARK_DISPLAY_NAME);
     }
 
+    /** DQ-1: what the city says about now, only while its reading is younger than the source's stale limit. */
+    @ParameterizedTest
+    @CsvSource({
+        "0,  60, CLOSED, UNAVAILABLE",
+        "0, 899, CLOSED, UNAVAILABLE",
+        "0, 900,       , STALE",
+        "0, 960,       , STALE",
+        "1,  60, OPEN,   LIVE",
+        "1, 899, OPEN,   AGING",
+        "1, 960,       , STALE",
+        "7,  60,       , UNAVAILABLE",
+        "7, 960,       , STALE",
+    })
+    void isparkOpenStateHoldsOnlyWhileTheReadingIsYoung(
+            int isOpen, long readSecondsAgo, MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
+        var view = discoverIspark(
+                liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.ISPARK, "{\"isOpen\":" + isOpen + "}"),
+                new MunicipalOccupancySnapshotRepository.Snapshot(
+                        270, 7, 263, NOW.minusSeconds(readSecondsAgo), null, true));
+
+        assertThat(view.facts().openState()).isEqualTo(state);
+        assertThat(view.availabilityFreshness()).isEqualTo(freshness);
+        assertThat(view.availableSpaces() != null).isEqualTo(state == MunicipalOpenState.OPEN);
+        assertThat(view.capacityTotal()).isEqualTo(270);
+    }
+
+    /** A closed İZUM car park is stored without a count that may be published, whatever the age (CL-F22). */
+    @ParameterizedTest
+    @CsvSource({
+        "Closed,  60, false, CLOSED, UNAVAILABLE",
+        "Closed, 960, false,       , STALE",
+        "Opened,  60, true,  OPEN,   LIVE",
+        "Opened, 960, true,        , STALE",
+        "Opened, 960, false,       , UNAVAILABLE",
+        "Tadilat, 60, true,        , LIVE",
+    })
+    void izumOpenStateHoldsOnlyWhileTheReadingIsYoung(
+            String status, long readSecondsAgo, boolean available,
+            MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        var facility = liveFacility(
+                UUID.randomUUID(), MunicipalSourceIdentity.IZUM, "{\"status\":\"" + status + "\"}");
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS)).thenReturn(List.of(facility));
+        when(snapshots.latestForFacilityAndSourceKey(facility.id(), MunicipalSourceIdentity.IZUM))
+                .thenReturn(Optional.of(new MunicipalOccupancySnapshotRepository.Snapshot(
+                        55, 5, 50, NOW.minusSeconds(readSecondsAgo), null, true, available)));
+
+        var view = service(facilities, snapshots, enabledFamilies("izum"))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
+                .facilities()
+                .getFirst();
+
+        assertThat(view.facts().openState()).isEqualTo(state);
+        assertThat(view.availabilityFreshness()).isEqualTo(freshness);
+    }
+
+    @Test
+    void theAgeTheSourceGaveItsReadingCountsForTheOpenState() {
+        var view = discoverIspark(
+                liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.ISPARK, "{\"isOpen\":0}"),
+                new MunicipalOccupancySnapshotRepository.Snapshot(270, 7, 263, NOW.minusSeconds(60), 900L, true));
+
+        assertThat(view.facts().openState()).isNull();
+        assertThat(view.availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.STALE);
+    }
+
+    @Test
+    void aCarParkWithoutAReadingHasNoOpenState() {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var facility = liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}");
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS)).thenReturn(List.of(facility));
+
+        var view = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies("izum"))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
+                .facilities()
+                .getFirst();
+
+        assertThat(view.facts().openState()).isNull();
+        assertThat(view.availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
+    }
+
     @Test
     void openIsparkPreservesPositiveAvailability() {
         UUID id = UUID.randomUUID();
@@ -524,6 +608,17 @@ class PublicExploreQueryServiceTest {
                 "Konak, Izmir", lat, lng, 120, true, true,
                 "ignored", "ignored", 60, 120, sourceKey,
                 Set.of(sourceKey), MunicipalAccessClassification.PUBLIC, isparkSourceMetadataJson);
+    }
+
+    /** With the limits of the two live sources: aging after 300 s, stale after 900 s. */
+    private static MunicipalFacilityRepository.Facility liveFacility(UUID id, String sourceKey, String metadata) {
+        return new MunicipalFacilityRepository.Facility(
+                id, "Konak Otopark", "IZELMAN A.S.", MunicipalFacilityType.OFF_STREET,
+                "Konak, Izmir", 38.4237, 27.1428, 120, true, true,
+                "ignored", "ignored", 300, 900, sourceKey,
+                Set.of(sourceKey), MunicipalAccessClassification.PUBLIC,
+                MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata));
     }
 
     private static PublicExploreQueryService.FacilityView discoverIspark(

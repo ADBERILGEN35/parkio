@@ -86,6 +86,11 @@ Closure is never inferred from `workHours`. Existing stored closed metadata is r
 time, so already-ingested closed rows receive the protection after `parking-service` deploy
 without a re-sync. İZUM, OSM, source flags, and registration are unchanged.
 
+`openState` (`OPEN`, `CLOSED`, null) carries the stated status to the clients, for İSPARK from `isOpen` and for
+İZUM from `status`. It is sent only while the reading is younger than the source's `stale_after_seconds` (900 s):
+İSPARK's feed is silent from 18:00 to 20:00 and from 01:00 to 09:00, and a car park that opens at 07:00 must not
+be called closed until 09:00. A withheld or closed reading of that age has the freshness `STALE`, like any other.
+
 When another live-occupancy authority (İZUM) is also linked, İSPARK occupancy is still
 withheld unless `isOpen` is explicitly OPEN. Only that other source's snapshot may be
 published. An İZUM link alone does not authorize publishing `latestForFacility` when that

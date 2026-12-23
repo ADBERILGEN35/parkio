@@ -62,7 +62,8 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                 .andExpect(jsonPath("$.facilities[0].displayName").value("Avcılar İdo"))
                 .andExpect(jsonPath("$.facilities[0].capacityTotal").value(270))
                 .andExpect(jsonPath("$.facilities[0].availabilityFreshness").value("UNAVAILABLE"))
-                .andExpect(jsonPath("$.facilities[0].availableSpaces").value((Object) null));
+                .andExpect(jsonPath("$.facilities[0].availableSpaces").value((Object) null))
+                .andExpect(jsonPath("$.facilities[0].openState").value("CLOSED"));
     }
 
     @Test
@@ -106,7 +107,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
         var closed = closedAvcilar();
         when(facilities.findById(AVCILAR_IDO)).thenReturn(Optional.of(closed));
         when(facilities.nearby(eq(40.9712), eq(28.7185), eq(1000), eq(100), anySet())).thenReturn(List.of(closed));
-        when(snapshots.latestForFacility(AVCILAR_IDO)).thenReturn(Optional.of(
+        when(snapshots.latestForFacilities(List.of(AVCILAR_IDO))).thenReturn(java.util.Map.of(AVCILAR_IDO,
                 new MunicipalOccupancySnapshotRepository.Snapshot(
                         270, 7, 263, NOW.minusSeconds(5), 5L, true)));
         MunicipalSourceProperties municipal = new MunicipalSourceProperties();
@@ -126,6 +127,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(AVCILAR_IDO.toString()))
                 .andExpect(jsonPath("$.freshness").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.openState").value("CLOSED"))
                 .andExpect(jsonPath("$.availableSpaces").value((Object) null))
                 .andExpect(jsonPath("$.occupiedSpaces").value((Object) null));
         mvc.perform(get("/api/v1/parking/facilities/nearby")
@@ -134,6 +136,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(AVCILAR_IDO.toString()))
                 .andExpect(jsonPath("$[0].freshness").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$[0].openState").value("CLOSED"))
                 .andExpect(jsonPath("$[0].availableSpaces").value((Object) null));
     }
 

@@ -2,6 +2,7 @@ package com.parkio.parking.application.port;
 
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import java.time.Instant;
 import java.util.List;
@@ -16,7 +17,23 @@ public interface MunicipalFacilityRepository {
                     long agingAfterSeconds, long staleAfterSeconds,
                     String primarySourceKey, Set<String> linkedSourceKeys,
                     MunicipalAccessClassification accessClassification,
-                    String isparkSourceMetadataJson) {
+                    String isparkSourceMetadataJson,
+                    SourceRecord sourceRecord) {
+        /** Callers that do not load the record of the source link. */
+        public Facility(
+                UUID id, String displayName, String operatorName, MunicipalFacilityType facilityType,
+                String addressText, double latitude, double longitude, Integer capacityTotal,
+                boolean paid, boolean nonstop, String sourceLabel, String attribution,
+                long agingAfterSeconds, long staleAfterSeconds,
+                String primarySourceKey, Set<String> linkedSourceKeys,
+                MunicipalAccessClassification accessClassification,
+                String isparkSourceMetadataJson) {
+            this(id, displayName, operatorName, facilityType, addressText, latitude, longitude,
+                    capacityTotal, paid, nonstop, sourceLabel, attribution, agingAfterSeconds,
+                    staleAfterSeconds, primarySourceKey, linkedSourceKeys, accessClassification,
+                    isparkSourceMetadataJson, null);
+        }
+
         /**
          * Callers that do not load İSPARK link metadata. Publication treats a missing
          * {@code isOpen} value as unknown, not open.
@@ -32,7 +49,19 @@ public interface MunicipalFacilityRepository {
                     capacityTotal, paid, nonstop, sourceLabel, attribution, agingAfterSeconds,
                     staleAfterSeconds, primarySourceKey, linkedSourceKeys, accessClassification, null);
         }
+
+        /** What {@code sourceKey} says about the car park, as stored; null when the row does not carry it. */
+        public String metadataOf(String sourceKey) {
+            if (sourceRecord != null && sourceRecord.sourceKey().equals(sourceKey)) {
+                return sourceRecord.metadataJson();
+            }
+            return MunicipalSourceIdentity.isIspark(sourceKey) ? isparkSourceMetadataJson : null;
+        }
     }
+
+    /** The source link a row is read from: its source, and the metadata the import stored with it. */
+    record SourceRecord(String sourceKey, String metadataJson) {}
+
     /** {@code showsThisSource} is false when the car park keeps the values of a linked source that goes before. */
     record Upserted(UUID id, boolean inserted, boolean changed, boolean showsThisSource) {}
     Upserted upsert(UUID sourceId, NormalizedMunicipalFacility facility, Instant now);

@@ -14,6 +14,7 @@ import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
@@ -29,6 +30,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class MunicipalFacilityQueryServiceTest {
     @Test
@@ -305,6 +308,66 @@ class MunicipalFacilityQueryServiceTest {
         assertThat(byId.capacityTotal()).isEqualTo(270);
         assertThat(nearby.getFirst().availableSpaces()).isNull();
         assertThat(nearby.getFirst().freshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
+    }
+
+    /** DQ-1: the list and the detail say the same, and only while the reading is younger than 900 s. */
+    @ParameterizedTest
+    @CsvSource({
+        "0,  60, CLOSED, UNAVAILABLE",
+        "0, 899, CLOSED, UNAVAILABLE",
+        "0, 900,       , STALE",
+        "1,  60, OPEN,   LIVE",
+        "1, 960,       , STALE",
+        "7,  60,       , UNAVAILABLE",
+        "7, 960,       , STALE",
+    })
+    void isparkOpenStateHoldsOnlyWhileTheReadingIsYoung(
+            int isOpen, long readSecondsAgo, MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
+        assertOpenState(MunicipalSourceIdentity.ISPARK, "{\"isOpen\":" + isOpen + "}",
+                readSecondsAgo, true, state, freshness);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Closed,  60, false, CLOSED, UNAVAILABLE",
+        "Closed, 960, false,       , STALE",
+        "Opened,  60, true,  OPEN,   LIVE",
+        "Opened, 960, true,        , STALE",
+        "Tadilat, 60, true,        , LIVE",
+    })
+    void izumOpenStateHoldsOnlyWhileTheReadingIsYoung(
+            String status, long readSecondsAgo, boolean available,
+            MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
+        assertOpenState(MunicipalSourceIdentity.IZUM, "{\"status\":\"" + status + "\"}",
+                readSecondsAgo, available, state, freshness);
+    }
+
+    private static void assertOpenState(
+            String sourceKey, String metadata, long readSecondsAgo, boolean available,
+            MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        var facility = new MunicipalFacilityRepository.Facility(
+                id, "Live lot", "operator", MunicipalFacilityType.OFF_STREET, "", 38.4, 27.1,
+                100, false, false, "label", "attribution", 300, 900, sourceKey, Set.of(sourceKey),
+                MunicipalAccessClassification.PUBLIC,
+                MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata));
+        when(facilities.findById(id)).thenReturn(Optional.of(facility));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(facility));
+        when(snapshots.latestForFacility(id)).thenReturn(Optional.of(
+                new MunicipalOccupancySnapshotRepository.Snapshot(
+                        270, 7, 263, Instant.parse("2026-07-30T06:00:00Z").minusSeconds(readSecondsAgo),
+                        null, true, available)));
+        var service = service(facilities, snapshots, new MunicipalSourceProperties(), new IzelmanProperties());
+
+        for (var view : List.of(
+                service.findById(id).orElseThrow(), service.nearby(38.4, 27.1, 1000, 10).getFirst())) {
+            assertThat(view.facts().openState()).isEqualTo(state);
+            assertThat(view.freshness()).isEqualTo(freshness);
+            assertThat(view.capacityTotal()).isEqualTo(270);
+        }
     }
 
     @Test

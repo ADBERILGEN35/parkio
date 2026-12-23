@@ -120,14 +120,17 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         if (keys.isEmpty()) {
             return List.of();
         }
+        // The stored record is read for the rows of the page only: sorting every row in reach would carry it along.
         return jdbc.sql("""
+                SELECT page.*, record.source_metadata_json AS record_metadata_json
+                FROM (
                 SELECT * FROM (
                   SELECT DISTINCT ON (f.id)
                     f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
                     f.latitude, f.longitude, f.capacity_total, f.is_paid, f.nonstop,
                     f.access_classification,
                     s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
-                    f.primary_source_key,
+                    f.primary_source_key, l.id AS record_link_id, s.source_key AS record_source_key,
                     (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                      FROM municipal_facility_source_links lx
                      JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -157,6 +160,9 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ) ranked
                 ORDER BY dist ASC, id ASC
                 LIMIT :limit
+                ) page
+                JOIN municipal_facility_source_links record ON record.id=page.record_link_id
+                ORDER BY page.dist ASC, page.id ASC
                 """).param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
                 .param("sourceKeys", keys)
                 .query(this::map).list();
@@ -171,6 +177,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   f.access_classification,
                   s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                   f.primary_source_key,
+                  s.source_key AS record_source_key, l.source_metadata_json AS record_metadata_json,
                   (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                    FROM municipal_facility_source_links lx
                    JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -203,18 +210,16 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         // DISTINCT ON avoids duplicate facility rows when co-linked to multiple allowed sources;
         // publishing source prefers primary_source_key, then stable source_key order.
         return jdbc.sql("""
-                SELECT id, display_name, operator_name, facility_type, address_text,
-                       latitude, longitude, capacity_total, is_paid, nonstop,
-                       access_classification,
-                       publisher, attribution_text, aging_after_seconds, stale_after_seconds,
-                       primary_source_key, linked_source_keys, ispark_source_metadata_json
+                SELECT page.*, record.source_metadata_json AS record_metadata_json
                 FROM (
+                SELECT * FROM (
                   SELECT DISTINCT ON (f.id)
                          f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
                          f.latitude, f.longitude, f.capacity_total, f.is_paid, f.nonstop,
                          f.access_classification,
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
+                         l.id AS record_link_id, s.source_key AS record_source_key,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -239,6 +244,9 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ) ranked
                 ORDER BY dist ASC, id ASC
                 LIMIT LEAST(:limit, 6)
+                ) page
+                JOIN municipal_facility_source_links record ON record.id=page.record_link_id
+                ORDER BY page.dist ASC, page.id ASC
                 """)
                 .param("lat", lat)
                 .param("lng", lng)
@@ -286,11 +294,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
             return Optional.empty();
         }
         return jdbc.sql("""
-                SELECT id, display_name, operator_name, facility_type, address_text,
-                       latitude, longitude, capacity_total, is_paid, nonstop,
-                       access_classification,
-                       publisher, attribution_text, aging_after_seconds, stale_after_seconds,
-                       primary_source_key, linked_source_keys, ispark_source_metadata_json
+                SELECT ranked.*, record.source_metadata_json AS record_metadata_json
                 FROM (
                   SELECT DISTINCT ON (f.id)
                          f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
@@ -298,6 +302,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                          f.access_classification,
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
+                         l.id AS record_link_id, s.source_key AS record_source_key,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -320,6 +325,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                            CASE WHEN s.source_key = f.primary_source_key THEN 0 ELSE 1 END,
                            s.source_key ASC
                 ) ranked
+                JOIN municipal_facility_source_links record ON record.id=ranked.record_link_id
                 LIMIT 1
                 """)
                 .param("id", id)
@@ -350,6 +356,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 rs.getString("primary_source_key"),
                 MunicipalSourceIdentity.parseLinkedKeys(rs.getString("linked_source_keys")),
                 accessClassification,
-                rs.getString("ispark_source_metadata_json"));
+                rs.getString("ispark_source_metadata_json"),
+                new SourceRecord(rs.getString("record_source_key"), rs.getString("record_metadata_json")));
     }
 }

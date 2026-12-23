@@ -146,6 +146,15 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (terminal `FILLED`) |
 | My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null |
 
+### Car parks
+| Call | Endpoint | Notes |
+|---|---|---|
+| Near a point | `GET /parking/facilities/nearby?lat&lng[&radiusMeters=1000][&limit=100]` | → `MunicipalFacility[]`, nearest first; `radiusMeters` 1-50000, `limit` at most 100 |
+| One car park | `GET /parking/facilities/{id}` | → `MunicipalFacility`; 404 without a body for an id that is unknown or not published |
+| Near a point, no account | `GET /public/explore/facilities[?lat&lng][&radiusMeters=5000][&limit=6]` | → `{facilities: PublicExploreFacility[], municipalTotalInScope, municipalHiddenCount, communitySpotCountInScope: null, generatedAt}`; `lat` and `lng` together or not at all (then İzmir's centre), `radiusMeters` 1-5000, `limit` 1-6; any other parameter is 400 |
+
+`openState` of a car park in all three answers: `OPEN` or `CLOSED` is what the city's feed says now. It is null while the reading is as old as the source's stale limit (900 s) or older, without a reading, and for sources that have no word for it (İZELMAN, OpenStreetMap). A closed car park has no `availableSpaces`; its freshness is `UNAVAILABLE`, and `STALE` once the reading is old.
+
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|

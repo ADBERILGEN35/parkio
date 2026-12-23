@@ -6,6 +6,9 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalSourcePublicationPolicy;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
@@ -42,7 +45,20 @@ public class MunicipalFacilityQueryService {
             Integer availableSpaces, Integer occupiedSpaces, MunicipalOccupancyFreshness freshness,
             String attribution, String sourceLabel, Instant lastUpdatedAt,
             String availabilitySource,
-            MunicipalAccessClassification accessClassification) {}
+            MunicipalAccessClassification accessClassification,
+            MunicipalSourceFacts facts) {
+        public FacilityView(
+                UUID id, String displayName, String operatorName, MunicipalFacilityType facilityType,
+                String addressText, double latitude, double longitude, Integer capacityTotal,
+                Integer availableSpaces, Integer occupiedSpaces, MunicipalOccupancyFreshness freshness,
+                String attribution, String sourceLabel, Instant lastUpdatedAt,
+                String availabilitySource,
+                MunicipalAccessClassification accessClassification) {
+            this(id, displayName, operatorName, facilityType, addressText, latitude, longitude, capacityTotal,
+                    availableSpaces, occupiedSpaces, freshness, attribution, sourceLabel, lastUpdatedAt,
+                    availabilitySource, accessClassification, MunicipalSourceFacts.NONE);
+        }
+    }
 
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
@@ -163,14 +179,15 @@ public class MunicipalFacilityQueryService {
         Integer capacity = facility.capacityTotal();
 
         boolean mayLive = publicationPolicy.mayContributeLiveOccupancy(linked);
+        Instant now = clock.instant();
+        var policy = new OccupancyFreshnessPolicy(
+                Duration.ofSeconds(facility.agingAfterSeconds()),
+                Duration.ofSeconds(facility.staleAfterSeconds()));
         if (mayLive && snapshot.isPresent()) {
             var value = snapshot.get();
-            freshness = new OccupancyFreshnessPolicy(
-                    Duration.ofSeconds(facility.agingAfterSeconds()),
-                    Duration.ofSeconds(facility.staleAfterSeconds()))
-                    .classify(value.sourceAgeSeconds(), value.fetchedAt(), clock.instant(), value.valid(),
-                            // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
-                            value.publishable());
+            freshness = policy.classify(value.sourceAgeSeconds(), value.fetchedAt(), now, value.valid(),
+                    // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
+                    value.publishable());
             if (freshness == MunicipalOccupancyFreshness.LIVE
                     || freshness == MunicipalOccupancyFreshness.AGING) {
                 available = value.availableSpaces();
@@ -193,8 +210,9 @@ public class MunicipalFacilityQueryService {
                 && !publicationPolicy.mayContributeOsmFields(linked)) {
             capacity = null;
         }
-        if (IsparkOccupancyPublicationPolicy.suppressOccupancyForLinkedSources(
-                linked, facility.isparkSourceMetadataJson())) {
+        boolean withheld = IsparkOccupancyPublicationPolicy.suppressOccupancyForLinkedSources(
+                linked, facility.isparkSourceMetadataJson());
+        if (withheld) {
             freshness = MunicipalOccupancyFreshness.UNAVAILABLE;
             available = null;
             occupied = null;
@@ -211,12 +229,22 @@ public class MunicipalFacilityQueryService {
             }
         }
 
+        String liveSource = ParkingProviderCatalog.liveOccupancyAuthoritySource(
+                        publicationPolicy.publishableSourceKeys(linked))
+                .orElse(null);
+        MunicipalOpenState stated = MunicipalOpenStatePolicy.stated(liveSource, facility.metadataOf(liveSource));
+        // The reading that the city's word came with; a withheld İSPARK one is not in `snapshot`.
+        var reading = snapshot.or(() -> occupancy.latestForFacility(facility.id())).filter(any -> mayLive);
+        boolean staleReading = reading
+                .map(value -> policy.isStale(value.sourceAgeSeconds(), value.fetchedAt(), now))
+                .orElse(true);
+        if (reading.isPresent() && staleReading && (withheld || stated == MunicipalOpenState.CLOSED)) {
+            // The car park may have opened since: an old reading that says closed is an old reading.
+            freshness = MunicipalOccupancyFreshness.STALE;
+        }
+
         DisplayProvenance display = displayProvenance(facility, linked);
-        String availabilitySource = available == null
-                ? null
-                : ParkingProviderCatalog.liveOccupancyAuthoritySource(
-                                publicationPolicy.publishableSourceKeys(linked))
-                        .orElse(null);
+        String availabilitySource = available == null ? null : liveSource;
         return new FacilityView(
                 facility.id(),
                 facility.displayName(),
@@ -235,7 +263,8 @@ public class MunicipalFacilityQueryService {
                 availabilitySource,
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification());
+                        : facility.accessClassification(),
+                new MunicipalSourceFacts(staleReading ? null : stated));
     }
 
     /**

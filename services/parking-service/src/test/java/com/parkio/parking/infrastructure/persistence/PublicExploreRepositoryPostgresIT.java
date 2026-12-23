@@ -184,6 +184,26 @@ class PublicExploreRepositoryPostgresIT {
                 BOTH_KEYS)).isPresent();
     }
 
+    /** The open state (DQ-1) is read from the record of the link that the row is shown for. */
+    @Test
+    void everyReadCarriesTheRecordOfItsSourceLink() {
+        jdbc.sql("""
+                UPDATE municipal_facility_source_links SET source_metadata_json='{"status":"Closed"}'
+                WHERE external_id='public-in-0'
+                """).update();
+        UUID id = included.getFirst();
+        var expected = new MunicipalFacilityRepository.SourceRecord(
+                MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}");
+
+        assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 500, 6, IZUM_KEYS))
+                .filteredOn(row -> row.id().equals(id))
+                .extracting(MunicipalFacilityRepository.Facility::sourceRecord).containsExactly(expected);
+        assertThat(facilities.nearby(38.4237, 27.1428, 500, 100, IZUM_KEYS))
+                .filteredOn(row -> row.id().equals(id))
+                .extracting(MunicipalFacilityRepository.Facility::sourceRecord).containsExactly(expected);
+        assertThat(facilities.findById(id).orElseThrow().sourceRecord()).isEqualTo(expected);
+    }
+
     private void insertFacility(
             UUID id, double latitude, double longitude, boolean active, String primarySourceKey) {
         jdbc.sql("""
