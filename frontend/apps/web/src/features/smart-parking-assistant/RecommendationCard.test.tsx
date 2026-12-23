@@ -37,7 +37,7 @@ const candidate: ParkingCandidate = {
   longitude: 27.12,
   distanceMeters: 240,
   baselineOrder: 0,
-  sourceLabel: 'İZUM',
+  sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
   availability: {
     kind: 'MUNICIPAL',
     freshness: 'LIVE',

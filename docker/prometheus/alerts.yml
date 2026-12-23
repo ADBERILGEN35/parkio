@@ -71,7 +71,7 @@ groups:
 
       - alert: DatabaseConnectionPoolExhausted
         # Threads are blocked waiting for a HikariCP connection for 5m -> pool exhausted
-        # (slow queries, leak, or undersized pool). Gateway has no datasource (no series).
+        # (slow queries, leak, or undersized pool). Covers every service with a database, the gateway too.
         expr: hikaricp_connections_pending > 0
         for: 5m
         labels:
@@ -308,7 +308,7 @@ groups:
           severity: critical
         annotations:
           summary: "Production-mode offsite backup failed"
-          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check Azure/S3 credentials and backup-offsite logs."
+          description: "BACKUP_PRODUCTION_MODE is on for scope {{ $labels.scope }} but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check the offsite destination, the access to it (production: the VM's service account on the bucket) and the backup log."
           runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/backup-runbook.md#failed-backups"
 
       - alert: BackupOffsiteStale
@@ -1004,8 +1004,8 @@ groups:
         # the same for every photo, so any one in 15m fires, once per error_type. error_type is the Claude
         # API's error type: authentication_error (invalid, expired or revoked key), permission_error,
         # billing_error (credit or payment), not_found_error (retired or unknown model), rate_limit_error
-        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error
-        # or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
+        # (monthly spend limit reached; ordinary 429s are retried and count as http_429), invalid_request_error,
+        # conflict_error or request_too_large; gemini and unknown types are other. VisionMetrics creates every http_4xx
         # series at 0, so increase() sees the first error.
         expr: sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{job="parkio-services",category="http_4xx"}[15m])) > 0
         labels:
@@ -1203,8 +1203,8 @@ groups:
         # still fires through relay_db_open == 0, delivery enabled or not.
         # A worker that crash-loops after taking the lock refreshes the heartbeat on every start, yet
         # takes no row: the oldest queued or retry row keeps aging (#599). The worker polls every 2s and
-        # the retry budget (5 attempts, backoff up to 60s or Slack's Retry-After) ends a row within
-        # minutes, so 900s is well above delivery in progress. A backlog queued while delivery was
+        # the retry budget (5 attempts, pauses of at most 892s together unless Slack's Retry-After is
+        # longer) ends a row before 900s. A row sent again by an operator counts from then on. A backlog queued while delivery was
         # disabled is old once delivery is enabled; it stays below `for` if it drains within 15m.
         # Each arm needs its series. With an exporter that lacks one, that arm is empty and the rule
         # reduces to the others, so rule reload and script update are safe in either order.

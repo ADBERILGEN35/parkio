@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { getRoutePath, ROUTE_IDS } from '@/routing/route-manifest';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const script = resolve(appDir, 'scripts/render-app-links.mjs');
@@ -163,4 +164,19 @@ describe('verified app links in the web image', () => {
       expect(Number(maxAge)).toBeLessThanOrEqual(86_400);
     },
   );
+
+  // scripts/smoke-image.mjs asks the running image for the same addresses.
+  it('answers 404 under /.well-known/ for what the image does not have, never the SPA shell', () => {
+    // ^~: no regular expression of the config takes one of these addresses away from this location.
+    const body = locationBody('^~ /.well-known/');
+    expect(body, 'nginx.conf has no "location ^~ /.well-known/"').toContain('try_files $uri =404;');
+    expect(body).not.toContain('/index.html');
+  });
+
+  it('leads a password manager to the page where the password is changed', () => {
+    const body = locationBody('= /.well-known/change-password');
+    expect(body).toContain(`return 302 ${getRoutePath(ROUTE_IDS.PROFILE)};`);
+    // nginx does not see the visitor's https: an address it completes itself would start with http.
+    expect(body).toContain('absolute_redirect off;');
+  });
 });

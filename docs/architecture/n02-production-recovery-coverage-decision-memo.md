@@ -120,7 +120,7 @@ questions for the owner and counsel; this memo answers none of them.
   - The engineering floors on record were derived from the old 14-day offsite window, as offsite retention plus
     30 days to investigate and recover (#366,
     [erasure-evidence-key-custody.md](../operations/erasure-evidence-key-custody.md)). They are:
-    - a technical floor of at least 45 days;
+    - a technical floor of at least 45 days, corrected to 72 days on 2026-12-23 (42 + 30, below);
     - a recommended engineering floor of at least 90 days.
   - Those floors predate the current settings, so engineering must re-derive them before D1. With the same
     formula, today's 35-day lifecycle gives 65 days (35 + 30), and 72 days if soft delete counts (42 + 30).

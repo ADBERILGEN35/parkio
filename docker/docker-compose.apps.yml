@@ -193,11 +193,13 @@ services:
       # nothing else. It must not also be in PARKIO_CORS_ALLOWED_ORIGINS, which auth-service's refresh
       # cookie guard reads. Empty by default (as in application.yml).
       PARKIO_CORS_PUBLIC_ORIGINS: ${PARKIO_CORS_PUBLIC_ORIGINS:-}
-      # Largest request body per kind of route, and the media route's response timeout (it also covers
-      # sending a photo on a slow uplink). An empty value stops the gateway, so each carries its default.
+      # Largest request body per kind of route, and the response timeouts of the media route (it also
+      # covers sending a photo on a slow uplink) and of a moderator's photo check (up to 56 s by
+      # ai-validation-service's default limits). An empty value stops the gateway, so each carries its default.
       PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:-64KB}
       PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:-15MB}
       PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:-120s}
+      PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT:-90s}
       # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
       PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
@@ -232,7 +234,7 @@ services:
       PARKIO_SESSION_EPOCH_TIMEOUT: ${PARKIO_SESSION_EPOCH_TIMEOUT:-PT2S}
       PARKIO_USER_STATUS_CACHE_TTL: ${PARKIO_USER_STATUS_CACHE_TTL:-PT30S}
       PARKIO_USER_STATUS_TIMEOUT: ${PARKIO_USER_STATUS_TIMEOUT:-PT2S}
-      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-10}
+      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-60}
       PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW:-PT1H}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:-3}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:-PT1H}
@@ -264,6 +266,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-auth:5432/${POSTGRES_AUTH_DB:-parkio_auth}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER:-parkio_auth}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -518,8 +522,8 @@ services:
       dockerfile: services/media-service/Dockerfile
     ports: ["8084:8084"]
     # Read-only root (B8): Tomcat writes each multipart upload (up to 15 MB per request) to /tmp
-    # before the service reads it. A tmpfs would count those bodies against mem_limit next to a
-    # 65% heap, so /tmp is an anonymous disk-backed volume here instead.
+    # before the service reads it. A tmpfs would count those bodies against mem_limit next to the
+    # heap, so /tmp is an anonymous disk-backed volume here instead.
     tmpfs: []
     volumes: ["/tmp"]
     environment:
@@ -557,7 +561,7 @@ services:
       # Shorter side a spot photo must at least have (0 = off); same default as application.yml.
       PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE: ${PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE:-480}
       # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
-      # lowers the slots to what its heap and pool carry: 1 with the hosted-beta 768m container.
+      # lowers the slots to what its memory and pool carry: 2 with the hosted-beta container (768m, heap 50%).
       PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
       PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
@@ -573,6 +577,8 @@ services:
       PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS:-3600000}
       # parking-service answers which photos a spot uses (owner's delete and the clean-up).
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
@@ -619,6 +625,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-notification:5432/${POSTGRES_NOTIFICATION_DB:-parkio_notification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_NOTIFICATION_USER:-parkio_notification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       PARKIO_SMART_RETURN_SCHEDULER_ENABLED: ${PARKIO_SMART_RETURN_SCHEDULER_ENABLED:-false}
       PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED: ${PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED:-false}
@@ -674,6 +682,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Asked before moderation-service records a review-queue decision, or a decision on a spot
       # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
       # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
@@ -726,6 +736,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ai-validation:5432/${POSTGRES_AIVALIDATION_DB:-parkio_aivalidation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Real vision classification. Default stays `heuristic` (fail-closed placeholder);
       # set PARKIO_AI_VISION_PROVIDER=gemini or claude plus that provider's API key to
       # analyse actual image bytes (claude sends the photo rendition to Anthropic, US).

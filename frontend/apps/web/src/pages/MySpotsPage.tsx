@@ -9,17 +9,31 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
+import { isListedSpot } from '@/lib/communityWarning';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
+import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 
 export function MySpotsPage() {
   const { t } = useTranslation('parking');
   const query = useMySpotsQuery();
+  // An unchanged answer draws nothing again: the clock keeps the remaining time and the age moving.
+  const nowMs = useDiscoveryClock();
 
   return (
     <PageShell title={t('mySpots.title')}>
+      {query.isError && query.data ? (
+        <RefreshFailedNotice
+          testId="refresh-failed"
+          message={t('spotDetail.refreshFailed')}
+          retryLabel={t('map:discovery.refreshRetry')}
+          onRetry={() => void query.refetch()}
+          className="mb-md"
+        />
+      ) : null}
       <Card title={t('mySpots.cardTitle')}>
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
@@ -36,7 +50,7 @@ export function MySpotsPage() {
                 to="/upload"
                 className="inline-flex items-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90"
               >
-                <Icon name="add_a_photo" className="text-[16px] leading-none" />
+                <Icon name="add_a_photo" className="text-[1rem] leading-none" />
                 {t('mySpots.shareFirst')}
               </Link>
             }
@@ -44,7 +58,7 @@ export function MySpotsPage() {
         ) : (
           <ul className="m-0 flex list-none flex-col gap-sm p-0">
             {query.data.map((spot) => (
-              <MySpotItem key={spot.id} spot={spot} />
+              <MySpotItem key={spot.id} spot={spot} nowMs={nowMs} />
             ))}
           </ul>
         )}
@@ -53,11 +67,11 @@ export function MySpotsPage() {
   );
 }
 
-function MySpotItem({ spot }: { spot: Spot }) {
+function MySpotItem({ spot, nowMs }: { spot: Spot; nowMs: number }) {
   // A list item, so the surrounding <ul> keeps its list semantics (WCAG 1.3.1, CL-F30).
   return (
     <li>
-      <SpotResultCard spot={spot} compact showOwnerMetrics note={<OutcomeNote spot={spot} />} />
+      <SpotResultCard spot={spot} compact showOwnerMetrics nowMs={nowMs} note={<OutcomeNote spot={spot} />} />
     </li>
   );
 }
@@ -82,9 +96,13 @@ const STATUS_NOTES: Record<Exclude<ParkingStatus, 'REJECTED'>, string> = {
 function OutcomeNote({ spot }: { spot: Spot }) {
   const { t } = useTranslation(['parking', 'map']);
   const code = spot.rejection?.code;
+  // An older server does not say it; the status note then covers both cases.
+  const leftTheMap = spot.status === 'SUSPICIOUS' && !isListedSpot(spot);
   const note =
     spot.status !== 'REJECTED'
-      ? STATUS_NOTES[spot.status]
+      ? leftTheMap
+        ? 'mySpots.suspiciousRemovedNote'
+        : STATUS_NOTES[spot.status]
       : spot.rejection
         ? `rejection.codes.${isKnownRejectionCode(code) ? code : 'UNKNOWN'}`
         : null;
@@ -108,7 +126,7 @@ function OutcomeNote({ spot }: { spot: Spot }) {
         <Link
           to={action.to}
           aria-label={action.name}
-          className="mt-xs inline-block text-label-md font-semibold text-primary"
+          className="inline-block py-1.5 text-label-md font-semibold text-primary"
         >
           {action.label}
         </Link>

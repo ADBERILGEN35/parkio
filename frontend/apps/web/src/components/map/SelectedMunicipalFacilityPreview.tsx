@@ -12,6 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { hasMunicipalSource } from '@/lib/carParkKind';
+import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSpacesText } from '@/lib/municipalOccupancyText';
@@ -56,10 +58,11 @@ export function SelectedMunicipalFacilityPreview({
   const { t } = useTranslation('map');
   const { search: mapSearch } = useLocation();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const dataSourceLabels = municipalDataSourceLabels(facility);
@@ -73,7 +76,7 @@ export function SelectedMunicipalFacilityPreview({
   return (
     <div
       role="group"
-      aria-label={t('municipal.previewAria', { name: title })}
+      aria-label={municipal ? t('municipal.previewAria', { name: title }) : title}
       data-testid="selected-municipal-facility-preview"
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-secondary/15',
@@ -83,19 +86,19 @@ export function SelectedMunicipalFacilityPreview({
       <div className="flex items-start gap-md">
         <span
           aria-hidden
-          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-secondary text-on-secondary shadow-md"
+          className="relative flex h-14 w-14 shrink-0 items-center justify-center tight:hidden rounded-2xl bg-secondary text-on-secondary shadow-md"
         >
-          <Icon name="garage" className="text-[28px] leading-none" filled />
+          <Icon name="garage" className="text-[1.75rem] leading-none" filled />
         </span>
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-sm">
             <div className="min-w-0">
-              <SoftBadge tone="success" icon="garage" className="mb-xs">
-                {t('municipal.inventoryLabel')}
+              <SoftBadge tone="success" icon="garage" className="mb-xs" data-testid="facility-kind">
+                {t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet')}
               </SoftBadge>
               <p
-                className="m-0 line-clamp-2 text-body-md font-semibold text-on-surface"
+                className="m-0 line-clamp-2 tight:line-clamp-none text-body-md font-semibold text-on-surface"
                 title={title}
               >
                 {title}
@@ -106,14 +109,14 @@ export function SelectedMunicipalFacilityPreview({
               icon="close"
               variant="ghost"
               onClick={onClose}
-              className="-mr-2 -mt-2 h-11 w-11 shrink-0"
+              className="-mr-2 -mt-2 h-11 w-11 shrink-0 tight:h-touch tight:w-touch"
             />
           </div>
 
           <div className="mt-xs flex flex-wrap items-center gap-x-sm gap-y-xs text-label-sm text-on-surface-variant">
             {distanceMeters != null ? (
               <span className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs font-semibold text-secondary">
-                <Icon name="near_me" className="text-[14px] leading-none" />
+                <Icon name="near_me" className="text-[0.875rem] leading-none" />
                 {formatDistance(distanceMeters)}
               </span>
             ) : null}
@@ -129,7 +132,7 @@ export function SelectedMunicipalFacilityPreview({
                       ? 'lock_open'
                       : 'lock'
                   }
-                  className="text-[14px] leading-none"
+                  className="text-[0.875rem] leading-none"
                 />
                 {t(`municipal.access.${facility.accessClassification}`)}
               </span>
@@ -143,7 +146,7 @@ export function SelectedMunicipalFacilityPreview({
               className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
               data-testid="municipal-occupancy-status"
             >
-              <Icon name="schedule" className="text-[14px] leading-none" />
+              <Icon name="schedule" className="text-[0.875rem] leading-none" />
               {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
               {occupancyAge ? ` · ${occupancyAge}` : null}
             </span>
@@ -155,14 +158,14 @@ export function SelectedMunicipalFacilityPreview({
 
           <dl className="m-0 mt-sm grid gap-xs text-label-sm text-on-surface">
             {dataSourceLine ? (
-              <div className="flex gap-sm">
+              <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
                   {t(dataSourceHeadingKey)}
                 </dt>
                 <dd className="m-0 min-w-0">{dataSourceLine}</dd>
               </div>
             ) : null}
-            <div className="flex gap-sm">
+            <div className="flex gap-sm tight:flex-col tight:gap-0">
               <dt className="shrink-0 font-medium text-on-surface-variant">
                 {t('municipal.availability')}
               </dt>
@@ -171,13 +174,13 @@ export function SelectedMunicipalFacilityPreview({
                   ? municipalSpacesText(facility, t)
                   : occupancyKind === 'stale_live' && facility.capacityTotal != null
                     ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                        capacity: facility.capacityTotal,
+                        capacity: formatNumber(facility.capacityTotal),
                       })}`
                     : t(`municipal.${availabilityCopyKey}`)}
               </dd>
             </div>
             {facility.operatorName ? (
-              <div className="flex gap-sm">
+              <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
                   {t('municipal.operator')}
                 </dt>
@@ -208,9 +211,9 @@ export function SelectedMunicipalFacilityPreview({
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
               onViewDetails();
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
           >
-            <Icon name="arrow_forward" className="text-[18px] leading-none" />
+            <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}
           </button>
         ) : (
@@ -223,9 +226,9 @@ export function SelectedMunicipalFacilityPreview({
             onClick={() => {
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
           >
-            <Icon name="arrow_forward" className="text-[18px] leading-none" />
+            <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}
           </Link>
         )

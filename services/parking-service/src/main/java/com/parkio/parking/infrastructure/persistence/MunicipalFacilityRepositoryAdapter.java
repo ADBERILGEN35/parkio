@@ -5,6 +5,8 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
+import com.parkio.parking.externalsource.osm.OsmAccessMapper;
+import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -43,6 +45,29 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 .query((rs, row) -> new Existing(rs.getObject(1, UUID.class), rs.getString(2))).optional();
         if (existing.isPresent()) {
             UUID id = existing.get().id();
+            boolean changed = !value.rawRecordHash().equals(existing.get().hash());
+            List<OtherLink> others = otherActiveLinks(id, sourceId, value.externalId());
+            MunicipalAccessClassification access = value.accessClassification();
+            for (OtherLink other : others) {
+                if (MunicipalSourceIdentity.isOsm(other.sourceKey())) {
+                    access = CanonicalFieldPrecedencePolicy.preferAccess(access, OsmAccessMapper.map(other.accessTag()));
+                }
+            }
+            if (others.stream().anyMatch(other -> CanonicalFieldPrecedencePolicy.rank(other.sourceKey())
+                    > CanonicalFieldPrecedencePolicy.rank(other.importingSourceKey()))) {
+                // The car park keeps the values of the source that goes before. Only a stricter access is taken over
+                // here; the next write of that source reads it from this link again, or drops it when it is gone.
+                jdbc.sql("""
+                        UPDATE municipal_parking_facilities
+                        SET access_classification=CASE
+                              WHEN :stricter AND access_classification NOT IN ('PRIVATE','RESIDENTS','RESTRICTED')
+                              THEN :access ELSE access_classification END,
+                            active=true, updated_at=:now, version=version+1
+                        WHERE id=:id
+                        """).param("stricter", CanonicalFieldPrecedencePolicy.isRestrictive(access))
+                        .param("access", access.name()).param("now", Timestamp.from(now)).param("id", id).update();
+                return new Upserted(id, false, changed, false);
+            }
             jdbc.sql("""
                     UPDATE municipal_parking_facilities
                     SET operator_name=:operator, facility_type=:type, display_name=:name,
@@ -53,9 +78,9 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                     """).param("operator", value.operatorName()).param("type", value.facilityType().name())
                     .param("name", value.displayName()).param("address", value.addressText())
                     .param("lat", value.latitude()).param("lng", value.longitude())
-                    .param("capacity", value.capacityTotal()).param("access", value.accessClassification().name())
+                    .param("capacity", value.capacityTotal()).param("access", access.name())
                     .param("now", Timestamp.from(now)).param("id", id).update();
-            return new Upserted(id, false, !value.rawRecordHash().equals(existing.get().hash()));
+            return new Upserted(id, false, changed, true);
         }
         UUID id = UUID.randomUUID();
         jdbc.sql("""
@@ -68,11 +93,33 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 .param("lat", value.latitude()).param("lng", value.longitude())
                 .param("capacity", value.capacityTotal()).param("access", value.accessClassification().name())
                 .param("now", Timestamp.from(now)).update();
-        return new Upserted(id, true, true);
+        return new Upserted(id, true, true, true);
+    }
+
+    private record OtherLink(String sourceKey, String accessTag, String importingSourceKey) {}
+
+    /** The other active source links of a car park, with the access an OSM one states. */
+    private List<OtherLink> otherActiveLinks(UUID facilityId, UUID sourceId, String externalId) {
+        return jdbc.sql("""
+                SELECT s.source_key,
+                       CASE WHEN left(btrim(l.source_metadata_json),1)='{'
+                            THEN l.source_metadata_json::json->'tags'->>'access' END,
+                       importing.source_key
+                FROM municipal_facility_source_links l
+                JOIN municipal_data_sources s ON s.id=l.source_id
+                JOIN municipal_data_sources importing ON importing.id=:sourceId
+                WHERE l.facility_id=:facilityId AND l.active=true
+                  AND NOT (l.source_id=:sourceId AND l.external_id=:externalId)
+                """).param("facilityId", facilityId).param("sourceId", sourceId).param("externalId", externalId)
+                .query((rs, row) -> new OtherLink(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
     @Override
-    public List<Facility> nearby(double lat, double lng, int radiusMeters, int limit) {
+    public List<Facility> nearby(double lat, double lng, int radiusMeters, int limit, Set<String> sourceKeys) {
+        Set<String> keys = MunicipalSourceIdentity.normalizeKeys(sourceKeys);
+        if (keys.isEmpty()) {
+            return List.of();
+        }
         return jdbc.sql("""
                 SELECT * FROM (
                   SELECT DISTINCT ON (f.id)
@@ -98,6 +145,10 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   JOIN municipal_data_sources s ON s.id=l.source_id AND s.active=true
                   WHERE f.active=true
                     AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
+                    AND EXISTS (
+                      SELECT 1 FROM municipal_facility_source_links lx
+                      JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
+                      WHERE lx.facility_id=f.id AND lx.active=true AND ds.source_key IN (:sourceKeys))
                   ORDER BY f.id,
                     CASE WHEN s.source_key='izmir-izum-otoparklar' THEN 0
                          WHEN s.source_key=f.primary_source_key THEN 1
@@ -107,6 +158,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ORDER BY dist ASC, id ASC
                 LIMIT :limit
                 """).param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
+                .param("sourceKeys", keys)
                 .query(this::map).list();
     }
 

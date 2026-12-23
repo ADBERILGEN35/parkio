@@ -164,6 +164,7 @@ class ParkingSessionPostgisIntegrationTest {
 
     @BeforeEach
     void clearSessions() {
+        awaitFirstRunOfTheStaleSessionJob();
         jdbc.update("DELETE FROM idempotency_records");
         jdbc.update("DELETE FROM trust_snapshot");
         jdbc.update("DELETE FROM trust_ledger");
@@ -177,6 +178,18 @@ class ParkingSessionPostgisIntegrationTest {
         jdbc.update("DELETE FROM parking_spots");
         clearInvocations(repositoryAdapter, spotRepositoryAdapter);
         transaction = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * The job runs once right after the context has started and then every hour. Some tests store sessions that are
+     * old enough for it: a late first run would remind or complete them.
+     */
+    private void awaitFirstRunOfTheStaleSessionJob() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (meterRegistry.get("parking.sessions.scheduler.duration").timer().count() == 0) {
+            assertThat(System.nanoTime() - deadline).as("the first scheduled run has not ended").isNegative();
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
     }
 
     @Test

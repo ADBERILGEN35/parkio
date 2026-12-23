@@ -13,15 +13,19 @@ WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "secu
 GATE = "Fail summary if a required gate failed"
 
 
-def gate_script():
+def gate_step():
     steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["summary"]["steps"]
-    return next(step["run"] for step in steps if step.get("name") == GATE)
+    return next(step for step in steps if step.get("name") == GATE)
+
+
+def gate_script():
+    return gate_step()["run"]
 
 
 def run_gate(**results):
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SECRETS_RESULT": "success", "CODEQL_RESULT": "skipped",
            "DEPENDENCIES_RESULT": "success", "SELECT_RESULT": "success", "SELECT_ANY": "true",
-           "CONTAINER_RESULT": "success", **results}
+           "CONTAINER_RESULT": "success", "CODEQL_ENABLED": "", **results}
     return subprocess.run(["bash", "-c", gate_script()], env=env, capture_output=True, text=True).returncode
 
 
@@ -49,6 +53,34 @@ class SummaryGateTest(unittest.TestCase):
         self.assertNotEqual(run_gate(SECRETS_RESULT="failure"), 0)
         self.assertNotEqual(run_gate(DEPENDENCIES_RESULT="failure"), 0)
         self.assertNotEqual(run_gate(CODEQL_RESULT="failure"), 0)
+
+    def test_a_cancelled_gate_is_not_green(self):
+        for gate in ("SECRETS_RESULT", "DEPENDENCIES_RESULT", "SELECT_RESULT", "CONTAINER_RESULT", "CODEQL_RESULT"):
+            for enabled in ("true", ""):
+                with self.subTest(gate=gate, enabled=enabled):
+                    results = {"CODEQL_RESULT": "success" if enabled else "skipped", gate: "cancelled"}
+                    self.assertNotEqual(run_gate(CODEQL_ENABLED=enabled, **results), 0)
+
+    def test_codeql_may_be_skipped_only_while_it_is_switched_off(self):
+        # The same variable decides in the codeql job. Without it here, every skip would pass.
+        self.assertEqual(gate_step()["env"]["CODEQL_ENABLED"], "${{ vars.CODEQL_ENABLED }}")
+        self.assertEqual(run_gate(CODEQL_ENABLED="false", CODEQL_RESULT="skipped"), 0)
+        self.assertEqual(run_gate(CODEQL_ENABLED="true", CODEQL_RESULT="success"), 0)
+        for result in ("skipped", "failure", "cancelled", ""):
+            with self.subTest(result=result):
+                self.assertNotEqual(run_gate(CODEQL_ENABLED="true", CODEQL_RESULT=result), 0)
+
+
+class ImageBuildContextTest(unittest.TestCase):
+    def test_the_trivy_database_stays_out_of_the_image_builds(self):
+        # The images are built from the workspace. About 1.9 GB of database went into each build and its layer.
+        cache = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["env"]["TRIVY_CACHE_DIR"]
+        workspace = "${{ github.workspace }}/"
+        self.assertTrue(cache.startswith(workspace), cache)
+        folder = cache[len(workspace):].split("/")[0]
+        ignored = (WORKFLOW.parents[2] / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"{folder}/", ignored)
+        self.assertEqual([line for line in ignored if line.startswith(f"!{folder}")], [])
 
 
 REPORTS = "Require every scan report"

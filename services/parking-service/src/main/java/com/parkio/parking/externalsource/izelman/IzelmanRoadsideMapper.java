@@ -1,6 +1,5 @@
 package com.parkio.parking.externalsource.izelman;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
@@ -24,7 +23,16 @@ public class IzelmanRoadsideMapper {
                 hours, lat, lng, IzelmanFacilityMapper.nonNegativeInteger(row.get("KAPASITE")), kind,
                 null, Map.of("availableSpaces", "UNKNOWN",
                         "attribution", "İzmir Metropolitan Municipality / İZELMAN A.Ş."),
-                IzelmanCsvReader.sha256(row.toString().getBytes(StandardCharsets.UTF_8)));
+                IzelmanCsvReader.recordHash(row));
+    }
+
+    /** True when the row names a coordinate that cannot be read; an empty cell is no such coordinate. */
+    public boolean hasUnreadableCoordinate(Map<String, String> row) {
+        return unreadable(row.get("ENLEM"), 90) || unreadable(row.get("BOYLAM"), 180);
+    }
+
+    private static boolean unreadable(String value, double limit) {
+        return value != null && !value.isBlank() && IzelmanFacilityMapper.coordinate(value, -limit, limit) == null;
     }
 
     private static String safe(String value) {

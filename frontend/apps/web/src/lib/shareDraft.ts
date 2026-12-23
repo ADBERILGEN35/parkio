@@ -22,6 +22,9 @@ const SIGNED_OUT_EVERYWHERE_KEY = 'parkio.signedOutEverywhere';
 /** This tab's account pressed "Sign out" in another tab since an account last signed in here. */
 let signedOutInAnotherTab = false;
 
+/** The account given to {@link tellSignedOutEverywhere} in this tab, until an account signs in. */
+let signedOutEverywhere: string | undefined;
+
 /**
  * Whether this says that `account` pressed a sign-out. Under both keys its second word names the account,
  * if it is known. One that starts with `ended:` says only that the server had ended the account's
@@ -31,7 +34,7 @@ const canBeOf = (signOut: string, account: string | undefined) =>
   !signOut.startsWith('ended:') && (signOut.split(' ')[1] ?? account) === account;
 
 /** The session ended because `account` pressed "Sign out": to this tab it looks as if the server had ended it. */
-function signOutPressed(account: string | undefined): boolean {
+export function signOutPressed(account: string | undefined): boolean {
   if (signedOutInAnotherTab) return true;
   try {
     const pending = window.localStorage.getItem(SIGN_OUT_PENDING_KEY);
@@ -43,6 +46,7 @@ function signOutPressed(account: string | undefined): boolean {
 
 /** The account signs out of all devices: drops its details here, and tells the other tabs to do so. */
 export function tellSignedOutEverywhere(accountId: string): void {
+  signedOutEverywhere = accountId;
   dropShareDraft();
   try {
     window.localStorage.setItem(SIGNED_OUT_EVERYWHERE_KEY, `- ${accountId}`);
@@ -68,7 +72,7 @@ function read(): KeptShareDraft | null {
 }
 
 export function keepShareDraft(owner: string, draft: unknown): void {
-  if (signOutPressed(owner)) return;
+  if (signedOutEverywhere === owner || signOutPressed(owner)) return;
   try {
     window.sessionStorage.setItem(SHARE_DRAFT_KEY, JSON.stringify({ owner, draft } satisfies KeptShareDraft));
   } catch {
@@ -96,6 +100,7 @@ export function guardShareDraft(authStore: AuthStore): () => void {
     if (state.user) {
       if (state.user.id === previous.user?.id) return;
       signedOutInAnotherTab = false;
+      signedOutEverywhere = undefined;
       if (read()?.owner !== state.user.id) dropShareDraft();
       return;
     }
@@ -115,5 +120,6 @@ export function guardShareDraft(authStore: AuthStore): () => void {
     unsubscribe();
     window.removeEventListener('storage', onStorage);
     signedOutInAnotherTab = false;
+    signedOutEverywhere = undefined;
   };
 }

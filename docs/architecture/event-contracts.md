@@ -19,8 +19,8 @@ authoritative and this file must be updated in the same change.
 ## Transport & delivery
 
 - Events are produced via the **transactional outbox**: a row is written to the
-  producer's `outbox_events` table in the same transaction as the state change. A
-  relay (not yet implemented) publishes unpublished rows to **Kafka**.
+  producer's `outbox_events` table in the same transaction as the state change. The
+  service's relay (`*OutboxRelay`) publishes unpublished rows to **Kafka**.
 - Delivery is **at-least-once**. Consumers must be **idempotent** and deduplicate by
   `eventId` (via their `inbox_events` table). Redelivery must be safe.
 - Partition by the **aggregate id** to preserve per-entity ordering.
@@ -55,7 +55,9 @@ transport record with top-level JSON fields `eventId`, `eventType`,
 
 - **Identifiers**: UUID, serialized as a JSON string.
 - **Timestamps**: `occurredAt` is an instant, serialized ISO-8601 UTC (e.g.
-  `2026-06-07T12:00:00Z`).
+  `2026-06-07T12:00:00Z`) in payloads and in the Kafka header. The envelope's own `occurredAt`
+  is a **number** of seconds since 1970 (e.g. `1780833600.000000000`): the producer's Kafka
+  serializer writes it. Consumers read both forms.
 - **Enums**: serialized as their **name** string (e.g. `"AVAILABLE"`).
 - **Money/points**: integers (JSON number).
 - **`userId` semantics**: every `userId`/`ownerUserId`/`actorUserId`/`verifierUserId`
@@ -70,17 +72,17 @@ configured so the contracts above hold and evolve safely:
   subsets of producer payloads; unknown/new fields must be ignored (rule 4 below).
 - **`JavaTimeModule` registered** with **ISO-8601 timestamps**
   (`WRITE_DATES_AS_TIMESTAMPS = false`) so `Instant`/`occurredAt` round-trips as
-  `2026-06-07T12:00:00Z`, not an epoch number.
+  `2026-06-07T12:00:00Z`, not an epoch number. This is about payloads; for the envelope see
+  "Global conventions".
 - **Enums as strings** — producers serialize enums by `name()`; consumers read enum
   fields **as `String`** (not as a local enum copy) so unknown future enum values
   deserialize safely (treat as "other").
 - **Unknown future fields ignored** — never reject a payload for carrying a field the
   consumer doesn't know about.
 
-> Spring Boot's autoconfigured `ObjectMapper` already registers `JavaTimeModule` and
-> disables timestamp-numerics; consumers must additionally disable
-> `FAIL_ON_UNKNOWN_PROPERTIES` (the default is strict). The full Kafka consumer config is
-> **not** implemented yet — this section is the contract those consumers must honour.
+> Spring Boot's autoconfigured `ObjectMapper`, which every `*KafkaConsumer` uses, does all of this:
+> it registers `JavaTimeModule`, writes no numeric timestamps and ignores unknown properties. A
+> mapper built by hand (`new ObjectMapper()`) does none of it.
 
 ## Versioning & compatibility rules (apply to ALL events)
 
@@ -94,10 +96,8 @@ configured so the contracts above hold and evolve safely:
 5. A change that would violate 1–4 (rename, remove, repurpose, type change) is a
    **breaking change** and requires a **new event type / version** (e.g.
    `ParkingSpotClaimedV2`), with the old one kept until all consumers migrate.
-6. **Current version of every event below is `1`.** There is no explicit `version`
-   field in payloads yet; until the Kafka relay adds the recommended envelope
-   `version` (ai-context/06), treat all events as v1. Adding `version` later is an
-   additive change (rule 3).
+6. **Current version of every event below is `1`.** The envelope carries it as `version`;
+   payloads have no such field.
 
 ---
 
@@ -390,12 +390,15 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotCreatedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner upload reward — wired);
-  `moderation-service` (spot owner for account erasure, #841 — wired);
+- **Expected consumers:** `ai-validation-service` (`ParkingEventsKafkaConsumer`: checks the photo for
+  the spot); `analytics-service` (`ParkingEventsKafkaConsumer`: counts the spot);
+  `gamification-service` (`ParkingEventsKafkaConsumer`: pays the owner's upload reward only when
+  `status` is already public, which no new spot is; `ParkingSpotActivated` pays it);
+  `moderation-service` (spot owner for account erasure, #841);
   `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`, inbox dedupe:
   marks `mediaId` attached to the spot, so the owner's delete answers `409 MEDIA_IN_USE` and the
-  unattached-photo clean-up skips it; events without `mediaId` are ignored);
-  `notification-service`, `analytics-service` (planned).
+  unattached-photo clean-up skips it; events without `mediaId` are ignored).
+  `notification-service` receives it and creates no notice.
 - **Envelope:** `eventType=ParkingSpotCreated`.
 
 | Field | Type | Required | Meaning |
@@ -421,7 +424,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   copies `ownerUserId` onto a case, so the event cannot make anyone the target of a
   `ParkingSpotRejectedByModerator` penalty. It publishes nothing. An event without
   `parkingSpotId`, `ownerUserId` or `occurredAt` is logged and acknowledged. Do not re-emit this
-  event to backfill moderation-service: gamification would pay the upload reward again.
+  event to backfill moderation-service: the other consumers would count the spot and check its photo
+  again.
 
 ## ParkingSpotActivatedEvent
 
@@ -507,9 +511,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotVerifiedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner +verifier rewards — wired);
-  `moderation-service` (opens a case for `ILLEGAL_OR_RISKY` — wired);
-  `notification-service`, `analytics-service` (planned).
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (owner and verifier rewards for
+  `AVAILABLE`); `moderation-service` (opens a case for `ILLEGAL_OR_RISKY`); `analytics-service` (counts an
+  `AVAILABLE` one). `notification-service` ignores it.
 - **Envelope:** `eventType=ParkingSpotVerified`.
 
 | Field | Type | Required | Meaning |
@@ -548,10 +552,10 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotClaimedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner +claimer rewards — wired);
-  `moderation-service` (records the spot's end for staff, `spotEndReason = CLAIMED`, case kept open;
-  a later `ParkingSpotClaimUndone` removes that record); `notification-service`,
-  `analytics-service` (planned).
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (owner + claimer rewards);
+  `analytics-service` (counts the claim); `moderation-service` (records the spot's end for staff,
+  `spotEndReason = CLAIMED`, case kept open; a later `ParkingSpotClaimUndone` removes that
+  record). `notification-service` ignores it.
 - **Envelope:** `eventType=ParkingSpotClaimed`.
 - **Semantics:** a user **successfully claimed/parked in** the spot. This is the
   authoritative "spot taken by a user" signal (vs `ParkingSpotMarkedFilled`).
@@ -577,10 +581,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   expiry. Not emitted when the cancel keeps the spot taken: its lifetime ended, a moderator's
   rejection or the owner's suspension was recorded on it after the claim, or this user already
   took back a claim on this spot once.
-- **Expected consumers:** `gamification-service` (reverse the rewards of the claim it names,
-  planned); `notification-service` (one notice to the spot's owner, none to the claimer: see
-  "Decision notices: notification-service consumer"); `analytics-service` (planned). Until they
-  consume it, the claim's rewards stand.
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (takes back the rewards of
+  the claim it names); `moderation-service` (removes the end recorded for the claim);
+  `notification-service` (one notice to the spot's owner, none to the claimer: see
+  "Decision notices: notification-service consumer"); `analytics-service` (takes the claim out of
+  its counts).
 - **Transport:** topic `parkio.parking.spot`, key `spotId`; `eventType=ParkingSpotClaimUndone`,
   `aggregateType=ParkingSpot`, `aggregateId=spotId`.
 
@@ -1580,7 +1585,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   `OWNER_SUSPENDED` in the status history and the event; a claim on one of the owner's spots that
   could still be taken back stays final. An `occurredAt` that is absent or the epoch (time unknown, as in
   auth's re-emission of old suspensions) counts as the moment of consumption, so it ends every open
-  spot of the owner. `UserRestored` brings nothing back. Setting
+  spot of the owner. A spot the owner shares after `occurredAt`, in the seconds until the gateway
+  knows of the suspension, is not ended: it runs out by itself, about ten minutes after its
+  publication, and staff can refuse it (owner decision D-B5). `UserRestored` brings nothing back. Setting
   `parkio.parking.suspension.end-open-spots`, default `true`),
   `moderation-service` (`ModerationActionsKafkaConsumer`, group `parkio.moderation`, D-A6): only a
   `UserSuspended` with `origin = "ADMIN_PANEL"` (auth-service's admin panel) is recorded, as a

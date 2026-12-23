@@ -71,6 +71,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
 }));
 
 vi.mock('@/data/hooks/useMeQueries', () => ({
+  useMyPreferencesQuery: () => ({ data: undefined, isPending: true }),
   useMySmartReturnQuery: () => ({ data: null, isSuccess: false }),
   useMyVehicleQuery: () => ({ data: null }),
 }));
@@ -86,7 +87,7 @@ vi.mock('@/data/hooks/useParkingSessionQueries', () => ({
 }));
 
 vi.mock('@/lib/useMediaQuery', () => ({
-  DESKTOP_QUERY: '(min-width: 768px)',
+  DESKTOP_QUERY: '(min-width: 48rem)',
   useMediaQuery: () => true,
 }));
 

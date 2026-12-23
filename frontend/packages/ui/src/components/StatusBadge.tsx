@@ -24,7 +24,7 @@ export function StatusBadge({ status, label, hideIcon, className, ...props }: St
       )}
       {...props}
     >
-      {hideIcon ? null : <Icon name={visual.icon} className="text-[14px] leading-none" />}
+      {hideIcon ? null : <Icon name={visual.icon} className="text-[0.875rem] leading-none" />}
       {label ?? visual.label}
     </span>
   );

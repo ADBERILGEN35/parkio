@@ -20,7 +20,7 @@ import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { gamificationKeys } from '@/data/keys';
-import { enumLabel, formatRelativeAgo } from '@/lib/format';
+import { enumLabel, formatNumber, formatRelativeAgo } from '@/lib/format';
 
 /**
  * Your Impact (`/gamification`, labelled "Impact" in the nav). A user-facing
@@ -35,7 +35,7 @@ export function GamificationPage() {
     <div className="mx-auto w-full max-w-5xl px-md py-lg text-on-background md:px-xl">
       <header className="mb-lg">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold uppercase tracking-wider text-primary">
-          <Icon name="auto_awesome" className="text-[16px] leading-none" />
+          <Icon name="auto_awesome" className="text-[1rem] leading-none" />
           {t('gamification.eyebrow')}
         </p>
         <h1 className="m-0 mt-sm text-headline-lg-mobile text-on-surface md:text-headline-lg">
@@ -97,7 +97,7 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
           {level.currentLevel}
         </span>
         {/* At least 10rem wide, so on a phone the badge moves to its own line instead of squeezing this one word per line (E2E-WE-37). */}
-        <div className="min-w-[10rem] flex-1">
+        <div className="min-w-[10rem] flex-1 tight:min-w-full">
           <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">
             {t('gamification.currentLevelLabel')}
           </p>
@@ -105,7 +105,10 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
             {t('gamification.levelNumber', { level: level.currentLevel })}
           </h2>
           <p className="m-0 mt-xs text-body-md text-on-surface-variant">
-            {t('gamification.totalPointsValue', { count: level.totalPoints })}
+            {t('gamification.totalPointsValue', {
+              count: level.totalPoints,
+              points: formatNumber(level.totalPoints),
+            })}
           </p>
         </div>
         {atMax ? (
@@ -115,18 +118,18 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         ) : (
           <SoftBadge tone="primary" icon="trending_up">
             {t('gamification.ptsToLevel', {
-              points: level.pointsToNextLevel,
+              points: formatNumber(level.pointsToNextLevel as number),
               level: level.currentLevel + 1,
             })}
           </SoftBadge>
         )}
       </div>
 
-      <div className="grid min-w-0 grid-cols-2 gap-sm sm:grid-cols-3 sm:gap-md">
+      <div className="grid min-w-0 grid-cols-2 gap-sm tight:grid-cols-1 sm:grid-cols-3 sm:gap-md">
         <MetricCard
           dense
           label={t('gamification.totalPoints')}
-          value={level.totalPoints}
+          value={formatNumber(level.totalPoints)}
           icon="stars"
         />
         <MetricCard
@@ -138,9 +141,9 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         <MetricCard
           dense
           // The full row on a phone: the longest label is cut in half a row.
-          className="col-span-2 sm:col-span-1"
+          className="col-span-2 tight:col-span-1 sm:col-span-1"
           label={atMax ? t('gamification.status') : t('gamification.pointsToNext')}
-          value={atMax ? t('gamification.topLevel') : (level.pointsToNextLevel as number)}
+          value={atMax ? t('gamification.topLevel') : formatNumber(level.pointsToNextLevel as number)}
           icon={atMax ? 'workspace_premium' : 'flag'}
         />
       </div>
@@ -168,8 +171,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
           {atMax
             ? t('gamification.atHighestLevel')
             : t('gamification.pointsTowardNext', {
-                current: level.totalPoints,
-                next: level.nextLevelMinPoints,
+                current: formatNumber(level.totalPoints),
+                next: formatNumber(level.nextLevelMinPoints as number),
               })}
         </p>
       </div>
@@ -221,8 +224,8 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
       ? t(earned ? 'gamification.penaltyRefunded' : 'gamification.rewardReversed')
       : null;
   return (
-    <li className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
-      <div className="flex min-w-0 items-center gap-sm">
+    <li className="flex items-center justify-between gap-sm tight:flex-col tight:items-start rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
+      <div className="flex min-w-0 items-center gap-sm tight:flex-col tight:items-start">
         <span
           className={cn(
             'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
@@ -235,7 +238,7 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
         >
           <Icon
             name={zero ? 'radio_button_unchecked' : earned ? 'add_circle' : 'remove_circle'}
-            className="text-[20px] leading-none"
+            className="text-[1.25rem] leading-none"
           />
         </span>
         <div className="min-w-0">
@@ -259,7 +262,7 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
       </div>
       <SoftBadge tone={zero ? 'neutral' : earned ? 'success' : 'danger'}>
         {zero ? '' : earned ? '+' : '−'}
-        {entry.points}
+        {formatNumber(entry.points)}
       </SoftBadge>
     </li>
   );
@@ -302,17 +305,17 @@ function BenefitsContent({ policy }: { policy: GamificationAccessPolicy }) {
       <dl className="m-0 grid grid-cols-1 gap-sm sm:grid-cols-3">
         <BenefitStat
           label={t('gamification.searchRadius')}
-          value={t('gamification.radiusMeters', { meters: policy.searchRadiusMeters })}
+          value={t('gamification.radiusMeters', { meters: formatNumber(policy.searchRadiusMeters) })}
           icon="my_location"
         />
         <BenefitStat
           label={t('gamification.resultsPerSearch')}
-          value={policy.resultLimit}
+          value={formatNumber(policy.resultLimit)}
           icon="format_list_numbered"
         />
         <BenefitStat
           label={t('gamification.dailyViews')}
-          value={policy.dailyViewLimit}
+          value={formatNumber(policy.dailyViewLimit)}
           icon="visibility"
         />
       </dl>
@@ -343,7 +346,7 @@ function LevelLimitsNote() {
   const { t } = useTranslation('parking');
   return (
     <p className="m-0 flex items-start gap-xs rounded-lg bg-surface-container-low px-sm py-xs text-label-sm text-on-surface-variant">
-      <Icon name="info" className="mt-[2px] text-[16px] leading-none text-primary" />
+      <Icon name="info" className="mt-[2px] text-[1rem] leading-none text-primary" />
       <span>{t('gamification.limitsNotApplied')}</span>
     </p>
   );
@@ -353,7 +356,7 @@ function BenefitStat({ label, value, icon }: { label: string; value: string | nu
   return (
     <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-md">
       <dt className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
-        <Icon name={icon} className="text-[14px] leading-none" />
+        <Icon name={icon} className="text-[0.875rem] leading-none" />
         {label}
       </dt>
       <dd className="m-0 mt-xs text-title-lg text-on-surface">{value}</dd>
@@ -430,9 +433,9 @@ function LevelRuleItem({
             : 'border-outline-variant/30 bg-surface-container-low',
       )}
     >
-      <div className="flex items-center justify-between gap-sm">
-        <span className="flex items-center gap-sm text-body-md font-semibold text-on-surface">
-          <Icon name={statusIcon} className={cn('text-[18px] leading-none', statusTone)} />
+      <div className="flex items-center justify-between gap-sm tight:flex-col tight:items-start">
+        <span className="flex items-center gap-sm text-body-md font-semibold text-on-surface tight:flex-wrap">
+          <Icon name={statusIcon} className={cn('text-[1.125rem] leading-none', statusTone)} />
           {t('gamification.levelNumber', { level: rule.level })}
           {current ? (
             <SoftBadge tone="primary" icon="person">
@@ -445,17 +448,17 @@ function LevelRuleItem({
           ) : null}
         </span>
         <span className="text-label-sm text-on-surface-variant">
-          {rule.minPoints}
+          {formatNumber(rule.minPoints)}
           {rule.maxPoints === null
             ? t('gamification.ptsPlus')
-            : t('gamification.ptsRange', { max: rule.maxPoints })}
+            : t('gamification.ptsRange', { max: formatNumber(rule.maxPoints) })}
         </span>
       </div>
       <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
         {t('gamification.ruleSummary', {
-          radius: rule.searchRadiusMeters,
-          results: rule.resultLimit,
-          views: rule.dailyViewLimit,
+          radius: formatNumber(rule.searchRadiusMeters),
+          results: formatNumber(rule.resultLimit),
+          views: formatNumber(rule.dailyViewLimit),
         })}
         {rule.verifiedSpotPriority ? t('gamification.verifiedPrioritySuffix') : ''}
         {rule.notificationPriority ? t('gamification.notificationPrioritySuffix') : ''}

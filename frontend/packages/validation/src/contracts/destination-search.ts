@@ -19,6 +19,7 @@ export const destinationSearchItemSchema = z
     title: z.string().min(1),
     subtitle: z.string().nullish(),
     savedPlaceKind: savedPlaceKindSchema.nullish(),
+    labelIsDefault: z.boolean().optional(),
     alsoFavourite: z.boolean().optional(),
     alsoRecent: z.boolean().optional(),
   })

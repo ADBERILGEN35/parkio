@@ -15,6 +15,11 @@ export interface SavedPlace {
   kind: SavedPlaceKind;
   /** Display label; HOME/WORK may be semantic defaults when no override stored. */
   label: string;
+  /**
+   * True for a home or a work place without a label of its own: `label` is then the English "Home" or
+   * "Work", and a client shows its own translated word instead (D-P3).
+   */
+  labelIsDefault?: boolean;
   latitude: number;
   longitude: number;
   source: DestinationSource;
@@ -22,6 +27,12 @@ export interface SavedPlace {
   subtitle?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The words of an app for a home and a work place without a label of their own. */
+export interface SavedPlaceNames {
+  HOME: string;
+  WORK: string;
 }
 
 export interface SavedPlaceListResponse {

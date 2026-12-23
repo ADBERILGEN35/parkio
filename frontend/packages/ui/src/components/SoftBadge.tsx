@@ -32,7 +32,7 @@ export function SoftBadge({ tone = 'neutral', icon, className, children, ...prop
       )}
       {...props}
     >
-      {icon ? <Icon name={icon} className="text-[14px] leading-none" /> : null}
+      {icon ? <Icon name={icon} className="text-[0.875rem] leading-none" /> : null}
       {children}
     </span>
   );

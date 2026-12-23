@@ -5,8 +5,20 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Two pairs are allowed, and every file below has to use the same one: the September 2024 images, and the pair
+# that minio-upgrade-drill.yml published (docs/operations/minio-upgrade-runbook.md, section 2 fills in its digests).
 EXPECTED_SERVER='ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c'
 EXPECTED_MC='ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf'
+NEW_SERVER_DIGEST=''
+NEW_MC_DIGEST=''
+OTHER_SERVER="ghcr.io/adberilgen35/parkio/minio-server@sha256:$NEW_SERVER_DIGEST"
+OTHER_MC="ghcr.io/adberilgen35/parkio/minio-client@sha256:$NEW_MC_DIGEST"
+if [[ "$NEW_SERVER_DIGEST" =~ ^[0-9a-f]{64}$ && "$NEW_MC_DIGEST" =~ ^[0-9a-f]{64}$ ]] &&
+  grep -F -q "$OTHER_SERVER" "$ROOT/docker/docker-compose.yml"; then
+  new_server="$OTHER_SERVER" new_mc="$OTHER_MC"
+  OTHER_SERVER="$EXPECTED_SERVER" OTHER_MC="$EXPECTED_MC"
+  EXPECTED_SERVER="$new_server" EXPECTED_MC="$new_mc"
+fi
 FAIL=0
 
 require_contains() {
@@ -19,6 +31,9 @@ require_contains() {
   if ! grep -F -q "$needle" "$file"; then
     echo "FAIL: $label — expected digest pin missing in $file" >&2
     echo "      expected: $needle" >&2
+    FAIL=1
+  elif grep -F -q -e "$OTHER_SERVER" -e "$OTHER_MC" "$file"; then
+    echo "FAIL: $label — $file also names an image of the other pair" >&2
     FAIL=1
   else
     echo "OK: $label ($file)"

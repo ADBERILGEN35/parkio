@@ -306,7 +306,9 @@ Invite tokens: Flyway `V22__create_registration_invites.sql`, SHA-256 hash at
 rest, atomic consume in the same transaction as user creation. Operator
 creation: `./scripts/create-registration-invite.sh` with required
 `PARKIO_INVITE_UI_LANG=tr|en` so `REGISTER_URL` includes `lang=` (internal route
-only; disabled unless `PARKIO_REGISTRATION_INVITE_CREATION_ENABLED=true`). Do not
+only; disabled unless `PARKIO_REGISTRATION_INVITE_CREATION_ENABLED=true`). It
+asks from inside the auth-service container (`PARKIO_AUTH_CONTAINER`, default
+`parkio-auth-service-1`), because no service port is published. Do not
 rely on persisted browser language for invite cohort registration.
 
 PRIV-001 synthetic harness: `PARKIO_REGISTRATION_PRIV001A_SYNTHETIC_BYPASS`

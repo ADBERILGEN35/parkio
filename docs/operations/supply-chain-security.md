@@ -93,7 +93,9 @@ another one or none. So:
 - **To enable signing:** set `PUBLISH_IMAGES=true`. Images push to GHCR and are signed
   keyless via the workflow's OIDC identity (`GITHUB_TOKEN`, `packages: write`,
   `id-token: write`) — still no long-lived secret. Verify with:
-  `cosign verify <image> --certificate-identity-regexp '.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+  `cosign verify <image> --certificate-identity-regexp '^https://github\.com/ADBERILGEN35/parkio/\.github/workflows/release\.yml@refs/tags/v[^/]+$' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+  The identity must name this repository's workflow: `'.*'` accepts a signature that any workflow of any
+  GitHub repository made.
 
 ---
 

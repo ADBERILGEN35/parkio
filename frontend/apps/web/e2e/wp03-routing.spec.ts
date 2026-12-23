@@ -974,11 +974,18 @@ test.describe('WP-03 canonical routing acceptance', () => {
         '/privacy',
         '/terms',
         '/explore',
+        '/deletion-requested',
       ].sort(),
     );
 
     for (const route of publicRoutes) {
       await spaGoto(page, route.path);
+      if (route.path === '/deletion-requested') {
+        // The address alone says nothing about a deletion: it leads to the start.
+        await expect(page).not.toHaveURL(/deletion-requested/);
+        await expect(page.getByRole('heading', { name: 'Your account is not active' })).toBeVisible();
+        continue;
+      }
       await expect(page).toHaveURL(new RegExp(`${route.path}$`));
       await expect(
         page.getByRole('heading', { name: headings[route.path] }),
@@ -1022,12 +1029,14 @@ test.describe('WP-03 canonical routing acceptance', () => {
         '/verify-email',
         '/preparing',
         '/explore',
+        '/deletion-requested',
       ].sort(),
     );
     expect(bypassRoutes.every((route) => route.bypass)).toBe(true);
 
-    // The visitor is signed in, so the sign-in and registration pages send them on to the map (D-D6).
-    const sentOnToMap = new Set(['/login', '/register']);
+    // The visitor is signed in, so the sign-in and registration pages send them on to the map (D-D6),
+    // and so does the page about a deletion, which says nothing to an account that is signed in.
+    const sentOnToMap = new Set(['/login', '/register', '/deletion-requested']);
     const headings: Record<string, string | RegExp> = {
       '/forgot-password': 'Reset your password',
       // Visited without a token: the page explains the link cannot be used instead of a dead form.

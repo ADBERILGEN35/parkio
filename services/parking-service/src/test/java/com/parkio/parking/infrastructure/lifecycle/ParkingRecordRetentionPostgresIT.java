@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -45,6 +46,9 @@ class ParkingRecordRetentionPostgresIT {
     private static JdbcTemplate jdbc;
 
     private SimpleMeterRegistry meters;
+
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<ParkingRecordRetentionJob> jobs = new ArrayList<>();
 
     @BeforeAll
     static void migrate() {
@@ -227,7 +231,10 @@ class ParkingRecordRetentionPostgresIT {
     }
 
     private ParkingRecordRetentionJob job(Settings triggers, Settings syncRuns) {
-        return new ParkingRecordRetentionJob(jdbc, clock(), meters, triggers, syncRuns, real(), real(), real());
+        ParkingRecordRetentionJob job =
+                new ParkingRecordRetentionJob(jdbc, clock(), meters, triggers, syncRuns, real(), real(), real());
+        jobs.add(job);
+        return job;
     }
 
     private static Settings dryRun() {

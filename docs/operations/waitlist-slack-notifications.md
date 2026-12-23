@@ -133,7 +133,7 @@ sensitive-key stripping still treats `full_name` / similar keys as sensitive
 outside this allow-list path. Logs must not print names or rejected payloads.
 
 Terminal email failure message: **none**, because the event is not implemented.
-If it is added later (see [Remaining decisions](#remaining-decisions)), it must
+If it is added later (see [Planning decisions](#planning-decisions-recorded)), it must
 carry only a bounded category, for example `kategori=\`bounce_hard\`|\`complaint\`|\`suppressed\``.
 
 ## Provider capability evidence
@@ -184,7 +184,7 @@ covered by the retention below and is not treated as anonymous.
 | Hard kill with a committed row | The row survives `SIGKILL` as `PENDING` and is exported after restart (e2e E06). |
 | Relay down / restarted | Files wait in the inbox and are delivered after the relay restarts (e2e E04). |
 | Burst of confirmations | Gateway exports at most `batch-size` (20) per `poll-interval` (30 s). The worker claims at most 20 per cycle and honours `Retry-After`. Backlog is delayed, not dropped. |
-| Bounded retries | Gateway export: 5 attempts, backoff 30 s → 15 min, then `FAILED`. Relay: `PARKIO_SLACK_BIZ_MAX_ATTEMPTS` (5); 4xx permanent → DLT immediately; ambiguous timeout exhausted → `delivery_unknown`. |
+| Bounded retries | Gateway export: 5 attempts, backoff 30 s → 15 min, then `FAILED`. Relay: `PARKIO_SLACK_BIZ_MAX_ATTEMPTS` (5) with pauses of about 2 s, 14 s, 98 s and 11 minutes, then `dead` until an operator sends it again (`worker.py --requeue-dead`, [slack-biz-notifications.md](slack-biz-notifications.md#send-a-dead-event-again)); 4xx permanent → DLT immediately; ambiguous timeout exhausted → `delivery_unknown`. |
 
 Remaining limitations:
 
@@ -292,8 +292,8 @@ Added safeguards (these never delete pending work):
 - **Gateway exporter:** at `max-inbox-backlog` unconsumed files, or below `min-free-bytes`, it exports nothing. Rows stay `PENDING` **without consuming an attempt** (so they never become `FAILED` because of pressure). It increments `export_deferred_inbox_backlog` or `export_deferred_low_disk` and logs once per state change. Unit tests prove the rows stay `PENDING` with 0 attempts over repeated polls, then export after pressure is relieved.
 - **Confirmation availability:** the request path only inserts one small outbox row, inside the confirmation's own transaction and behind a savepoint. The bounds above keep the inbox and relay state from growing without limit. The only unbounded-by-count store is `PENDING` rows in the gateway DB, at ~250 B each: 1 M backlogged confirmations would be ~250 MB. If the disk is really full, PostgreSQL fails confirmations with or without this feature; `HostDiskSpace*` alerts fire long before that.
 
-Proposed alert rules (not applied; shared file, see follow-up WSN-F5):
-`parkio_waitlist_ops_outbox_pending > 100 for 30m`,
+Alert rules: `WaitlistOpsOutboxPending`, `WaitlistOpsOutboxStale` and `WaitlistOpsInboxBacklog` in
+`docker/prometheus/alerts.yml`. Still only proposed (follow-up WSN-F5):
 `increase(parkio_waitlist_ops_notifications_total{outcome=~"export_deferred_.*|export_failed|record_failed"}[1h]) > 0`.
 
 ## Civo relay deployment

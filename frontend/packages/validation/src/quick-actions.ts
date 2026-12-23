@@ -11,8 +11,10 @@ import type {
   RecentDestination,
   SavedPlace,
   SavedPlaceKind,
+  SavedPlaceNames,
   UpsertSavedPlaceRequest,
 } from '@parkio/types';
+import { savedPlaceTitle } from './saved-place-title';
 
 const DESTINATION_ORIGINS: readonly AssistantDestinationOrigin[] = [
   'SEARCH',
@@ -41,9 +43,10 @@ export function isAssistantDestinationOrigin(
   );
 }
 
-export function destinationFromSavedPlace(place: SavedPlace): Destination {
+/** `names`: what to call a home and a work place without a label of their own. */
+export function destinationFromSavedPlace(place: SavedPlace, names?: SavedPlaceNames): Destination {
   return {
-    label: place.label.trim() || defaultSavedLabel(place.kind),
+    label: savedPlaceTitle(place, names) || 'Saved',
     latitude: place.latitude,
     longitude: place.longitude,
     source: place.source,
@@ -76,12 +79,6 @@ export function destinationFromRecentDestination(recent: RecentDestination): Des
   };
 }
 
-function defaultSavedLabel(kind: SavedPlaceKind): string {
-  if (kind === 'HOME') return 'Home';
-  if (kind === 'WORK') return 'Work';
-  return 'Saved';
-}
-
 /**
  * A destination the user picked, as the body that saves it as home or work, or as a favourite
  * destination (#684): the same place fields the recent-destination confirmation sends.
@@ -102,6 +99,16 @@ export function savedPlaceBodyFromDestination(
       : null,
     subtitle: destination.subtitle ?? null,
   };
+}
+
+/**
+ * A picked suggestion, as the body that saves it as home or work. A saved place without a label of its
+ * own stays without one: the word it is shown under is the app's, not the user's. Only these two may
+ * have none; a favourite needs a label.
+ */
+export function homeOrWorkBodyFromItem(item: DestinationSearchItem): UpsertSavedPlaceRequest {
+  const body = savedPlaceBodyFromDestination(item.destination);
+  return item.labelIsDefault ? { ...body, label: '' } : body;
 }
 
 /** Wrap a Destination for the existing confirmDestination(search item) path. */

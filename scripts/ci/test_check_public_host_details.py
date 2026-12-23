@@ -5,10 +5,12 @@ from __future__ import annotations
 import codecs
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_public_host_details as check  # noqa: E402
@@ -78,6 +80,52 @@ class Allowed(unittest.TestCase):
             self.assertEqual(reasons(line), [], line)
 
 
+# Put together here, because the check reads this file too.
+AT_GMAIL = "@" + "gmail.com"
+
+
+class Mailboxes(unittest.TestCase):
+    REASON = "mailbox at a private mail provider"
+
+    def test_a_mailbox_at_a_private_provider(self):
+        for provider in ("gmail.com", "googlemail.com", "outlook.com", "outlook.com.tr", "hotmail.com", "hotmail.co.uk",
+                         "live.com", "msn.com", "icloud.com", "me.com", "yahoo.com", "yahoo.com.tr", "yandex.com.tr",
+                         "proton.me", "protonmail.com", "gmx.de", "aol.com", "mynet.com"):
+            for line in (f"### 1) TR - some.body+tag@{provider}", f"mailto:Some.Body%40{provider.upper()}?subject=x"):
+                self.assertEqual(reasons(line), [self.REASON], line)
+
+    def test_other_mail_addresses_pass(self):
+        for line in ("verify@parkio.dev", "admin@example.com", "driver@mail.example.org", "ops@notgmail.com",
+                     "team@gmail.community", "<INBOX_TR>", "https://live.com/x", "npm i @live/me.com"):
+            self.assertEqual(reasons(line), [], line)
+
+    def test_only_the_named_made_up_addresses_pass(self):
+        self.assertEqual(reasons(f'email_allowed "user{AT_GMAIL}" "ATTACKER{AT_GMAIL.upper()}"'), [])
+        self.assertEqual(reasons(f"user{AT_GMAIL} and some.body{AT_GMAIL}"), [self.REASON])
+        self.assertEqual(reasons(f"the.user{AT_GMAIL}"), [self.REASON])
+
+    def test_published_authorship_of_other_software_passes(self):
+        for line in (f'          "Maintainer": "Some Body \\u003csome.body{AT_GMAIL}\\u003e",',
+                     f"+ * Copyright (c) 2017, Some Body <some.body{AT_GMAIL}>"):
+            self.assertEqual(reasons(line), [], line)
+        self.assertEqual(reasons(f"The maintainer is some.body{AT_GMAIL}"), [self.REASON])
+
+    def test_the_whole_repository_is_searched_for_mailboxes_and_only_the_docs_for_the_rest(self):
+        with tempfile.TemporaryDirectory() as root:
+            for folder in ("docs", "services"):
+                Path(root, folder).mkdir()
+                Path(root, folder, "a.md").write_text(f"deploy@203.0.113.7\nsome.body{AT_GMAIL}\n", encoding="utf-8")
+            subprocess.run(["git", "init", "-q", root], check=True)
+            subprocess.run(["git", "-C", root, "add", "docs", "services"], check=True, capture_output=True)
+            output = io.StringIO()
+            with mock.patch.object(check, "ROOT", Path(root)), contextlib.redirect_stdout(output):
+                self.assertEqual(check.main([]), 1)
+        found = [line.strip() for line in output.getvalue().splitlines()[1:]]
+        self.assertEqual(found, ["docs/a.md:1: login at a raw IP address", f"docs/a.md:2: {self.REASON}",
+                                 f"services/a.md:2: {self.REASON}"])
+        self.assertNotIn("some.body", output.getvalue())
+
+
 class Report(unittest.TestCase):
     def test_the_report_names_file_and_line_but_not_the_value(self):
         with tempfile.TemporaryDirectory() as root:
@@ -101,6 +149,24 @@ class Report(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(check.main([str(path)]), 1, name)
 
+    def test_utf16_text_under_docs_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            data = {"docs/bom.md": codecs.BOM_UTF16_LE + "Plan\n".encode("utf-16-le"),
+                    "docs/no-bom.md": "Plan\n".encode("utf-16-le"),
+                    "docs/utf-8.md": "Plan: İzmir\n".encode("utf-8"),
+                    "docs/picture.png": b"\x89PNG\0\1\2\3\4",
+                    "agent-tools/evidence.txt": codecs.BOM_UTF16_LE + "Plan\n".encode("utf-16-le")}
+            for name, content in data.items():
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_bytes(content)
+            output = io.StringIO()
+            with mock.patch.object(check, "ROOT", root), contextlib.redirect_stdout(output):
+                self.assertEqual(check.main([str(root / name) for name in data]), 1)
+        refused = [line.strip() for line in output.getvalue().splitlines() if "UTF-16" in line]
+        self.assertEqual(refused, ["docs/bom.md: UTF-16 text, save it as UTF-8",
+                                   "docs/no-bom.md: UTF-16 text, save it as UTF-8"])
+
     def test_binary_files_are_skipped(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root, "blob.bin")
@@ -110,7 +176,7 @@ class Report(unittest.TestCase):
 
 
 class Repository(unittest.TestCase):
-    def test_the_tracked_docs_and_agent_tools_pass(self):
+    def test_the_tracked_files_pass(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check.main([]), 0)
 

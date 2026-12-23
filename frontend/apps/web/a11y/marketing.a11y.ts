@@ -15,7 +15,7 @@ const PAGES: { name: string; path: string; lang?: string; footer?: boolean }[] =
   { name: 'terms', path: '/terms/', lang: 'en', footer: true },
   { name: 'waitlist-confirm', path: '/waitlist/confirm/?token=a11y-confirm-token' },
   { name: 'waitlist-unsubscribe', path: '/waitlist/unsubscribe/?token=a11y-withdraw-token' },
-  { name: 'not-found', path: '/404.html', lang: 'en' },
+  { name: 'not-found', path: '/404.html', lang: 'tr' },
 ];
 
 async function installMocks(page: Page, locale: Locale, external: string[]) {

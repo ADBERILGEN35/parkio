@@ -78,7 +78,7 @@ export function SessionRestorePendingPage({ exploreLink = false }: { readonly ex
     <main className="flex min-h-screen flex-col items-center justify-center gap-lg bg-background px-md py-xl text-on-background">
       <Surface level="card" className="w-full max-w-md p-lg text-center">
         <span className="mx-auto mb-md flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Icon name="cloud_sync" className="text-[32px] leading-none" />
+          <Icon name="cloud_sync" className="text-[2rem] leading-none" />
         </span>
         <h1
           ref={headingRef}
@@ -94,7 +94,7 @@ export function SessionRestorePendingPage({ exploreLink = false }: { readonly ex
         </p>
         <div className="mt-lg flex flex-wrap justify-center gap-sm">
           <Button onClick={onRetry} aria-disabled={busy !== null || undefined} className={BUSY_CLASSES}>
-            <Icon name="refresh" className="text-[16px] leading-none" />
+            <Icon name="refresh" className="text-[1rem] leading-none" />
             {busy === 'retrying' ? t('auth:restorePending.retrying') : t('common:actions.retry')}
           </Button>
           <Button

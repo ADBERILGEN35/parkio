@@ -92,7 +92,11 @@ public class MunicipalFacilityIngestWriter {
             Instant fetchedAt) {
         var upserted = facilities.upsert(sourceId, facility, fetchedAt);
         links.upsert(upserted.id(), sourceId, facility, fetchedAt);
-        provenance.applyOsmIngest(upserted.id(), facility, osmNameTagPresent, fetchedAt);
+        if (upserted.showsThisSource()) {
+            provenance.applyOsmIngest(upserted.id(), facility, osmNameTagPresent, fetchedAt);
+        } else {
+            provenance.withdrawOsmIngest(upserted.id(), facility, fetchedAt);
+        }
         return new FacilityPersistResult(
                 upserted.id(), upserted.inserted(), upserted.changed(), false);
     }

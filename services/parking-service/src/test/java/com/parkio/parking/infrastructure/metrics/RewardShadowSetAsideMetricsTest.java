@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.infrastructure.persistence.RewardShadowAttemptsAdapter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.lang.ref.Reference;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -38,7 +39,8 @@ class RewardShadowSetAsideMetricsTest {
         RewardShadowAttemptsAdapter attempts = mock(RewardShadowAttemptsAdapter.class);
         when(attempts.countSetAside()).thenReturn(3L, 0L);
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
-        new RewardShadowSetAsideMetrics(registry, attempts, clock);
+        // Micrometer holds the source of a gauge weakly, so it must stay reachable until the last read.
+        RewardShadowSetAsideMetrics metrics = new RewardShadowSetAsideMetrics(registry, attempts, clock);
 
         assertThat(registry.get(RewardShadowSetAsideMetrics.GAUGE).gauge().value()).isEqualTo(3.0);
         now.set(now.get().plusSeconds(59));
@@ -46,5 +48,6 @@ class RewardShadowSetAsideMetricsTest {
         now.set(now.get().plusSeconds(1));
         assertThat(registry.get(RewardShadowSetAsideMetrics.GAUGE).gauge().value()).isZero();
         verify(attempts, times(2)).countSetAside();
+        Reference.reachabilityFence(metrics);
     }
 }

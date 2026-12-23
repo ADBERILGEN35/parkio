@@ -63,11 +63,6 @@
       "title": "Moderator note",
       "aria": "Moderator note"
     },
-    "confidence": {
-      "title": "AI confidence",
-      "aria": "AI confidence (supporting information)",
-      "supporting": "Supporting information only — does not replace the decision."
-    },
     "technical": {
       "title": "Technical details",
       "provider": "Provider",
@@ -95,10 +90,10 @@
     "notListed": "Not shown on the map",
     "lifetimeEnded": "Ended",
     "lessThanMinuteLeft": "Less than a minute left",
+    "refreshFailed": "Couldn't refresh this page. It may be out of date.",
     "reviewFailedTitle": "Review could not be completed",
     "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
     "parkingContext": "Parking context",
-    "confidence": "Confidence",
     "lastUpdated": "Last updated",
     "created": "Created",
     "photoExpires": "The photo link expires at {{time}}. If the image stops loading, refresh this page.",
@@ -109,13 +104,12 @@
     "reporting": "Reporting…",
     "claimSuccess": "You're parked here. Spot marked filled for everyone.",
     "expiresAt": "expires {{time}}",
+    "endedAt": "ended {{time}}",
     "confidenceValue": "Confidence {{score}}",
     "verifications_one": "{{count}} verification",
     "verifications_other": "{{count}} verifications",
     "filledReports_one": "{{count}} filled report",
     "filledReports_other": "{{count}} filled reports",
-    "verificationsLabel": "Verifications",
-    "filledReportsLabel": "Filled reports",
     "suitableFor": "Suitable for",
     "loadingPhoto": "Loading photo",
     "photoUnavailable": "Photo unavailable",
@@ -125,6 +119,7 @@
     "photoAlt": "Parking spot",
     "refreshing": "Refreshing…",
     "refreshPhoto": "Refresh photo link",
+    "photoRefreshFailed": "Couldn't refresh the photo link.",
     "address": "Address",
     "description": "Description",
     "coordinates": "Coordinates",
@@ -133,8 +128,6 @@
     "vehicleSuitability": "Vehicle suitability",
     "communitySignal": "Community signal",
     "communitySignalDesc": "Summary from this spot's record — not a full verification history.",
-    "verificationCount": "Verification count",
-    "filledReportCount": "Filled report count",
     "freshnessNote": "Freshness shows when the record was last updated.",
     "location": "Location",
     "locationDesc": "Spot coordinates on the map — tap markers on the main map to browse nearby.",
@@ -198,7 +191,8 @@
     "pendingReviewNote": "Waiting for a moderator; your spot appears on the map once it is approved.",
     "activeNote": "On the map; other drivers can see it.",
     "verifiedNote": "On the map; another driver confirmed that it is available.",
-    "suspiciousNote": "Drivers reported a problem with this spot. After one report it stays on the map with a warning; after two it leaves the map.",
+    "suspiciousNote": "A problem was reported with this spot. After one report it stays on the map with a warning; after two it leaves the map.",
+    "suspiciousRemovedNote": "A problem was reported with this spot; it is no longer on the map.",
     "filledNote": "This spot is taken now; it is no longer on the map."
   },
   "reports": {
@@ -271,8 +265,8 @@
     "loadingProgress": "Loading your progress…",
     "currentLevelLabel": "Current level",
     "levelNumber": "Level {{level}}",
-    "totalPointsValue_one": "{{count}} total point",
-    "totalPointsValue_other": "{{count}} total points",
+    "totalPointsValue_one": "{{points}} total point",
+    "totalPointsValue_other": "{{points}} total points",
     "maxLevelReached": "Max level reached",
     "ptsToLevel": "{{points}} pts to level {{level}}",
     "totalPoints": "Total points",
@@ -404,13 +398,13 @@
           "body": "Your parking spot was rejected by a moderator."
         },
         "spotRejectedPenalty": {
-          "points_one": "{{count}} point was deducted for it.",
-          "points_other": "{{count}} points were deducted for it."
+          "points_one": "{{points}} point was deducted for it.",
+          "points_other": "{{points}} points were deducted for it."
         },
         "moderationPenalty": {
           "title": "Moderation decision",
-          "points_one": "{{count}} point was deducted.",
-          "points_other": "{{count}} points were deducted."
+          "points_one": "{{points}} point was deducted.",
+          "points_other": "{{points}} points were deducted."
         }
       },
       "system": {
@@ -427,8 +421,8 @@
           }
         },
         "appealAccepted": {
-          "points_one": "{{count}} point was given back.",
-          "points_other": "{{count}} points were given back."
+          "points_one": "{{points}} point was given back.",
+          "points_other": "{{points}} points were given back."
         },
         "appealAcceptedNotRestored": {
           "body": "Your appeal was accepted and the suspension decision was reversed.",
@@ -453,8 +447,8 @@
         "spotClaimUndone": {
           "title": "Your spot is listed again",
           "body": "The driver who claimed your spot took the claim back, so your spot is listed again.",
-          "points_one": "The {{count}} point you earned for that claim was taken back.",
-          "points_other": "The {{count}} points you earned for that claim were taken back."
+          "points_one": "The {{points}} point you earned for that claim was taken back.",
+          "points_other": "The {{points}} points you earned for that claim were taken back."
         },
         "spotReviewFailed": {
           "title": "Your spot could not be reviewed",

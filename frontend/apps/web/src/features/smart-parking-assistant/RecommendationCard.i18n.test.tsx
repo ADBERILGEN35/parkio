@@ -21,9 +21,13 @@ const municipal: ParkingCandidate = {
   longitude: 27.13,
   distanceMeters: 240,
   baselineOrder: 0,
-  sourceLabel: 'İZUM',
+  sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
   availability: { kind: 'MUNICIPAL', freshness: 'UNAVAILABLE' },
   reasons: [],
+};
+const fromOsm: ParkingCandidate = {
+  ...municipal,
+  sourceLabel: 'OpenStreetMap contributors / Geofabrik GmbH',
 };
 const community: ParkingCandidate = {
   ...municipal,
@@ -48,11 +52,28 @@ describe('RecommendationCard texts', () => {
     [municipal, 'unknown', 'Belediye otoparkı'],
     [municipal, 'on street', 'Cadde üzeri otopark'],
     [municipal, 'off street', 'Otopark'],
+    [fromOsm, 'Municipal facility', 'Otopark'],
+    [fromOsm, 'unknown', 'Otopark'],
+    [fromOsm, 'on street', 'Cadde üzeri otopark'],
   ])('translates the placeholder title of $channel: %s', async (candidate, placeholder, shown) => {
     await withLocale('tr');
     renderCard({ ...candidate, title: placeholder });
     expect(title()).toBe(shown);
     expect(screen.queryByText(placeholder)).not.toBeInTheDocument();
+  });
+
+  // As the card of the same car park says it (LK-26).
+  it.each([
+    ['a municipality', municipal, 'Belediye'],
+    // The server writes this one with the Turkish İ.
+    ['İZELMAN', { ...municipal, sourceLabel: 'İZELMAN A.Ş.' }, 'Belediye'],
+    ['OpenStreetMap alone', fromOsm, 'Otopark'],
+    ['a driver', community, 'Topluluk'],
+  ])('says where a recommendation known from %s belongs', async (_, candidate, chip) => {
+    await withLocale('tr');
+    renderCard({ ...candidate, title: 'Konak' });
+    const chips = ['Belediye', 'Otopark', 'Topluluk'].filter((text) => screen.queryByText(text));
+    expect(chips).toEqual([chip]);
   });
 
   it('keeps a real name, and saves the parked car under the name the card shows', async () => {
