@@ -132,7 +132,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Reset password | `POST /auth/reset-password` 🍪 | `{token, newPassword}` → void |
 | Change password | `POST /auth/change-password` 🍪 | `{currentPassword, newPassword}` → void |
 | Current identity | `GET /auth/me` | → `User` |
-| Delete account | `DELETE /account` | `{password}` → `202 {erasureRequestId, status}`; ends every session (leaves the browser's refresh cookie for `logout` to drop); a wrong password is `400 CURRENT_PASSWORD_INCORRECT`; `403 ACCOUNT_ERASURE_DISABLED` while the server switch is off (the default) |
+| Delete account | `DELETE /account` | `{password}` → `202 {erasureRequestId, status}`; ends every session (leaves the browser's refresh cookie for `logout` to drop); a wrong password is `400 CURRENT_PASSWORD_INCORRECT`; `409 LAST_SUPER_ADMIN` for the last active SUPER_ADMIN; `409 CONFLICT` if the password was changed meanwhile; `403 ACCOUNT_ERASURE_DISABLED` while the server switch is off (the default) |
 | Deletion status | `GET /account/deletion-status` | → `{erasureRequestId, status}`, `status` is `NONE` when nothing was requested; `403 ACCOUNT_ERASURE_DISABLED` while the switch is off |
 
 ### Parking

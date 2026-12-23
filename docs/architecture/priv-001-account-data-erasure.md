@@ -13,7 +13,8 @@ Completed erasures are never reversed.
 
 `ACTIVE` → `ERASURE_IN_PROGRESS` (login blocked, refresh revoked, session epoch
 bumped) → `ERASED` (email replaced with `erased-{uuid}@invalid.localhost`,
-password randomized) after **all** participant acks.
+password randomized) after **all** participant acks. A deletion that an operator starts for somebody who asks by
+e-mail also begins at `PENDING_VERIFICATION`, `SUSPENDED` or `BANNED`.
 
 After the erasure request commits, auth-service also removes the account's login-throttle state from
 Redis (failure counters, waits and known-client markers; CL-F15 v2, `docs/architecture/login-throttling.md`),
@@ -37,6 +38,10 @@ Coordinator: **auth-service**. It does not write other service databases.
   does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
   naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
+- The last active SUPER_ADMIN is refused (`409 LAST_SUPER_ADMIN`), as for a suspension or a role change
+- No endpoint for an administrator. For somebody who asks by e-mail and cannot sign in, an operator runs a one-shot
+  command on the host; it starts the same deletion without the password check, needs the same switch and takes the id and the stored address
+  ([account-deletion-by-email.md](../operations/account-deletion-by-email.md))
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
