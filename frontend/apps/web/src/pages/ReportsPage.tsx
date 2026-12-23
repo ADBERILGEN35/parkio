@@ -57,8 +57,9 @@ export function ReportsPage() {
   const reportsPending = useMyReportsQuery().isPending;
   useEffect(() => {
     const appeal = appealRef.current;
-    if (reportsPending || !appeal || document.activeElement !== appeal) return;
-    appeal.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    const focused = document.activeElement;
+    if (reportsPending || !focused || !appeal?.contains(focused)) return;
+    focused.scrollIntoView?.({ block: focused === appeal ? 'start' : 'nearest', behavior: 'smooth' });
   }, [reportsPending]);
 
   return (

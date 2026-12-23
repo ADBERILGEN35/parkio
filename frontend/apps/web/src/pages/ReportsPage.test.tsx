@@ -400,8 +400,10 @@ describe('ReportsPage', () => {
   /** Records what is scrolled to, and holds the answer to `path` back until it is let go. */
   function holdRead(path: string, answer: object[]) {
     const scrolled: Element[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
+    const blocks: unknown[] = [];
+    Element.prototype.scrollIntoView = function (this: Element, options) {
       scrolled.push(this);
+      blocks.push(typeof options === 'object' ? options.block : options);
     };
     onTestFinished(() => {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
@@ -414,7 +416,7 @@ describe('ReportsPage', () => {
         return HttpResponse.json(answer);
       }),
     );
-    return { scrolled, release };
+    return { scrolled, blocks, release };
   }
 
   it.each([
@@ -440,11 +442,12 @@ describe('ReportsPage', () => {
   });
 
   it.each([
-    ['comes back to the appeal', true],
-    ['stays where the user has gone', false],
-  ])('%s when the reports above it arrive last', async (_what, stays) => {
+    ['comes back to the appeal', 'card'],
+    ['comes back to the note the user has gone on to', 'note'],
+    ['stays where the user has gone', 'list'],
+  ])('%s when the reports above it arrive last', async (_what, focused) => {
     useReportsHandlers([], [appealableDecision]);
-    const { scrolled, release } = holdRead('/moderation/reports/me', [report]);
+    const { scrolled, blocks, release } = holdRead('/moderation/reports/me', [report]);
     renderWithProviders(<ReportsPage />, {
       authRoles: ['USER'],
       initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
@@ -453,10 +456,13 @@ describe('ReportsPage', () => {
     await waitFor(() => expect(card).toHaveFocus());
     expect(scrolled).toEqual([card]);
 
-    if (!stays) screen.getByRole('button', { name: 'Appeal this decision' }).focus();
+    const note = screen.getByLabelText(/Why should this decision be reconsidered/);
+    if (focused === 'note') note.focus();
+    if (focused === 'list') screen.getByRole('button', { name: 'Appeal this decision' }).focus();
     release();
     await screen.findByText('Fake photo');
-    expect(scrolled).toEqual(stays ? [card, card] : [card]);
+    expect(scrolled.slice(1)).toEqual({ card: [card], note: [note], list: [] }[focused]);
+    expect(blocks.slice(1)).toEqual({ card: ['start'], note: ['nearest'], list: [] }[focused]);
   });
 
   it('follows the address to the decision of the next notification, once', async () => {
