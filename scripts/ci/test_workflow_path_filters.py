@@ -93,6 +93,11 @@ def scope(workflow, step="scope"):
     return lambda path: bool(counted.search(path)) and not ignored.search(path)
 
 
+def paths_of(workflow, event="pull_request"):
+    triggers = WORKFLOWS[workflow].get("on", WORKFLOWS[workflow].get(True))  # YAML 1.1 reads the key `on` as true
+    return triggers[event]["paths"]
+
+
 def required(*changed):
     return set(ci_gate.required_checks(WORKFLOWS, POLICY, "api", list(changed))[0])
 
@@ -141,14 +146,54 @@ class StackFilters(PathFilterTest):
             for known in ("docker/docker-compose.apps.yml", "docker/prometheus/alerts.yml", "scripts/ci/gradle_ro_dep_cache.py",
                           "docker/grafana/provisioning/dashboards/dashboards.yml", "services/auth-service/Dockerfile"):
                 self.assertIn(known, found)
-            paths = ci_gate.pull_request_trigger(WORKFLOWS[stack])["paths"]
             for file, names in found.items():
                 # What only a Dockerfile names is a source of its image (LEFT_OUT, gradlew).
-                if not ci_gate.filter_matches(file, paths) and not all(DOCKERFILE.search(name) for name in names):
+                if not ci_gate.filter_matches(file, paths_of(stack)) and not all(DOCKERFILE.search(name) for name in names):
                     missed.setdefault(file, set()).update(names)
         self.assertEqual({file: names for file, names in missed.items() if file not in self.LEFT_OUT}, {},
                          "named by a stack: list it in the pull_request paths, or here with the reason")
         self.assertEqual(sorted(missed), sorted(self.LEFT_OUT))
+
+
+class AlertingFilters(PathFilterTest):
+    """The configuration checks (12 minutes) and the delivery proof (13), which has a workflow of its own."""
+
+    CHECKS, DELIVERY = "observability-validation.yml", "alerting-delivery.yml"
+    # What these scripts name under docs/ is a link in a message, an alert or a docstring, or the folder they write to.
+    LINKS = {"scripts/alertmanager_slack_preview.py", "scripts/lib/deploy-common.sh", "scripts/lib/disk-space.sh",
+             "scripts/lib/parking-session-smoke-config.cjs", "scripts/lib/prod-nonroot-volume-gate.sh",
+             "scripts/lib/recovery_evidence_bundle.py", "scripts/ops/verify-real-e2e-accounts.sh",
+             "scripts/preflight-hosted-beta.sh", "scripts/test-alertmanager-slack-render.sh",
+             "scripts/test_alertmanager_presentation.py"}
+
+    def test_a_document_that_no_step_opens_starts_neither(self):
+        for path in ("docs/operations/alerting.md", "docs/operations/new.md", "docs/architecture/production-readiness.md"):
+            with self.subTest(path=path):
+                self.assertEqual(required(path) & {self.CHECKS, self.DELIVERY}, set())
+
+    def test_every_document_the_checks_open_starts_them(self):
+        found = {file: names - self.LINKS for file, names in reads(self.CHECKS).items() if file.startswith("docs/")}
+        self.assertTrue(found["docs/operations/wp-06-01-operational-readiness-production-governance.md"])
+        missed = {file: names for file, names in found.items()
+                  if names and not ci_gate.filter_matches(file, paths_of(self.CHECKS))}
+        self.assertEqual(missed, {}, "named by the checks: list it in both paths, or its script in LINKS")
+
+    def test_every_file_the_delivery_proof_names_starts_it(self):
+        found = reads(self.DELIVERY)
+        self.assertLessEqual({"docker/prometheus/alerts.yml", "docker/alertmanager/render-config.sh",
+                              "docker/docker-compose.alerting-acceptance.yml", "scripts/alerting-acceptance-receiver.py"},
+                             found.keys())
+        missed = {file: names for file, names in found.items() if not ci_gate.filter_matches(file, paths_of(self.DELIVERY))}
+        self.assertEqual(missed, {}, "named by the delivery proof: list it in both paths")
+
+    def test_a_change_of_an_alerting_workflow_starts_the_checks(self):
+        # Their step scripts/test_alerting_workflow_safety.py reads all three.
+        for workflow in (self.CHECKS, self.DELIVERY, "alerting-operator-acceptance.yml"):
+            self.assertIn(self.CHECKS, required(f".github/workflows/{workflow}"), workflow)
+
+    def test_a_push_and_a_pull_request_start_them_alike(self):
+        for workflow in (self.CHECKS, self.DELIVERY):
+            self.assertEqual(paths_of(workflow, "push"), paths_of(workflow), workflow)
 
 
 class IntegrationScope(PathFilterTest):
@@ -216,9 +261,8 @@ class WebScope(PathFilterTest):
                          "read by web tests: PATH_REGEX and the push paths in frontend-ci.yml must match it")
 
     def test_a_push_and_a_pull_request_have_the_same_scope(self):
-        push = WORKFLOWS["frontend-ci.yml"].get("on", WORKFLOWS["frontend-ci.yml"].get(True))["push"]["paths"]
         for path in (*FILES, "frontend/new", "web/marketing/new"):
-            self.assertEqual(ci_gate.filter_matches(path, push), self.IN_SCOPE(path), path)
+            self.assertEqual(ci_gate.filter_matches(path, paths_of("frontend-ci.yml", "push")), self.IN_SCOPE(path), path)
 
 
 if __name__ == "__main__":
