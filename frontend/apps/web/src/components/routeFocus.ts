@@ -111,8 +111,11 @@ export function focusRouteTarget() {
   let origin: Element | null =
     document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   let focused: { element: HTMLElement; rank: number } | null = null;
+  let taking = false;
   const take = (target: { element: HTMLElement; rank: number }) => {
+    taking = true;
     focusTarget(target.element);
+    taking = false;
     if (document.activeElement !== target.element) return;
     focused = target;
     origin = null;
@@ -137,14 +140,21 @@ export function focusRouteTarget() {
     }
     if (target) take(target);
   });
+  // Noticed at once, not only at the next change: a button may go away with the press on it, and the
+  // focus it loses is then not the loading page's.
+  const stopElsewhere = (event: FocusEvent) => {
+    if (!taking && event.target !== origin && event.target !== focused?.element) stop();
+  };
   const timer = window.setTimeout(() => stop(), FOLLOW_LOADING_PAGE_MS);
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(timer);
     document.removeEventListener('pointerdown', stop, true);
+    document.removeEventListener('focusin', stopElsewhere);
     if (stopFollowing === stop) stopFollowing = null;
   };
   observer.observe(document.body, { childList: true, subtree: true });
   document.addEventListener('pointerdown', stop, true);
+  document.addEventListener('focusin', stopElsewhere);
   stopFollowing = stop;
 }
