@@ -391,6 +391,10 @@ async function checkMount() {
     }
 
     const loginMount = await waitForRootMount(page);
+    // The page shows a loading state first and the form a moment later.
+    if (loginMount.mounted) {
+      await page.locator('input').first().waitFor({ state: 'visible', timeout: rootMountTimeoutMs }).catch(() => {});
+    }
     const rootChildren = loginMount.rootChildren;
     const textLength = (await page.locator('body').innerText()).trim().length;
     const inputCount = await page.locator('input').count();

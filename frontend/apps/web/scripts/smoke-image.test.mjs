@@ -17,9 +17,14 @@ function command(file, args, options = {}) {
 }
 
 function fixtureSource(scenario) {
-  const bootstrap = scenario === 'white-screen'
-    ? `throw new Error("fixture module-evaluation failure ${placeholder}")`
-    : `document.getElementById("root").innerHTML="<main>Login<label>Email<input></label></main>"`;
+  const form = `document.getElementById("root").innerHTML="<main>Login<label>Email<input></label></main>"`;
+  const loading = `document.getElementById("root").innerHTML="<main>Loading</main>"`;
+  // Like the real page: a loading state first, and the form a moment later.
+  const bootstrap = {
+    'white-screen': `throw new Error("fixture module-evaluation failure ${placeholder}")`,
+    'login-form-late': `${loading};setTimeout(() => { ${form} }, 1000)`,
+    'login-form-never': loading,
+  }[scenario] ?? form;
   // Like the real page in an `on` build: the worker is registered once the app has started. The
   // page of an `off` or `unregister` build registers nothing.
   const registers = !['service-worker-not-registered', 'mode-unset', 'unregister-build'].includes(scenario);
@@ -193,6 +198,8 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['empty-key', false, /VITE_MAPTILER_KEY is EMPTY/],
     ['wrong-app-env', false, /build-arg wiring is wrong/],
     ['white-screen', false, /SPA white-screen|uncaught page error/],
+    ['login-form-late', true, /inputs=1 .*\n(?:.*\n)*smoke-image: OK/],
+    ['login-form-never', false, /login page rendered no input fields/],
     ['explore-without-cache-policy', false, /\/explore must be served with Cache-Control: no-cache/],
     ['untyped-manifest', false, /\/manifest\.webmanifest must be application\/manifest\+json/],
     ['query-in-access-log', false, /access log must not record the query string or the referrer/],
