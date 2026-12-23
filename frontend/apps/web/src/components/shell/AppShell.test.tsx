@@ -68,6 +68,7 @@ function renderShell(initialEntry = '/map') {
         <Route path="/upload" element={<div>Upload page stub</div>} />
         <Route path="/notifications" element={<div>Notifications page stub</div>} />
         <Route path="/moderation" element={<div>Moderation dashboard stub</div>} />
+        <Route path="/admin/*" element={<div>Admin page stub</div>} />
       </Route>
     </Routes>,
     { initialEntries: [initialEntry], runtime },
@@ -427,6 +428,26 @@ describe('AppShell navigation', () => {
     const desktopHeader = home.closest('header');
     expect(desktopHeader).not.toBeNull();
     expect(within(desktopHeader!).getByRole('link', { name: 'Admin' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/admin', 'Admin'],
+    ['/admin/users/42', 'Admin'],
+    ['/admin/moderation', 'Moderation'],
+  ])('marks one staff link as the current page at %s', (path, current) => {
+    useNavHandlers();
+    resetAuth(runtime);
+    signInAs(runtime, ['ADMIN']);
+    renderShell(path);
+
+    const desktopHeader = screen.getByRole('link', { name: 'Parkio home' }).closest('header')!;
+    const marked = ['Admin', 'Moderation'].filter((name) => {
+      const link = within(desktopHeader).getByRole('link', { name });
+      const announced = link.getAttribute('aria-current') === 'page';
+      expect(link.className.includes('font-bold')).toBe(announced);
+      return announced;
+    });
+    expect(marked).toEqual([current]);
   });
 
   it('hides analytics in desktop navigation for moderators', () => {
