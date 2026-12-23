@@ -36,6 +36,7 @@ const mapRenders = vi.hoisted(
       frameRevision?: string;
       framePoints?: Array<{ lat: number; lng: number }>;
       frameEnabled?: boolean;
+      frameMaxZoom?: number;
       showFloatingControls?: boolean;
       tileNoticeTarget?: HTMLElement | null;
       municipalFreshnessClock?: { nowMs: number; receivedAtMs: number };
@@ -72,7 +73,12 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     center: { lat: number; lng: number };
     zoom?: number;
     recenterRequest?: number;
-    discoveryFrame?: { revision: string; points: Array<{ lat: number; lng: number }>; enabled: boolean };
+    discoveryFrame?: {
+      revision: string;
+      points: Array<{ lat: number; lng: number }>;
+      enabled: boolean;
+      maxZoom?: number;
+    };
     municipalFacilities: Array<{ id: string; displayName: string | null; latitude: number; longitude: number }>;
     onSelectMunicipalFacility?: (id: string | null) => void;
     onLocate?: () => void;
@@ -96,6 +102,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
       frameRevision: discoveryFrame?.revision,
       framePoints: discoveryFrame?.points,
       frameEnabled: discoveryFrame?.enabled,
+      frameMaxZoom: discoveryFrame?.maxZoom,
       showFloatingControls,
       tileNoticeTarget,
       municipalFreshnessClock,
@@ -781,7 +788,7 @@ describe('PublicExplorePage', () => {
     await userEvent.click(screen.getByTestId('map-floating-locate'));
 
     await waitFor(() => expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 }));
-    expect(mapRenders.at(-1)?.zoom).toBe(zoom);
+    expect(mapRenders.at(-1)).toMatchObject({ zoom, frameMaxZoom: zoom });
     const feedback = screen.queryByTestId('public-explore-location-feedback');
     if (!said) {
       expect(feedback).not.toBeInTheDocument();
@@ -795,6 +802,7 @@ describe('PublicExplorePage', () => {
     await userEvent.click(screen.getByTestId('user-drags-map'));
     await userEvent.click(await screen.findByTestId('public-explore-search-area'));
     expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
+    expect(mapRenders.at(-1)?.frameMaxZoom).toBeUndefined();
   });
 
   it('goes back to an approximate position at city level when the destination is cleared (WM-22)', async () => {
@@ -821,7 +829,7 @@ describe('PublicExplorePage', () => {
 
     await userEvent.click(screen.getByTestId('place-search-clear'));
 
-    expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.45, lng: 27.2 }, zoom: 12 });
+    expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.45, lng: 27.2 }, zoom: 12, frameMaxZoom: 12 });
   });
 
   describe('while locate waits for its answer (WM-2)', () => {
@@ -879,6 +887,74 @@ describe('PublicExplorePage', () => {
       await answer.fix();
       expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
       expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('');
+    });
+
+    it('leaves the text and the list of a search the visitor is typing when the position comes', async () => {
+      const answer = await pressLocateAndWait();
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum');
+      await screen.findByRole('option', { name: /Forum Bornova/ });
+
+      await answer.fix();
+
+      expect(field).toHaveValue('Forum');
+      expect(field).toHaveFocus();
+      expect(screen.getByRole('option', { name: /Forum Bornova/ })).toBeInTheDocument();
+    });
+
+    it('takes the answer of a text typed before the button and searched after it', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum');
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.type(field, '{Enter}');
+
+      await answer.fix();
+      expect(field).toHaveValue('Forum');
+      answerSearch();
+
+      expect(await screen.findByTestId('destination-marker')).toHaveTextContent('Forum');
+    });
+
+    it('takes the single answer of a search typed after the button was pressed, also after the position', async () => {
+      const answer = await pressLocateAndWait();
+      let answerSearch: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answerSearch = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/geocoding/search`, async () => {
+          await held;
+          return HttpResponse.json({
+            results: [{ id: 'd', displayName: 'Forum', primary: 'Forum', secondary: 'İzmir', lat: 38.46, lng: 27.22 }],
+          });
+        }),
+      );
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum{Enter}');
+
+      await answer.fix();
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.45, lng: 27.2 });
+      expect(field).toHaveValue('Forum');
+      expect(field).toHaveFocus();
+
+      answerSearch();
+      expect(await screen.findByTestId('destination-marker')).toHaveTextContent('Forum');
+      expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
     });
 
     it('drops the single answer of a search typed before the button was pressed (WM-17)', async () => {
@@ -1673,6 +1749,27 @@ describe('PublicExplorePage', () => {
       // Back where the page had put the map: nothing new to search.
       await user.click(screen.getByTestId('user-nudges-map'));
       expect(screen.queryByTestId('public-explore-search-area')).not.toBeInTheDocument();
+    });
+
+    it('keeps the offer when the answer awaited meanwhile is empty and moves nothing', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [], municipalHiddenCount: 0 }));
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await userEvent.click(await screen.findByTestId('user-drags-map'));
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
+
+      answer();
+
+      expect(await screen.findByTestId('public-explore-empty')).toBeInTheDocument();
+      expect(screen.getByTestId('public-explore-search-area')).toBeInTheDocument();
     });
 
     it('moves the keyboard to the results of the area', async () => {

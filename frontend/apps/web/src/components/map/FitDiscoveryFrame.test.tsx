@@ -46,6 +46,15 @@ describe('FitDiscoveryFrame', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
   });
 
+  it('comes no closer than the page allows, a street unless it says otherwise', () => {
+    const { rerender } = render(frame());
+    expect(fakeMap.fitBounds.mock.calls[0]![1]).toMatchObject({ maxZoom: 15 });
+
+    rerender(frame({ revision: 'r2', maxZoom: 12 }));
+    act(() => void vi.advanceTimersByTime(100));
+    expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({ maxZoom: 12 });
+  });
+
   it('frames once per discovery response', () => {
     const { rerender } = render(frame());
     act(() => void vi.advanceTimersByTime(100));

@@ -622,10 +622,11 @@ describe('NearbySpotsMap', () => {
         act(() => vi.runAllTimers());
         camera.fitBounds.mockClear();
 
-        act(() => change({ discoveryFrame: { ...frame, revision: 'second' } }));
+        act(() => change({ discoveryFrame: { ...frame, revision: 'second', maxZoom: 12 } }));
         act(() => vi.runAllTimers());
 
         expect(camera.fitBounds).toHaveBeenCalledTimes(1);
+        expect(camera.fitBounds.mock.calls[0]![1]).toMatchObject({ maxZoom: 12 });
       });
 
       it('goes on to the place the map was flying to when the button was pressed', () => {

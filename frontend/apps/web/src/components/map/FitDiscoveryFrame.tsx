@@ -28,6 +28,8 @@ export interface FitDiscoveryFrameProps {
   revision: string;
   /** When false, skip framing (e.g. while a fetch is in flight). */
   enabled: boolean;
+  /** The closest the frame may come: a street, or the city for an anchor known only roughly. */
+  maxZoom?: number;
   /** The revision a map made anew needs no frame for, as in `Recenter`. */
   answered?: string | null;
   /**
@@ -48,6 +50,7 @@ export function FitDiscoveryFrame({
   points,
   revision,
   enabled,
+  maxZoom = MAX_FIT_ZOOM,
   answered = null,
   topOverlayRef,
 }: FitDiscoveryFrameProps) {
@@ -71,11 +74,11 @@ export function FitDiscoveryFrame({
   }, [map]);
 
   const fit = useCallback((target: MapRef, bounds: LngLatBounds, top: number, duration: number) => {
-    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom: MAX_FIT_ZOOM, duration });
+    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom, duration });
     frameRef.current = { bounds, top };
     // The camera reports the start of this move before fitBounds returns.
     movedRef.current = false;
-  }, []);
+  }, [maxZoom]);
 
   useEffect(() => {
     if (!map || !enabled || points.length === 0) return;

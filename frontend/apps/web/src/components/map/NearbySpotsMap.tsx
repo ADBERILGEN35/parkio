@@ -781,6 +781,7 @@ export function NearbySpotsMap({
             points={discoveryFrame.points}
             revision={discoveryFrame.revision}
             enabled={discoveryFrame.enabled !== false}
+            maxZoom={discoveryFrame.maxZoom}
             answered={kept?.frame}
             topOverlayRef={topOverlayRef}
           />

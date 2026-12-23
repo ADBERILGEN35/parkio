@@ -25,6 +25,7 @@ import {
 } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
 import { withFailedStylesheets } from '@/lib/chunkReload';
+import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import {
   publicExploreAnswerTime,
@@ -64,11 +65,6 @@ const GEO_FEEDBACK_KEYS = {
 } as const satisfies Record<BrowserGeolocationFailure, string>;
 /** The markers of a map whose style never loaded: none (stable, so the map's memoised layers do not churn). */
 const NO_MAP_FACILITIES: MunicipalFacility[] = [];
-
-/** The focused button left the page, and the user has not gone on to anything else. */
-function focusIsLost(): boolean {
-  return document.activeElement === null || document.activeElement === document.body;
-}
 
 interface SelectedDestination {
   id: string;
@@ -139,6 +135,11 @@ export function PublicExplorePage() {
    * press of locate raise the number, and a position asked for before that moves nothing any more.
    */
   const questionRef = useRef(0);
+  /** The visitor has typed or searched in the field since they pressed locate: that comes after it. */
+  const fieldUsedRef = useRef(false);
+  const noteFieldUse = () => {
+    fieldUsedRef.current = true;
+  };
   /** CL-F20: the map style has not loaded, so the facilities are listed instead. */
   const [mapUnavailable, setMapUnavailable] = useState(false);
   /** Where the map shows its own notices and its "load again" button: below the search, not under it. */
@@ -264,8 +265,8 @@ export function PublicExplorePage() {
 
   const { area: searchableArea, onViewSettled } = useAreaSearchOffer(
     discoveryOrigin,
-    // The page moves the map twice: to the searched place, then to the frame of its answer.
-    `${searchRevision}:${searchFramed}`,
+    // The page moves the map twice: to the searched place, then to the frame of an answer with car parks.
+    `${searchRevision}:${searchFramed && frame.points.length > 0}`,
     PUBLIC_EXPLORE_RADIUS_METERS,
   );
   const handleViewCenterChange = useCallback(
@@ -380,6 +381,7 @@ export function PublicExplorePage() {
 
   const locate = useCallback(async () => {
     const question = ++questionRef.current;
+    fieldUsedRef.current = false;
     setLocating(true);
     setLocationFeedback(null);
     const result = await acquireBrowserPosition({
@@ -402,7 +404,7 @@ export function PublicExplorePage() {
     if (approximate) setLocationFeedback(t('map:geoApproximate'));
     // Locate means "parking around me" — clear any active destination.
     setSelectedDestination(null);
-    setSearchResetKey((key) => key + 1);
+    if (!fieldUsedRef.current) setSearchResetKey((key) => key + 1);
     setUserLocation(next);
     setUserLocationZoom(zoom);
     setMapCenter(next);
@@ -472,6 +474,8 @@ export function PublicExplorePage() {
               className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[440px] md:items-start"
             >
               <div
+                onInput={noteFieldUse}
+                onSubmit={noteFieldUse}
                 data-testid="public-explore-destination-search"
                 className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-sm shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
               >
@@ -733,6 +737,8 @@ export function PublicExplorePage() {
                   points: frame.points,
                   revision: frame.revision,
                   enabled: searchFramed && frame.points.length > 0,
+                  // The search around the position keeps that position's zoom, not a street in any case.
+                  maxZoom: discoveryOrigin === userLocation ? userLocationZoom : undefined,
                 }}
                 onPickCenter={() => undefined}
                 selectedId={null}

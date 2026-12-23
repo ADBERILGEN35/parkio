@@ -5,6 +5,7 @@
 import './maplibreSetup';
 import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
+import { LOCATED_ZOOM } from './mapConfig';
 import { startFlight, type MapFlightRef } from './mapFlight';
 
 export interface RecenterTarget {
@@ -26,7 +27,8 @@ export interface RecenterTarget {
  * - A new `requestKey` is an explicit "take me there" (locate, a chosen place): the map goes
  *   back to the centre even when it is the point it was given before, and zooms in to `zoom`
  *   when it shows a wider area. It never zooms out a user who is closer already, also when
- *   the request brings a new `zoom`.
+ *   the request brings a new `zoom`. A request for less than a street, a position known only
+ *   roughly, does zoom out: close up, the map would show a street that is likely the wrong one.
  * - `answered` is the target a map made anew needs no move for: it starts at the user's own view.
  */
 export function Recenter({
@@ -62,7 +64,7 @@ export function Recenter({
     let nextZoom = map.getZoom();
     if (zoom !== undefined) {
       if (applied === null) nextZoom = zoom;
-      else if (requestKey !== applied.requestKey) nextZoom = Math.max(nextZoom, zoom);
+      else if (requestKey !== applied.requestKey) nextZoom = zoom < LOCATED_ZOOM ? zoom : Math.max(nextZoom, zoom);
       else if (zoom !== applied.zoom) nextZoom = zoom;
     }
     startFlight(map, flight, (options) =>
