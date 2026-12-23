@@ -632,7 +632,8 @@ function SmartReturnSettingsForm({
 
 
   return (
-    <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+    // A fieldset is as wide as its longest line unless it is told otherwise.
+    <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
       <HomeLocationField
         hasHome={hasHome}
         stored={homeStored}

@@ -80,7 +80,7 @@ export function AccountSuspendedPage() {
           {t('auth:suspended.contact')}{' '}
           <a
             href={`mailto:${SUPPORT_CONTACT_EMAIL}`}
-            className="break-all font-semibold text-primary hover:underline"
+            className="break-words font-semibold text-primary hover:underline"
           >
             {SUPPORT_CONTACT_EMAIL}
           </a>

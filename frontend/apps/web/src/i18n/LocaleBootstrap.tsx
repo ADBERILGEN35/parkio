@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { DEFAULT_LOCALE, normalizeLocale } from '@parkio/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/auth/store';
+import { accountMutationKey } from '@/data/hooks/useAccountMutation';
 import { useMyPreferencesLocaleBootstrapQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { readStoredLocale, resolveInitialLocale } from '@/i18n/locale-storage';
@@ -17,6 +18,7 @@ import { useLocaleStore } from '@/i18n/localeStore';
  */
 export function LocaleBootstrap() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const accountId = useAuthStore((s) => s.user?.id);
   const syncFromServer = useLocaleStore((s) => s.syncFromServer);
   const showWithoutStoring = useLocaleStore((s) => s.showWithoutStoring);
 
@@ -35,10 +37,11 @@ export function LocaleBootstrap() {
     wasAuthenticated.current = true;
     if (!settled) return;
     // While a language chosen in the profile is on its way, the one read here is older.
-    if (queryClient.isMutating({ mutationKey: [...meKeys.preferences(), 'preferredLocale'] })) return;
+    const saves = accountMutationKey([...meKeys.preferences(), 'preferredLocale'], accountId);
+    if (queryClient.isMutating({ mutationKey: saves })) return;
     if (preferredLocale) syncFromServer(normalizeLocale(preferredLocale));
     else showWithoutStoring(readStoredLocale() ?? DEFAULT_LOCALE);
-  }, [queryClient, isAuthenticated, settled, preferredLocale, syncFromServer, showWithoutStoring]);
+  }, [queryClient, isAuthenticated, accountId, settled, preferredLocale, syncFromServer, showWithoutStoring]);
 
   return null;
 }

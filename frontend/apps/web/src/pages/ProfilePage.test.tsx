@@ -2302,6 +2302,19 @@ describe('ProfilePage', () => {
   });
 });
 
+describe('ProfilePage numbers', () => {
+  it('groups the digits of the points, at the top and in the trust section', async () => {
+    runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    useProfileHandlers();
+    server.use(http.get(`${API_BASE}/users/me/stats`, () => HttpResponse.json({ ...stats, totalPoints: 12_340 })));
+    renderProfile({ initialEntries: ['/profile?section=trust'] });
+
+    await waitFor(() => expect(screen.getAllByText('12,340')).toHaveLength(2));
+    expect(screen.queryByText('12340')).not.toBeInTheDocument();
+  });
+});
+
 describe('ProfilePage after a failed read (E2E-WE-41)', () => {
   beforeEach(() => {
     runtime = createTestAppRuntime();

@@ -72,15 +72,19 @@ describe('LocaleBootstrap', () => {
   });
 
   it.each([
-    ['leaves the page in the language that is being saved', 'preferredLocale', 'tr'],
-    ['follows the stored language while something else is saved', 'notificationsEnabled', 'en'],
-  ] as const)('%s when an older one is read', async (_what, field, shown) => {
+    ['leaves the page in the language that is being saved', 'preferredLocale', 'this', 'tr'],
+    ['follows the stored language while something else is saved', 'notificationsEnabled', 'this', 'en'],
+    ['follows the stored language while the last account still saves one', 'preferredLocale', 'the last', 'en'],
+  ] as const)('%s when an older one is read', async (_what, field, account, shown) => {
     server.use(preferences('tr'));
-    const { queryClient } = renderWithProviders(<LocaleBootstrap />, { authRoles: ['USER'] });
+    const { queryClient, runtime } = renderWithProviders(<LocaleBootstrap />, { authRoles: ['USER'] });
     await waitFor(() => expect(useLocaleStore.getState().locale).toBe('tr'));
 
     const save = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: accountMutationKey(preferenceKey(field), 'account-1'),
+      mutationKey: accountMutationKey(
+        preferenceKey(field),
+        account === 'this' ? runtime.authStore.getState().user?.id : 'account-1',
+      ),
       mutationFn: () => new Promise<never>(() => undefined),
     });
     void save.execute(undefined);
