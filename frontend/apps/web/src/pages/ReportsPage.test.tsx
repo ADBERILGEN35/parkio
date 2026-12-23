@@ -482,6 +482,22 @@ describe('ReportsPage', () => {
     expect(await screen.findByLabelText('Case id')).toHaveValue(DECISION_CASE_ID);
   });
 
+  it('does not show the last appeal as submitted under the decision of the next notification', async () => {
+    const user = userEvent.setup();
+    useReportsHandlers([], [appealableDecision, spotDecision]);
+    const { router } = renderWithProviders(<ReportsPage />, {
+      authRoles: ['USER'],
+      initialEntries: [`/reports?caseId=${DECISION_CASE_ID}`],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Submit appeal' }));
+    await user.click(screen.getByRole('button', { name: 'Send without a note' }));
+    expect(await screen.findByText(/Appeal submitted/)).toBeInTheDocument();
+
+    await act(() => router.navigate(`/reports?caseId=${SPOT_DECISION_CASE_ID}`));
+    expect(await screen.findByLabelText('Case id')).toHaveValue(SPOT_DECISION_CASE_ID);
+    expect(screen.queryByText(/Appeal submitted/)).not.toBeInTheDocument();
+  });
+
   it('opens no form for the decision of a notification that cannot be appealed', async () => {
     useReportsHandlers([], [appealedDecision, appealableDecision]);
     renderWithProviders(<ReportsPage />, {

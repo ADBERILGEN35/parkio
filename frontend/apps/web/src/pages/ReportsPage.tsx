@@ -28,17 +28,18 @@ export function ReportsPage() {
     address: string | null;
     byUser: boolean;
   } | null>(null);
+  const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
   const requestedCaseId = searchParams.get('caseId');
   if (
     picked?.address !== requestedCaseId &&
     cases.data?.some((item) => item.id === requestedCaseId && item.appealable)
   ) {
     setPicked({ caseId: requestedCaseId, address: requestedCaseId, byUser: false });
+    setSubmittedAppeal(null);
   }
   const pick = (caseId: string | null) =>
     setPicked({ caseId, address: requestedCaseId, byUser: true });
   const selectedCaseId = picked?.caseId ?? null;
-  const [submittedAppeal, setSubmittedAppeal] = useState<ModerationAppeal | null>(null);
   const appealRef = useRef<HTMLDivElement>(null);
   const appealHeadingId = useId();
 
