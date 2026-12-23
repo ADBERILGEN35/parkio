@@ -376,6 +376,29 @@ describe('ModerationPage resolve actions', () => {
     expect(screen.queryByRole('button', { name: 'Bana ata' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['tr', /Sahte fotoğraf/, /otomatik kontrol bu yeri reddetti/],
+    ['en', /Fake photo/, /the automatic check refused this spot/],
+  ] as const)('says in %s that the automatic check refused the spot of a closed case', async (locale, row, reason) => {
+    await withLocale(locale);
+    useModerationHandlers();
+    server.use(
+      http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () =>
+        HttpResponse.json({
+          ...openCase,
+          status: 'EXPIRED',
+          resolvedAt: '2026-06-11T10:00:00Z',
+          expiryReason: 'AI_REJECTED',
+        }),
+      ),
+    );
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: row }));
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+  });
+
   // #841: the spot may have been published; it ended because its owner's account was erased.
   it.each([
     ['tr', /hesabı silindi/, /yayınlanmayacak/],

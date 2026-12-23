@@ -163,6 +163,7 @@
     "STALE_BEFORE_PUBLICATION": "yayınlanamayacak kadar eskidi",
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
     "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
+    "AI_REJECTED": "otomatik kontrol bu yeri reddetti",
     "OWNER_ERASED": "sahibinin hesabı silindi"
   },
   "spotEndReason": {
