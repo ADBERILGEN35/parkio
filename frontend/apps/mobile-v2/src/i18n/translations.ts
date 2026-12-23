@@ -1197,6 +1197,7 @@ export const tr = {
   'parkingSession.claimUndo.until':
     'Yanlışlıkla mı işaretlediniz? {time} saatine kadar iptal ederseniz park yeri yeniden açılır.',
   'parkingSession.cancel.confirmCta': 'İptal et',
+  'parkingSession.cancel.keep': 'Vazgeç',
   'parkingSession.cancel.ambiguousBody': 'İptal isteği belirsiz kaldı. Tekrar deneyin.',
   'parkingSession.cancel.retryA11y': 'İptali yeniden dene',
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
@@ -2456,6 +2457,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.cancel.spotStaysTaken': 'Parking record cancelled. The spot stays taken.',
   'parkingSession.claimUndo.until': 'Marked it by mistake? Cancel before {time} and the spot opens again.',
   'parkingSession.cancel.confirmCta': 'Cancel session',
+  'parkingSession.cancel.keep': 'Keep session',
   'parkingSession.cancel.ambiguousBody': 'Cancellation may still finish. Retry safely.',
   'parkingSession.cancel.retryA11y': 'Retry cancellation',
   'parkingSession.terminal.reconciling': 'Checking status…',

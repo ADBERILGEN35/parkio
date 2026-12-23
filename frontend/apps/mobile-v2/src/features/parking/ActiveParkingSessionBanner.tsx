@@ -420,7 +420,7 @@ export function ActiveParkingSessionBanner() {
         title={t('parkingSession.cancel.confirmTitle')}
         body={cancelConfirmBody}
         confirmLabel={t('parkingSession.cancel.confirmCta')}
-        cancelLabel={t('common.cancel')}
+        cancelLabel={t('parkingSession.cancel.keep')}
         confirmVariant="destructive"
         loading={terminal.phase === 'cancelling'}
         onConfirm={() => {
