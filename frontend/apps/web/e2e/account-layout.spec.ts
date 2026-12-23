@@ -62,6 +62,13 @@ async function mockApi(page: Page, status: 'ACTIVE' | 'SUSPENDED' | null, locale
   });
 }
 
+/** In how many lines a text stands. */
+const linesOf = (el: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+};
+
 test.describe('Texts and forms of the account pages on narrow screens', () => {
   test('Smart Return keeps its form inside the card with a long home label', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
@@ -77,5 +84,14 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
     }));
     expect(width).toBeLessThanOrEqual(room);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+
+  test('the address on the suspended page is not broken in the middle', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await mockApi(page, 'SUSPENDED', 'tr');
+    await page.goto('/profile');
+    const address = page.locator('a[href^="mailto:"]');
+    await expect(address).toBeVisible();
+    expect(await address.evaluate(linesOf)).toBe(1);
   });
 });
