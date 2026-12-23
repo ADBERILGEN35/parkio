@@ -2,9 +2,11 @@ package com.parkio.gateway.infrastructure.web;
 
 import com.parkio.gateway.shared.ApiError;
 import com.parkio.gateway.shared.GatewayHeaders;
+import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.webflux.error.ErrorWebExceptionHandler;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -27,14 +29,15 @@ import reactor.core.publisher.Mono;
  * bean exists, and this one runs first anyway (order -2; Boot's is -1). The status is the one the
  * exception declares, as Boot's handler took it (#734): an {@link ErrorResponse}'s, with its
  * headers (every {@code ResponseStatusException} is one, and a 405 carries {@code Allow}); else a
- * {@link ResponseStatus} on the exception's class or a superclass; else 500. The code comes from
- * the status and is in the shared error catalogue. The message never carries the exception's text.
+ * {@link ResponseStatus} on the exception's class or a superclass; else 503 when the service behind
+ * the route could not be reached (X-23); else 500. The code comes from the status and is in the
+ * shared error catalogue. The message never carries the exception's text.
  * Every 5xx is SERVICE_UNAVAILABLE: the apps showed "service temporarily unavailable" for a gateway
  * 5xx before, and the catalogue's text for that code says the same.
  *
- * <p>A declared 5xx status, such as a Spring Cloud Gateway response timeout, is logged at WARN
- * without a stack trace; only a failure that declares no status, an unexpected one, is logged at
- * ERROR with its stack. Both name the method and the path, without the query.
+ * <p>A declared 5xx status, such as a Spring Cloud Gateway response timeout, and a service that could
+ * not be reached are logged at WARN without a stack trace; only an unexpected failure is logged at
+ * ERROR with its stack. All name the method and the path, without the query.
  */
 @Component
 @Order(-2)
@@ -53,11 +56,14 @@ public class GatewayErrorWebExceptionHandler implements ErrorWebExceptionHandler
         if (exchange.getResponse().isCommitted()) {
             return Mono.error(ex);
         }
-        HttpStatusCode declared = declaredStatus(ex);
-        HttpStatusCode status = declared != null ? declared : HttpStatus.INTERNAL_SERVER_ERROR;
+        HttpStatusCode expected = declaredStatus(ex);
+        if (expected == null && isServiceUnreachable(exchange, ex)) {
+            expected = HttpStatus.SERVICE_UNAVAILABLE;
+        }
+        HttpStatusCode status = expected != null ? expected : HttpStatus.INTERNAL_SERVER_ERROR;
         Object traceId = exchange.getAttributes().get(GatewayHeaders.CORRELATION_ID_ATTRIBUTE);
         String request = exchange.getRequest().getMethod() + " " + exchange.getRequest().getPath().value();
-        if (declared == null) {
+        if (expected == null) {
             log.error("Gateway error {} for {} (traceId {})", status.value(), request, traceId, ex);
         } else if (status.is5xxServerError()) {
             log.warn("Gateway error {} for {} (traceId {}): {}", status.value(), request, traceId, ex.toString());
@@ -84,6 +90,17 @@ public class GatewayErrorWebExceptionHandler implements ErrorWebExceptionHandler
         }
         ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(ex.getClass(), ResponseStatus.class);
         return responseStatus == null ? null : responseStatus.code();
+    }
+
+    /**
+     * Whether the routed call failed on the network before the service answered: the connection was refused,
+     * not opened in time or ended without an answer, or the service's name is not known. All of these arrive
+     * as an {@link IOException}, and a service that restarts causes them.
+     */
+    private static boolean isServiceUnreachable(ServerWebExchange exchange, Throwable ex) {
+        return ex instanceof IOException
+                && exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR) != null
+                && exchange.getAttribute(ServerWebExchangeUtils.CLIENT_RESPONSE_ATTR) == null;
     }
 
     static String codeFor(HttpStatusCode status) {
