@@ -204,7 +204,7 @@ class MediaErasureCompletenessIT {
 
         // The existing transport retention (published outbox rows, P7D) then removes them all.
         new RetentionCleanupJob(jdbc, Clock.offset(Clock.systemUTC(), Duration.ofDays(8)), true, true,
-                Duration.ofDays(7), Duration.ofDays(30), 1000).cleanupOutbox();
+                Duration.ofDays(7), Duration.ofDays(30), 1000, Duration.ofMinutes(2)).cleanupOutbox();
         assertThat(outboxRowsContaining(needles)).isEmpty();
         assertThat(residueOutsideOutbox(needles)).containsOnlyKeys("erased_user_tombstones.auth_user_id");
     }
