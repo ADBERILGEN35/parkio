@@ -121,7 +121,7 @@ runs:
       run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
     - name: Cache Trivy database
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ inputs.trivy_cache_dir }}/db
         key: trivy-db-${{ runner.os }}-${{ inputs.trivy_image }}-${{ steps.trivy-day.outputs.day }}
