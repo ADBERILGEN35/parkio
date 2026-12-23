@@ -155,11 +155,12 @@ idempotency boundary. Provider I/O must never hold a Hikari connection.
 
 | Setting | Default | Rationale |
 | --- | --- | --- |
-| `max.poll.records` | 1 | Batch × ~50s worst-case must stay &lt; `max.poll.interval.ms` |
-| `max.poll.interval.ms` | 180000 | over 3× modeled worst case; not an arbitrarily huge value |
+| `max.poll.records` | 1 | Batch × ~50s worst-case plus a 30s retry pause must stay &lt; `max.poll.interval.ms` |
+| `max.poll.interval.ms` | 180000 | more than twice the modeled worst case with its pause (80s); not an arbitrarily huge value |
 | listener concurrency | 1 | Respects free-tier / quota RPM |
 
-Startup fails if `records × 50_000 ≥ interval`. The model covers media fetch (2s + 5s) plus
+Startup fails if `records × 50_000 + 30_000 ≥ interval`; the 30 s are the longest pause between two attempts at
+the same record ([Consumer error handling](kafka-transport.md#consumer-error-handling)). The model covers media fetch (2s + 5s) plus
 two provider attempts and the retry pause: Gemini 2 × (3s + 15s) + 2s, Claude 2 × 20s + 2s
 (`ClaudeVisionDefaultsTest` checks both). Raise concurrency only with explicit quota math.
 Ack mode remains MANUAL; poison records → `parkio.dlt.aivalidation`.

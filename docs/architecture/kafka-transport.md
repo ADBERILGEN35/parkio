@@ -149,15 +149,43 @@ listener; in-cluster use `kafka:9092`). That variable is not mapped in Compose, 
 `SPRING_KAFKA_BOOTSTRAP_SERVERS` instead.
 
 - **Producer:** `acks=all`, `enable.idempotence=true`, `StringSerializer` key,
-  `JsonSerializer` value.
-- **Consumer:** `group-id = <service name>` (one consumer group per service),
-  `auto-offset-reset=earliest` (local/dev), `enable-auto-commit=false` (commit only
-  after successful processing + inbox write), `StringDeserializer` key, and
-  `ErrorHandlingDeserializer` → `JsonDeserializer` for the value (poison messages route
-  to the DLT instead of blocking the partition).
+  `com.parkio.platform.messaging.EventValueSerializer` value: an `EventEnvelope` as JSON, a
+  `String` as it is. The relays send envelopes; the dead-letter recoverer sends the text the
+  listener received, so a dead letter has the value the record had on its topic.
+- **Consumer:** each `@KafkaListener` names its group, for example `parkio.notification`; account
+  erasure has groups of its own (`parkio.notification.erasure`). The listeners use the container factory of the
+  service's `*KafkaConsumerConfig`, not the consumer settings of `application.yml`:
+  `auto-offset-reset=earliest`, `enable-auto-commit=false` (commit only after successful processing +
+  inbox write), `StringDeserializer` for key and value. The listener reads the text as an
+  `EventEnvelope` itself; what fails there is retried and then dead-lettered like any other failure.
 - **Listener:** `ack-mode=manual` (explicit ack after handling + inbox).
-- **Admin:** `fail-fast=false` so a missing broker at startup never fails the context
-  (there are no relay/consumers yet).
+- **Admin:** `fail-fast=false` so a missing broker at startup never fails the context.
+
+### Consumer error handling
+
+All consumers use `com.parkio.platform.messaging.ConsumerErrorHandling` (user-service has its own version with
+the same five minutes):
+
+| Failure | Attempts | Then |
+|---|---|---|
+| The database cannot be reached, or a lock conflict (`TransientDataAccessException`, `DataAccessResourceFailureException`, `CannotCreateTransactionException` anywhere in the cause chain) | pauses of 1, 2, 4, 8, 16 s, then 30 s, for about five minutes | `parkio.dlt.<service>` |
+| Any other failure, an unreadable record included | three, 500 ms apart | `parkio.dlt.<service>` |
+
+Two services try other failures for longer, because their events change an account: auth-service about two minutes
+and user-service about one minute. Both give up an unreadable record at once. parking-service gives every other
+failure six attempts, 2 s apart.
+
+What a pause does to the records behind it:
+
+- The listener's thread sleeps through the pause, so **all partitions this listener reads wait**, not only the
+  record's own. The other listeners of the service go on. Order within the partition is kept.
+- Once the database is back, the record is handled at the next attempt, at most 30 s later, and the records behind
+  it follow.
+- While the database stays away, every record gets its own five minutes. An outage of an hour dead-letters about
+  eleven records per listener instead of everything that arrived.
+- One pause and the work of one poll must fit into `max.poll.interval.ms`, or the broker takes the partitions away.
+  The interval is 300 s. In ai-validation-service it is 180 s, for 50 s of work and a 30 s pause;
+  the service refuses to start with settings that do not fit.
 
 ### Required Jackson (de)serialization compatibility
 
@@ -381,7 +409,8 @@ are tagged `integration`, so they are opt-in:
 | `AuthOutboxRelayKafkaIT` | auth | Real `AuthOutboxRelay` publishes `UserRegistered` to `parkio.auth.user`; asserts topic, key, routing headers and the JSON envelope+payload round-trip. When the outbox row has a trace, it is mirrored into the `traceId` header and envelope. |
 | `UserRegisteredConsumerKafkaIT` | user | Envelope produced to a real broker is consumed by the real `UserRegisteredKafkaConsumer`, deserialized and dispatched to the real `UserApplicationService` (in-memory fakes) → profile provisioned **once**; redelivery deduped by the inbox; both deliveries acked. |
 | `ParkingOutboxRelayKafkaIT` | parking | Real `ParkingOutboxRelay` publishes `ParkingSpotCreated` to `parkio.parking.spot`, keyed by spot id, with headers. |
-| `GamificationKafkaIT` | gamification | (1) `ParkingSpotCreated` envelope → real `ParkingEventsKafkaConsumer` + real `GamificationApplicationService` (fakes) awards owner points **once** across a redelivery (inbox idempotency); (2) a malformed/poison record routed through the **real container factory's error handler** lands on `parkio.dlt.gamification` (DLT behaviour). |
+| `GamificationKafkaIT` | gamification | (1) `ParkingSpotCreated` envelope → real `ParkingEventsKafkaConsumer` + real `GamificationApplicationService` (fakes) awards owner points **once** across a redelivery (inbox idempotency); (2) a malformed/poison record routed through the **real container factory's error handler** lands on `parkio.dlt.gamification` (DLT behaviour); (3) the dead letter of a readable event is the envelope itself, with the serializer of `application.yml`. |
+| `NotificationConsumerFailureKafkaIT` | notification | An event that fails for 10 s because the database is away is handled once and not dead-lettered; an unreadable one is dead-lettered after three attempts. |
 | `ParkingPostgisIntegrationTest` | parking | Starts PostGIS 16, runs every parking Flyway migration, validates the schema with Hibernate, verifies the PostGIS extension, location trigger and GiST index, and exercises radius/status/legal/expiry filtering plus nearest-first ordering through the production repository. |
 | `OutboxDlqPostgisIntegrationTest` | parking | Starts PostGIS 16 and drives the real `ParkingOutboxRelay` (with a partly-failing Kafka producer) against the real schema: a poison row dead-letters after exhausting attempts, a later row still publishes, and the native claim query then skips both — proving the `dead_lettered` columns/migration and the `published = false AND dead_lettered = false` predicate that mocked unit tests can't exercise. |
 | `MediaInfrastructureIntegrationTest` | media | Starts PostgreSQL 16 and MinIO, runs every media Flyway migration with Hibernate validation, then uploads, stats and deletes a PNG through the production MinIO adapter, and verifies a working presigned GET URL on the public endpoint. |
@@ -418,7 +447,9 @@ are tagged `integration`, so they are opt-in:
 - A full `@SpringBootTest` boot that drives the real `@KafkaListener` containers end-to-end
   (the current ITs invoke the real consumer/relay classes directly against a real broker to
   stay fast and avoid seeding reference data).
-- DLT ITs for the other consumer DLTs (`parkio.dlt.{user,notification,analytics,moderation,aivalidation}`).
+- DLT ITs with a broker exist for gamification and notification only. The other seven services are covered
+  without one: each extends `ConsumerFailureContract` (test fixtures of `platform/parkio-platform`) with its own
+  container factory and the serializer of its `application.yml`.
 - Flyway smoke coverage for the remaining service databases and S3 providers
   other than MinIO remain untested.
 
