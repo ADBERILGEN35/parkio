@@ -69,7 +69,7 @@ function RootNavigator() {
   const pathname = usePathname();
   const segments = useSegments();
   const theme = useTheme();
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -114,7 +114,8 @@ function RootNavigator() {
     trackScreenViewed(route);
   }, [pathname, segments]);
 
-  const ready = fontsLoaded && authStatus !== 'bootstrapping' && onboardingHydrated;
+  // Without room to copy them (a full phone) the system font is used, not the splash for ever.
+  const ready = (fontsLoaded || fontError !== null) && authStatus !== 'bootstrapping' && onboardingHydrated;
 
   useEffect(() => {
     if (ready) {

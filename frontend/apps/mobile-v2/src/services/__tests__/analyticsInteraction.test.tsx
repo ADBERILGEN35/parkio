@@ -11,6 +11,7 @@ import RootLayout from '../../../app/_layout';
 
 // jest.mock calls are hoisted above the imports; the factories read these mocks only when called.
 const mockNoteInteraction = jest.fn();
+let mockFonts: [boolean, Error | null] = [true, null];
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -25,7 +26,7 @@ jest.mock('expo-router', () => {
 });
 jest.mock('react-native-gesture-handler', () => ({}));
 jest.mock('@expo-google-fonts/inter', () => ({
-  useFonts: () => [true],
+  useFonts: () => mockFonts,
   Inter_400Regular: 1,
   Inter_500Medium: 1,
   Inter_600SemiBold: 1,
@@ -75,6 +76,19 @@ jest.mock('@/providers/AppProviders', () => {
       </SafeAreaProvider>
     ),
   };
+});
+
+// MC-11: the fonts are copied into the cache folder at start, which a full phone refuses.
+it('opens with the system font when the fonts cannot be loaded', async () => {
+  useAuthStore.setState({ status: 'anonymous', user: null });
+  useOnboardingStore.setState({ hydrated: true, hydrate: async () => undefined } as never);
+  mockFonts = [false, null];
+  const view = render(<RootLayout />);
+  expect(screen.queryByText('map screen')).toBeNull();
+  mockFonts = [false, new Error('ENOSPC')];
+  view.rerender(<RootLayout />);
+  expect(await screen.findByText('map screen')).toBeTruthy();
+  mockFonts = [true, null];
 });
 
 describe('touches reported to product analytics', () => {
