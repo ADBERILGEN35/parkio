@@ -12,6 +12,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.parkio.auth.application.port.AdminAuditEventRepository;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.DurableErasureRecord;
@@ -59,6 +62,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
@@ -199,7 +203,7 @@ class AccountErasureApplicationServiceTest {
         tracker.clearAfterSuccess(user.email(), "198.51.100.7");
         tracker.recordFailure(user.email(), "203.0.113.9", NOW);
         tracker.recordFailure("neighbour@example.com", "203.0.113.9", NOW);
-        service.setLoginFailureTracker(tracker);
+        service.setLoginFailureTracker(tracker, LoginThrottleTestKeys.CURRENT);
         when(users.findById(user.id())).thenReturn(Optional.of(user));
         when(passwordHasher.matches("pw", "hash")).thenReturn(true);
         when(requests.findFirstByAuthUserIdOrderByRequestedAtDesc(user.id())).thenReturn(Optional.empty());
@@ -218,7 +222,8 @@ class AccountErasureApplicationServiceTest {
     @Test
     void anUnavailableThrottleStoreDoesNotFailTheErasureRequest() {
         InMemoryLoginThrottleStore store = new InMemoryLoginThrottleStore(() -> NOW);
-        service.setLoginFailureTracker(new ThrottledLoginFailureTracker(store, LoginThrottleTestKeys.CURRENT));
+        service.setLoginFailureTracker(new ThrottledLoginFailureTracker(store, LoginThrottleTestKeys.CURRENT),
+                LoginThrottleTestKeys.CURRENT);
         when(users.findById(user.id())).thenReturn(Optional.of(user));
         when(passwordHasher.matches("pw", "hash")).thenReturn(true);
         // The password check runs on the store (#563); the store goes down right after it.
@@ -388,6 +393,32 @@ class AccountErasureApplicationServiceTest {
                 .doesNotContain(loginFailures.knownKey(account, loginFailures.digest(CLIENT)))
                 .noneMatch(key -> key.contains(account));
         verify(outbox, never()).append(any(UserErasureRequestedEvent.class));
+    }
+
+    /** AU-11: the log names the client by its keyed pseudonym; a hashCode of an IPv4 address can be tried out. */
+    @Test
+    void theLogOfAThrottledDeletionRequestDoesNotGiveTheClientsAddressAway() {
+        service = throttledService();
+        when(users.findById(user.id())).thenReturn(Optional.of(user));
+        when(passwordHasher.matches("bad", "hash")).thenReturn(false);
+        Logger logger = (Logger) LoggerFactory.getLogger(AccountErasureApplicationService.class);
+        ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            for (int i = 0; i < 6; i++) {
+                assertThatThrownBy(() -> service.requestDeletion(user.id(), "bad", CLIENT))
+                        .isInstanceOf(AuthException.class);
+            }
+        } finally {
+            logger.detachAppender(lines);
+        }
+
+        // The fifth failure starts the wait, the sixth attempt meets it.
+        assertThat(lines.list).extracting(ILoggingEvent::getFormattedMessage).hasSize(2).allSatisfy(line ->
+                assertThat(line).contains(LoginThrottleTestKeys.CURRENT.logPseudonym(CLIENT))
+                        .doesNotContain(CLIENT)
+                        .doesNotContain(Integer.toHexString(CLIENT.hashCode())));
     }
 
     /** Without a login throttle the password check stays a plain comparison and is never throttled. */
@@ -935,7 +966,7 @@ class AccountErasureApplicationServiceTest {
         throttleStore = new InMemoryLoginThrottleStore(clock);
         loginFailures = new ThrottledLoginFailureTracker(throttleStore, LoginThrottleTestKeys.CURRENT);
         AccountErasureApplicationService throttled = serviceWithClock(clock);
-        throttled.setLoginFailureTracker(loginFailures);
+        throttled.setLoginFailureTracker(loginFailures, LoginThrottleTestKeys.CURRENT);
         return throttled;
     }
 

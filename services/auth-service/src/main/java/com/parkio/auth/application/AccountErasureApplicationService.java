@@ -97,6 +97,7 @@ public class AccountErasureApplicationService {
      * comparison.
      */
     private LoginFailureTracker loginFailures;
+    private LoginThrottleKeys logKeys;
     private AdminAuditEventRepository adminAuditEvents;
 
     public AccountErasureApplicationService(
@@ -199,8 +200,9 @@ public class AccountErasureApplicationService {
     }
 
     @Autowired(required = false)
-    void setLoginFailureTracker(LoginFailureTracker loginFailures) {
+    void setLoginFailureTracker(LoginFailureTracker loginFailures, LoginThrottleKeys logKeys) {
         this.loginFailures = loginFailures;
+        this.logKeys = logKeys;
     }
 
     @Autowired
@@ -295,16 +297,16 @@ public class AccountErasureApplicationService {
                 : clientKey;
         Duration wait = loginFailures.admit(user.email(), throttleClientKey, now);
         if (!wait.isZero()) {
-            log.warn("erasure request throttled clientHash={} retryAfterSeconds={}",
-                    Integer.toHexString(throttleClientKey.hashCode()), wait.toSeconds());
+            log.warn("erasure request throttled clientRef={} retryAfterSeconds={}",
+                    logKeys.logPseudonym(throttleClientKey), wait.toSeconds());
             throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT, wait);
         }
         if (!passwordHasher.matches(password, user.passwordHash())) {
             LoginFailureTracker.LoginFailureOutcome outcome =
                     loginFailures.recordFailure(user.email(), throttleClientKey, now);
             if (outcome.throttled()) {
-                log.warn("erasure request throttle applied clientHash={} pairFailures={} accountFailures={} retryAt={}",
-                        Integer.toHexString(throttleClientKey.hashCode()),
+                log.warn("erasure request throttle applied clientRef={} pairFailures={} accountFailures={} retryAt={}",
+                        logKeys.logPseudonym(throttleClientKey),
                         outcome.pairFailures(),
                         outcome.accountFailures(),
                         outcome.retryAt());
