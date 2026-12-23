@@ -1,0 +1,46 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { LatLng } from '@parkio/geo';
+import { useT } from '@/i18n/LocaleProvider';
+import type { useLocation } from './hooks';
+import { promptLocationSettings } from './locationSettingsPrompt';
+
+/** After this long without an answer the screen says so; a fix that comes later still counts. */
+const LOCATE_NOTICE_MS = 10_000;
+
+/**
+ * "Konumuma git" of the pickers. `failed` holds until the next try or `clear()`, which the picker
+ * calls once the user has chosen a place by hand.
+ */
+export function useGoToMyLocation(
+  device: Pick<ReturnType<typeof useLocation>, 'status' | 'getCanAskAgain' | 'request' | 'refresh'>,
+) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  const attemptRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const clear = useCallback(() => {
+    attemptRef.current += 1;
+    clearTimeout(timerRef.current);
+    setFailed(false);
+  }, []);
+
+  /** `pressed`: not when the screen looks for the position by itself. */
+  const locate = async ({ pressed }: { pressed: boolean }): Promise<LatLng | null> => {
+    clear();
+    const attempt = attemptRef.current;
+    timerRef.current = setTimeout(() => setFailed(true), LOCATE_NOTICE_MS);
+    // Only a denial that was already final: on iOS the first refusal in the system dialog makes it
+    // final at once, and the settings would then follow that dialog straight away.
+    const blocked = device.status !== 'granted' && !device.getCanAskAgain();
+    const position = await (device.status === 'granted' ? device.refresh() : device.request());
+    if (attempt !== attemptRef.current) return position;
+    clearTimeout(timerRef.current);
+    setFailed(position === null);
+    if (pressed && !position && blocked && !device.getCanAskAgain()) promptLocationSettings(t);
+    return position;
+  };
+
+  return { failed, clear, locate };
+}

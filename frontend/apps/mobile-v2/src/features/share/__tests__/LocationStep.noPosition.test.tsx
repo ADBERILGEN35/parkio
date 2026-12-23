@@ -1,0 +1,89 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { tr } from '@/i18n/translations';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import { useShareDraftStore } from '../state/shareDraftStore';
+import { LocationStep } from '../steps/LocationStep';
+
+const mockDevice = { status: 'granted', canAsk: true };
+const mockRead = jest.fn(async (): Promise<{ lat: number; lng: number } | null> => null);
+
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => ({
+    status: mockDevice.status,
+    canAskAgain: mockDevice.canAsk,
+    getCanAskAgain: () => mockDevice.canAsk,
+    position: null,
+    accuracy: null,
+    getAccuracy: () => 10,
+    request: mockRead,
+    refresh: mockRead,
+  }),
+  usePlaceSearch: () => ({ data: undefined, isFetching: false }),
+}));
+
+/** MM-18: the step went on "searching for a GPS signal" for good. */
+describe('LocationStep without a position', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRead.mockResolvedValue(null);
+    Object.assign(mockDevice, { status: 'granted', canAsk: true });
+    useShareDraftStore.getState().reset();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('says that none came and what to do instead', async () => {
+    renderWithProviders(<LocationStep />);
+    expect(await screen.findByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+    expect(screen.getByText(tr['share.gps.byHand'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['share.gps.searching'])).toBeNull();
+  });
+
+  it('says so while the phone goes on searching, and still takes a late fix', async () => {
+    jest.useFakeTimers();
+    let answer: (fix: { lat: number; lng: number }) => void = () => undefined;
+    mockRead.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderWithProviders(<LocationStep />);
+    expect(screen.getByText(tr['share.gps.searching'])).toBeOnTheScreen();
+    await act(async () => jest.advanceTimersByTime(15_000));
+    expect(screen.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+    await act(async () => answer({ lat: 38.4, lng: 27.1 }));
+    expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.4, longitude: 27.1 });
+    expect(screen.queryByText(tr['share.gps.unavailable'])).toBeNull();
+  });
+
+  it('names the missing permission', async () => {
+    mockDevice.status = 'denied';
+    renderWithProviders(<LocationStep />);
+    expect(await screen.findByText(tr['map.permission.blockedTitle'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['share.gps.searching'])).toBeNull();
+  });
+
+  it('leads to the settings from "Konumuma git" when asking is no longer possible', async () => {
+    Object.assign(mockDevice, { status: 'denied', canAsk: false });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    renderWithProviders(<LocationStep />);
+    await act(async () => undefined);
+    // Not by itself when the step opens.
+    expect(alert).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(screen.getByText(tr['share.location.useMyLocation']));
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pin and says why it did not move', async () => {
+    renderWithProviders(<LocationStep />);
+    await act(async () => undefined);
+    act(() => useShareDraftStore.getState().setLocation({ latitude: 38.5, longitude: 27.2 }, { manual: true }));
+    await act(async () => {
+      fireEvent.press(screen.getByText(tr['share.location.useMyLocation']));
+    });
+    expect(screen.getByText(tr['share.location.manualEdited'])).toBeOnTheScreen();
+    expect(screen.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+  });
+});

@@ -2,6 +2,7 @@ import { DeviceEventEmitter, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
 import type { SmartReturnSettings } from '@parkio/types';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import * as api from '@/services/api';
 import SmartReturnScreen from '../../../../app/(main)/smart-return';
@@ -133,6 +134,18 @@ describe('Smart Return home picker (S-D8)', () => {
       homeLatitude: mockMap.shown!.lat,
       homeLongitude: mockMap.shown!.lng,
     });
+  });
+
+  // MM-18
+  it('says that no position came when the locate button finds none', async () => {
+    const view = await openPicker(HOME);
+    expect(view.queryByText(tr['share.gps.unavailable'])).toBeNull();
+    await act(async () => {
+      fireEvent.press(view.getByLabelText(tr['share.location.useMyLocation']));
+    });
+    expect(view.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+    act(() => mockMap.move(ELSEWHERE));
+    expect(view.queryByText(tr['share.gps.unavailable'])).toBeNull();
   });
 
   it('keeps the name field above the keyboard, which covers a modal window', async () => {
