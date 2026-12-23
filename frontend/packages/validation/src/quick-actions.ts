@@ -101,6 +101,16 @@ export function savedPlaceBodyFromDestination(
   };
 }
 
+/**
+ * A picked suggestion, as the body that saves it as home or work. A saved place without a label of its
+ * own stays without one: the word it is shown under is the app's, not the user's. Only these two may
+ * have none; a favourite needs a label.
+ */
+export function homeOrWorkBodyFromItem(item: DestinationSearchItem): UpsertSavedPlaceRequest {
+  const body = savedPlaceBodyFromDestination(item.destination);
+  return item.labelIsDefault ? { ...body, label: '' } : body;
+}
+
 /** Wrap a Destination for the existing confirmDestination(search item) path. */
 export function asAssistantSearchItem(
   destination: Destination,

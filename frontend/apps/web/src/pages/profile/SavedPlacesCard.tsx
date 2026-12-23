@@ -222,8 +222,8 @@ export function SavedPlacesCard({
           onSelect={(item) => {
             const kind = picker;
             setPicker(null);
-            if (kind === 'HOME') run(actions.setHome, item.destination, 'savedPlaces.homeSaved');
-            else if (kind === 'WORK') run(actions.setWork, item.destination, 'savedPlaces.workSaved');
+            if (kind === 'HOME') run(actions.setHome, item, 'savedPlaces.homeSaved');
+            else if (kind === 'WORK') run(actions.setWork, item, 'savedPlaces.workSaved');
             else run(actions.addFavouriteDestination, item.destination, 'savedPlaces.favouriteAdded');
           }}
         />

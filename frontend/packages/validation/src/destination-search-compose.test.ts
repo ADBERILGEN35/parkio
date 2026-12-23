@@ -90,6 +90,7 @@ describe('destination search composition', () => {
 
     expect(search('').map((item) => item.title)).toEqual(['Evim', 'İş yerim', 'Work']);
     expect(search('').map((item) => item.destination.label)).toEqual(['Evim', 'İş yerim', 'Work']);
+    expect(search('').map((item) => item.labelIsDefault)).toEqual([true, true, undefined]);
     expect(search('yerim').map((item) => item.id)).toEqual(['saved:w1']);
     expect(search('work').map((item) => item.id)).toEqual(['saved:c1']);
   });

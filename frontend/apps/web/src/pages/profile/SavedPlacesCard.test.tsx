@@ -39,6 +39,21 @@ vi.mock('@/features/smart-parking-assistant/DestinationSearchPanel', () => ({
       >
         pick place
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          onSelect({
+            id: 'saved:h1',
+            source: 'SAVED_PLACE',
+            group: 'SAVED_PLACE',
+            title: 'Ev',
+            labelIsDefault: true,
+            destination: { label: 'Ev', latitude: 38.42, longitude: 27.13, source: 'SYSTEM' },
+          })
+        }
+      >
+        pick the home without a name
+      </button>
     </div>
   ),
 }));
@@ -220,6 +235,24 @@ describe('SavedPlacesCard', () => {
     expect(await screen.findByText('Your home address is saved.')).toBeInTheDocument();
     expect(calls).toContainEqual({ method: 'PUT', path: '/places/saved/home', body: PICKED_BODY });
     expect(queryClient.getQueryState(meKeys.smartReturn())?.isInvalidated).toBe(true);
+  });
+
+  it.each(['home', 'work'])('saves a place without a name of its own as %s without one, not under the word shown for it', async (kind) => {
+    const calls = useSavedPlacesServer();
+    renderWithProviders(<SavedPlacesCard />);
+
+    await waitFor(() => expect(screen.getByTestId(`saved-places-set-${kind}`)).toBeEnabled());
+    fireEvent.click(screen.getByTestId(`saved-places-set-${kind}`));
+    fireEvent.click(screen.getByRole('button', { name: 'pick the home without a name' }));
+
+    await screen.findByText(`Your ${kind} address is saved.`);
+    expect(calls).toEqual([
+      {
+        method: 'PUT',
+        path: `/places/saved/${kind}`,
+        body: { label: '', latitude: 38.42, longitude: 27.13, source: 'SYSTEM', placeIdentity: null, subtitle: null },
+      },
+    ]);
   });
 
   it('asks before removing home, says Smart Return turns off, and refreshes it', async () => {

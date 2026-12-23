@@ -176,6 +176,7 @@ export function composeDestinationSearch(
       title,
       subtitle: place.subtitle ?? null,
       savedPlaceKind: place.kind,
+      labelIsDefault: place.labelIsDefault,
       alsoFavourite: favouriteKeys.has(key),
       alsoRecent: recentKeys.has(key),
     });

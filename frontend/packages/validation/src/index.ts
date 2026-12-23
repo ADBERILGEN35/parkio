@@ -23,6 +23,7 @@ export {
   favouriteDestinationsAvailability,
   favouriteParkingAvailability,
   homeAvailability,
+  homeOrWorkBodyFromItem,
   isAssistantDestinationOrigin,
   parkedCarAvailability,
   recentDestinationsAvailability,
