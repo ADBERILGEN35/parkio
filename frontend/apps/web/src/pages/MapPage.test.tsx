@@ -5958,6 +5958,18 @@ describe('MapPage panels, order and keyboard', () => {
     expect(options).toHaveAttribute('aria-expanded', open);
   });
 
+  it("shows the map's notice in the search panel on a desktop, which would cover it on the map", async () => {
+    stubMapProps.tileNotice = true;
+    renderAt(1366, 768);
+
+    const retry = await screen.findByRole('button', { name: 'stub-tile-retry' });
+    const panel = retry.closest<HTMLElement>('.glass-panel')!;
+    expect(panel).toContainElement(screen.getByRole('heading', { level: 1 }));
+    // It comes and goes with the tiles: what a person searches with stays where it is.
+    const locate = within(panel).getByRole('button', { name: 'Use my location' });
+    expect(locate.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('takes the keyboard from a marker to its card, and back when Escape closes it', async () => {
     renderAt(1280, 800);
     const user = userEvent.setup();
