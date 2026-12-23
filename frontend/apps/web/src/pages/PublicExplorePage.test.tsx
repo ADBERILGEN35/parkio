@@ -1409,6 +1409,30 @@ describe('PublicExplorePage', () => {
       expect(stale).toHaveAccessibleName('Alsancak Liman Otoparki Occupancy out of date');
     });
 
+    it('calls a car park without a name municipal only when a municipality lists it (LK-26)', async () => {
+      const nameless = { displayName: null, addressText: null, availabilityFreshness: 'STALE' };
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(
+            discoveryResponse({
+              facilities: [
+                { ...facility, ...nameless },
+                { ...farFacility, ...nameless, sourceLabel: 'OpenStreetMap contributors / Geofabrik GmbH' },
+              ],
+            }),
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findAllByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('fail-map-style'));
+
+      const [municipal, osm] = within(screen.getByRole('list')).getAllByRole('button');
+      expect(municipal).toHaveAccessibleName('Municipal parking facility Occupancy out of date');
+      expect(osm).toHaveAccessibleName('Car park Occupancy out of date');
+    });
+
     // A captive portal or a misrouted proxy answers 200 with something else.
     it.each([
       ['an object', () => HttpResponse.json({ unexpected: true })],

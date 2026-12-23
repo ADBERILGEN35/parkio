@@ -5441,6 +5441,21 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
   });
 
+  it('names the place it searches around after a favourite car park without a name, by its source', async () => {
+    const nameless = { ...favourite, displayName: null, addressText: null };
+    assistantPicks.favouriteFacilityId = nameless.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nameless.id), nameless);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    // Known from OpenStreetMap alone.
+    expect(await screen.findByText('Near Car park')).toBeInTheDocument();
+  });
+
   it('keeps a favourite car park selected that the facility filters leave out of the list', async () => {
     // Live numbers with free spaces pass the "available" filter; the favourite, without numbers, does not.
     const liveLot = makeMunicipalFacility({

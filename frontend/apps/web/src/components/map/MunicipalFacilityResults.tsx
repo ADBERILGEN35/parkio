@@ -32,6 +32,7 @@ import {
   type MunicipalAvailabilityFilter,
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -394,10 +395,11 @@ function MunicipalFacilityListItem({
   const { t } = useTranslation('map');
   const occupancy = municipalOccupancyText(facility, freshnessClock, t);
   const ref = useRef<HTMLLIElement>(null);
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const distance = useMemo(
     () =>
       haversineMeters(
@@ -419,7 +421,7 @@ function MunicipalFacilityListItem({
         data-testid="municipal-facility-result"
         aria-label={t('municipal.resultAria', {
           name: title,
-          inventory: t('municipal.inventoryLabel'),
+          inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
           distance: formatDistance(distance),
           occupancy: occupancy.text,
         })}

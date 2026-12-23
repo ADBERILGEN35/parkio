@@ -166,7 +166,7 @@
     "sectionSubtitle": "Resmi envanter — topluluk park yerlerinden ayrı",
     "sectionAria": "Belediye otopark tesisleri",
     "unnamedFacility": "Belediye otopark tesisi",
-    "markerAria": "Belediye otopark tesisi: {{name}}, {{occupancy}}",
+    "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
     "previewAria": "Seçili belediye tesisi: {{name}}",
     "searchingAria": "Belediye otopark tesisleri aranıyor",
     "emptyTitle": "Yakında belediye tesisi yok",

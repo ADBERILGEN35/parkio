@@ -1418,7 +1418,9 @@ function MapView({
         const facility = queryClient.getQueryData<MunicipalFacility>(parkingKeys.municipalFacility(facilityId));
         if (facility) {
           const label =
-            facility.displayName?.trim() || facility.addressText?.trim() || t('municipal.unnamedFacility');
+            facility.displayName?.trim() ||
+            facility.addressText?.trim() ||
+            t(hasMunicipalSource(facility) ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
           if (!searchAroundPlace({ latitude: facility.latitude, longitude: facility.longitude, label })) return;
           if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
         }

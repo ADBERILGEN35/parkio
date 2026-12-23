@@ -61,6 +61,8 @@ describe('RouteAccessibility', () => {
   });
 
   it.each([
+    // The tab does not know who told of the car park (LK-26).
+    ['/facilities/70db58f2-4cca-4010-9315-fa46b30fba1e', 'Parkio — Car Park', 'Parkio — Otopark'],
     ['/admin', 'Parkio — Admin dashboard', 'Parkio — Yönetim paneli'],
     ['/admin/users', 'Parkio — Users', 'Parkio — Kullanıcılar'],
     [
