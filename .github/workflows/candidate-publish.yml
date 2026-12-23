@@ -213,6 +213,11 @@ jobs:
           from pathlib import Path
           sha, images_run_id, base, workflow_ref, publish_run_id = sys.argv[1:6]
           published = json.load(open("published/published-digests.json"))["published"]
+          # The web image carries no attestation. Any other name here would be a service that nobody attests.
+          unknown = [row["service"] for row in published
+                     if row["service"] != "web" and not row["service"].endswith("-service")]
+          if not published or unknown:
+              raise SystemExit(f"nothing was published, or an unknown image ({unknown}); publication fail-closed")
           attested = 0
           for row in published:
               service = row["service"]
@@ -270,8 +275,7 @@ jobs:
               )
               print(f"verified attestation for {ref}")
               attested += 1
-          if attested < 1:
-              raise SystemExit("no *-service images were attested/verified; publication fail-closed")
+          # Each failed attestation or verification has ended the script above, so 0 means the web image alone.
           print(f"attested_and_verified={attested}")
           ATTEST
 

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
+import contextlib
 import importlib.util
+import io
 import json
+import os
+import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +71,47 @@ class PredicateContract(unittest.TestCase):
             data = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(data["buildDefinition"]["externalParameters"]["candidateImagesRunId"], "9")
             self.assertEqual(data["runDetails"]["metadata"]["invocationId"], "10")
+
+
+class AttestationStep(unittest.TestCase):
+    """The inline Python of candidate-publish.yml that attests what the run has pushed."""
+
+    def attest(self, *services, failing=None):
+        workflow = (ROOT / ".github/workflows/candidate-publish.yml").read_text(encoding="utf-8")
+        script = textwrap.dedent(workflow.split("<<'ATTEST'\n")[1].split("ATTEST\n")[0])
+        calls = []
+
+        def run(command, check):
+            self.assertTrue(check)
+            calls.append(command)
+            if failing and command[0] == "cosign" and command[-1].split("@")[0].endswith(failing):
+                raise subprocess.CalledProcessError(1, command)
+
+        env = {"PARKIO_PROVENANCE_OIDC_ISSUER": "issuer", "PARKIO_PROVENANCE_IDENTITY_REGEXP": "identity"}
+        argv = ["-", "a" * 40, "1", "ghcr.io/adberilgen35/parkio", "workflow", "2"]
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder), mock.patch.object(sys, "argv", argv), \
+                mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "run", run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            Path("published").mkdir()
+            rows = [{"service": name, "digest": "sha256:" + "b" * 64} for name in services]
+            Path("published/published-digests.json").write_text(json.dumps({"published": rows}), encoding="utf-8")
+            exec(compile(script, "candidate-publish.yml", "exec"), {"__name__": "__main__"})
+        return [(command[1], command[-1].split("@")[0].rsplit("/", 1)[1]) for command in calls if command[0] == "cosign"]
+
+    def test_the_web_image_alone_has_nothing_to_attest_and_is_no_failure(self):
+        self.assertEqual(self.attest("web"), [])
+
+    def test_every_service_is_attested_and_verified(self):
+        self.assertEqual(self.attest("web", "auth-service", "user-service"),
+                         [(action, name) for name in ("auth-service", "user-service")
+                          for action in ("attest", "verify-attestation")])
+
+    def test_a_failed_attestation_an_empty_list_and_an_unknown_image_fail_the_run(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.attest("web", "auth-service", failing="auth-service")
+        for services in ((), ("auth",), ("auth-service", "other")):
+            with self.subTest(services), self.assertRaisesRegex(SystemExit, "fail-closed"):
+                self.attest(*services)
 
 
 if __name__ == "__main__":
