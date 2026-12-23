@@ -64,6 +64,7 @@ public class LinkReviewApplicationService {
                 && chosenFacilityId.equals(candidate.chosenFacilityId())) {
             return candidate;
         }
+        requireNotAccepted(candidate);
         if (!chosenFacilityId.equals(candidate.facilityAId())
                 && !chosenFacilityId.equals(candidate.facilityBId())) {
             throw new IllegalArgumentException("chosenFacilityId must be one of the candidate facilities");
@@ -115,11 +116,19 @@ public class LinkReviewApplicationService {
         if (state.equals(candidate.reviewState())) {
             return candidate;
         }
+        requireNotAccepted(candidate);
         RegistryPersistencePort.Candidate updated = persistence.review(
                 id, expectedVersion, state, requireReviewer(reviewer),
                 boundedReason(reason), null, clock.instant());
         metrics.review(candidate.sourceFamilyPair(), state, candidate.algorithmVersion());
         return updated;
+    }
+
+    /** Only {@link #reopen} separates the two car parks again; another decision would leave them merged. */
+    private static void requireNotAccepted(RegistryPersistencePort.Candidate candidate) {
+        if ("ACCEPTED".equals(candidate.reviewState())) {
+            throw new IllegalStateException("This candidate is accepted; reopen it first");
+        }
     }
 
     private RegistryPersistencePort.Candidate requireCandidate(UUID id) {

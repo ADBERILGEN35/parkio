@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence.municipal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
@@ -46,7 +47,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * A reviewer accepts a link candidate while the sync of one of its records is writing that record, in either order.
  * Both must complete, the record's link must end on the chosen facility with the other one superseded, and the sync
- * must not add a facility of its own. A reopen takes the links in the same order.
+ * must not add a facility of its own. A reopen takes the links in the same order. Also which decisions an accepted
+ * pair still takes.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -233,6 +235,30 @@ class LinkReviewIngestRacePostgresIT {
                 synced)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
         assertThat(jdbc.queryForObject("SELECT review_state FROM municipal_link_candidates WHERE id=?",
                 String.class, candidate)).isEqualTo("REOPENED");
+    }
+
+    @Test
+    void anAcceptedPairStaysAsItIsUntilItIsReopened() {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID kept = seed(izumSource, record("izum-decided", "Decided Otopark", "hash-1"));
+        UUID merged = seed(osmSource, record("osm-decided", "Decided Otopark", "hash-osm"));
+        UUID candidate = candidate(kept, "izum-decided", merged, "osm-decided");
+        long version = review.accept(candidate, 0L, kept, "reviewer").version();
+
+        assertThatThrownBy(() -> review.reject(candidate, version, "wrong accept", "reviewer"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> review.accept(candidate, version, merged, "reviewer"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
+                kept)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
+        assertThat(linkedFacility(osmSource, "osm-decided")).isEqualTo(kept);
+
+        long reopened = review.reopen(candidate, version, "wrong accept", "reviewer").version();
+        review.reject(candidate, reopened, "not the same place", "reviewer");
+        assertThat(linkedFacility(osmSource, "osm-decided")).isEqualTo(merged);
+        assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
+                merged)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
     }
 
     private UUID linkedFacility(UUID sourceId, String externalId) {
