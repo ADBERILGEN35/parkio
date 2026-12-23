@@ -5441,6 +5441,21 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
   });
 
+  it('names the place it searches around after a favourite car park without a name, by its source', async () => {
+    const nameless = { ...favourite, displayName: null, addressText: null };
+    assistantPicks.favouriteFacilityId = nameless.id;
+    runtime.queryClient.setQueryData(parkingKeys.municipalFacility(nameless.id), nameless);
+    renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+    // Known from OpenStreetMap alone.
+    expect(await screen.findByText('Near Car park')).toBeInTheDocument();
+  });
+
   it('keeps a favourite car park selected that the facility filters leave out of the list', async () => {
     // Live numbers with free spaces pass the "available" filter; the favourite, without numbers, does not.
     const liveLot = makeMunicipalFacility({
@@ -5956,6 +5971,18 @@ describe('MapPage panels, order and keyboard', () => {
     act(() => target.focus());
 
     expect(options).toHaveAttribute('aria-expanded', open);
+  });
+
+  it("shows the map's notice in the search panel on a desktop, which would cover it on the map", async () => {
+    stubMapProps.tileNotice = true;
+    renderAt(1366, 768);
+
+    const retry = await screen.findByRole('button', { name: 'stub-tile-retry' });
+    const panel = retry.closest<HTMLElement>('.glass-panel')!;
+    expect(panel).toContainElement(screen.getByRole('heading', { level: 1 }));
+    // It comes and goes with the tiles: what a person searches with stays where it is.
+    const locate = within(panel).getByRole('button', { name: 'Use my location' });
+    expect(locate.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('takes the keyboard from a marker to its card, and back when Escape closes it', async () => {

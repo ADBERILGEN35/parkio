@@ -189,6 +189,20 @@ test.describe('/map panels', () => {
     });
   }
 
+  for (const { width, height } of [
+    { width: 1024, height: 768 },
+    { width: 1366, height: 657 },
+    { width: 1920, height: 953 },
+  ]) {
+    test(`keep the retry of missing map tiles within reach at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height });
+      const notice = page.getByTestId('map-tile-degraded-notice');
+      await expect(notice).toBeVisible({ timeout: 15_000 });
+
+      await notice.getByRole('button').click({ trial: true, timeout: 5_000 });
+    });
+  }
+
   test('have one locate button over an open map, whatever room the rail has', async ({ page }) => {
     await openMap(page, SIZES[0]);
     const handle = page.getByRole('button', { name: /^Search results, / });

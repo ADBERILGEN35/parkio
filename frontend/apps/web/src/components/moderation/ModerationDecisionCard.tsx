@@ -43,13 +43,10 @@ const VARIANT_SURFACE: Record<RejectionPresentationVariant, string> = {
 export function ModerationDecisionCard({
   rejection,
   status,
-  confidenceScore,
   technical,
 }: {
   rejection: SpotRejection | null | undefined;
   status?: string | null;
-  /** Supporting AI confidence only — never replaces the decision. Hidden when absent. */
-  confidenceScore?: number | null;
   /** Optional additive technical evidence already available to the client. */
   technical?: DecisionTechnicalEvidence | null;
 }) {
@@ -110,11 +107,6 @@ export function ModerationDecisionCard({
     technical,
   });
 
-  const showConfidence =
-    presentation.variant === 'AI_POLICY' &&
-    typeof confidenceScore === 'number' &&
-    Number.isFinite(confidenceScore);
-
   return (
     <article
       className={cn(
@@ -155,24 +147,6 @@ export function ModerationDecisionCard({
       </p>
 
       <ModeratorNote note={presentation.moderatorNote} />
-
-      {showConfidence ? (
-        <section
-          className="rounded-lg bg-surface/70 px-md py-sm"
-          data-testid="decision-confidence"
-          aria-label={t('decision.confidence.aria')}
-        >
-          <p className="m-0 text-label-sm text-on-surface-variant">
-            {t('decision.confidence.title')}
-          </p>
-          <p className="m-0 mt-xs text-title-md tabular-nums text-on-surface">
-            {formatConfidencePercent(confidenceScore)}
-          </p>
-          <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-            {t('decision.confidence.supporting')}
-          </p>
-        </section>
-      ) : null}
 
       <DecisionMetadata items={metadataItems} />
 

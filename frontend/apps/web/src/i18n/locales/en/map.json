@@ -166,7 +166,7 @@
     "sectionSubtitle": "Official inventory — separate from community spots",
     "sectionAria": "Municipal parking facilities",
     "unnamedFacility": "Municipal parking facility",
-    "markerAria": "Municipal parking facility: {{name}}, {{occupancy}}",
+    "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
     "previewAria": "Selected municipal facility: {{name}}",
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",

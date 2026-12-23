@@ -1633,7 +1633,7 @@ function ResolveAppealForm({
 }: {
   appealId: string;
   givesBack: string;
-  /** The appeal was answered, here or by somebody else: the next read takes this form away. */
+  /** The appeal was answered, here or by somebody else, or is gone: the next read takes this form away. */
   onAnswered: () => void;
 }) {
   const { moderationApi } = useParkioSdk();
@@ -1674,10 +1674,10 @@ function ResolveAppealForm({
         showError(t('appeals.resolveError'));
         return;
       }
-      // Answered by a colleague, for example: the next read can take this form away, so the reason
-      // is not only shown in it.
+      // Answered by a colleague, for example, or gone: the next read can take this form away, so the
+      // reason is not only shown in it.
       showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
-      if (error.code === 'INVALID_APPEAL_STATE') onAnswered();
+      if (error.code === 'INVALID_APPEAL_STATE' || error.code === 'APPEAL_NOT_FOUND') onAnswered();
       refresh();
     },
     onSettled: () => setConfirming(null),

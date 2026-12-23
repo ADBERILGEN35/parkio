@@ -618,11 +618,12 @@ test.describe('explore: dense and coincident car parks (Asana 1219147334320125)'
       const markers = page.locator(FACILITY_MARKER);
       await expect(markers).toHaveCount(DENSE_EXPLORE.facilities.length);
       await waitForStillMarkers(page);
-      // The accessible names are the facilities' names and what their pins show.
+      // The accessible names are the facilities' names and what their pins show. The source of these car
+      // parks is none the app knows as municipal, so the names say "Car park".
       expect(await markers.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(
         DENSE_EXPLORE.facilities.map(
           (facility) =>
-            `Municipal parking facility: ${facility.displayName}, ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
+            `Car park: ${facility.displayName}, ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
         ),
       );
       const targets = await measureMarkerTargets(page);

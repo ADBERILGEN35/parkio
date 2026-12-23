@@ -25,6 +25,8 @@ export interface DestinationSearchItem {
   title: string;
   subtitle?: string | null;
   savedPlaceKind?: SavedPlaceKind | null;
+  /** True when a home or a work place has no label of its own: `title` is then the app's word for it. */
+  labelIsDefault?: boolean;
   /** True when the same destination is also favourited (display badge only). */
   alsoFavourite?: boolean;
   /** True when the same destination is also recent (display badge only). */

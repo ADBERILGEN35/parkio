@@ -3,6 +3,7 @@ import type { MunicipalFacility } from '@parkio/types';
 import { cn, Icon } from '@parkio/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 
 export interface MunicipalFacilityMarkerProps {
@@ -65,11 +66,11 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
   const { t } = useTranslation('map');
   const occupancy = municipalOccupancyText(facility, freshnessClock, t);
   const tone = pinTone(occupancy);
-  const title =
-    facility.displayName?.trim() ||
-    facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
-  const label = t('municipal.markerAria', { name: title, occupancy: occupancy.text });
+  const kind = t(
+    hasMunicipalSource(facility) ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet',
+  );
+  const title = facility.displayName?.trim() || facility.addressText?.trim() || kind;
+  const label = t('municipal.markerAria', { kind, name: title, occupancy: occupancy.text });
 
   return (
     <button
@@ -124,7 +125,6 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
           </span>
         )}
       </span>
-      <span className="sr-only">{t('municipal.inventoryLabel')}</span>
     </button>
   );
 });

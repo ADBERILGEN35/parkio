@@ -24,6 +24,7 @@ import {
   type BrowserGeolocationFailure,
 } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
@@ -683,7 +684,11 @@ export function PublicExplorePage() {
                                 <span className="truncate">
                                   {facility.displayName?.trim() ||
                                     facility.addressText?.trim() ||
-                                    t('map:municipal.unnamedFacility')}
+                                    t(
+                                      hasMunicipalSource(facility)
+                                        ? 'map:municipal.unnamedFacility'
+                                        : 'map:assistant.titleFallback.offStreet',
+                                    )}
                                 </span>{' '}
                                 <span className="text-label-sm text-on-surface-variant">
                                   {municipalOccupancyText(facility, freshnessClock, t).text}

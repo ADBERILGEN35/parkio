@@ -213,25 +213,8 @@ function FacilityOccupancySection({
 
 function FacilityInfoSection({ facility }: { facility: MunicipalFacility }) {
   const { t } = useTranslation('map');
-  const typeKey = facilityTypeLabelKey(facility.facilityType);
-  const rows: Array<{ label: string; value: string; testId: string }> = [];
-
-  if (typeKey) {
-    rows.push({
-      label: t('municipal.facilityTypeLabel'),
-      value: t(typeKey),
-      testId: 'municipal-facility-type',
-    });
-  }
-  if (facility.operatorName?.trim()) {
-    rows.push({
-      label: t('municipal.operator'),
-      value: facility.operatorName.trim(),
-      testId: 'municipal-facility-operator',
-    });
-  }
-
-  if (rows.length === 0) {
+  const operator = facility.operatorName?.trim();
+  if (!operator) {
     return null;
   }
 
@@ -242,16 +225,14 @@ function FacilityInfoSection({ facility }: { facility: MunicipalFacility }) {
       headingId="municipal-facility-info-heading"
     >
       <dl className="m-0 flex flex-col gap-sm">
-        {rows.map((row) => (
-          <div key={row.testId} className="flex flex-col gap-xs sm:flex-row sm:gap-md">
-            <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
-              {row.label}
-            </dt>
-            <dd className="m-0 min-w-0 text-body-md text-on-surface" data-testid={row.testId}>
-              {row.value}
-            </dd>
-          </div>
-        ))}
+        <div className="flex flex-col gap-xs sm:flex-row sm:gap-md">
+          <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
+            {t('municipal.operator')}
+          </dt>
+          <dd className="m-0 min-w-0 text-body-md text-on-surface" data-testid="municipal-facility-operator">
+            {operator}
+          </dd>
+        </div>
       </dl>
     </DetailSection>
   );
@@ -333,11 +314,16 @@ function FacilityDetailBody({
                 data-testid="municipal-facility-distance"
               >
                 <Icon name="near_me" className="text-[14px] leading-none" />
+                <span className="sr-only">{t('municipal.detail.distanceLabel')}: </span>
                 {formatDistance(distanceMeters)}
               </span>
             ) : null}
             {typeKey ? (
-              <span className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs">
+              <span
+                className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs"
+                data-testid="municipal-facility-type"
+              >
+                <span className="sr-only">{t('municipal.facilityTypeLabel')}: </span>
                 {t(typeKey)}
               </span>
             ) : null}
@@ -364,7 +350,6 @@ function FacilityDetailBody({
       <MunicipalFacilityLocationSection
         facility={facility}
         facilityTitle={title}
-        distanceMeters={distanceMeters}
       />
 
       <FacilityInfoSection facility={facility} />

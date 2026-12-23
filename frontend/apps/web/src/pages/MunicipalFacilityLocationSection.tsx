@@ -5,7 +5,6 @@ import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { hasMunicipalSource } from '@/lib/carParkKind';
-import { formatDistance } from '@/lib/spotDiscovery';
 import { showError } from '@/lib/toast';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
 
@@ -13,8 +12,6 @@ export type MunicipalFacilityLocationSectionProps = {
   facility: MunicipalFacility;
   /** Resolved display title used for accessible map naming. */
   facilityTitle: string;
-  /** Optional distance from the discovery search center (meters). */
-  distanceMeters?: number | null;
 };
 
 /**
@@ -24,7 +21,6 @@ export type MunicipalFacilityLocationSectionProps = {
 export function MunicipalFacilityLocationSection({
   facility,
   facilityTitle,
-  distanceMeters = null,
 }: MunicipalFacilityLocationSectionProps) {
   const { t } = useTranslation('map');
   const coordsValid = isUsableParkedCoordinate(facility.latitude, facility.longitude);
@@ -74,36 +70,21 @@ export function MunicipalFacilityLocationSection({
           ) : null}
         </div>
 
-        {(address || distanceMeters != null) && (
+        {address ? (
           <dl className="m-0 flex flex-col gap-sm">
-            {address ? (
-              <div className="flex flex-col gap-xs sm:flex-row sm:gap-md">
-                <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
-                  {t('municipal.detail.addressLabel')}
-                </dt>
-                <dd
-                  className="m-0 min-w-0 text-body-md text-on-surface"
-                  data-testid="municipal-facility-address"
-                >
-                  {address}
-                </dd>
-              </div>
-            ) : null}
-            {distanceMeters != null ? (
-              <div className="flex flex-col gap-xs sm:flex-row sm:gap-md">
-                <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
-                  {t('municipal.detail.distanceLabel')}
-                </dt>
-                <dd
-                  className="m-0 min-w-0 text-body-md text-on-surface"
-                  data-testid="municipal-facility-location-distance"
-                >
-                  {formatDistance(distanceMeters)}
-                </dd>
-              </div>
-            ) : null}
+            <div className="flex flex-col gap-xs sm:flex-row sm:gap-md">
+              <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
+                {t('municipal.detail.addressLabel')}
+              </dt>
+              <dd
+                className="m-0 min-w-0 text-body-md text-on-surface"
+                data-testid="municipal-facility-address"
+              >
+                {address}
+              </dd>
+            </div>
           </dl>
-        )}
+        ) : null}
 
         {!coordsValid ? (
           <p

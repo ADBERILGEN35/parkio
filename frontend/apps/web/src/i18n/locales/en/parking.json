@@ -63,11 +63,6 @@
       "title": "Moderator note",
       "aria": "Moderator note"
     },
-    "confidence": {
-      "title": "AI confidence",
-      "aria": "AI confidence (supporting information)",
-      "supporting": "Supporting information only — does not replace the decision."
-    },
     "technical": {
       "title": "Technical details",
       "provider": "Provider",
@@ -403,13 +398,13 @@
           "body": "Your parking spot was rejected by a moderator."
         },
         "spotRejectedPenalty": {
-          "points_one": "{{count}} point was deducted for it.",
-          "points_other": "{{count}} points were deducted for it."
+          "points_one": "{{points}} point was deducted for it.",
+          "points_other": "{{points}} points were deducted for it."
         },
         "moderationPenalty": {
           "title": "Moderation decision",
-          "points_one": "{{count}} point was deducted.",
-          "points_other": "{{count}} points were deducted."
+          "points_one": "{{points}} point was deducted.",
+          "points_other": "{{points}} points were deducted."
         }
       },
       "system": {
@@ -426,8 +421,8 @@
           }
         },
         "appealAccepted": {
-          "points_one": "{{count}} point was given back.",
-          "points_other": "{{count}} points were given back."
+          "points_one": "{{points}} point was given back.",
+          "points_other": "{{points}} points were given back."
         },
         "appealAcceptedNotRestored": {
           "body": "Your appeal was accepted and the suspension decision was reversed.",
@@ -452,8 +447,8 @@
         "spotClaimUndone": {
           "title": "Your spot is listed again",
           "body": "The driver who claimed your spot took the claim back, so your spot is listed again.",
-          "points_one": "The {{count}} point you earned for that claim was taken back.",
-          "points_other": "The {{count}} points you earned for that claim were taken back."
+          "points_one": "The {{points}} point you earned for that claim was taken back.",
+          "points_other": "The {{points}} points you earned for that claim were taken back."
         },
         "spotReviewFailed": {
           "title": "Your spot could not be reviewed",

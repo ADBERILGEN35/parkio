@@ -67,7 +67,7 @@ vi.mock('./DestinationSearchPanel', () => ({
     onSelect,
   }: {
     purpose?: string;
-    onSelect: (item: { destination: Destination }) => void;
+    onSelect: (item: { destination: Destination; labelIsDefault?: boolean }) => void;
   }) => (
     <div data-testid="save-place-picker">
       <p>{purpose}</p>
@@ -87,6 +87,17 @@ vi.mock('./DestinationSearchPanel', () => ({
         }
       >
         pick place
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onSelect({
+            labelIsDefault: true,
+            destination: { label: 'Ev', latitude: 38.42, longitude: 27.13, source: 'SYSTEM' },
+          })
+        }
+      >
+        pick the home without a name
       </button>
     </div>
   ),
@@ -198,6 +209,26 @@ describe('QuickActionsBar', () => {
     expect(screen.queryByTestId('save-place-picker')).not.toBeInTheDocument();
     // Saving is not choosing a destination.
     expect(onSelectDestination).not.toHaveBeenCalled();
+  });
+
+  it('saves a home without a name of its own as work without one', async () => {
+    mockUpsertWork.mockClear();
+    mockUpsertWork.mockResolvedValue({ id: 'w1', kind: 'WORK', label: 'Work', labelIsDefault: true });
+    wrap(
+      <QuickActionsBar
+        enabled
+        authenticated
+        onSelectDestination={vi.fn()}
+        onParkedCar={vi.fn()}
+        onSelectFavouriteParking={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('qa-work'));
+    fireEvent.click(screen.getByRole('button', { name: 'pick the home without a name' }));
+
+    await waitFor(() =>
+      expect(mockUpsertWork).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: '', latitude: 38.42 })),
+    );
   });
 
   // #684 review: "Ev ekle" is the bug in the issue's title.

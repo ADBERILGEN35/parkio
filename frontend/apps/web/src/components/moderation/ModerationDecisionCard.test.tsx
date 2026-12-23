@@ -40,7 +40,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByTestId('moderation-decision-card')).not.toBeInTheDocument();
   });
 
-  it('renders AI decision with localized reason and hides confidence when absent', () => {
+  it('renders AI decision with localized reason', () => {
     renderWithProviders(<ModerationDecisionCard rejection={AI} status="REJECTED" />);
 
     const card = screen.getByTestId('moderation-decision-card');
@@ -49,17 +49,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
       /does not appear related to a parking space/i,
     );
-    expect(screen.queryByTestId('decision-confidence')).not.toBeInTheDocument();
     expect(screen.getByTestId('decision-metadata')).toBeInTheDocument();
-  });
-
-  it('shows confidence as supporting information when provided', () => {
-    renderWithProviders(
-      <ModerationDecisionCard rejection={AI} status="REJECTED" confidenceScore={0.92} />,
-    );
-
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent('92%');
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(/supporting information/i);
   });
 
   it('renders moderator decision with separate note section', () => {
@@ -71,7 +61,6 @@ describe('ModerationDecisionCard', () => {
     );
     expect(screen.getByText(/moderator decision/i)).toBeInTheDocument();
     expect(screen.getByTestId('moderator-note')).toHaveTextContent('User uploaded a screenshot.');
-    expect(screen.queryByTestId('decision-confidence')).not.toBeInTheDocument();
   });
 
   it('renders migration as non-AI system policy close', () => {

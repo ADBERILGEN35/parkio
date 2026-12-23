@@ -1418,7 +1418,9 @@ function MapView({
         const facility = queryClient.getQueryData<MunicipalFacility>(parkingKeys.municipalFacility(facilityId));
         if (facility) {
           const label =
-            facility.displayName?.trim() || facility.addressText?.trim() || t('municipal.unnamedFacility');
+            facility.displayName?.trim() ||
+            facility.addressText?.trim() ||
+            t(hasMunicipalSource(facility) ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
           if (!searchAroundPlace({ latitude: facility.latitude, longitude: facility.longitude, label })) return;
           if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
         }
@@ -2188,6 +2190,9 @@ function MapView({
               {geoStatus === 'locating' ? t('locating') : t('useMyLocation')}
             </button>
 
+            {/* It comes and goes with the tiles, so it stands below the search and moves none of it. */}
+            <div ref={setTileNoticeTarget} className="mt-sm empty:hidden" />
+
             <details className="mt-sm border-t border-outline-variant/30 pt-sm">
               <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                 <span className="inline-flex min-h-6 items-center gap-xs">
@@ -2651,8 +2656,9 @@ function MapView({
             parkedCar={parkedCarCoords}
             parkedCarSelected={parkedCarSelected}
             attributionTarget={attributionTarget}
-            // On a phone the tile notice joins the top overlay, which would cover it on the map.
-            tileNoticeTarget={isDesktop ? undefined : tileNoticeTarget}
+            // The tile notice joins the search panel or the phone's top overlay, which would cover it
+            // on the map.
+            tileNoticeTarget={tileNoticeTarget}
             municipalFreshnessClock={municipalFreshnessClock}
             onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {

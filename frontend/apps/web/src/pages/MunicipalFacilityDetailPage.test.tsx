@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityDetailPage } from './MunicipalFacilityDetailPage';
@@ -307,6 +307,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Konak, İzmir' })).toBeInTheDocument();
     expect(screen.getAllByText('Konak, İzmir')).toHaveLength(1);
+    expect(screen.queryByText('Address')).not.toBeInTheDocument();
   });
 
   it('keeps the retry of a car park that never loaded on screen: only a press asks again', async () => {
@@ -424,9 +425,13 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       state: { distanceMeters: 650, mapSearch: '?lat=38.46&lng=27.21&place=Bornova' },
     });
 
-    expect(await screen.findByTestId('municipal-facility-distance')).toHaveTextContent(/650/);
+    expect(await screen.findByTestId('municipal-facility-distance')).toHaveTextContent('Distance: 650 m');
+    expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Facility type: Off-street');
     expect(screen.getByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
-    expect(screen.getByTestId('municipal-facility-location-distance')).toBeInTheDocument();
+    // Once each on the page, in its header (LK-33).
+    expect(screen.getAllByText(/650/)).toHaveLength(1);
+    expect(screen.getAllByText('Off-street')).toHaveLength(1);
+    expect(within(screen.getByTestId('municipal-facility-header')).getByText('Off-street')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute(
       'href',
       '/map?lat=38.46&lng=27.21&place=Bornova',
@@ -441,7 +446,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
     expect(screen.queryByTestId('municipal-facility-distance')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('municipal-facility-location-distance')).not.toBeInTheDocument();
+    expect(screen.queryByText(/650/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute('href', '/map');
   });
 

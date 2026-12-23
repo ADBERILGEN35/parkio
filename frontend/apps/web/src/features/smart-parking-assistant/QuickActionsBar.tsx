@@ -307,7 +307,7 @@ export function QuickActionsBar({
             }}
             onSelect={(item) => {
               const kind = savingKind;
-              saveMutation.mutate(item.destination, {
+              saveMutation.mutate(item, {
                 onSuccess: () => {
                   triggerRef.current?.focus();
                   setSavingKind(null);

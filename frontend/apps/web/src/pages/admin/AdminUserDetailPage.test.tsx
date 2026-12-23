@@ -480,7 +480,10 @@ describe('AdminUserDetailPage after an action', () => {
       },
     );
 
-    expect(await screen.findByRole('link', { name: 'Back to the users list' })).toHaveAttribute(
+    const back = await screen.findByRole('link', { name: 'Back to the users list' });
+    // It stands alone, so its colour is not enough to tell it from text.
+    expect(back.className.split(/\s+/)).toContain('underline');
+    expect(back).toHaveAttribute(
       'href',
       '/admin/users?q=driver',
     );
@@ -589,7 +592,9 @@ describe('AdminUserDetailPage with a malformed id (VWB-02)', () => {
     );
 
     expect(await screen.findByText('Invalid user link')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to the users list' })).toHaveAttribute('href', '/admin/users');
+    const back = screen.getByRole('link', { name: 'Back to the users list' });
+    expect(back.className.split(/\s+/)).toContain('underline');
+    expect(back).toHaveAttribute('href', '/admin/users');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(getUser).not.toHaveBeenCalled();
   });
