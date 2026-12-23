@@ -7,6 +7,7 @@ on:
       - "docker/**"
       - "scripts/chaos-compose-validation.sh"
       - "services/**/Dockerfile"
+      - "gradle/image-build.sh"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/chaos-validation.yml"
       - "scripts/ci/compose_image_identity.py"

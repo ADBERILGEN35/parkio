@@ -6,6 +6,7 @@ on:
     paths:
       - "docker/**"
       - "services/**/Dockerfile"
+      - "gradle/image-build.sh"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/runtime-validation.yml"
       - "scripts/ci/compose_image_identity.py"

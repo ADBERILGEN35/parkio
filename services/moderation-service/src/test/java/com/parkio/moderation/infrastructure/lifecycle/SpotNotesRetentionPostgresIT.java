@@ -85,10 +85,10 @@ class SpotNotesRetentionPostgresIT {
     @Autowired
     private ReportIntake reportIntake;
 
-    // Gone long enough ago, nothing holds them: their owner notes go.
     /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
     private final List<SpotNotesRetentionJob> jobs = new ArrayList<>();
 
+    // Gone long enough ago, nothing holds them: their owner notes go.
     private final UUID expiredLongAgo = UUID.randomUUID();
     private final UUID reviewFailedLongAgo = UUID.randomUUID();
     private final UUID rejectedByStaffLongAgo = UUID.randomUUID();

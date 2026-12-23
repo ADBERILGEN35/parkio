@@ -462,13 +462,13 @@ class ImageBuildScriptTest(unittest.TestCase):
                 "Downloading from https://services.gradle.org/distributions/gradle-8.14.9-bin.zip failed: timeout (60000ms)",
                 "> Could not GET 'https://repo.maven.apache.org/x.pom'. Received status code 429 from server: Too Many Requests",
                 "Received status code 503 from server", "Server returned HTTP response code: 502 for URL: https://x",
-                "> Read timed out", "Connection reset", "java.net.UnknownHostException: services.gradle.org"):
+                "> Read timed out", "Premature EOF", "Connection reset", "java.net.UnknownHostException: services.gradle.org"):
             with self.subTest(message):
                 self.assertEqual(self.build(message, "BUILD SUCCESSFUL")[:2], (0, ["60"]))
         self.assertEqual(self.build(*["Read timed out"] * 3)[:2], (1, ["60", "120"]))
 
     def test_any_other_failure_ends_the_build_at_once(self):
-        for message in ("error: cannot find symbol", "Could not find org.example:lib:1.0.",
+        for message in ("error: cannot find symbol", "catch (UnknownHostException e)\n> Compilation failed; see the output", "Could not find org.example:lib:1.0.",
                         "Received status code 403 from server: Forbidden", "Received status code 404 from server",
                         "Server returned HTTP response code: 403 for URL: https://x"):
             with self.subTest(message):

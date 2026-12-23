@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Every test under scripts/ is started by a workflow, and every script is text that its interpreter can read.
 
-A test counts as started when the `run` block of a workflow names it, or when a script that is started names it
-outside a comment. A name under `paths:` starts nothing. JavaScript tests also read other scripts as text, so
-there only a line that imports or starts the file counts.
+A test counts as started when a line of a workflow's `run` block, or of a shell script that is started, runs it. A
+name under `paths:`, in a comment, in an `echo`, in a list of files or in the text of a Python or JavaScript test
+starts nothing. Conditions around the line are not read: a step with `if: false` still counts.
 """
 import re
 import subprocess
@@ -15,7 +15,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = re.compile(r"\.(py|sh|mjs|cjs|js)$")
 TEST = re.compile(r"^test[-_]|\.test\.\w+$|[-_]test\.(py|sh)$")
-JAVASCRIPT_START = re.compile(r"\b(require|import|from|spawn\w*|exec\w*)\b")
+INTERPRETER = re.compile(r"""(^|[\s;&|("])(bash|sh|python3?|node|source|exec|\$PY)"?\s""")
+NO_START = re.compile(r"^\s*(#|echo\b)|\bbash -n\b|\bpy_compile\b|\bgrep\b")  # comment, text, syntax check, text search
+COMMAND = re.compile(r"""^\s*(\w+=\S+\s+)*"?(\./|scripts/|\$\{?\w+\}?/)[^\s"]*$""")
 
 
 def tracked(*paths):
@@ -35,30 +37,26 @@ def run_blocks(node):
             yield from run_blocks(value)
 
 
-def statements(name, text):
-    """The lines of a script that can start another one."""
-    lines = [line for line in text.splitlines() if not re.match(r"\s*(#|//|\*|/\*)", line)]
-    if re.search(r"\.(mjs|cjs|js)$", name):
-        lines = [line for line in lines if JAVASCRIPT_START.search(line)]
-    return "\n".join(lines)
-
-
-def names(name, text):
-    base = re.escape(Path(name).name)
-    if name.endswith(".py"):  # also `python3 -m unittest a.b.test_x` and `import helper`
-        base = rf"{re.escape(Path(name).stem)}(\.py)?"
-    return re.search(rf"(?<![\w-]){base}(?![\w-])", text) is not None
+def starts(name, line):
+    """Whether this shell line runs the script `name`: as a command, or given to an interpreter."""
+    module = rf"|\b{re.escape(Path(name).stem)}" if name.endswith(".py") else ""  # python3 -m unittest a.b.test_x
+    for found in re.finditer(rf"(?<![\w-])({re.escape(Path(name).name)}{module})(?![\w-]|\.\w)", line):
+        before = line[:found.start()]
+        if not NO_START.search(before) and INTERPRETER.search(before) or COMMAND.search(before):
+            return True
+    return False
 
 
 def started(scripts, workflow_text):
-    """The scripts that `workflow_text` starts, directly or through one another. `scripts` maps name to text."""
+    """The scripts that `workflow_text` starts, directly or through shell scripts. `scripts` maps name to text."""
     found, waiting = set(), [workflow_text]
     while waiting:
-        text = waiting.pop()
+        lines = waiting.pop().replace("\\\n", " ").splitlines()
         for name in scripts.keys() - found:
-            if names(name, text):
+            if any(starts(name, line) for line in lines if Path(name).stem in line):
                 found.add(name)
-                waiting.append(statements(name, scripts[name]))
+                if name.endswith(".sh"):
+                    waiting.append(scripts[name])
     return found
 
 
@@ -72,15 +70,21 @@ class ScriptTestsAreRunTest(unittest.TestCase):
         workflows = "\n".join(block for file in files for block in run_blocks(yaml.safe_load(file.read_text(encoding="utf-8"))))
         self.assertEqual(sorted(tests - started(scripts, workflows)), [])
 
-    def test_a_name_in_a_comment_or_in_a_text_check_starts_nothing(self):
-        scripts = {"scripts/runner.sh": "# test-a.sh\nbash scripts/test-b.sh\n",
-                   "scripts/test-a.sh": "", "scripts/test-b.sh": "",
-                   "scripts/test-c.sh": "", "scripts/wiring.test.mjs": "read('scripts/test-c.sh')\n",
-                   "scripts/helper.test.cjs": "", "scripts/test-d.sh": "node --test scripts/helper.test.cjs\n",
-                   "scripts/ci/test_e.py": "", "scripts/ci/test_e_more.py": ""}
-        workflow = "scripts/runner.sh\nnode --test scripts/wiring.test.mjs\nbash scripts/test-d.sh\npython3 -m unittest ci.test_e"
+    def test_only_a_line_that_runs_a_script_starts_it(self):
+        scripts = {f"scripts/{name}": text for name, text in {
+            "runner.sh": '# bash scripts/test-no1.sh\necho "bash scripts/test-no2.sh"\nbash -n scripts/test-no3.sh\n'
+                         'files="scripts/test-no4.sh"\ngrep -q x scripts/test-no5.sh\n'
+                         'bash scripts/test-a.sh\n"$ROOT/scripts/test-b.sh" >log\nrun name python3 \\\n  "$ROOT/scripts/test_c.py"\n',
+            "wiring.test.mjs": "spawnSync('bash', ['scripts/test-no6.sh'])\n",
+            "test_d.py": '"""Run by hand: bash scripts/test-no7.sh"""\n',
+            "test-a.sh": "exec node --test scripts/helper.test.cjs\n", "test-b.sh": "", "test_c.py": "", "helper.test.cjs": "",
+            "test_d_more.py": "", "test-e.sh": "", "test-f.sh": "", "test-g.sh": "",
+            **{f"test-no{i}.sh": "" for i in range(1, 8)}}.items()}
+        workflow = ("chmod +x scripts/test-no1.sh\n./scripts/runner.sh\nnode --test scripts/wiring.test.mjs\n"
+                    "python3 -m unittest ci.test_d scripts/ci/other.py\nif ! bash scripts/test-e.sh; then exit 1; fi\n"
+                    "MODE=x ./scripts/test-f.sh\nscripts/test-g.sh")
         self.assertEqual(scripts.keys() - started(scripts, workflow),
-                         {"scripts/test-a.sh", "scripts/test-c.sh", "scripts/ci/test_e_more.py"})
+                         {"scripts/test_d_more.py", *(f"scripts/test-no{i}.sh" for i in range(1, 8))})
 
     def test_every_script_is_utf_8_text(self):
         # Two scripts were UTF-16: Node stopped at their first character.

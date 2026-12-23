@@ -89,13 +89,17 @@ class AttestationStep(unittest.TestCase):
 
         env = {"PARKIO_PROVENANCE_OIDC_ISSUER": "issuer", "PARKIO_PROVENANCE_IDENTITY_REGEXP": "identity"}
         argv = ["-", "a" * 40, "1", "ghcr.io/adberilgen35/parkio", "workflow", "2"]
-        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder), mock.patch.object(sys, "argv", argv), \
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sys, "argv", argv), \
                 mock.patch.dict(os.environ, env), mock.patch.object(subprocess, "run", run), \
                 contextlib.redirect_stdout(io.StringIO()):
+            os.chdir(folder)
             Path("published").mkdir()
             rows = [{"service": name, "digest": "sha256:" + "b" * 64} for name in services]
             Path("published/published-digests.json").write_text(json.dumps({"published": rows}), encoding="utf-8")
-            exec(compile(script, "candidate-publish.yml", "exec"), {"__name__": "__main__"})
+            try:
+                exec(compile(script, "candidate-publish.yml", "exec"), {"__name__": "__main__"})
+            finally:
+                os.chdir(ROOT)
         return [(command[1], command[-1].split("@")[0].rsplit("/", 1)[1]) for command in calls if command[0] == "cosign"]
 
     def test_the_web_image_alone_has_nothing_to_attest_and_is_no_failure(self):
@@ -112,6 +116,33 @@ class AttestationStep(unittest.TestCase):
         for services in ((), ("auth",), ("auth-service", "other")):
             with self.subTest(services), self.assertRaisesRegex(SystemExit, "fail-closed"):
                 self.attest(*services)
+
+
+class PublicationSelection(unittest.TestCase):
+    """The inline Python of candidate-publish.yml that pushes the images named in `services`."""
+
+    def output(self, services):
+        workflow = (ROOT / ".github/workflows/candidate-publish.yml").read_text(encoding="utf-8")
+        (script,) = [part.split("PY\n")[0] for part in workflow.split("<<'PY'\n") if "\n          wanted = " in part.split("PY\n")[0]]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "manifest").mkdir()
+            images = [{"service": name, "image_id": "sha256:1"} for name in ("auth-service", "web")]
+            Path(folder, "manifest/candidate-manifest.json").write_text(json.dumps({"images": images}), encoding="utf-8")
+            done = subprocess.run([sys.executable, "-", "a" * 40, services, "ghcr.io/x"], input=textwrap.dedent(script),
+                                  cwd=folder, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        return done.stdout.strip()
+
+    def test_a_name_that_the_manifest_does_not_have_ends_the_run_before_the_first_push(self):
+        for services, unknown in (("web,auth", "auth"), ("auth-service, web ,auth-servce", "auth-servce")):
+            with self.subTest(services):
+                self.assertEqual(self.output(services), f"::error::not in the manifest, nothing was pushed: {unknown}")
+
+    def test_known_names_and_all_reach_the_first_image(self):
+        # This folder holds no image, so the script ends there.
+        for services, first in (("web", "web"), ("all", "auth-service"), ("", "auth-service")):
+            with self.subTest(services):
+                self.assertEqual(self.output(services), f"::error::artifact for {first} missing")
 
 
 if __name__ == "__main__":

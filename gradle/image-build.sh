@@ -25,7 +25,7 @@ fi
 failed_download='Received status code (429|5[0-9][0-9])|HTTP response code: (429|5[0-9][0-9])'
 failed_download+='|failed: timeout|[Tt]imed out|Connection (reset|refused)|Network is unreachable|No route to host'
 failed_download+='|UnknownHostException|Name or service not known|[Tt]emporary failure in name resolution'
-failed_download+='|NoHttpResponseException|failed to respond|Unexpected end of file from server|Premature end of'
+failed_download+='|NoHttpResponseException|failed to respond|Unexpected end of file from server|Premature (EOF|end of)'
 failed_download+='|SSLHandshakeException|Remote host terminated the handshake'
 
 log="$(mktemp)" || exit 1
@@ -35,6 +35,8 @@ for pause in 60 120 0; do
   [ "$status" -ne 0 ] || break
   [ "$pause" -ne 0 ] || break
   grep -qE "$failed_download" "$log" || break
+  # The compiler prints source lines, which may contain the same words.
+  grep -qE 'Compilation (failed|error)' "$log" && break
   echo "image-build: a download failed; next attempt in ${pause} s"
   sleep "$pause"
 done

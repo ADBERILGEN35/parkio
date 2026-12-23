@@ -141,6 +141,9 @@ jobs:
           manifest = json.load(open("manifest/candidate-manifest.json"))
           wanted = None if services.strip() in ("", "all") else {s.strip() for s in services.split(",") if s.strip()}
           by_service = {i["service"]: i for i in manifest["images"]}
+          unknown = sorted((wanted or set()) - by_service.keys())
+          if unknown:
+              print(f"::error::not in the manifest, nothing was pushed: {', '.join(unknown)}"); sys.exit(1)
           results = []
           def run(*args, check=True):
               return subprocess.run(list(args), check=check, capture_output=True, text=True).stdout
@@ -213,11 +216,6 @@ jobs:
           from pathlib import Path
           sha, images_run_id, base, workflow_ref, publish_run_id = sys.argv[1:6]
           published = json.load(open("published/published-digests.json"))["published"]
-          # The web image carries no attestation. Any other name here would be a service that nobody attests.
-          unknown = [row["service"] for row in published
-                     if row["service"] != "web" and not row["service"].endswith("-service")]
-          if not published or unknown:
-              raise SystemExit(f"nothing was published, or an unknown image ({unknown}); publication fail-closed")
           attested = 0
           for row in published:
               service = row["service"]
@@ -275,7 +273,12 @@ jobs:
               )
               print(f"verified attestation for {ref}")
               attested += 1
-          # Each failed attestation or verification has ended the script above, so 0 means the web image alone.
+          # A failed attestation or verification has ended the script above. The web image carries no attestation;
+          # any other name without one would be a service that nobody attests.
+          unknown = [row["service"] for row in published
+                     if row["service"] != "web" and not row["service"].endswith("-service")]
+          if not published or unknown:
+              raise SystemExit(f"nothing was published, or an unknown image ({unknown}); publication fail-closed")
           print(f"attested_and_verified={attested}")
           ATTEST
 
