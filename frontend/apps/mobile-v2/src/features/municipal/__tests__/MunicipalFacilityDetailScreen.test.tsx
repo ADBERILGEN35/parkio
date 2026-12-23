@@ -9,6 +9,8 @@ const mockFacilityId = '70db58f2-4cca-4010-9315-fa46b30fba1e';
 const mockMunicipalDiscovery = jest.fn(() => true);
 const mockUseQuery = jest.fn();
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockCanGoBack = jest.fn(() => true);
 const mockParams = jest.fn(() => ({ id: mockFacilityId }));
 const mockFocusCleanups: (() => void)[] = [];
 
@@ -40,7 +42,7 @@ jest.mock('expo-router', () => ({
     return <Text testID="redirect">{href}</Text>;
   },
   useLocalSearchParams: () => mockParams(),
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: mockCanGoBack, push: jest.fn() }),
   // Runs on mount like a focused screen; the test runs the cleanup to cover it with another one.
   useFocusEffect: (effect: () => void | (() => void)) => {
     const { useEffect } = require('react');
@@ -167,6 +169,25 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(queryByText('38.4237')).toBeNull();
     expect(queryByText('N/A')).toBeNull();
     expect(queryByText('Unknown')).toBeNull();
+  });
+
+  // M-D4: a second map on the stack, with the first one still working under it.
+  it.each([
+    ['goes back to the map it was opened from', true],
+    ['opens the map when it was opened by a link', false],
+  ])('%s', (_what, hasHistory) => {
+    mockCanGoBack.mockReturnValue(hasHistory);
+    mockUseQuery.mockReturnValue({
+      data: makeFacility(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByLabelText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    fireEvent.press(getAllByLabelText('Geri')[0]);
+    expect(mockBack).toHaveBeenCalledTimes(hasHistory ? 1 : 0);
+    expect(mockReplace.mock.calls).toEqual(hasHistory ? [] : [['/(main)/(tabs)/map']]);
   });
 
   // MM-10
