@@ -83,4 +83,20 @@ describe('a language choice reaches the account', () => {
     expect(sent()).toEqual(['en', 'tr']);
     expect(await readJson('locale-unsent')).toBeNull();
   });
+
+  it('ends with the last of three quick choices, also when it is the first one again', async () => {
+    signIn('user-a');
+    let answer: () => void = () => undefined;
+    mockUpdate.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+    const choices = [chooseAccountLocale('en')];
+    while (mockUpdate.mock.calls.length === 0) await Promise.resolve();
+    choices.push(chooseAccountLocale('tr'));
+    await new Promise((done) => setTimeout(done, 0));
+    choices.push(chooseAccountLocale('en'));
+    await new Promise((done) => setTimeout(done, 0));
+    answer();
+    await Promise.all(choices);
+    expect(sent().at(-1)).toBe('en');
+    expect(await readJson('locale-unsent')).toBeNull();
+  });
 });

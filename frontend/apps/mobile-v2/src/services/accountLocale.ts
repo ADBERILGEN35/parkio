@@ -17,6 +17,8 @@ interface UnsentLocale {
 }
 
 let sending: Promise<void> | null = null;
+/** The newest choice: one that was replaced while it waited is not sent any more. */
+let latest: UnsentLocale | null = null;
 
 function signedInUserId(): string | null {
   const { status, user } = useAuthStore.getState();
@@ -26,9 +28,11 @@ function signedInUserId(): string | null {
 /** Remembers the choice and sends it, at once when somebody is signed in. Fails soft. */
 export async function chooseAccountLocale(locale: ParkioLocale): Promise<void> {
   const choice: UnsentLocale = { locale, userId: signedInUserId() };
+  latest = choice;
   await writeJson(UNSENT_KEY, choice);
   // A choice made while another is being sent follows it, so that the last one stays.
-  await sending;
+  while (sending) await sending;
+  if (latest !== choice) return;
   await send(choice);
 }
 
