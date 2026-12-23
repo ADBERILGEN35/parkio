@@ -260,9 +260,9 @@ the gateway's security filters check but not the path the request is routed by.
 
 Request bodies are capped at the edge per path: `PARKIO_MAX_UPLOAD_SIZE` (default `25MB`) for
 `/api/v1/media/upload` only, `PARKIO_MAX_JSON_BODY_SIZE` (default `1MB`) for every other API path.
-Caddy counts the body while it streams it to the gateway, so an oversized body is not refused up
-front: up to the cap can reach the gateway, then Caddy ends the transfer and answers `413` with an
-empty body (not the JSON error envelope the apps parse).
+A body whose `Content-Length` is over its cap is refused before anything reaches the gateway; a body
+without a length is counted while Caddy streams it, so up to the cap can reach the gateway first. Both
+get `413` with an empty body (not the JSON error envelope the apps parse).
 
 ### DNS
 Point **three** records at the VPS public IP:
