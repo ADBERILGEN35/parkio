@@ -179,6 +179,7 @@
   /**
    * Store a semantic i18n key on the feedback node and render with the
    * currently active locale. Re-rendered on parkio:locale without refetch.
+   * The node is a live region, so it stays in the page while it is empty.
    */
   function setFeedbackKey(el, key, kind) {
     if (!el) return;
@@ -186,18 +187,37 @@
       delete el.dataset.feedbackKey;
       el.textContent = '';
       el.dataset.kind = '';
-      el.hidden = true;
       return;
     }
     el.dataset.feedbackKey = key;
     el.dataset.kind = kind || '';
     el.textContent = tr(key);
-    el.hidden = false;
   }
 
   function refreshFeedback(el) {
     if (!el || !el.dataset.feedbackKey) return;
     el.textContent = tr(el.dataset.feedbackKey);
+  }
+
+  function refreshFieldError(el) {
+    if (!el.dataset.errorKey) return;
+    el.textContent = tr(el.dataset.errorKey);
+  }
+
+  /**
+   * A button that is really disabled drops the keyboard focus, so a busy one only says that it is
+   * unavailable; the submit handlers ignore a second press.
+   */
+  function setBusy(button, busy, idleKey) {
+    if (busy) {
+      button.dataset.waitlistBusy = '1';
+      button.setAttribute('aria-disabled', 'true');
+      button.textContent = tr('waitlist.submitting');
+      return;
+    }
+    delete button.dataset.waitlistBusy;
+    button.removeAttribute('aria-disabled');
+    button.textContent = tr(idleKey);
   }
 
   function refreshBusyButtons() {
@@ -208,6 +228,7 @@
 
   function refreshLocalizedUi() {
     document.querySelectorAll('[data-waitlist-feedback]').forEach(refreshFeedback);
+    document.querySelectorAll('[data-error-key]').forEach(refreshFieldError);
     const unavailable = document.querySelector('[data-waitlist-unavailable-note]');
     if (unavailable && !unavailable.hidden) {
       unavailable.textContent = tr('waitlist.unavailable');
@@ -283,6 +304,7 @@
     form.querySelectorAll('[data-waitlist-full-name-error], [data-waitlist-email-error]').forEach((el) => {
       el.hidden = true;
       el.textContent = '';
+      delete el.dataset.errorKey;
     });
     if (form.querySelector('#waitlist-full-name')) {
       form.querySelector('#waitlist-full-name').removeAttribute('aria-invalid');
@@ -294,6 +316,7 @@
 
   function setFieldError(input, errorEl, key) {
     if (!errorEl) return;
+    errorEl.dataset.errorKey = key;
     errorEl.textContent = tr(key);
     errorEl.hidden = false;
     if (input) {
@@ -321,25 +344,30 @@
       return;
     }
 
+    // A field that is wrong says so itself; every other result stands in the feedback line.
+    const fieldErrors = {
+      'waitlist.error.fullNameRequired': [fullNameInput, fullNameError],
+      'waitlist.error.fullNameInvalid': [fullNameInput, fullNameError],
+      'waitlist.error.invalid': [emailInput, emailError],
+    };
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (submitBtn.dataset.waitlistBusy === '1') return;
       setFeedbackKey(feedback, '', '');
       clearFieldErrors(form);
       const fullName = normalizeFullName(fullNameInput && fullNameInput.value);
       const email = normalizeEmail(emailInput && emailInput.value);
       if (!fullName) {
         setFieldError(fullNameInput, fullNameError, 'waitlist.error.fullNameRequired');
-        setFeedbackKey(feedback, 'waitlist.error.fullNameRequired', 'error');
         return;
       }
       if (!isValidFullName(fullName)) {
         setFieldError(fullNameInput, fullNameError, 'waitlist.error.fullNameInvalid');
-        setFeedbackKey(feedback, 'waitlist.error.fullNameInvalid', 'error');
         return;
       }
       if (!isValidEmail(email)) {
         setFieldError(emailInput, emailError, 'waitlist.error.invalid');
-        setFeedbackKey(feedback, 'waitlist.error.invalid', 'error');
         return;
       }
       if (!consentInput || !consentInput.checked) {
@@ -350,33 +378,20 @@
 
       const payload = buildSubmitPayload({ fullName, email, locale: currentLocale() });
 
-      submitBtn.disabled = true;
-      submitBtn.dataset.waitlistBusy = '1';
-      submitBtn.textContent = tr('waitlist.submitting');
+      setBusy(submitBtn, true);
       try {
         const result = mode === 'mock' ? await submitMock(payload) : await submitApi(payload);
         const key = submitFeedbackKey(result);
-        setFeedbackKey(feedback, key, result.ok ? 'success' : 'error');
-        if (result.ok) {
-          form.reset();
-          clearFieldErrors(form);
-        } else if (result.code === 'FULL_NAME_REQUIRED' || result.code === 'FULL_NAME_INVALID') {
-          setFieldError(
-            fullNameInput,
-            fullNameError,
-            result.code === 'FULL_NAME_REQUIRED'
-              ? 'waitlist.error.fullNameRequired'
-              : 'waitlist.error.fullNameInvalid',
-          );
-        } else if (result.code === 'VALIDATION_ERROR') {
-          setFieldError(emailInput, emailError, 'waitlist.error.invalid');
+        if (fieldErrors[key]) {
+          setFieldError(...fieldErrors[key], key);
+        } else {
+          setFeedbackKey(feedback, key, result.ok ? 'success' : 'error');
         }
+        if (result.ok) form.reset();
       } catch (_) {
         setFeedbackKey(feedback, 'waitlist.error.network', 'error');
       } finally {
-        submitBtn.disabled = false;
-        delete submitBtn.dataset.waitlistBusy;
-        submitBtn.textContent = tr('waitlist.submit');
+        setBusy(submitBtn, false, 'waitlist.submit');
       }
     });
   }
@@ -391,13 +406,12 @@
     const idleKey = kind === 'confirm' ? 'waitlist.page.confirm.cta' : 'waitlist.page.withdraw.cta';
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (button.dataset.waitlistBusy === '1') return;
       if (!token) {
         setFeedbackKey(feedback, tokenFeedbackKey(kind, { ok: false, code: 'WAITLIST_TOKEN_INVALID' }), 'error');
         return;
       }
-      button.disabled = true;
-      button.dataset.waitlistBusy = '1';
-      button.textContent = tr('waitlist.submitting');
+      setBusy(button, true);
       try {
         let result;
         if (kind === 'confirm') {
@@ -410,9 +424,7 @@
       } catch (_) {
         setFeedbackKey(feedback, 'waitlist.error.network', 'error');
       } finally {
-        button.disabled = false;
-        delete button.dataset.waitlistBusy;
-        button.textContent = tr(idleKey);
+        setBusy(button, false, idleKey);
       }
     });
   }

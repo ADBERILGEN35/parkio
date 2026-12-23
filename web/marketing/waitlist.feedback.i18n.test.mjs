@@ -20,6 +20,8 @@ function createSandbox({ search = '', fetchImpl, locale = 'tr', mode = 'api' } =
     textContent: locale === 'en' ? 'Remove me' : 'Listeden çıkar',
     disabled: false,
     dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
   };
   const form = {
     querySelector(sel) {
