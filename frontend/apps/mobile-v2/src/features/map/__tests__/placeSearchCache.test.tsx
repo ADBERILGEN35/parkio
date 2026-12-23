@@ -53,10 +53,33 @@ async function searchTwice(hook: (query: string) => { data?: GeocodeResult[]; is
 // The server answers an empty list when its geocoding provider is down: such an answer must not
 // be replayed from the cache for minutes.
 describe.each([
-  ['signed-in search', usePlaceSearch, mockPrivateSearch],
-  ['public Explore search', usePublicPlaceSearch, mockPublicSearch],
-] as const)('%s cache', (_name, hook, api) => {
+  ['signed-in search', usePlaceSearch, mockPrivateSearch, 300],
+  ['public Explore search', usePublicPlaceSearch, mockPublicSearch, 400],
+] as const)('%s cache', (_name, hook, api, pauseMs) => {
   beforeEach(() => api.mockReset());
+
+  it('sends the words only once typing has paused', async () => {
+    jest.useFakeTimers();
+    try {
+      api.mockResolvedValue([place]);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderHook(({ words }: { words: string }) => hook(words), {
+        wrapper: wrapperFor(client),
+        initialProps: { words: '' },
+      });
+      for (const words of ['als', 'alsan']) {
+        view.rerender({ words });
+        await act(async () => jest.advanceTimersByTime(pauseMs - 1));
+      }
+      expect(api).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(api.mock.calls.map(([words]) => words)).toEqual(['alsan']);
+      view.unmount();
+      client.clear();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('asks again for words that found nothing', async () => {
     api.mockResolvedValue([]);
