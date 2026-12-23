@@ -1,7 +1,7 @@
 /**
  * Parkio design tokens — the single source of truth for color, type, spacing,
  * radius and elevation. Mirrors the Pencil design file variables
- * (`untitled.pen`, PARKIO-DESIGN-BRIEF §4), except `outline`, `primaryInk` and
+ * (`docs/design/parkio-app-design.pen`, PARKIO-DESIGN-BRIEF §4), except `outline`, `primaryInk` and
  * `controlBorder`, which are set by contrast (WCAG AA). Light is the brand
  * identity; dark is a calm deep navy (never black, never neon).
  */

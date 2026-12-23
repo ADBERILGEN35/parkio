@@ -1,6 +1,6 @@
 # Parkio mobile-v2
 
-The Parkio mobile app rebuilt on the **Pencil design system** (`untitled.pen`,
+The Parkio mobile app rebuilt on the **Pencil design system** (`docs/design/parkio-app-design.pen`,
 "The Living Signal" — see `PARKIO-DESIGN-BRIEF.md` §12). Expo ~56 / React
 Native 0.85 / expo-router, Turkish-default bilingual UI, light + dark themes,
 wired to the existing gateway API through the shared `@parkio/*` packages.
