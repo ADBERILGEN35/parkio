@@ -157,6 +157,7 @@ export default function LoginScreen() {
           label={t('auth.login.notVerifiedCta')}
           variant="tonal"
           size="md"
+          wrapLabel
           onPress={resendVerification}
         />
       )}

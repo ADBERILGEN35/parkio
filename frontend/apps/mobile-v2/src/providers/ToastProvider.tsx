@@ -93,7 +93,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 variant="bodyMd"
                 color={theme.colors.onInverseSurface}
                 style={styles.message}
-                numberOfLines={3}
               >
                 {toast.message}
               </AppText>
