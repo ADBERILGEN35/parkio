@@ -193,11 +193,13 @@ services:
       # nothing else. It must not also be in PARKIO_CORS_ALLOWED_ORIGINS, which auth-service's refresh
       # cookie guard reads. Empty by default (as in application.yml).
       PARKIO_CORS_PUBLIC_ORIGINS: ${PARKIO_CORS_PUBLIC_ORIGINS:-}
-      # Largest request body per kind of route, and the media route's response timeout (it also covers
-      # sending a photo on a slow uplink). An empty value stops the gateway, so each carries its default.
+      # Largest request body per kind of route, and the response timeouts of the media route (it also
+      # covers sending a photo on a slow uplink) and of a moderator's photo check (up to 56 s by
+      # ai-validation-service's default limits). An empty value stops the gateway, so each carries its default.
       PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE: ${PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE:-64KB}
       PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE: ${PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE:-15MB}
       PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT:-120s}
+      PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT: ${PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT:-90s}
       # Same issuer and audience as auth-service below: tokens signed with another issuer are refused.
       PARKIO_JWT_ISSUER: ${PARKIO_JWT_ISSUER:-parkio-auth}
       PARKIO_JWT_AUDIENCE: ${PARKIO_JWT_AUDIENCE:-parkio-api}
@@ -232,7 +234,7 @@ services:
       PARKIO_SESSION_EPOCH_TIMEOUT: ${PARKIO_SESSION_EPOCH_TIMEOUT:-PT2S}
       PARKIO_USER_STATUS_CACHE_TTL: ${PARKIO_USER_STATUS_CACHE_TTL:-PT30S}
       PARKIO_USER_STATUS_TIMEOUT: ${PARKIO_USER_STATUS_TIMEOUT:-PT2S}
-      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-10}
+      PARKIO_WAITLIST_IP_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_IP_RATE_LIMIT_MAX:-60}
       PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW:-PT1H}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX:-3}
       PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW: ${PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW:-PT1H}

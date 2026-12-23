@@ -24,7 +24,7 @@ during the pending window can recreate failure counters and waits (at most 24 h)
 known-client markers. Of the marker's four writers (`docs/architecture/login-throttling.md`), a login, a
 change-password and a refresh-token rotation are refused for a non-active account before the marker is
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
-refused for a non-active account; a deletion request never marks a client known.
+refused for an account that is being erased; a deletion request never marks a client known.
 
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
@@ -32,7 +32,10 @@ Coordinator: **auth-service**. It does not write other service databases.
 
 ## API
 
-- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only
+- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only. Answers 202 with the deletion
+  state and ends every session of the account. It leaves the browser's refresh cookie in place, as `logout-all`
+  does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
+  naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`

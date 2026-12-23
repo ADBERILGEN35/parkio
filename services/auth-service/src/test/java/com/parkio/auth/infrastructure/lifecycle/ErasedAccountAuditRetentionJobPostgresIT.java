@@ -60,6 +60,9 @@ class ErasedAccountAuditRetentionJobPostgresIT {
     private static DriverManagerDataSource dataSource;
     private static JdbcTemplate jdbc;
 
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<ErasedAccountAuditRetentionJob> jobs = new ArrayList<>();
+
     private UUID admin;
 
     @BeforeAll
@@ -370,7 +373,7 @@ class ErasedAccountAuditRetentionJobPostgresIT {
         assertThat(everyField.withoutPersonalParts().toJson()).matches(ErasedAccountAuditRetentionJob.KEPT_DETAILS);
     }
 
-    private static ErasedAccountAuditRetentionJob clearing(int batchSize) {
+    private ErasedAccountAuditRetentionJob clearing(int batchSize) {
         return job(new SimpleMeterRegistry(), true, false, batchSize);
     }
 
@@ -379,10 +382,12 @@ class ErasedAccountAuditRetentionJobPostgresIT {
                 new SimpleMeterRegistry(), new Settings(true, false, PERIOD, batchSize));
     }
 
-    private static ErasedAccountAuditRetentionJob job(SimpleMeterRegistry meters, boolean enabled, boolean dryRun,
-                                                      int batchSize) {
-        return new ErasedAccountAuditRetentionJob(jdbc, transactionsOf(jdbc), CLOCK, meters,
-                new Settings(enabled, dryRun, PERIOD, batchSize));
+    private ErasedAccountAuditRetentionJob job(SimpleMeterRegistry meters, boolean enabled, boolean dryRun,
+                                               int batchSize) {
+        ErasedAccountAuditRetentionJob job = new ErasedAccountAuditRetentionJob(jdbc, transactionsOf(jdbc), CLOCK,
+                meters, new Settings(enabled, dryRun, PERIOD, batchSize));
+        jobs.add(job);
+        return job;
     }
 
     private static DataSourceTransactionManager transactionsOf(JdbcTemplate template) {

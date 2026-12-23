@@ -19,7 +19,8 @@ so `127.0.0.1:9093 via SSH tunnel` is fine. Write roles instead of the rest: "de
 "the production host (owner access)". The values stay in the git history; this guards the tree only.
 
 Text in UTF-16 (with or without a BOM) is decoded too, and any other 8-bit text as Latin-1, which keeps
-every ASCII pattern intact; only binary files are skipped, and the summary counts them.
+every ASCII pattern intact; only binary files are skipped, and the summary counts them. Under docs/ UTF-16
+text fails: git and GitHub treat it as binary, so a search does not find it and a change shows no diff.
 
 Usage: check_public_host_details.py [file ...]   (default: every tracked file; a named file gets all rules)
 Exit 1 lists file:line: rule. The matched text is not printed, so the CI log does not repeat it.
@@ -126,14 +127,18 @@ def main(argv: list[str]) -> int:
     problems = []
     skipped = 0
     for path in paths:
-        text = decode(path.read_bytes())
+        data = path.read_bytes()
+        text = decode(data)
         if text is None:
             skipped += 1
             continue
         name = path.relative_to(ROOT).as_posix() if path.is_absolute() and ROOT in path.parents else str(path)
+        if name.startswith("docs/") and b"\0" in data:
+            problems.append(f"{name}: UTF-16 text, save it as UTF-8")
         problems.extend(problems_in(name, text, RULES if argv or name.split("/")[0] in SCOPES else EVERYWHERE))
     if problems:
-        print("Public host details check FAILED (use a role, e.g. 'the production host (owner access)', or a placeholder):\n  "
+        print("Public host details check FAILED (for a login or an address use a role, e.g. 'the production host "
+              "(owner access)', or a placeholder):\n  "
               + "\n  ".join(problems))
         return 1
     print(f"Public host details check passed: {len(paths) - skipped} text file(s) scanned, {skipped} binary "

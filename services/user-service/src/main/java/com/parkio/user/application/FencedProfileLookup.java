@@ -42,9 +42,29 @@ public class FencedProfileLookup {
      * missing profile.
      */
     public UserProfile requireProfile(UUID authUserId) {
+        admit(authUserId);
+        return find(authUserId);
+    }
+
+    /**
+     * {@link #requireProfile} for a change that depends on what is already in a list of the user: how many
+     * entries there are (a limit), or which one is the oldest. The caller's transaction then has the user's
+     * lists for itself until it ends; a second such change waits and sees the first one's result. Call it
+     * before anything of the list is read.
+     */
+    public UserProfile requireProfileForListChange(UUID authUserId) {
+        admit(authUserId);
+        ownerFence.holdLists(authUserId);
+        return find(authUserId);
+    }
+
+    private void admit(UUID authUserId) {
         if (!ownerFence.admitWrite(authUserId)) {
             throw new UserException(UserErrorCode.PROFILE_NOT_FOUND);
         }
+    }
+
+    private UserProfile find(UUID authUserId) {
         return profiles.findByAuthUserId(authUserId)
                 .orElseThrow(() -> new UserException(UserErrorCode.PROFILE_NOT_FOUND));
     }

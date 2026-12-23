@@ -108,7 +108,7 @@ public class SavedPlaceApplicationService {
             PlaceDestinationSource source,
             PlaceIdentity placeIdentity,
             String subtitle) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         if (savedPlaces.countByUserProfileIdAndKind(profileId, SavedPlaceKind.CUSTOM)
                 >= SavedPlace.MAX_CUSTOM_PLACES_PER_USER) {
             throw new UserException(UserErrorCode.SAVED_PLACE_LIMIT_EXCEEDED);

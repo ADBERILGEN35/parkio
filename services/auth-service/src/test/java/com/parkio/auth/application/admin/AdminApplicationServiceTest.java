@@ -709,6 +709,17 @@ class AdminApplicationServiceTest {
                 .isEqualTo(AdminAuditAction.ADMIN_VERIFICATION_RESENT);
     }
 
+    /** AU-5: an account that never verified its address is not made active by lifting its suspension. */
+    @Test
+    void reactivatingAnAccountThatNeverVerifiedLeavesItWaitingForItsVerification() {
+        UUID target = seedUser("pending@parkio.example", Set.of(USER_ROLE), AuthUserStatus.PENDING_VERIFICATION, false);
+        adminService.suspendUser(adminId, Set.of("ADMIN"), target, "synthetic suspension");
+
+        adminService.reactivateUser(adminId, Set.of("ADMIN"), target, "synthetic mistake");
+
+        assertThat(authUsers.findById(target).orElseThrow().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+    }
+
     /** Erasure clears emailVerified, so only the erasure lock keeps a link off the tombstone address. */
     @ParameterizedTest
     @EnumSource(value = AuthUserStatus.class, names = {"ERASURE_IN_PROGRESS", "ERASED"})
@@ -780,7 +791,7 @@ class AdminApplicationServiceTest {
                 Duration.ZERO,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
                 new NoopRegistrationInviteRepository(),
-                email -> true,
+                org.mockito.Mockito.mock(com.parkio.auth.application.RegistrationMailLimiter.class),
                 (email, locale) -> { },
                 com.parkio.auth.application.LoginThrottleKeys.ephemeral(),
                 true);

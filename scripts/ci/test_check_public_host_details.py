@@ -149,6 +149,24 @@ class Report(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(check.main([str(path)]), 1, name)
 
+    def test_utf16_text_under_docs_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            data = {"docs/bom.md": codecs.BOM_UTF16_LE + "Plan\n".encode("utf-16-le"),
+                    "docs/no-bom.md": "Plan\n".encode("utf-16-le"),
+                    "docs/utf-8.md": "Plan: İzmir\n".encode("utf-8"),
+                    "docs/picture.png": b"\x89PNG\0\1\2\3\4",
+                    "agent-tools/evidence.txt": codecs.BOM_UTF16_LE + "Plan\n".encode("utf-16-le")}
+            for name, content in data.items():
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_bytes(content)
+            output = io.StringIO()
+            with mock.patch.object(check, "ROOT", root), contextlib.redirect_stdout(output):
+                self.assertEqual(check.main([str(root / name) for name in data]), 1)
+        refused = [line.strip() for line in output.getvalue().splitlines() if "UTF-16" in line]
+        self.assertEqual(refused, ["docs/bom.md: UTF-16 text, save it as UTF-8",
+                                   "docs/no-bom.md: UTF-16 text, save it as UTF-8"])
+
     def test_binary_files_are_skipped(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root, "blob.bin")
