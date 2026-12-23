@@ -936,7 +936,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
             ) : null}
             {isActiveParkingSessionConflict(claimMutation.error) ? (
-              <Link to="/map" className="text-label-md font-semibold text-primary">
+              <Link to="/map" className="py-1.5 text-label-md font-semibold text-primary">
                 {t('spotDetail.openActiveSession')}
               </Link>
             ) : null}

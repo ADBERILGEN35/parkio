@@ -120,7 +120,7 @@ function SpotResultCardImpl({
         <Link
           to={`/spots/${spot.id}`}
           state={detailState}
-          className="block min-w-0 flex-1 break-words text-body-md font-semibold leading-snug text-on-surface no-underline hover:text-primary hover:underline"
+          className="-my-1 block min-w-0 flex-1 break-words py-1 text-body-md font-semibold leading-snug text-on-surface no-underline hover:text-primary hover:underline"
         >
           {address}
         </Link>

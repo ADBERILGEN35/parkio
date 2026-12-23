@@ -409,6 +409,38 @@ test.describe('Mobile layout integrity', () => {
     }
   });
 
+  test('the text links of the own spots are at least 24 px high', async ({ page }) => {
+    const spot = {
+      id: '0b8f6c3a-0000-0000-0000-000000000010',
+      ownerUserId: USER_ID,
+      latitude: 38.42,
+      longitude: 27.14,
+      addressText: 'Test Street 1',
+      suitableVehicleTypes: ['ANY'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'LEGAL',
+      createdAt: '2026-06-11T09:00:00Z',
+      updatedAt: '2026-06-11T09:00:00Z',
+      expiresAt: '2999-01-01T00:00:00Z',
+    };
+    await page.route('**/api/v1/parking/my-spots**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { ...spot, status: 'ACTIVE' },
+          { ...spot, id: '0b8f6c3a-0000-0000-0000-000000000012', status: 'REVIEW_FAILED', expiresAt: null },
+        ]),
+      }),
+    );
+    await login(page);
+    await page.goto('/my-spots');
+    const links = page.locator('main li a');
+    await expect(links).toHaveCount(4);
+    const heights = await links.evaluateAll((all) => all.map((link) => link.getBoundingClientRect().height));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+  });
+
   test('notification filters scroll without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

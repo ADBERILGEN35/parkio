@@ -126,7 +126,7 @@ function OutcomeNote({ spot }: { spot: Spot }) {
         <Link
           to={action.to}
           aria-label={action.name}
-          className="mt-xs inline-block text-label-md font-semibold text-primary"
+          className="inline-block py-1.5 text-label-md font-semibold text-primary"
         >
           {action.label}
         </Link>
