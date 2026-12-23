@@ -55,6 +55,30 @@ HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasEle
   return Reflect.apply(jsdomGetContext, this, args) as RenderingContext | null;
 } as typeof HTMLCanvasElement.prototype.getContext;
 
+/**
+ * jsdom answers media queries from 31.1 on, for a window 1024 px wide: a desktop. The tests are
+ * written for the phone layout, which `useMediaQuery` chooses without `matchMedia`; a test of the
+ * desktop layout stubs it.
+ */
+Reflect.deleteProperty(globalThis, 'matchMedia');
+
+/**
+ * The tests load no style sheet, and part of it reaches the names of controls: a `span` that is
+ * `sr-only` or stands in a flex row is a block, so a space goes before its text ("Show (Password)",
+ * "Notifications 120"). Without this rule jsdom reads "Show(Password)".
+ */
+document.head.insertAdjacentHTML(
+  'beforeend',
+  '<style>span.sr-only:not([hidden]), :is(.flex, .inline-flex) > span:not([hidden]) { display: block; }</style>',
+);
+
+/**
+ * Vitest 4 reads the bytes of a file for `createObjectURL` from an internal field that jsdom no
+ * longer has, so every call throws. The share form shows no preview then, and its tests would not notice.
+ */
+URL.createObjectURL = () => 'blob:http://localhost:3000/test-file';
+URL.revokeObjectURL = () => undefined;
+
 beforeAll(async () => {
   // Keep English strings in assertions (readable); app default remains Turkish.
   await initI18n('en');

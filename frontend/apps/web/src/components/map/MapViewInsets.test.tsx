@@ -92,9 +92,8 @@ const rest = () => {
   return nextFrame();
 };
 
-// jsdom has no PointerEvent: a mouse event of that name with an id of its own.
 const pointer = (type: string, { button = 0, pointerId = 1, isPrimary = true } = {}) =>
-  Object.assign(new MouseEvent(type, { bubbles: true, button }), { pointerId, isPrimary });
+  new PointerEvent(type, { bubbles: true, button, pointerId, isPrimary });
 const press = (finger = {}) => {
   map.state.canvas.dispatchEvent(pointer('pointerdown', finger));
   map.endMove();

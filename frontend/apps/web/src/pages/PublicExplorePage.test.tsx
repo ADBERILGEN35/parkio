@@ -310,7 +310,9 @@ describe('PublicExplorePage', () => {
     ['keeps', 'desktop', true],
     ['hides', 'phone', false],
   ])('%s the map controls on a %s while a car park is selected', async (_, __, isDesktop) => {
-    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(
+    // The tests run without matchMedia (test/setup.ts), so there is nothing to spy on.
+    vi.stubGlobal(
+      'matchMedia',
       (query: string) =>
         ({
           matches: query === DESKTOP_QUERY && isDesktop,
@@ -332,7 +334,7 @@ describe('PublicExplorePage', () => {
 
       await waitFor(() => expect(mapRenders.at(-1)?.showFloatingControls).toBe(isDesktop));
     } finally {
-      matchMedia.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 

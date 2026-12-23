@@ -21,6 +21,6 @@
   "devDependencies": {
     "@parkio/config": "workspace:*",
     "typescript": "^5.7.2",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   }
 }

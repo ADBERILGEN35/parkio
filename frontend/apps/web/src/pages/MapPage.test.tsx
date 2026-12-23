@@ -35,6 +35,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // First, while a fake clock may be on: restored after it, a spy on a fake timer would put that
+  // timer over the real one, and every later test would wait for ever.
+  vi.restoreAllMocks();
   vi.useRealTimers();
   // Each test starts in a tab that has not heard yet whether roadside rows are published.
   resetRoadsidePublicationForTests();
@@ -5804,8 +5807,6 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     await advance(10_000);
 
     expect(searched).toEqual([]);
-    setTimer.mockRestore();
-    clearTimer.mockRestore();
   });
 });
 
